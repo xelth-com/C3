@@ -9831,6 +9831,174 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F43-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  762
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  992
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  1016
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  469
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/health.rs",
+                                               "line":  61
+                                           }
+                                       ],
+                         "claim":  "The new generic fallback for a silent Vibe error can hide a specific reviewer failure cause from export.json or stderr, changing a quota failure into an unknown failure.",
+                         "trigger":  "A reviewer stream contains {\"type\":\"error\",\"message\":null} with no other error description. The export contains {\"outcome\":\"failed\",\"error\":\"quota limit\"}, or the process exits 1 with no export error and stderr \u0027Error: quota limit\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:738-764",
+                                              "observation":  "The parser now fills events.error with generic text after a silent error. The previous null-message case left it empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:991-1040",
+                                              "observation":  "The reviewer selects a nonempty stream error before export and stderr evidence on nonzero exit, and before export evidence on exit zero."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:469-479 and crates/c3-core/src/health.rs:61-96",
+                                              "observation":  "Provider classification uses the first failure text. The generic fallback matches no failure pattern, while quota limit matches quota."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and inspect the resulting VibeTurn failure text and ProviderFailure class.",
+                         "remedy":  "Preserve explicit error presence separately from its description so reviewer classification can prefer a meaningful export or stderr cause before using the generic fallback.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  25,
+                                        "reply":  "handoffs/43-codex-acceptance-delta-two.md",
+                                        "thread":  "01a28b96-1ab0-7331-a5a2-b9f38f36302c",
+                                        "base_commit":  "925360d1b3a897cc81d01d0e242a09069fed81d9",
+                                        "tree_sha256":  "8f46dcff1b993538cf500dd8a100b85b103bfc47296f239902b0598d4a8c565a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T00:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "925360d1b3a897cc81d01d0e242a09069fed81d9",
+                                             "tree_sha256":  "8f46dcff1b993538cf500dd8a100b85b103bfc47296f239902b0598d4a8c565a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T01:06:23+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True as read: the general text of a silent error record stands before a cause the export or stderr names, so a reviewer\u0027s failure is classed unknown instead of quota. No recorded Vibe stream has an error record without a description, and no code changes between ACCEPT and the tag. In the tech debt for the next release (keep \u0027an error record was seen\u0027 apart from its text).",
+                                             "evidence":  "",
+                                             "base_commit":  "925360d1b3a897cc81d01d0e242a09069fed81d9",
+                                             "tree_sha256":  "8f46dcff1b993538cf500dd8a100b85b103bfc47296f239902b0598d4a8c565a",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F43-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  754
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  742
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1023
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2867
+                                           }
+                                       ],
+                         "claim":  "The inherited generic record branch accepts a whitespace-only error string as a description, suppressing a later explicit quota cause and preventing quota handling.",
+                         "trigger":  "Append {\"type\":\"error\",\"message\":null}, then {\"type\":\"status\",\"error\":\"  \"}, then {\"type\":\"error\",\"message\":\"quota limit\"} as separate lines after vibe_ok.events.jsonl. Use empty stderr, no timeout and exit 0.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:738-763",
+                                              "observation":  "The generic branch copies a string without trimming. Two spaces make r.error nonempty, so the subsequent quota record cannot supply its description."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1023-1025,1055-1060,1152-1156 and crates/c3/src/work/mod.rs:2867-2885",
+                                              "observation":  "Whitespace fails the quota regex but still produces Terminal::Error. With empty stderr the resulting worker status is died."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Supplied patch for crates/c3/src/engines/vibe.rs",
+                                              "observation":  "This behavior predates the delta and remains outside the new explicit-error extraction helper."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with the three appended records and inspect the parser\u0027s error string and worker status.",
+                         "remedy":  "Trim generic string error members and ignore blanks before storing them. Preserve the explicit-error fallback independently.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  25,
+                                        "reply":  "handoffs/43-codex-acceptance-delta-two.md",
+                                        "thread":  "01a28b96-1ab0-7331-a5a2-b9f38f36302c",
+                                        "base_commit":  "925360d1b3a897cc81d01d0e242a09069fed81d9",
+                                        "tree_sha256":  "8f46dcff1b993538cf500dd8a100b85b103bfc47296f239902b0598d4a8c565a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T00:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "925360d1b3a897cc81d01d0e242a09069fed81d9",
+                                             "tree_sha256":  "8f46dcff1b993538cf500dd8a100b85b103bfc47296f239902b0598d4a8c565a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T01:06:24+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True as read and older than this release: a whitespace-only string member error on another record counts as a description. No code changes between ACCEPT and the tag; in the tech debt with F43-1.",
+                                             "evidence":  "",
+                                             "base_commit":  "925360d1b3a897cc81d01d0e242a09069fed81d9",
+                                             "tree_sha256":  "8f46dcff1b993538cf500dd8a100b85b103bfc47296f239902b0598d4a8c565a",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -10339,6 +10507,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797637958
+                    },
+                    {
+                        "n":  25,
+                        "consult_id":  "d26cbc37-635b-43c2-aaad-e6ad03420104",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T00:56:38+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT of release 0.2.24 with the votes switched off; two minor on error texts that cannot give a false done.",
+                        "when":  "2026-12-19T01:06:24+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797638784
                     }
                 ]
 }
