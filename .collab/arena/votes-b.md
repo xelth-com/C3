@@ -153,7 +153,9 @@ there - active; else none. Both files there is reached only by a put-back; row C
 There is no state file, no revision counter, no kept plan, no salt, no deletion marker, no floor. "Is this case
 already sent" is not kept: it is a file of that name being there, and losing it only repeats a message. A folder
 `arena-msg/<v>` of any voter other than the active key's is removed by whichever sender sees it (a run that raced a
-deletion, or a copy put back, can leave one; nothing is ever sent from it).
+deletion, or a copy put back, can leave one; nothing is ever sent from it). When C2 writes a snapshot it removes,
+in the same folder, the files of the same case whose tokens are a strict subset of the new one's and whose rules
+number is not higher: they could never count again (G4), and for the guarantee a removed file is a lost one (G7).
 
 ## 5. Transitions - C3
 
@@ -233,12 +235,21 @@ same events were appended in another order (events equal to the second) - in all
 `POST <intake>/v2/arena`, one request per message, JSON, at most 32 KiB:
 `{"key":"<64 hex: Ed25519 public key>","payload":"<a JSON text, as a string>","sig":"<128 hex>"}`. The signature
 covers the bytes `c3-arena-v2\n` followed by the UTF-8 bytes of `payload` as sent (verified strictly, weak keys
-refused). Unknown members are refused, every number is an integer. This replaces every payload of contract v1.
+refused). Unknown members are refused, every number is an integer. C3 writes a payload with its members in the order shown
+here and no white space outside strings, so equal content has one name; the hub does not depend on that - it
+checks the signature over the bytes as sent and names what it got. This replaces every payload of contract v1.
 
 Payloads:
-1. a snapshot (section 1). Limits: `seen` 1..=1024 tokens, sorted, no duplicates; `units` 0..=200; `players` empty
-   or 2..=32 with the member rules of contract v1; the whole request at most 32 KiB. A case that breaks one of them
-   is sent as the `over` form, which has no other member than `v`, `kind`, `case`, `rules`, `over`.
+1. a snapshot (section 1): `case` 32 hex, `rules` 1 or more, `seen` 1..=1024 tokens of 16 hex, sorted, no
+   duplicates. `players` is empty, and then `units` is 0; or it holds 2..=32 objects
+   `{"m":"<key>","proven":[...],"lost":[...],"lower":[...]}` sorted by `m`, each `m` once and matching
+   `^[a-z0-9][a-z0-9-]{1,63}$`, and then `units` is 1..=200 and the three lists hold unit numbers 1..=units, sorted,
+   no duplicates: `proven` - proven problems this model named, `lost` - refuted blocker or major claims it made,
+   `lower` - refuted ones it named only as minor or note. A unit is proven (only in `proven` lists) or refuted
+   (only in `lost` and `lower` lists), never both; every unit is in the `proven` or the `lost` list of at least one
+   player; `lost` and `lower` of one player share nothing. The whole request is at most 32 KiB. A case that breaks
+   one of these limits is sent as the `over` form, which has no other member than `v`, `kind`, `case`, `rules`,
+   `over`. Two outcomes are the same when `units` and `players` are equal as values.
 2. `{"v":2,"kind":"forget"}`
 3. `{"v":2,"kind":"link","nonce":"<32 hex, made new for each attempt>"}`
 4. `{"v":2,"kind":"link_status","nonce":"<the attempt's>"}`
@@ -259,9 +270,9 @@ What C3 makes of an answer:
 ## 8. The canonical text (fixed; examples in `votes-b-vectors.json` beside this page)
 
 `F(x)` = the length of x in bytes as 8 bytes, big-endian, then the bytes of x (UTF-8). `B(c)` = `F("1")` when c
-holds, else `F("0")`. A member that is missing or null is the empty string. Strings are taken as the file holds
-them, with white space at both ends removed and nothing else changed; numbers are decimal without sign or leading
-zeros.
+holds, else `F("0")`. A member that is missing or null is the empty string, and "has" means present and not null. A string is the
+value of the JSON string (decoded), with white space at both ends removed and nothing else changed; numbers are
+decimal without sign or leading zeros.
 
 - case digest = hex of `SHA-256("c3-arena-case-v1\n" || F(task) F(purpose) F(brief_sha256) F(tree_sha256)
   F(base_commit) F(diff.sha256))` - the function `content_digest` of today, with the task's name as the directory
