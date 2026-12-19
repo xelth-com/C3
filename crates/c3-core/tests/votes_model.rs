@@ -1,53 +1,58 @@
 //! Exhaustive state-space explorer for "arena votes, variant B"
-//! (`.collab/arena/votes-b.md`, section 8 step 2), draft 5 of the text.
+//! (`.collab/arena/votes-b.md`, section 10 step 2), draft 7 of the text.
 //!
 //! The protocol exists only as text. This file is an abstract model of its two transition
 //! tables - C3 (section 5, rows C0-C7 and notes a-h) and the hub (section 6, rows H1-H6 and the
 //! merge rule) - and a breadth-first search over every reachable state, with the invariants
-//! I1..I12, G5 as stated (G5S) and the convergence property G5 checked after every step. Its
-//! purpose is to find counterexamples to the guarantee G1..G7 inside the stated scope before a
-//! reviewer reads the text. A violation it reports is a finding against the text, not a defect
-//! of this file; the rules below follow the text as written, and every place where the text
-//! left a choice open is marked `AMBIGUOUS:`.
+//! I1..I13, G5 as stated (G5S) and the fair end of section 10 (G5) checked after every step.
+//! Its purpose is to find counterexamples to the guarantee G1..G7 inside the stated scope
+//! before a reviewer reads the text. A violation it reports is a finding against the text, not
+//! a defect of this file; the rules below follow the text as written, and every place where
+//! the text left a choice open is marked `AMBIGUOUS:`.
 //!
 //! Abstractions: no files, no network, no crypto. One task with one case. Tokens are bits
 //! (three replies r1..r3 and three history events e1..e3), keys are generation numbers g1, g2,
-//! a message is (generation, payload) interned to a small id, and its name is that id. A `200`
-//! that is not confirmed (section 7) is the same step as a lost answer. Bounded steps (budgets)
-//! keep the space finite: they are printed with the result.
+//! a message is (generation, payload) interned to a small id, and its name is that id. A
+//! message carries the SENT outcome (section 1: empty unless the case is whole under its key).
+//! A `200` that is not confirmed (section 7: `ok` not true, a member missing, ...) is the same
+//! step as a lost answer. Bounded steps (budgets) keep the space finite: they are printed with
+//! the result.
 //!
-//! All bounds at once (`Cfg::full`) do not fit one search, so eight `search_*` tests split them.
+//! All bounds at once (`Cfg::full`) do not fit one search, so nine `search_*` tests split them.
 //! Each has every rule and the features one group of invariants needs; every invariant is
 //! checked in every search. Common to all: M1 has two process slots (interchangeable, stored in
 //! sorted order: symmetry reduction) and M2 one; a folder holds 6 entries; 4 requests can be in
 //! flight; C1e's end-read and ledger write are two steps; at most two key generations; one
 //! intake unless named. A violation reached only after a lost key file ("Not promised" 2) is
-//! listed apart. States, transitions and seconds of one run (release profile of the test
-//! command, one thread, a quiet machine; with other sessions busy some took twice as long) -
-//! each search is complete, none hits the cap:
+//! listed apart. The fair end (G5) is closed once for every rules number a build can have.
+//! States, transitions and seconds of one run of all eleven searches together (release
+//! profile of the test command, one thread; with other sessions busy some take up to twice as
+//! long) - each search is complete, none hits the cap:
 //!
 //! | Search | Bounds | What it is for | States | Transitions | Time |
 //! |---|---|---|---|---|---|
-//! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,399 | 1,869,897 | 4 s |
-//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 26 s |
-//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) | 2,106,860 | 10,352,297 | 18 s |
-//! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders, no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, I7 | 1,039,334 | 5,463,157 | 8 s |
-//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 8 s |
-//! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | safety after "Not promised" 2 | 295,881 | 1,094,246 | 3 s |
-//! | 7 two intakes | 2 generations, 2 replies, 1 event, rules 1..2, a run configured for intake A or B, C2 runs 1, runs 5, one machine | usability (C1, C2, C0), `make` names the run's intake, C4/C5 to the key's intake; I10, I12 | 101,715 | 332,424 | 1 s |
+//! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, one `.ok` lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,423 | 1,876,432 | 3 s |
+//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 25 s |
+//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 22 s |
+//! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders (as search 1), no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, G5, I7 | 1,040,774 | 5,494,657 | 9 s |
+//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 9 s |
+//! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | safety after "Not promised" 2 | 295,881 | 1,094,246 | 2 s |
+//! | 7 two intakes | 2 generations, 2 replies, 1 event, rules 1..2, a run configured for intake A or B, C2 runs 1, runs 5, one machine | usability (C1, C2, C0 - a sender of the other intake over a queued file sends nothing), `make` names the run's intake, C4/C5 to the key's intake; I10, I12, I13 | 101,715 | 332,736 | 1 s |
 //! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 9 s |
-//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, 2 codes, 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt: nothing attached to a retired or unknown voter, a dead code never confirms, a confirmation records the nonce its code was given for; GH-I8, GH-I10 | 950,791 | 4,284,159 | 5 s |
-//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 528,144 | 2,433,965 | 3 s |
+//! | 9 a size that stops binding | 1 generation, 2 replies, 2 events, W1+W2 joined, rules 1..2, a snapshot is `over` with e1 and without e2 (the hub's token bound never binds), no sender while retiring, C2 runs 3, runs 6, one machine | F10-5: G5 at the fair end with all its conditions where `over` is not monotone; must reach `over` accepted beside an ordinary closing snapshot | 893,833 | 4,299,296 | 7 s |
+//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no voter's pending code, 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10; must reach "Not promised" 12 between two voters | 1,737,826 | 8,345,893 | 11 s |
+//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 853,360 | 4,401,050 | 5 s |
 //!
-//! The ten exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
+//! The eleven exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
 //! tests. Run the searches (about two minutes, about 1 GB) with
 //! `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-core --test votes_model -- --ignored --nocapture`
 //! whenever the tables of `votes-b.md` change.
 //!
 //! The GitHub rows H3-H6 are explored in two smaller searches (`mod github`).
 //! The `planted_*` tests plant a known bug into a copy of the rules and require the explorer
-//! to find it: a model that cannot fail proves nothing. They cover I1, I2, I4, I6L, I8-I12,
-//! G5S (with the reviewer's `over` trace), GH-I2 and the dead code.
+//! to find it: a model that cannot fail proves nothing. They cover I1, I2, I4, I6L, I8-I13,
+//! G5S (with the reviewer's `over` trace), G5 (draft 6's fair-end check where `over` stops
+//! binding), GH-I2 and the dead code.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -159,7 +164,8 @@ const I11: usize = 11;
 const I12: usize = 12;
 const G5S: usize = 13;
 const G5: usize = 14;
-const NINV: usize = 15;
+const I13: usize = 15;
+const NINV: usize = 16;
 const INV_NAMES: [&str; NINV] = [
     "I1 (G3): the hub's stored state differs from the order-free function of the accepted set",
     "I2 (G6): a retired voter became live, or something is stored under a retired voter",
@@ -174,8 +180,9 @@ const INV_NAMES: [&str; NINV] = [
     "I10 (G6, C5): a key file was dropped while the hub of the key's intake still holds a case of that key (its `forget` was not applied there)",
     "I11 (C0): from a state with a retiring key, one sender run alone does not reach `drop`",
     "I12 (C4, note b): a C4 run ended zero while a key file is left on its machine, or a key it found is not retired at the hub of its intake",
-    "G5S (G5 as stated): an accepted snapshot whose preconditions hold (no token it lacks, no higher rules number, no other outcome at its tokens and number, no `over`) is not the hub's state; or an accepted `over` and the case is not over",
-    "G5 (fair end): after the closing sequence the hub's state of the case is not the outcome of the joined copy",
+    "G5S (G5 as stated): an accepted snapshot whose preconditions hold (no token it lacks, no higher rules number, no other sent outcome at its tokens and number, no `over`) is not the hub's state; or an accepted `over` and the case is not over",
+    "G5 (fair end, section 10): after the closing sequence the hub's state of the case is not what G5 with all its conditions - or, where a condition fails, G3/G4 and \"Not promised\" 11 - say it is",
+    "I13 (C0, F10-2): the sender of an allowed run whose active key is not usable POSTed something, removed a folder or changed a queued file",
 ];
 
 // ------------------------------------------------------------------ configuration
@@ -206,6 +213,13 @@ struct Bugs {
     c5_to_run_intake: bool,
     /// G5 checked without its precondition "the hub accepted no `over`".
     g5_without_over: bool,
+    /// The fair-end check of draft 6 (F10-5): the closing read uses the highest rules number,
+    /// and the hub's state must be `one` of the closing snapshot's sent outcome - or `over`
+    /// when that snapshot says so - whatever the hub accepted before.
+    old_fair_end: bool,
+    /// C0 of a run configured for the intake the active key does not name sends as if the
+    /// key were usable.
+    c0_ignores_usable: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -224,8 +238,14 @@ struct Cfg {
     w2: bool,
     /// The highest rules number a build has (1 or 2).
     rules: u8,
-    /// A snapshot with more tokens than this is `over` (the text's 1024, shrunk to the model).
+    /// A snapshot with more tokens than this is `over`, and so is a case at the hub whose
+    /// union has more (the text's 1024 tokens, shrunk to the model).
     over_bound: u8,
+    /// Besides the token bound, a snapshot is `over` when its evidence holds event e1 and not
+    /// e2: a limit of units, players or body bytes (section 7, form 2) that a later judgment
+    /// can make the case stop breaking (F10-5: 201 units, then a judgment that makes it 200).
+    /// Off: `over` follows the token count alone, which only grows.
+    over_shrinks: bool,
     /// Local damage steps per trace (folder lost, a copy kept, a copy put back, key lost).
     damage: u8,
     /// Damage kinds: message folders (lost, put back), key files put back, key files lost.
@@ -284,6 +304,7 @@ impl Cfg {
             w2: true,
             rules: 2,
             over_bound: 5,
+            over_shrinks: false,
             damage: 2,
             dmg_folder: true,
             dmg_key: true,
@@ -466,6 +487,30 @@ impl Cfg {
         }
     }
 
+    /// Search 9, a size that stops binding while the evidence grows (F10-5): a snapshot is
+    /// `over` when it holds e1 and not e2, so `over` can be accepted and a later judgment (e2)
+    /// make the closing snapshot ordinary. The hub's own token bound never binds here (four
+    /// tokens at most). One machine, one generation, two replies, two copies that are
+    /// joined, two rules numbers.
+    fn over_shrinking() -> Self {
+        Cfg {
+            gens: 1,
+            replies: 2,
+            events: 2,
+            event_order: true,
+            over_bound: 6,
+            over_shrinks: true,
+            damage: 0,
+            m2: false,
+            copies: 0,
+            deaths: false,
+            sender_c5: false,
+            reads: 3,
+            runs: 6,
+            ..Cfg::full()
+        }
+    }
+
     /// A smaller space for the planted-bug tests.
     fn small(stop_on: usize, bugs: Bugs) -> Self {
         Cfg {
@@ -476,6 +521,7 @@ impl Cfg {
             w2: false,
             rules: 2,
             over_bound: 5,
+            over_shrinks: false,
             damage: 0,
             dmg_folder: false,
             dmg_key: false,
@@ -503,7 +549,8 @@ impl Cfg {
         format!(
             "key generations {}, replies {}, events {} (fixed order per copy {}), second copy W2 {}, \
              rules numbers 1..={}, \
-             over when more than {} tokens, damage steps {} (folders {}, key put back {}, key lost {}, \
+             over when more than {} tokens (and when e1 without e2: {}), \
+             damage steps {} (folders {}, key put back {}, key lost {}, \
              one kept copy that is no damage step {}), C2 runs {}, runs {}, \
              home copies to M2 {}, second machine {} (every program {}), orphan requests applied twice {}, \
              waiting requests applied twice {}, process deaths {}, C1e in one step {}, convergence {}, \
@@ -516,6 +563,7 @@ impl Cfg {
             self.w2,
             self.rules,
             self.over_bound,
+            self.over_shrinks,
             self.damage,
             self.dmg_folder,
             self.dmg_key,
@@ -566,24 +614,58 @@ fn p_code(p: u16) -> u8 {
 }
 
 /// Reply ri is by model A, B, C (all different, so any two replies make the case contested).
-/// Rules number 1 lists models A and C; rules number 2 lists A, B and C.
+/// Rules number 1 lists models A and B (C3's closed list of that build); rules number 2 lists
+/// A, B and C.
 fn listed(rules: u8, reply: usize) -> bool {
-    rules == 2 || reply != 1
+    rules == 2 || reply != 2
 }
 
-/// The fixed outcome function of the model, a pure function of (evidence, rules number, the
-/// key whose marks are read). `None`: no snapshot at all (the case is not mine, not contested
-/// or not decided under that key). Outcome codes: 0 = Empty; else 1 + 8*variant + players,
-/// variant A after a decision (e1), B after a further decision (e2), Empty again after e3;
-/// players = the listed models among the replies, at least two needed for a duel.
-/// Every event counts as a coordinator's event, so "decided" = at least one event.
+/// Which outcome `evidence_outcome` puts into the payload.
+#[derive(Clone, Copy, PartialEq)]
+enum Out {
+    /// The sent outcome (section 1).
+    Sent,
+    /// The planted bug `c2_players_not_whole`: the whole-case check skipped.
+    NotWholeBug,
+    /// The stage-1 result (`case_vote` over every model of the case, whole or not, listed or
+    /// not): only for the witness of F10-1.
+    Stage1,
+}
+
+/// The outcome C2 puts into a snapshot under these rules.
+fn c2_out(cfg: &Cfg) -> Out {
+    if cfg.bugs.c2_players_not_whole {
+        Out::NotWholeBug
+    } else {
+        Out::Sent
+    }
+}
+
+/// Section 7, form 2: the snapshot is `over` - more tokens than the bound, or (search 9) a
+/// limit of units, players or bytes that the evidence breaks while it holds e1 and not e2.
+fn snapshot_over(cfg: &Cfg, seen: u8) -> bool {
+    let e1 = 1u8 << 3;
+    seen.count_ones() > u32::from(cfg.over_bound)
+        || (cfg.over_shrinks && seen & e1 != 0 && seen & E2 == 0)
+}
+
+/// The snapshot of the model, a pure function of (evidence, rules number, the key whose marks
+/// are read). `None`: no snapshot at all (the case is not mine, not contested or not decided
+/// under that key). The payload carries the SENT outcome (section 1, draft 7): the vote
+/// `case_vote` gives when the case is whole under the key, the stage-1 result has a duel, and
+/// the model of every player is on the closed list of that rules number; otherwise Empty.
+/// Outcome codes: 0 = Empty; else 1 + players + 8*variant + 16*(rules number 2): players =
+/// every model among the replies (at least two make a duel); variant A after a decision (e1),
+/// B after a further decision (e2), no duel again after e3; units are counted another way
+/// under each rules number. Every event counts as a coordinator's event, so "decided" = at
+/// least one event.
 fn evidence_outcome(
+    cfg: &Cfg,
     seen: u8,
     rules: u8,
     g: u8,
     marks: &[u8; 3],
-    over_bound: u8,
-    players_if_not_whole: bool,
+    out: Out,
 ) -> Option<u16> {
     let r = seen & REPLY_BITS;
     let e = seen & EVENT_BITS;
@@ -595,19 +677,22 @@ fn evidence_outcome(
     if !(mine && contested && decided) {
         return None;
     }
-    if seen.count_ones() > u32::from(over_bound) {
+    if snapshot_over(cfg, seen) {
         return Some(payload(0, rules, true, 0));
     }
     let whole = (0..3).all(|i| !has(i) || marked(i));
-    let mut code = 0u8;
-    if whole || players_if_not_whole {
-        let players = (0..3)
-            .filter(|&i| has(i) && listed(rules, i))
-            .fold(0u8, |a, i| a | (1 << i));
-        if players.count_ones() >= 2 && e & E3 == 0 {
-            code = 1 + if e & E2 != 0 { 8 } else { 0 } + players;
-        }
-    }
+    let all_listed = (0..3).all(|i| !has(i) || listed(rules, i));
+    let vote = r.count_ones() >= 2 && e & E3 == 0;
+    let sent = match out {
+        Out::Sent => whole && all_listed,
+        Out::NotWholeBug => all_listed,
+        Out::Stage1 => true,
+    };
+    let code = if vote && sent {
+        1 + r + if e & E2 != 0 { 8 } else { 0 } + if rules == 2 { 16 } else { 0 }
+    } else {
+        0
+    };
     Some(payload(seen, rules, false, code))
 }
 
@@ -1186,6 +1271,11 @@ enum Step {
     EmptyFolder {
         m: u8,
     },
+    /// One `<name>.ok` file lost (or removed by C2's pruning, section 4).
+    LoseOk {
+        m: u8,
+        msg: u16,
+    },
     Backup {
         m: u8,
     },
@@ -1220,6 +1310,14 @@ enum Step {
         key: u8,
         swept: bool,
         req: u16,
+    },
+    /// Row C0 of a run configured for the intake the active key does not name (k not usable):
+    /// nothing. `sent`: what it POSTed anyway (0 under the rules; only a planted bug sends).
+    SenderUnusable {
+        p: u8,
+        key: u8,
+        intake: u8,
+        sent: u16,
     },
     /// C4 goes round (note b): the key state now (none: the command ends zero); `found`: the
     /// keys the run found so far.
@@ -1348,8 +1446,8 @@ fn ren_mask(m: usize) -> u8 {
 
 /// One key file of an earlier copy is put back on machine m, beside or over what is there
 /// (`act`: `arena.key` holding that key, else `ret`: `arena.key.retiring`; the other is 0).
-/// AMBIGUOUS: a put-back is read as adding or overwriting files only; a restore that also
-/// removes a key file the copy does not hold is a lost key (`LoseKey`, search 6).
+/// Section 4 (draft 7): "A put-back adds or overwrites files; a key file that was removed is a
+/// lost key" - that is `LoseKey`, search 6.
 /// "Not promised" 2: an OLD key file put back is not a lost key (the hub refuses it, row C7
 /// ends it); put back over a newer key file, it removes that newer key - and that one is lost.
 /// Section 4: both files there is reached only this way (an old retiring file beside a newer
@@ -1422,6 +1520,27 @@ fn env_steps(cfg: &Cfg, s: &State, out: &mut Vec<(Step, State, u32)>) {
             t.dmg -= 1;
             t.home[m].folder = [0; CAP];
             out.push((Step::EmptyFolder { m: mu }, t, 0));
+        }
+        // One acknowledged file `<name>.ok` lost alone. This is also section 4's pruning: "When
+        // C2 writes a snapshot of the case form it may remove ... `.ok` files - acknowledged
+        // ones only - of case-form snapshots of the same case whose tokens are a strict subset
+        // of the new one's ... for the guarantee a removed file is a lost one (G7)". Any one
+        // `.ok` file may go here, which covers the few that rule removes (queued files and
+        // `over` files are never among them); within the damage budget of the trace.
+        if cfg.dmg_folder {
+            for &e in h.folder.iter().filter(|&&e| e & OK != 0) {
+                let mut t = s.clone();
+                t.dmg -= 1;
+                set_remove(&mut t.home[m].folder, e);
+                out.push((
+                    Step::LoseOk {
+                        m: mu,
+                        msg: e & 0xff,
+                    },
+                    t,
+                    0,
+                ));
+            }
         }
         // The kept copy holds only what this search can put back.
         let mut kept = h;
@@ -1666,14 +1785,7 @@ fn start_steps(
             // the other intake does nothing, which is no step.
             if s.reads > 0 {
                 for rules in 1..=cfg.rules {
-                    let snap = evidence_outcome(
-                        s.copy[m],
-                        rules,
-                        g,
-                        &s.marks,
-                        cfg.over_bound,
-                        cfg.bugs.c2_players_not_whole,
-                    );
+                    let snap = evidence_outcome(cfg, s.copy[m], rules, g, &s.marks, c2_out(cfg));
                     let Some(pl) = snap else { continue };
                     let id = it.id(g, pl);
                     let mut t = s.clone();
@@ -1737,7 +1849,8 @@ fn start_steps(
 /// for every due message - here one message per run: a run that sends several is, step for
 /// step, several runs that read the same key state (M1 has two slots, the hub applies
 /// requests in any order, and C3 changes nothing but the message's own file). active(k), k
-/// not usable: nothing (no step). retiring(k): C5, whatever the folders hold.
+/// not usable (a run configured for the other intake): nothing - a step of its own over a
+/// queued file, checked by I13. retiring(k): C5, whatever the folders hold.
 fn sender_start(
     cfg: &Cfg,
     it: &Interner,
@@ -1801,7 +1914,48 @@ fn sender_start(
                     swept,
                     req: 0,
                 };
-                out.push((step, base, 0));
+                out.push((step, base.clone(), 0));
+            }
+            // F10-2: an allowed run configured for the OTHER intake starts its sender while a
+            // message of k is queued: k is not usable, so C0 does nothing - no POST, no folder
+            // removed, the queued file stays as it is (and "Not promised" 10: a run configured
+            // for another intake sends nothing). I13 compares the state after the step with the
+            // state before it. Only with two intakes; only over a queued file (else it is a
+            // step that changes nothing but the run budget).
+            let queued = h
+                .folder
+                .iter()
+                .any(|&e| e != 0 && e & OK == 0 && it.get(e & 0xff).0 == g);
+            if cfg.intakes == 2 && queued {
+                let other = F_INTAKE_B ^ ib;
+                debug_assert!(usable(s, v, other).is_none());
+                let mut t = s.clone();
+                let mut sent = 0;
+                if cfg.bugs.c0_ignores_usable {
+                    // The planted bug: it sweeps and POSTs as if k were usable.
+                    if let Some(&e) = base.home[m].folder.iter().find(|&&e| e != 0 && e & OK == 0) {
+                        t = base.clone();
+                        t.procs[p] = Proc {
+                            prog: SEND,
+                            flags: fl | F_ALLOWED | other,
+                            key: v,
+                            pc: PC_WAIT,
+                            msg: e,
+                            req: e,
+                            ..Proc::default()
+                        };
+                        sent = e;
+                    }
+                }
+                let changed =
+                    t.home[m] != s.home[m] || t.net != s.net || t.procs[p] != Proc::default();
+                let step = Step::SenderUnusable {
+                    p: pu,
+                    key: v,
+                    intake: run_intake(other),
+                    sent,
+                };
+                out.push((step, t, if changed { 1 << I13 } else { 0 }));
             }
         }
         (_, Some(_)) => {
@@ -1984,11 +2138,12 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                     0,
                 ));
             } else {
-                // Section 7: a `200` that is not confirmed (no ack, an ack that names something
-                // else, a body that does not parse) means "the request is not done", for every
-                // kind of request - the same branch as an answer that is lost on its way: the
-                // run ends, the file stays (C3) or the retiring file stays (C5; C4 stops
-                // nonzero). So it is this step, with the hub's state as the request left it.
+                // Section 7: a `200` that is not confirmed - a body that does not parse, `ok`
+                // not true, no `ack` or one that names something else, a member of its kind
+                // missing or out of range (`state`, `deleted`) - is "anything else" (F10-8), for
+                // every kind of request: the same branch as an answer that is lost on its way.
+                // The run ends, the file is kept as it is (C3) or the retiring file stays (C5; C4
+                // stops nonzero). So it is this step, with the hub's state as the request left it.
                 let mut t = s.clone();
                 t.procs[p] = Proc::default();
                 out.push((
@@ -2114,10 +2269,13 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 t.procs[p].pc = PC5_POST;
                 0
             } else if c4 {
-                // AMBIGUOUS: the condition does not hold, `retire` does nothing (another run
-                // changed the files since C4 read them). Read as no failing step - note (a)
-                // names the lock and the disk as how `retire` fails - so C4 reads the files
-                // again rather than stopping nonzero.
+                // The condition does not hold, `retire` does nothing (another run changed the
+                // files since C4 read them). Note (b), draft 7: "a step whose condition no
+                // longer holds because another process did it is not a failure: C4 reads the
+                // files again". (Its "gives up, nonzero, after eight rounds" is not modelled:
+                // the model's C4 goes on with more `retire`/`forget`/`drop` steps of its own,
+                // and I12 reads only zero ends. A limit of the model: a C4 that stopped after
+                // eight rounds would free its process slot, which the model's C4 keeps.)
                 t.procs[p].pc = PC_C4_READ;
                 4
             } else if h.ret != 0 {
@@ -2170,9 +2328,9 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
         PC5_POST => {
             // C5: the `forget` is signed with the key read from `arena.key.retiring` now, never
             // from the run's memory, and goes to that key's intake. No such file (another run
-            // dropped it, or it was lost): nothing to sign; C7 and the sender end.
-            // AMBIGUOUS: C4 then reads the files again - no `forget` was sent, so none failed
-            // (note b lists `retire`, a `forget` not confirmed and `drop` as failing steps).
+            // dropped it, or it was lost): nothing to sign; C7 and the sender end. C4 reads the
+            // files again (note b, draft 7: a step whose condition no longer holds because
+            // another process did it is not a failure).
             let c4 = pr.flags & F_C4 != 0;
             let mut t = s.clone();
             if h.ret == 0 {
@@ -2241,9 +2399,8 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 t.procs[p].pc = PC5_DROP2;
                 0
             } else if c4 {
-                // AMBIGUOUS: the condition does not hold (another run dropped k after the
-                // `forget` was confirmed). Read as no failing step, as for `retire` above; C4
-                // reads the files again.
+                // The condition does not hold (another run dropped k after the `forget` was
+                // confirmed): no failing step (note b, draft 7); C4 reads the files again.
                 t.procs[p].pc = PC_C4_READ;
                 t.procs[p].key = 0;
                 3
@@ -2426,7 +2583,7 @@ fn check_state(cfg: &Cfg, it: &Interner, s: &State) -> u32 {
             v |= 1 << I5;
         }
         if let Some(code) = counts(&h) {
-            match evidence_outcome(h.u, h.v, g, &s.marks, cfg.over_bound, false) {
+            match evidence_outcome(cfg, h.u, h.v, g, &s.marks, Out::Sent) {
                 Some(p) if !p_over(p) && p_code(p) == code => {}
                 _ => v |= 1 << I3,
             }
@@ -2517,9 +2674,10 @@ fn old_g5_fails(it: &Interner, step: &Step, s: &State, t: &State) -> bool {
 /// G5 as written, for every accepted message of the case of key g (each is the snapshot of a
 /// read by an allowed run with a usable key): an `over` snapshot - the case is `over`; any
 /// other - if the hub accepted for the case no token it lacks, no higher rules number, no
-/// other outcome with exactly its tokens and number, and no `over`, the hub's merged state is
-/// its outcome (counts that outcome, or `empty`). `without_over`: the draft-4 check, without
-/// the precondition "and no `over`".
+/// other sent outcome with exactly its tokens and number, and no `over`, the hub's merged
+/// state is `one` of its sent outcome (the payload carries the sent outcome: counts that
+/// outcome, or `empty`). `without_over`: the draft-4 check, without the precondition "and no
+/// `over`".
 fn g5_as_stated(it: &Interner, s: &State, g: u8, without_over: bool) -> bool {
     let h = s.hub[g as usize];
     let acc = accepted_of(it, &s.accepted, g);
@@ -2545,49 +2703,216 @@ fn g5_as_stated(it: &Interner, s: &State, g: u8, without_over: bool) -> bool {
     true
 }
 
-/// G5 from this state: the deterministic closing sequence, then the hub's state of the case
-/// must be the outcome of the joined copy. `Some(lines)` = violated (the closing steps and
-/// what was expected); `None` = holds, or the precondition of G5 cannot hold here.
-fn converge(cfg: &Cfg, it: &mut Interner, s: &State) -> Option<Vec<String>> {
-    // Not promised 2 (a lost key): safety only.
-    if s.np2 {
-        return None;
+/// F10-1, a situation the searches must see (not a violation): a case contested, decided and
+/// mine but not whole under g (one reply marked, one not) whose stage-1 result has players;
+/// its snapshot - empty, the sent outcome of a case that is not whole - is the one message
+/// the hub accepted for it, and the hub's state is `empty`.
+fn not_whole_empty(cfg: &Cfg, it: &Interner, step: &Step, t: &State) -> bool {
+    let req = match *step {
+        Step::HubProc {
+            req, ans: ANS_ACK, ..
+        }
+        | Step::HubOrphan {
+            req, ans: ANS_ACK, ..
+        } => req,
+        _ => return false,
+    };
+    if req & FORGET != 0 {
+        return false;
     }
-    // No forget pending: no retiring key, no run in C7/C4/C5, no `forget` in flight.
+    let (g, pl) = it.get(req & 0xff);
+    if p_over(pl) || p_code(pl) != 0 || accepted_of(it, &t.accepted, g).len() != 1 {
+        return false;
+    }
+    let seen = p_seen(pl);
+    let whole = (0..3).all(|i| (seen >> i) & 1 == 0 || t.marks[i] == 2 + g);
+    let stage1 = evidence_outcome(cfg, seen, p_rules(pl), g, &t.marks, Out::Stage1);
+    !whole
+        && matches!(stage1, Some(q) if !p_over(q) && p_code(q) != 0)
+        && state_word(&t.hub[g as usize]) == "empty"
+}
+
+/// What the fair end of section 10 leaves at the hub, read from the text sentence by
+/// sentence (not from the merge, and not from I1's oracle): `acc` is the set the hub accepted
+/// for the case after the closing sequence, `closing` the closing snapshot. Returns (tag, C,
+/// the sentence that decides).
+fn fair_end_expected(acc: &[(u16, u16)], closing: u16) -> (u8, u8, &'static str) {
+    if acc.iter().any(|&(_, q)| p_over(q)) {
+        return (
+            OVER,
+            NOTHING,
+            "an accepted message said `over`: the case is `over`, whatever the closing snapshot says (section 10; \"Not promised\" 11; G5's last sentence when it is the closing one)",
+        );
+    }
+    let u = acc.iter().fold(0u8, |a, &(_, q)| a | p_seen(q));
+    let v = acc.iter().fold(0u8, |a, &(_, q)| a.max(p_rules(q)));
+    let mut at: Vec<u8> = Vec::new();
+    for &(_, q) in acc {
+        if p_seen(q) == u && p_rules(q) == v && !at.contains(&p_code(q)) {
+            at.push(p_code(q));
+        }
+    }
+    if p_seen(closing) == u && p_rules(closing) == v {
+        // No token the copy lacks, no higher rules number.
+        return if at == [p_code(closing)] {
+            (
+                PRESENT,
+                2 + p_code(closing),
+                "G5: no token the copy lacks, no higher rules number, no other sent outcome at these tokens and this number, no `over`: one(sent outcome of the closing snapshot)",
+            )
+        } else {
+            (
+                PRESENT,
+                DISPUTED,
+                "G4: another sent outcome at exactly these tokens and this number: disputed",
+            )
+        };
+    }
+    // A token the copy lacks, or a higher rules number: the closing snapshot is a strict
+    // subset of U or below V and never counts (G4); only a message with exactly U and V can.
+    match at.len() {
+        0 => (
+            PRESENT,
+            NOTHING,
+            "G4: the closing snapshot is below V (or a strict subset of U) and no message has exactly U at V: incomplete",
+        ),
+        1 => (
+            PRESENT,
+            2 + at[0],
+            "G3/G4: the closing snapshot is below V (or a strict subset of U); one(the sent outcome of the messages at exactly U and V)",
+        ),
+        _ => (
+            PRESENT,
+            DISPUTED,
+            "G3/G4: the closing snapshot is below V (or a strict subset of U); two sent outcomes at exactly U and V: disputed",
+        ),
+    }
+}
+
+/// What one state's fair ends show: a violation, and the F10-5 trace (an `over` accepted
+/// before, an ordinary closing snapshot, the hub stays `over`) if one of them is it.
+#[derive(Default)]
+struct FairEnd {
+    violation: Option<Vec<String>>,
+    shrunk: Option<Vec<String>>,
+}
+
+/// Section 10's fair end from this state, once for every rules number a build can have: the
+/// copies are joined (a copy that holds all events), an allowed run with a usable key on M1
+/// reads it (C2) and queues its snapshot unless a file of that name is there, and every
+/// queued message of each machine's active key is delivered to the live voter. Then G5 with
+/// every one of its conditions, and where a condition fails what G3/G4 and "Not promised" 11
+/// say instead (`fair_end_expected`). Not checked: after a lost key ("Not promised" 2); while
+/// a deletion is under way (a retiring key, a C4/C5/C7 run, a `forget` in flight - G5 is
+/// stated for a live voter); when M1 has no active key, or the hub retired it; when the
+/// joined copy has no snapshot (not mine, contested and decided: G5 makes none).
+fn converge(cfg: &Cfg, it: &mut Interner, s: &State) -> FairEnd {
+    let mut res = FairEnd::default();
+    if s.np2 {
+        return res;
+    }
     if s.home.iter().any(|h| h.ret != 0)
         || s.procs.iter().any(|p| p.prog == FORGET_P || p.pc >= PC_C7)
         || s.net.iter().any(|&r| r & FORGET != 0)
     {
-        return None;
+        return res;
     }
-    // The key is active on M1, and the hub can accept its messages.
     let g = match s.home[0].act {
-        0 => return None,
+        0 => return res,
         a => a - 1,
     };
     if s.hub[g as usize].status == RETIRED {
-        return None;
+        return res;
     }
     let joined = s.copy[0] | s.copy[1];
-    // Not mine, contested and decided in the joined copy: no snapshot, nothing promised.
-    let pl = evidence_outcome(
-        joined,
-        cfg.rules,
-        g,
-        &s.marks,
-        cfg.over_bound,
-        cfg.bugs.c2_players_not_whole,
-    )?;
-    // G5's third exception: the hub accepted another outcome with exactly these tokens and
-    // this number; and (draft 5) for an ordinary snapshot: the hub accepted an `over`.
-    for (_, q) in accepted_of(it, &s.accepted, g) {
-        if q != pl && !p_over(q) && p_seen(q) == p_seen(pl) && p_rules(q) == p_rules(pl) {
-            return None;
+    let over_before = accepted_of(it, &s.accepted, g)
+        .iter()
+        .any(|&(_, q)| p_over(q));
+    // The planted check of draft 6 reads at the highest rules number only.
+    let first = if cfg.bugs.old_fair_end { cfg.rules } else { 1 };
+    for n in first..=cfg.rules {
+        let Some(pl) = evidence_outcome(cfg, joined, n, g, &s.marks, c2_out(cfg)) else {
+            continue;
+        };
+        let (lines, t, id) = closing(cfg, it, s, g, joined, n, pl);
+        let h = t.hub[g as usize];
+        let acc = accepted_of(it, &t.accepted, g);
+        let (ok, expected) = if cfg.bugs.old_fair_end {
+            // Draft 6's check: the closing copy's sent outcome, or `over` when its snapshot
+            // says so; skipped only for another outcome at the same tokens and number.
+            if acc.iter().any(|&(_, q)| {
+                q != pl && !p_over(q) && p_seen(q) == p_seen(pl) && p_rules(q) == p_rules(pl)
+            }) {
+                continue;
+            }
+            if p_over(pl) {
+                (
+                    h.tag == OVER,
+                    "over (the closing snapshot says so)".to_string(),
+                )
+            } else {
+                (
+                    h.tag == PRESENT && h.c == 2 + p_code(pl),
+                    format!(
+                        "one({}), the closing copy's sent outcome",
+                        code_str(p_code(pl))
+                    ),
+                )
+            }
+        } else if !acc.iter().any(|&(x, _)| x == id) {
+            // The closing snapshot was queued or acknowledged before: either way the hub
+            // must hold it after the closing sequence.
+            (
+                false,
+                "the closing snapshot among the accepted messages (\"every queued message delivered\")"
+                    .to_string(),
+            )
+        } else {
+            let (tag, c, why) = fair_end_expected(&acc, pl);
+            let word = match (tag, c) {
+                (OVER, _) => "over".to_string(),
+                (_, NOTHING) => "incomplete".to_string(),
+                (_, DISPUTED) => "disputed".to_string(),
+                (_, c) => format!("one({})", code_str(c - 2)),
+            };
+            let ok = h.tag == tag && (tag != PRESENT || h.c == c);
+            (ok, format!("{word} - {why}"))
+        };
+        if !ok {
+            let mut lines = lines;
+            lines.push(format!(
+                "expected for key {}: {}; the hub holds: {} (U={}, V={})",
+                gname(g),
+                expected,
+                state_word(&h),
+                tokens_str(h.u),
+                h.v
+            ));
+            res.violation = Some(lines);
+            return res;
         }
-        if p_over(q) && !p_over(pl) {
-            return None;
+        if res.shrunk.is_none() && over_before && !p_over(pl) && h.tag == OVER {
+            let mut lines = lines;
+            lines.push(format!(
+                "the closing snapshot is ordinary; the hub stays over for key {} (an `over` was accepted before)",
+                gname(g)
+            ));
+            res.shrunk = Some(lines);
         }
     }
+    res
+}
+
+/// The closing sequence of one fair end at rules number n: join, C2 on M1, deliver.
+fn closing(
+    cfg: &Cfg,
+    it: &mut Interner,
+    s: &State,
+    g: u8,
+    joined: u8,
+    n: u8,
+    pl: u16,
+) -> (Vec<String>, State, u16) {
     let mut t = s.clone();
     let mut lines = Vec::new();
     t.copy = [joined; 2];
@@ -2602,8 +2927,8 @@ fn converge(cfg: &Cfg, it: &mut Interner, s: &State) -> Option<Vec<String>> {
         folder_insert(f, id);
     }
     lines.push(format!(
-        "closing: an allowed run on M1 with rules {} reads the joined copy (C2): {}{}",
-        cfg.rules,
+        "closing: an allowed run on M1 with rules {} and a usable key reads the joined copy (C2): {}{}",
+        n,
         msg_str(it, id),
         if wrote {
             ", writes <name>"
@@ -2639,29 +2964,7 @@ fn converge(cfg: &Cfg, it: &mut Interner, s: &State) -> Option<Vec<String>> {
             ));
         }
     }
-    let h = t.hub[g as usize];
-    let (ok, expected) = if p_over(pl) {
-        (h.tag == OVER, "over".to_string())
-    } else if p_code(pl) != 0 {
-        (
-            counts(&h) == Some(p_code(pl)),
-            format!("counts {}", code_str(p_code(pl))),
-        )
-    } else {
-        (counts(&h).is_none(), "does not count (Empty)".to_string())
-    };
-    if ok {
-        return None;
-    }
-    lines.push(format!(
-        "expected for key {}: {}; the hub holds: {} (U={}, V={})",
-        gname(g),
-        expected,
-        state_word(&h),
-        tokens_str(h.u),
-        h.v
-    ));
-    Some(lines)
+    (lines, t, id)
 }
 
 // ------------------------------------------------------------------ rendering
@@ -2696,11 +2999,15 @@ fn code_str(code: u8) -> String {
     }
     let c = code - 1;
     let variant = if c & 8 != 0 { "B" } else { "A" };
+    let units = if c & 16 != 0 { 2 } else { 1 };
     let ps: Vec<&str> = (0..3)
         .filter(|&i| (c >> i) & 1 == 1)
         .map(|i| MODELS[i])
         .collect();
-    format!("Players(variant {variant}, models {})", ps.join("+"))
+    format!(
+        "Players(variant {variant}, units of rules {units}, models {})",
+        ps.join("+")
+    )
 }
 fn msg_str(it: &Interner, id: u16) -> String {
     let (g, p) = it.get(id);
@@ -2798,6 +3105,11 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
         Step::Event { w, e } => format!("W{}: the coordinator appends history event e{}", w + 1, e + 1),
         Step::Join { to } => format!("records joined: W{} := W1 ∪ W2", to + 1),
         Step::EmptyFolder { m } => format!("{}: the message folder is lost (emptied)", mname(m as usize)),
+        Step::LoseOk { m, msg } => format!(
+            "{}: the acknowledged file <name>.ok of {} is lost (or pruned by C2, section 4)",
+            mname(m as usize),
+            msg_str(it, msg)
+        ),
         Step::Backup { m } => format!(
             "{}: an earlier copy of the telemetry home is kept (to be put back later)",
             mname(m as usize)
@@ -2869,6 +3181,17 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
                 then
             )
         }
+        Step::SenderUnusable { p, key, intake, sent } => format!(
+            "{}: the sender of an allowed run configured for intake {} starts (C0), key state {} - not usable: {}",
+            pname(p),
+            if intake == 1 { "B" } else { "A" },
+            key_str(key),
+            if sent == 0 {
+                "sends nothing, the queued file stays".to_string()
+            } else {
+                format!("C3 POSTs {} (planted bug)", msg_str(it, sent))
+            }
+        ),
         Step::C4Read { p, view, found } => match kv_gen(view) {
             None => format!(
                 "{}: C4 goes round: key state none - the command ends zero (found {})",
@@ -3094,6 +3417,11 @@ struct Run {
     late: Option<Vec<String>>,
     /// A shortest trace to the situation `old_g5_fails` describes, if reached.
     old_g5: Option<Vec<String>>,
+    /// A shortest trace to the situation `not_whole_empty` describes (F10-1), if reached.
+    not_whole: Option<Vec<String>>,
+    /// A shortest trace to a fair end after an accepted `over` whose closing snapshot is
+    /// ordinary (F10-5: the hub stays `over`), if reached.
+    shrunk: Option<Vec<String>>,
 }
 
 impl Run {
@@ -3151,6 +3479,25 @@ impl Run {
                 tr.len()
             );
         }
+        if let Some(tr) = &self.not_whole {
+            eprintln!(
+                "[votes model]   reached (F10-1): a case contested, decided and mine but not whole, its stage-1 result with players, its empty snapshot accepted alone, the hub `empty` - shortest trace, {} steps",
+                tr.len()
+            );
+        }
+        if let Some(tr) = &self.shrunk {
+            eprintln!(
+                "[votes model]   reached (F10-5): `over` accepted, then a closing snapshot that is ordinary, the hub stays `over` - shortest trace with the closing, {} lines",
+                tr.len()
+            );
+        }
+    }
+}
+
+fn print_trace(what: &str, tr: &[String]) {
+    eprintln!("[votes model]   {what} ({} lines):", tr.len());
+    for (i, line) in tr.iter().enumerate() {
+        eprintln!("[votes model]     {}. {}", i + 1, line);
     }
 }
 
@@ -3220,6 +3567,8 @@ fn explore(cfg: &Cfg) -> Run {
     let mut found_np2: Vec<Option<Vec<String>>> = vec![None; NINV];
     let mut late: Option<Vec<String>> = None;
     let mut old_g5: Option<Vec<String>> = None;
+    let mut not_whole: Option<Vec<String>> = None;
+    let mut shrunk: Option<Vec<String>> = None;
     let mut queue: VecDeque<(u32, u32, State)> = VecDeque::new();
     index.insert(init.clone(), 0);
     queue.push_back((0, 0, init));
@@ -3262,6 +3611,9 @@ fn explore(cfg: &Cfg) -> Run {
             if old_g5.is_none() && old_g5_fails(&it, &step, &s, &t) {
                 old_g5 = Some(trace());
             }
+            if not_whole.is_none() && not_whole_empty(cfg, &it, &step, &t) {
+                not_whole = Some(trace());
+            }
             if !index.contains_key(&t) {
                 let tid = u32::try_from(parent.len()).expect("state ids fit in u32");
                 assert!(tid < SWAPPED, "state ids fit in 31 bits");
@@ -3272,10 +3624,16 @@ fn explore(cfg: &Cfg) -> Run {
                     record(&mut found, &mut found_np2, sv, t.np2, &mut trace);
                 }
                 if cfg.convergence && found[G5].is_none() {
-                    if let Some(extra) = converge(cfg, &mut it, &t) {
+                    let fe = converge(cfg, &mut it, &t);
+                    if let Some(extra) = fe.violation {
                         let mut tr = trace_of(&parent, &it, tid).0;
                         tr.extend(extra);
                         found[G5] = Some(tr);
+                    }
+                    if let (None, Some(extra)) = (&shrunk, fe.shrunk) {
+                        let mut tr = trace_of(&parent, &it, tid).0;
+                        tr.extend(extra);
+                        shrunk = Some(tr);
                     }
                 }
                 index.insert(t.clone(), tid);
@@ -3299,6 +3657,8 @@ fn explore(cfg: &Cfg) -> Run {
         found_np2,
         late,
         old_g5,
+        not_whole,
+        shrunk,
     }
 }
 
@@ -3309,14 +3669,18 @@ fn explore(cfg: &Cfg) -> Run {
 /// them. Panics with every invariant that is violated, each with the shortest trace found
 /// (violations reached only after a lost key are listed apart), and if the search was cut at
 /// the state cap.
-fn search(title: &str, cfg: Cfg) -> bool {
+fn search(title: &str, cfg: Cfg) -> Reached {
     let _one_at_a_time = serial();
     let run = explore(&cfg);
     run.print(title, &cfg);
     let mut found = run.found.clone();
     let found_np2 = run.found_np2.clone();
     let truncated = run.truncated;
-    let late = run.late.is_some();
+    let reached = Reached {
+        late: run.late.is_some(),
+        not_whole: run.not_whole.clone(),
+        shrunk: run.shrunk.clone(),
+    };
     drop(run);
     // I7, second half: a violation of I1-I5 that is reachable only with local damage.
     let core = [I1, I2, I3, I4, I5];
@@ -3357,7 +3721,14 @@ fn search(title: &str, cfg: Cfg) -> bool {
             )
         }
     );
-    late
+    reached
+}
+
+/// Situations a search reached that are not violations (witnesses).
+struct Reached {
+    late: bool,
+    not_whole: Option<Vec<String>>,
+    shrunk: Option<Vec<String>>,
 }
 
 #[test]
@@ -3375,7 +3746,17 @@ fn search_2_second_machine() {
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_3_counting() {
-    search("search 3, counting", Cfg::counting());
+    let r = search("search 3, counting", Cfg::counting());
+    // F10-1: G5 is stated over the SENT outcome. The case the reviewer built - mine,
+    // contested and decided but not whole, its stage-1 result with players - is sent empty;
+    // accepted alone it leaves the hub `empty`. The search must see it.
+    let tr = r
+        .not_whole
+        .expect("search 3 must reach a case not whole whose empty snapshot the hub accepts alone");
+    print_trace(
+        "F10-1: an empty snapshot of a case not whole, accepted alone, the hub `empty`",
+        &tr,
+    );
 }
 
 #[test]
@@ -3390,12 +3771,12 @@ fn search_4_counting_with_damage() {
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_5_two_machines_counting() {
-    let late = search("search 5, two machines counting", Cfg::machines());
+    let r = search("search 5, two machines counting", Cfg::machines());
     // G6: "until the hub applied the `forget`, a vote under k can still be made, sent and
     // counted". Nothing forbids it; this search must see it happen, so that I5 ("after the hub
     // applied `forget(k)` nothing counts under k") is checked on such traces too.
     assert!(
-        late,
+        r.late,
         "search 5 must reach a reply marked on M1 after retire(k) there that the hub counts through M2"
     );
 }
@@ -3416,6 +3797,22 @@ fn search_7_two_intakes() {
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_8_key_files_put_back() {
     search("search 8, key files put back", Cfg::key_files());
+}
+
+#[test]
+#[ignore = "exhaustive search: run with the command in the header of this file"]
+fn search_9_over_stops_binding() {
+    let r = search("search 9, a size that stops binding", Cfg::over_shrinking());
+    // F10-5: `over` accepted, then a judgment makes the case small enough again; the closing
+    // snapshot is ordinary and the hub stays `over` ("Not promised" 11). The search must see
+    // that fair end, where section 10 (draft 7) holds and draft 6's check fails (planted).
+    let tr = r
+        .shrunk
+        .expect("search 9 must reach `over` accepted beside an ordinary closing snapshot");
+    print_trace(
+        "F10-5: `over` accepted, the closing snapshot ordinary, the hub stays `over`",
+        &tr,
+    );
 }
 
 // ------------------------------------------------------------------ tests: planted bugs
@@ -3641,14 +4038,70 @@ fn planted_g5_without_over_is_found() {
     }
 }
 
+/// The fair-end check of draft 6 ("the hub's state is the closing copy's outcome, or `over`
+/// when its snapshot says so", closing at the highest rules number) where `over` stops
+/// binding as the evidence grows (F10-5): `over` accepted, a judgment makes the case small
+/// again, the closing snapshot is ordinary, the hub stays `over` - draft 6's check fails.
+#[test]
+fn planted_old_fair_end_is_found() {
+    let bugs = Bugs {
+        old_fair_end: true,
+        ..Bugs::default()
+    };
+    let cfg = Cfg {
+        w2: false,
+        reads: 1,
+        runs: 4,
+        stop_on: Some(G5),
+        bugs,
+        ..Cfg::over_shrinking()
+    };
+    let _one_at_a_time = serial();
+    let title = "planted: the fair-end check of draft 6";
+    let run = explore(&cfg);
+    run.print(title, &cfg);
+    let tr = run.found[G5]
+        .as_ref()
+        .expect("the explorer must find a fair end where draft 6's check fails");
+    print_trace(&format!("{title}: found"), tr);
+    let last = tr.last().map_or("", String::as_str);
+    assert!(
+        last.contains("the hub holds: over") && !last.starts_with("expected for key g1: over"),
+        "the fair end found must be the reviewer's: an ordinary closing snapshot, the hub `over`"
+    );
+}
+
+/// C0 of a run configured for the intake the active key does not name sends anyway (F10-2):
+/// I13 must see the POST.
+#[test]
+fn planted_c0_ignores_usable_is_found() {
+    let bugs = Bugs {
+        c0_ignores_usable: true,
+        ..Bugs::default()
+    };
+    let mut cfg = Cfg::small(I13, bugs);
+    cfg.intakes = 2;
+    cfg.reads = 1;
+    let run = planted("planted: C0 sends with a key that is not usable", cfg);
+    assert!(
+        run.found[I13].is_some(),
+        "the explorer must find a sender of the other intake that POSTs"
+    );
+}
+
 // ------------------------------------------------------------------ the GitHub rows H3-H6
 
 /// Smaller searches for the account rows (section 6, H3-H6; note g): one machine, two
 /// processes, two key generations, a nonce per `--confirm-github` attempt, `link(x)` -> code
 /// -> `link_status(x)`, `unlink`, `forget` (C4 going round, C5 reading `arena.key.retiring`,
-/// `retire(k)` and `drop(k)`), C7 for the key that signed a refused request, a browser that
-/// types any code ever shown (also a replaced or unlinked one, also after a deletion), codes
-/// that run out, requests applied in any order, and an old key file put back. Two searches:
+/// `retire(k)` and `drop(k)`), C7 for the key that signed a refused request (`410` to `link`,
+/// `link_status` and `unlink` alike, section 7), a browser that types any value ever shown
+/// (also a replaced or unlinked one, also after a deletion, also after the value was issued
+/// again to another voter), codes that run out, requests applied in any order, and an old
+/// key file put back. Code VALUES come from a pool of two and are issued again once they are
+/// no voter's pending code (section 6: "The hub issues no value that is the pending code of
+/// any voter or that it issued in the last 24 hours" - the 24 hours are outside the model, so
+/// it reissues sooner than the hub would). Two searches:
 /// `ROWS` (four runs) and `RESENT` (three runs; one attempt sends `link` a second time with
 /// the same nonce while the first is in flight - the row "pending with x, in time: the same
 /// code").
@@ -3658,7 +4111,8 @@ mod github {
     use std::collections::{HashMap, VecDeque};
 
     const GENS: u8 = 2;
-    /// Codes the hub can give (1..=CODES), nonces C6 can make (1..=NONCES).
+    /// The pool of code values the hub issues from (1..=CODES, each issued again once it is no
+    /// voter's pending code), nonces C6 can make (1..=NONCES).
     const CODES: u8 = 2;
     const NONCES: u8 = 2;
     /// A search's bounds: runs of `c3` (C4 or C6) per trace, and whether one attempt may send
@@ -3734,13 +4188,16 @@ mod github {
     pub const NAMES: [&str; 6] = [
         "GH-I2 (G6): a retired voter holds an account or a pending code, or became live again",
         "GH-H6: a confirmation attached an account to a voter that is not live (unknown or retired)",
-        "GH-H6 (H3, H5, H2): a code that is no live voter's pending code in time - replaced by another attempt, unlinked, deleted, used or run out - confirmed an account",
+        "GH-H6 (H3, H5, H2): a typed value changed a voter whose pending code in time it is not at that moment (dead for that voter: replaced, unlinked, deleted, used or run out), or changed more than one voter",
         "GH-H4 (note g): a confirmation recorded nonce x with a code that was not given for x (a poller with x would read `confirmed`)",
         "GH-I8 (G6): a `forget` signed with a key that no C4 retired and the hub never called retired",
         "GH-I10 (G6): a key file was removed before the hub retired that key",
     ];
     pub const I2_INDEX: usize = GH_I2;
     pub const DEAD_INDEX: usize = GH_DEAD;
+    /// Not a violation: the flag of a step that is the witness of "Not promised" 12 (a value
+    /// shown for one voter confirms another that holds it as its pending code now).
+    const WITNESS: u32 = 1 << 31;
 
     #[derive(Clone, Copy, Default)]
     pub struct Bugs {
@@ -3789,9 +4246,8 @@ mod github {
         /// Runs that may still start (budget per trace).
         runs: u8,
         hub: [Voter; GENS as usize],
-        /// Codes the user has seen (bit c).
+        /// Values the user has seen, and for which voter: bit `shown_bit(c, g)`.
         shown: u8,
-        next_code: u8,
         next_nonce: u8,
         procs: [Proc; 2],
         net: [u16; 2],
@@ -3805,10 +4261,56 @@ mod github {
         /// The search stopped at `GH_STATE_CAP` before it reached every state.
         pub truncated: bool,
         pub found: Vec<Option<Vec<String>>>,
+        /// A shortest trace to "Not promised" 12 between two voters, if reached.
+        pub reused: Option<Vec<String>>,
     }
 
     fn g(x: u8) -> String {
         format!("g{}", x + 1)
+    }
+
+    fn shown_bit(c: u8, gen: u8) -> u8 {
+        1 << ((c - 1) * GENS + gen)
+    }
+
+    /// Voter h holds value c as its pending code, in time.
+    fn pending_in_time(h: &Voter, c: u8) -> bool {
+        h.status == LIVE && h.acc == PENDING && !h.expired && h.code == c
+    }
+
+    /// H3 needs a new code for this request (else it answers without issuing one).
+    fn needs_code(s: &S, req: u16) -> bool {
+        let v = s.hub[(req & 0xf) as usize];
+        let x = ((req >> 4) & 0xf) as u8;
+        req >> 8 == LINK
+            && v.status != RETIRED
+            && !(v.status == LIVE && v.acc == CONFIRMED)
+            && !(v.status == LIVE && v.acc == PENDING && v.nonce == x && !v.expired)
+    }
+
+    /// The values H3 may issue now: no voter's pending code (section 6). A code that ran out
+    /// is no longer kept (G2: "gone when the code is ... run out"), so it is free again.
+    fn free_codes(s: &S) -> Vec<u8> {
+        (1..=CODES)
+            .filter(|&c| !s.hub.iter().any(|h| pending_in_time(h, c)))
+            .collect()
+    }
+
+    /// Every way the hub can apply `req` now: one, or one per value H3 may issue.
+    fn apply_all(bugs: Bugs, s: &S, req: u16) -> Vec<(S, u8, u32)> {
+        let picks = if needs_code(s, req) {
+            free_codes(s)
+        } else {
+            vec![0]
+        };
+        picks
+            .into_iter()
+            .map(|c| {
+                let mut t = s.clone();
+                let (a, v) = apply(bugs, &mut t, req, c);
+                (t, a, v)
+            })
+            .collect()
     }
     fn req_str(r: u16) -> String {
         let k = ["?", "link", "link_status", "unlink", "forget"][(r >> 8) as usize];
@@ -3842,7 +4344,9 @@ mod github {
         }
     }
 
-    fn apply(bugs: Bugs, s: &mut S, req: u16) -> Option<(u8, u32)> {
+    /// H2-H5 for one request; `pick` is the value H3 issues when it needs a new code (one of
+    /// `free_codes`, see `apply_all`).
+    fn apply(bugs: Bugs, s: &mut S, req: u16, pick: u8) -> (u8, u32) {
         let kind = req >> 8;
         let x = ((req >> 4) & 0xf) as u8;
         let gi = (req & 0xf) as usize;
@@ -3857,15 +4361,12 @@ mod github {
                 } else if before == LIVE && v.acc == CONFIRMED {
                     A_409
                 } else if before == LIVE && v.acc == PENDING && v.nonce == x && !v.expired {
-                    // The same attempt again, in time: the same code.
-                    // AMBIGUOUS: its `until` is kept (not moved on); H3 does not say.
+                    // The same attempt again, in time: "the same code again, with the time it
+                    // has left" (H3, draft 7) - `until` is kept.
                     A_CODE | v.code
                 } else {
-                    if s.next_code > CODES {
-                        return None; // bound of the model: no more codes
-                    }
-                    let c = s.next_code;
-                    s.next_code += 1;
+                    let c = pick;
+                    debug_assert!(c != 0 && free_codes(s).contains(&c));
                     // Another attempt, or this one run out: the old code is dead (it is no
                     // longer the pending code; only the planted bug keeps it).
                     let (prev, prev_nonce) =
@@ -3927,7 +4428,7 @@ mod github {
         if before == RETIRED && s.hub[gi].status != RETIRED {
             viol |= 1 << GH_I2;
         }
-        Some((ans, viol))
+        (ans, viol)
     }
 
     fn check(s: &S) -> u32 {
@@ -3955,34 +4456,33 @@ mod github {
                 ));
             }
         }
-        // H6, the browser: a signed-in account types any code ever shown, at any time. The one
-        // live voter whose pending code this is, in time: `confirmed(hash, its nonce)`.
+        // H6, the browser: a signed-in account types any value ever shown, at any time - also
+        // one shown for another voter, or for an attempt long replaced. Section 6, draft 7: it
+        // "confirms whichever live voter holds that value as its pending code, in time, at that
+        // moment": `confirmed(hash, its nonce)`.
         for c in 1..=CODES {
-            if s.shown & (1 << c) == 0 {
+            let shown_for: Vec<u8> = (0..GENS)
+                .filter(|&x| s.shown & shown_bit(c, x) != 0)
+                .collect();
+            if shown_for.is_empty() {
                 continue;
             }
             let mut t = s.clone();
             let mut v = 0;
             let target = (0..GENS as usize).find(|&i| {
                 let h = s.hub[i];
-                h.status == LIVE
-                    && h.acc == PENDING
-                    && !h.expired
-                    && (h.code == c || (bugs.replaced_code_confirms && h.prev == c))
+                pending_in_time(&h, c)
+                    || (bugs.replaced_code_confirms
+                        && h.status == LIVE
+                        && h.acc == PENDING
+                        && !h.expired
+                        && h.prev == c)
             });
             let what = match target {
                 Some(i) => {
                     let h = s.hub[i];
-                    // The checks read the state before the step, not the rule: the code must be
-                    // a live voter's pending code in time (else it is dead), given for the
-                    // nonce the confirmation records.
-                    let pending_now = s
-                        .hub
-                        .iter()
-                        .any(|x| x.status == LIVE && x.acc == PENDING && !x.expired && x.code == c);
-                    if !pending_now {
-                        v |= 1 << GH_DEAD;
-                    }
+                    // GH-H4: the confirmation records the voter's nonce; the code must have been
+                    // given for that nonce.
                     let given_for = if h.code == c { h.nonce } else { h.prev_nonce };
                     if given_for != h.nonce {
                         v |= 1 << GH_POLL;
@@ -3992,23 +4492,53 @@ mod github {
                     t.hub[i].expired = false;
                     t.hub[i].prev = 0;
                     t.hub[i].prev_nonce = 0;
-                    format!("confirmed for {} (nonce n{})", g(i as u8), s.hub[i].nonce)
+                    // "Not promised" 12 between two voters: the value was shown for another
+                    // voter (an older attempt of theirs), and it is this voter's pending code
+                    // now. Allowed by the text; the search reports that it reaches it.
+                    if shown_for.iter().any(|&x| x as usize != i) {
+                        v |= WITNESS;
+                    }
+                    format!(
+                        "confirmed for {} (nonce n{}); the value was shown for {}",
+                        g(i as u8),
+                        s.hub[i].nonce,
+                        shown_for
+                            .iter()
+                            .map(|&x| g(x))
+                            .collect::<Vec<_>>()
+                            .join(" and ")
+                    )
                 }
                 None => "no such code".to_string(),
             };
+            // GH-H6, the property of draft 7, read from the states before and after the step
+            // (not from the rule): every voter the step changed held the typed value as its
+            // pending code in time at that moment, and it changed one voter at most.
+            let mut changed = 0;
             for i in 0..GENS as usize {
+                if t.hub[i] != s.hub[i] {
+                    changed += 1;
+                    if !pending_in_time(&s.hub[i], c) {
+                        v |= 1 << GH_DEAD;
+                    }
+                }
                 if t.hub[i].acc == CONFIRMED && s.hub[i].acc != CONFIRMED && t.hub[i].status != LIVE
                 {
                     v |= 1 << GH_ATTACH;
                 }
             }
-            out.push((format!("browser: code c{c} is typed (H6) -> {what}"), t, v));
+            if changed > 1 {
+                v |= 1 << GH_DEAD;
+            }
+            out.push((format!("browser: value c{c} is typed (H6) -> {what}"), t, v));
         }
-        // Time passes: a pending code runs out.
+        // Time passes: a pending code runs out; the hub no longer keeps it (G2: "gone when the
+        // code is ... run out"), and the value is free to be issued again.
         for i in 0..GENS as usize {
             if s.hub[i].acc == PENDING && !s.hub[i].expired {
                 let mut t = s.clone();
                 t.hub[i].expired = true;
+                t.hub[i].code = 0;
                 out.push((format!("the pending code of {} runs out", g(i as u8)), t, 0));
             }
         }
@@ -4019,8 +4549,7 @@ mod github {
         for p in 0..2 {
             let pr = s.procs[p];
             if matches!(pr.pc, WAIT | WAIT_STATUS | C5WAIT) && pr.ans == A_NONE {
-                let mut t = s.clone();
-                if let Some((a, v)) = apply(bugs, &mut t, pr.req) {
+                for (mut t, a, v) in apply_all(bugs, s, pr.req) {
                     t.procs[p].ans = a;
                     out.push((
                         format!(
@@ -4039,15 +4568,15 @@ mod github {
             if r == 0 {
                 continue;
             }
-            let mut t = s.clone();
-            for x in t.net.iter_mut() {
+            let mut u = s.clone();
+            for x in u.net.iter_mut() {
                 if *x == r {
                     *x = 0;
                 }
             }
-            t.net
+            u.net
                 .sort_unstable_by_key(|&x| if x == 0 { u16::MAX } else { x });
-            if let Some((a, v)) = apply(bugs, &mut t, r) {
+            for (t, a, v) in apply_all(bugs, &u, r) {
                 out.push((
                     format!(
                         "hub applies a request still in flight: {} -> {}",
@@ -4248,7 +4777,9 @@ mod github {
                     ));
                     return;
                 }
-                // Section 7: a `200` that is not confirmed is "not done", the same as this.
+                // Section 7: a `200` that is not confirmed (a body that does not parse, `ok`
+                // not true, no `ack` naming the request, a member of its kind missing or out of
+                // range) is "anything else" (F10-8): the same as this lost answer.
                 out.push((
                     format!("{n}: the answer to {} is lost", req_str(pr.req)),
                     lost,
@@ -4257,13 +4788,16 @@ mod github {
                 let a = pr.ans;
                 t.procs[p].ans = A_NONE;
                 let then = if a == A_410 {
+                    // Section 7 (F10-10): `410` to `link`, `link_status` or `unlink` - "C7 for
+                    // the key that signed it" (the command ends nonzero whatever C7 did; exit
+                    // codes are not modelled). A `forget` never gets it (H2).
                     t.procs[p].pc = C7;
                     "C7"
                 } else if pr.pc == C5WAIT && a == A_FORGOT {
                     t.procs[p].pc = DROP;
                     "drop"
                 } else if pr.pc == WAIT && a & A_CODE != 0 {
-                    t.shown |= 1 << (a & 0xf);
+                    t.shown |= shown_bit(a & 0xf, k);
                     t.procs[p].pc = POST_STATUS;
                     "prints the code; polls link_status"
                 } else if pr.pc == WAIT_STATUS && a == A_PENDING && pr.polls > 1 {
@@ -4357,7 +4891,6 @@ mod github {
 
     pub fn explore(bugs: Bugs, stop_on: Option<usize>, cfg: GhCfg) -> GhRun {
         let init = S {
-            next_code: 1,
             next_nonce: 1,
             putback: 1,
             runs: cfg.runs,
@@ -4367,6 +4900,7 @@ mod github {
         let mut index: HashMap<S, u32> = HashMap::new();
         let mut parent: Vec<(u32, String)> = vec![(0, String::new())];
         let mut found: Vec<Option<Vec<String>>> = vec![None; NAMES.len()];
+        let mut reused: Option<Vec<String>> = None;
         let mut queue = VecDeque::new();
         index.insert(init.clone(), 0);
         queue.push_back((0u32, init));
@@ -4389,6 +4923,11 @@ mod github {
             successors(bugs, cfg, &s, &mut buf);
             for (label, t, tv) in buf.drain(..) {
                 transitions += 1;
+                if tv & WITNESS != 0 && reused.is_none() {
+                    let mut tr = trace(&parent, id);
+                    tr.push(label.clone());
+                    reused = Some(tr);
+                }
                 for (k, slot) in found.iter_mut().enumerate() {
                     if tv & (1 << k) != 0 && slot.is_none() {
                         let mut tr = trace(&parent, id);
@@ -4420,6 +4959,7 @@ mod github {
             transitions,
             truncated,
             found,
+            reused,
         }
     }
 
@@ -4438,15 +4978,16 @@ mod github {
 
     pub fn bounds(cfg: GhCfg) -> String {
         format!(
-            "1 machine, 2 processes, {} runs, {GENS} key generations, {CODES} codes, \
-             {NONCES} nonces, {POLLS} poll per attempt, `link` sent again within an attempt {}, \
-             1 old key file put back, 2 requests in flight",
+            "1 machine, 2 processes, {} runs, {GENS} key generations, a pool of {CODES} code values \
+             (issued again once no voter's pending code), {NONCES} nonces, {POLLS} poll per \
+             attempt, `link` sent again within an attempt {}, 1 old key file put back, 2 requests \
+             in flight",
             cfg.runs, cfg.resend
         )
     }
 }
 
-fn github_search(title: &str, cfg: github::GhCfg) {
+fn github_search(title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
     let _one_at_a_time = serial();
     let start = Instant::now();
     let run = github::explore(github::Bugs::default(), None, cfg);
@@ -4462,18 +5003,36 @@ fn github_search(title: &str, cfg: github::GhCfg) {
         },
         github::bounds(cfg)
     );
+    match &run.reused {
+        Some(tr) => eprintln!(
+            "[votes model]   reached (\"Not promised\" 12): a value shown for one voter confirms another that holds it as its pending code now - shortest trace, {} steps",
+            tr.len()
+        ),
+        None => eprintln!(
+            "[votes model]   not reached: a value shown for one voter confirms another"
+        ),
+    }
     let report = github::render(&run.found);
     assert!(
         !run.truncated && report.is_empty(),
         "{title}: cut at the state cap {}; violations found (shortest traces):\n{report}",
         run.truncated
     );
+    run.reused
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn github_rows_h3_h6() {
-    github_search("GitHub rows H3-H6", github::ROWS);
+    let reused = github_search("GitHub rows H3-H6", github::ROWS);
+    // F10-6: the trace "A got z, the code stops being A's, B gets z, the confirmation typed
+    // for A arrives -> B is confirmed" is allowed by the text ("Not promised" 12); the search
+    // must reach it, so that GH-H6 is checked where values come back.
+    let tr = reused.expect("the GitHub search must reach a value of one voter confirming another");
+    print_trace(
+        "F10-6: a value shown for one voter, issued again, confirms the other voter",
+        &tr,
+    );
 }
 
 #[test]
