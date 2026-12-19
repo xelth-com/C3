@@ -7875,6 +7875,201 @@
                                        "commit_wait_ms":  0,
                                        "reply_kept":  "none",
                                        "telemetry":  "off"
+                                   },
+                                   {
+                                       "n":  17,
+                                       "when":  "2026-12-19T18:12:27+01:00",
+                                       "purpose":  "core-contract",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "edf444e5-3a7e-4d97-8a10-30b4819d30e0",
+                                       "consult_ref":  "2a6c37e2-0ae0-4eba-b5f9-589c542f49ff",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.177.3",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a28f4a-69d4-76c3-a13d-4235c662a5be",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"xhigh\" -c model_provider=\"openai\" -o C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-last-928a2755c9484c7b9284d4e530699853.md --output-schema C:\\Users\\Dmytro\\.codex\\c3\\schemas\\consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/votes-b/handoffs/27-claude-crate-decision.md",
+                                       "range":  null,
+                                       "prompt_chars":  5015,
+                                       "reply":  "handoffs/28-codex-crate-decision.md",
+                                       "reply_json":  "handoffs/28-codex-crate-decision.reply.json",
+                                       "events":  "handoffs/28-codex-crate-decision.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "xhigh",
+                                       "effort_requested":  "xhigh",
+                                       "effort_sent":  "xhigh",
+                                       "effort_mapping":  "openai",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-19T18:12:27+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
+                                       "reviewed_revision":  "32f517d",
+                                       "tree_sha256":  "f3d2d241259d762e4402ac7c50ac8a5450d9086288daa01561f59702174bd7ad",
+                                       "tree_sha256_after":  "f3d2d241259d762e4402ac7c50ac8a5450d9086288daa01561f59702174bd7ad",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "0d5cd0caa7c7e470bb7efc68da238090cee8b879df4034cc1049ceb5f5960e7b",
+                                       "brief_sha256_after":  "0d5cd0caa7c7e470bb7efc68da238090cee8b879df4034cc1049ceb5f5960e7b",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (39 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "ADVISE",
+                                       "verdict_reason":  "The decision pass recommends HOLD because H3 can emit a 200 with expires_in above 600 under a clock input the crate accepts.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  1,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+                                                           "F28-1"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  3596310,
+                                                     "cached_input_tokens":  3477670,
+                                                     "output_tokens":  10931,
+                                                     "reasoning_output_tokens":  4208
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  464.2,
+                                       "finished_at":  "2026-12-19T18:20:11+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  14,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-19T23:12:33+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  50,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2026-12-23T23:17:56+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-19T18:20:11+01:00",
+                                                     "primary_observed_at":  "2026-12-19T18:20:11.233+01:00",
+                                                     "secondary_observed_at":  "2026-12-19T18:20:11.233+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  3596310,
+                                                      "cached":  3477670,
+                                                      "output":  10931,
+                                                      "thread_input":  3596310,
+                                                      "calls":  51,
+                                                      "max_input":  118411,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  false,
+                                                      "used_percent":  null,
+                                                      "resets_at":  null
+                                                  },
+                                       "telemetry":  "off"
                                    }
                                ]
               }

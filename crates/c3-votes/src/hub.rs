@@ -135,6 +135,14 @@ pub struct VoterRead<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct HubContext<'a> {
     /// The hub's clock, seconds since 1970.
+    ///
+    /// Ruling R10: the rows are functions of the clock value they are given and of nothing else
+    /// about time. The hub is to hand them a clock that does not go back while it runs (the
+    /// largest value it has handed out); that is the hub's part. For an older sample a row
+    /// answers what the function gives: a `link`'s time left is still at most the lifetime
+    /// ([`time_left`]) and the stored `until` is not moved; a run-out attempt that (E3) or the
+    /// sweep removed is gone, so nothing is left for an older sample to revive; H6 removes
+    /// nothing, so after "no such code" an older sample that is in time confirms.
     pub now: u64,
     /// The limits (production: [`Limits::V2`]).
     pub limits: Limits,
@@ -201,18 +209,24 @@ pub enum HubResult {
 ///
 /// Ruling R3 (revised): the hub's clock is whole seconds; `until` is the last second in time -
 /// the second the code was issued + 599 ("It is in time for 600 seconds"); in time is
-/// `now <= until`, and the time left is `until - now + 1` ([`time_left`]): 600 at the issue, 1
-/// at `until` - so `expires_in` stays "from 1 to 600" and every in-time answer is one C3
-/// confirms. At `until` `link_status` says `pending` and H6 confirms; at `until + 1` the attempt
+/// `now <= until`, and the time left is `until - now + 1` ([`time_left`]; never above the
+/// lifetime, ruling R10): 600 at the issue, 1 at `until` - so `expires_in` stays "from 1 to 600"
+/// and every in-time answer is one C3 confirms. At `until` `link_status` says `pending` and H6 confirms; at `until + 1` the attempt
 /// has run out.
 pub fn in_time(until: u64, now: u64) -> bool {
     now <= until
 }
 
-/// The seconds an attempt that is in time at `now` has left (ruling R3, revised):
-/// `until - now + 1`, so 1 at `until`. Only meaningful while [`in_time`] holds.
-pub fn time_left(until: u64, now: u64) -> u64 {
-    until.saturating_sub(now).saturating_add(1)
+/// The seconds an attempt that is in time at `now` has left, as a `link` answers them:
+/// `until - now + 1` (ruling R3, revised: 1 at `until`), never above the lifetime (ruling R10:
+/// `min(until - now + 1, lifetime)`, so a clock sample older than the issue second still
+/// answers at most the lifetime; the stored `until` is not moved). A lifetime of 0 is outside
+/// the contract and is taken as 1. Only meaningful while [`in_time`] holds.
+pub fn time_left(until: u64, now: u64, lifetime: u64) -> u64 {
+    until
+        .saturating_sub(now)
+        .saturating_add(1)
+        .min(lifetime.max(1))
 }
 
 /// The `until` of a code issued at `now` with a lifetime of `lifetime` seconds (ruling R3,
@@ -426,7 +440,7 @@ fn h3_link(
         }
         Account::Pending { nonce, code, until } if *nonce == x && in_time(*until, ctx.now) => {
             // The same code again, with the time it has left (1 at `until`: ruling R3, revised).
-            let left = time_left(*until, ctx.now);
+            let left = time_left(*until, ctx.now, lifetime);
             return HubResult::Step(Step {
                 answer: Answer::link(name, code, ctx.url, left),
                 ..base
@@ -450,7 +464,7 @@ fn h3_link(
         }),
         released,
         issued: Some(c.code),
-        answer: Answer::link(name, &c.code, ctx.url, time_left(until, ctx.now)),
+        answer: Answer::link(name, &c.code, ctx.url, time_left(until, ctx.now, lifetime)),
         ..base
     })
 }
@@ -650,15 +664,19 @@ mod tests {
         // Ruling R3 (revised): issued at 1, `until` = 600; in time from 1 to 600 with 600 .. 1
         // seconds left; run out at 601.
         assert_eq!(until_of(1, 600), 600);
-        assert_eq!(time_left(600, 1), 600);
-        assert_eq!(time_left(600, 599), 2);
-        assert_eq!(time_left(600, 600), 1);
+        assert_eq!(time_left(600, 1, 600), 600);
+        assert_eq!(time_left(600, 599, 600), 2);
+        assert_eq!(time_left(600, 600, 600), 1);
+        // Ruling R10: a sample older than the issue second answers at most the lifetime.
+        assert_eq!(time_left(600, 0, 600), 600);
+        assert_eq!(time_left(u64::MAX, 0, 600), 600);
+        assert_eq!(time_left(600, 0, 0), 1);
         assert!(in_time(600, 0));
         assert!(in_time(600, 600));
         assert!(!in_time(600, 601));
         assert_eq!(until_of(u64::MAX - 5, 600), u64::MAX);
         assert_eq!(until_of(7, 0), 7);
-        assert_eq!(time_left(u64::MAX, u64::MAX), 1);
+        assert_eq!(time_left(u64::MAX, u64::MAX, 600), 1);
         let v = Voter::Live {
             account: Account::Pending {
                 nonce: Nonce([1; 16]),

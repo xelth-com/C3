@@ -10861,6 +10861,135 @@
                                         "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
                                         "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
                                     }
+                     },
+                     {
+                         "id":  "F28-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  137
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  214
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  429
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  656
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/src/answer.rs",
+                                               "line":  314
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/tests/hub_rows.rs",
+                                               "line":  367
+                                           }
+                                       ],
+                         "claim":  "M — A same-nonce H3 repeat with a clock sample earlier than issuance returns a 200 whose expires_in exceeds the section 7 maximum of 600. The shared client\u0027s confirmed reader rejects that answer.",
+                         "trigger":  "Under Limits::V2, issue a link at t = 1797336000 and preserve its returned pending voter with until = 1797336599. Repeat the verified link with the same nonce at now = 1797335999, with the account secret available. No candidate is needed. The supplied seconds satisfy the documented HubContext input type and the in_time predicate.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:355 and .collab/votes-b/state.md:126-131",
+                                              "observation":  "Section 7 requires expires_in from 1 through 600. Revised R3 says the hub never sends a 200 its own client cannot confirm."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/hub.rs:136-138,208-222,427-433,649-658",
+                                              "observation":  "The clock input is seconds since 1970. The predicate accepts now \u003c= until, including the unit test\u0027s in_time(600, 0). H3 writes until - now + 1 without an upper bound."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/answer.rs:83-94,310-316 and crates/c3-votes/vectors/answers.json:1629-1640",
+                                              "observation":  "The writer emits the supplied value unchanged. The reader rejects values above the lifetime. The 601 vector expects anything-else."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/tests/votes_model.rs:5410-5422 and crates/c3-votes/tests/hub_rows.rs:358-380",
+                                              "observation":  "The explorer samples issuance, until and until + 1. The repeated-link test also covers until - 1, but no sample earlier than issuance."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only Python projection of crates/c3-votes/vectors/hub.json and answers.json",
+                                              "observation":  "All 33 hub sequences have nondecreasing timestamps. The first state of hub-r3-until-minus-one-to-plus-one yielded 601, 600 and 1 under the implementation\u0027s formula at issue - 1, issue and until respectively. The 601 answer fixture expects confirmed=false."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Existing c3_votes, hub_rows and vectors test executables with --exact",
+                                              "observation":  "The current in_time_boundary, what_is_not_confirmed, h3_repeated_link_around_until, h6_confirms_the_holder_in_time_only, answers and hub_sequences tests all passed."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Composition of H3 with confirmed under the supplied trigger",
+                                              "observation":  "The pending branch is taken, its answer contains 601, and confirmed returns None. The new combined Rust regression was not executed under the read-only constraint."
+                                          }
+                                      ],
+                         "verification":  "Extend the existing h3_repeated_link_around_until test with a repeat at NOW - 1 expecting a confirmed answer with 600 seconds and run cargo test -p c3-votes --test hub_rows h3_repeated_link_around_until -j 1.",
+                         "remedy":  "Bound H3\u0027s repeated-link time left by the configured lifetime without extending the stored expiry, and add the regression vector. Alternatively, enforce a nondecreasing effective clock at the row interface and test that earlier samples cannot reach H3. Document the same clock assumption for H6 and cleanup.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/28-codex-crate-decision.md",
+                                        "thread":  "01a28f4a-69d4-76c3-a13d-4235c662a5be",
+                                        "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
+                                        "tree_sha256":  "f3d2d241259d762e4402ac7c50ac8a5450d9086288daa01561f59702174bd7ad"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T18:20:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
+                                             "tree_sha256":  "f3d2d241259d762e4402ac7c50ac8a5450d9086288daa01561f59702174bd7ad",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T18:36:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid (M): a repeated link at a clock value before the issue second answered expires_in above 600. time_left is bounded by the lifetime in one place; the stored until is not moved; ruling R10 names the clock the rows are given.",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24 (h3_repeated_link_around_until repeats at NOW-1 and NOW-1000: 600, confirmed), limits 5, mutations 3, vectors 7 (incl. the five hub-r10-* sequences), votes_model 25; hub.rs time_left read",
+                                             "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
+                                             "tree_sha256":  "faf8f363692333639a72cd0c71ce49ca12ef407a14900b8d89fbf05f2de88bbb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T18:36:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24 (h3_repeated_link_around_until repeats at NOW-1 and NOW-1000: 600, confirmed), limits 5, mutations 3, vectors 7 (incl. the five hub-r10-* sequences), votes_model 25; hub.rs time_left read",
+                                             "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
+                                             "tree_sha256":  "faf8f363692333639a72cd0c71ce49ca12ef407a14900b8d89fbf05f2de88bbb",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24 (h3_repeated_link_around_until repeats at NOW-1 and NOW-1000: 600, confirmed), limits 5, mutations 3, vectors 7 (incl. the five hub-r10-* sequences), votes_model 25; hub.rs time_left read",
+                                        "when":  "2026-12-19T18:36:57+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
+                                        "tree_sha256":  "faf8f363692333639a72cd0c71ce49ca12ef407a14900b8d89fbf05f2de88bbb"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -11185,6 +11314,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797697482
+                    },
+                    {
+                        "n":  17,
+                        "consult_id":  "edf444e5-3a7e-4d97-8a10-30b4819d30e0",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "core-contract",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T18:12:27+01:00",
+                        "useful":  "yes",
+                        "note":  "Decision pass on the crate: one real input the crate, the vectors and the explorer all missed (a clock sample before the issue second), every ruling checked, a line for the vectors",
+                        "when":  "2026-12-19T18:33:44+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797701624
                     }
                 ]
 }

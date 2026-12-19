@@ -1352,6 +1352,37 @@ def build_hub():
         confirm(T0 + 600, K1, ACCT1, NO, A0),
     ])
 
+    R10 = ('ruling R10, state.md ("the acceptor\'s decision pass on the crate"): the rows are functions of the clock value they are given'
+           ' and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved;'
+           ' what a row answers for an older sample is what the function gives')
+    seq('hub-r10-link-before-issue', '§7 "expires_in (an integer from 1 to 600: seconds left)"; ' + R10 + ' - the attempt is issued at T0 (until T0 + 599); a repeated link with the same nonce at T0 - 1 (the clock went back by one second) gets the same code with expires_in 600, not 601, and at T0 - 1000 with 600 again; until stays T0 + 599', [
+        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
+        rq(T0 - 1, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K2),
+        rq(T0 - 1000, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K2),
+    ])
+    seq('hub-r10-older-sample-after-request', '(E3) "the hub removes it when it next handles a request of that voter whose signature verified"; ' + R10 + ' - a link_status at until + 1 (T0 + 600) removed the run-out attempt (gone); an older sample, until (T0 + 599), in time by its value, finds nothing to revive: link_status says gone, H6 with the old code says no such code', [
+        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
+        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        rq(T0 + 599, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        confirm(T0 + 599, K1, ACCT1, NO, H(A=live())),
+    ])
+    seq('hub-r10-older-sample-after-sweep', '(E3) "or in its sweep"; ' + R10 + ' - the sweep at until + 1 (T0 + 600) removed the run-out attempt; an older sample, until (T0 + 599), finds nothing to revive: link_status says gone, H6 with the old code says no such code', [
+        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
+        sweep(T0 + 600, H(A=live())),
+        rq(T0 + 599, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        confirm(T0 + 599, K1, ACCT1, NO, H(A=live())),
+    ])
+    seq('hub-r10-h6-older-sample-confirms', 'H6 is no request of the voter and removes nothing; ' + R10 + ' - H6 at until + 1 (T0 + 600) says no such code and the attempt stays stored; H6 with an older sample, until (T0 + 599), confirms (the function of the clock it is given); link_status then says confirmed', [
+        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
+        confirm(T0 + 600, K1, ACCT1, NO, A0),
+        confirm(T0 + 599, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1)))),
+        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='confirmed'), H(A=live(conf(ACCT1, X1)))),
+    ])
+    seq('hub-r10-restart-lower-clock', R10 + ' - a restart is the same stored state with a clock that starts lower: the initial state holds an attempt issued at T0 (until T0 + 599) and the first step\'s clock is T0 - 10, below the issue second; link_status says pending and a repeated link with the same nonce gets the same code with expires_in 600 (min(609, 600)); until is not moved', [
+        rq(T0 - 10, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
+        rq(T0 - 10, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K2),
+    ], initial=A0)
+
     R6 = 'ruling R6, state.md: '
     TL = calendar.timegm((2026, 12, 31, 23, 59, 59))     # the last second of December 2026, UTC
     c1_dec = stored([ta, tb], 1, one(O1), M12)
@@ -2029,7 +2060,8 @@ def sim_hub(params, state, step):
         if isinstance(a, dict) and 'confirmed' in a:
             return {'status': 409}, S_
         if pending(v) and a['pending']['nonce'] == p['nonce'] and at <= a['pending']['until']:
-            return okb(code=a['pending']['code'], expires_in=a['pending']['until'] - at + 1), S_   # R3 (revised)
+            # R3 (revised): the time left is until - now + 1; R10: never above the lifetime, until is not moved
+            return okb(code=a['pending']['code'], expires_in=min(a['pending']['until'] - at + 1, 600)), S_
         held = {w['account']['pending']['code'] for w in V.values() if pending(w)}
         code = next(c for c in (inj.get('codes') or [inj['code']]) if c not in held)   # R6: draw again
         if 'code' in inj:
@@ -2362,9 +2394,10 @@ The merge of §6 as a function of (stored case, accepted case message, token lim
 
 ## hub.json
 
-Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3 (revised), R6. The order
-before the rows (ruling R2): a per-address rate limit (`429`, before the body is read, changes nothing),
-then `413`, `400` (envelope), `401`; from there the request is "of that voter whose signature verified".
+Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3 (revised), R6,
+R10. The order before the rows (ruling R2): a per-address rate limit (`429`, before the body is read,
+changes nothing), then `413`, `400` (envelope), `401`; from there the request is "of that voter whose
+signature verified".
 A request step is one that passed the size, envelope and signature checks (unless it says
 `rate_limited`): the hub function gets the voter id and the payload P and does the rest, in this order -
 the (E3) removal of a run-out attempt of that voter, the payload and rules check (`400`), E4 (`404`), the
@@ -2372,13 +2405,20 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
 (ruling R2). So "verified, payload refused" is a request step whose P is refused by the payload check.
 
 - `clock` - `T0` (2026-12-15T12:00:00Z), `T1` (2027-01-15T12:00:00Z) and `TL` (2026-12-31T23:59:59Z) in
-  seconds since 1970. The clock is whole seconds (R3 (revised)).
+  seconds since 1970. The clock is whole seconds (R3 (revised)). R10 (state.md, "the acceptor's decision
+  pass on the crate"): the rows are functions of the clock value a step gives them (`at`) and of nothing
+  else about time. A step's `at` may be lower than an earlier step's - an older sample, or a restart (the
+  same stored state with a clock that starts lower); the row answers what its function gives for that
+  value. The time left a `link` answers is `min(until - at + 1, 600)`; the stored `until` is not moved.
+  After a verified request or the sweep removed a run-out attempt, nothing is left for an older sample to
+  revive; H6 removes nothing, so after "no such code" an older sample that is in time confirms. (The hub
+  itself hands its rows a clock that does not go back while it runs; that is not part of these vectors.)
 - `voters` - the voter ids of keys A, B, C.
 - `vectors[]` - one sequence each:
   - `params` - `accepted_rules`, `case_cap` (the cap of stored cases per voter), `account_secret`
     (whether the hub has its account secret, E4).
-  - `initial` - the hub state before the first step (empty, except in the two `hub-r2-e4-*` vectors,
-    which start with a stored attempt).
+  - `initial` - the hub state before the first step (empty, except in the two `hub-r2-e4-*` vectors and
+    `hub-r10-restart-lower-clock`, which start with a stored attempt).
   - `steps[]` - each one of:
     - a request: `{"at", "request": {"voter", "payload"}, "inject"?, "expect", "after"}`. `inject` holds
       what the text leaves to the hub and the vector fixes:
@@ -2408,9 +2448,10 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
 - The expiry rule is R3 (revised) (state.md, "two cheap readings of the crate"; the earlier R3 is
   withdrawn): a code issued at `t` is in time for the 600 seconds `t` to `until = t + 599`; in time is
   `at <= until`, run out is `at > until` (E3 "past until"). A repeated `link` with the same nonce is
-  answered with the same code and `expires_in = until - at + 1` - 600 at the issue, 2 at `until - 1`, 1 at
-  `until`; the hub never answers `expires_in: 0`. At `until` `link_status` says `pending` and H6 confirms;
-  at `until + 1` H6 says no such code, `link_status` says `gone`, and a `link` gets a new code with 600.
+  answered with the same code and `expires_in = min(until - at + 1, 600)` (the bound is R10) - 600 at the
+  issue and at any clock below it, 2 at `until - 1`, 1 at `until`; the hub never answers `expires_in: 0`.
+  At `until` `link_status` says `pending` and H6 confirms; at `until + 1` H6 says no such code,
+  `link_status` says `gone`, and a `link` gets a new code with 600.
 
 ## ledger.json
 

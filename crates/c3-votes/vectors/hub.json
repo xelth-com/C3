@@ -4038,6 +4038,573 @@
    ]
   },
   {
+   "name": "hub-r10-link-before-issue",
+   "why": "§7 \"expires_in (an integer from 1 to 600: seconds left)\"; ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - the attempt is issued at T0 (until T0 + 599); a repeated link with the same nonce at T0 - 1 (the clock went back by one second) gets the same code with expires_in 600, not 601, and at T0 - 1000 with 600 again; until stays T0 + 599",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797335999,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797335000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r10-older-sample-after-request",
+   "why": "(E3) \"the hub removes it when it next handles a request of that voter whose signature verified\"; ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - a link_status at until + 1 (T0 + 600) removed the run-out attempt (gone); an older sample, until (T0 + 599), in time by its value, finds nothing to revive: link_status says gone, H6 with the old code says no such code",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r10-older-sample-after-sweep",
+   "why": "(E3) \"or in its sweep\"; ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - the sweep at until + 1 (T0 + 600) removed the run-out attempt; an older sample, until (T0 + 599), finds nothing to revive: link_status says gone, H6 with the old code says no such code",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "sweep": true,
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r10-h6-older-sample-confirms",
+   "why": "H6 is no request of the voter and removes nothing; ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - H6 at until + 1 (T0 + 600) says no such code and the attempt stays stored; H6 with an older sample, until (T0 + 599), confirms (the function of the clock it is given); link_status then says confirmed",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "confirmed"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r10-restart-lower-clock",
+   "why": "ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - a restart is the same stored state with a clock that starts lower: the initial state holds an attempt issued at T0 (until T0 + 599) and the first step's clock is T0 - 10, below the issue second; link_status says pending and a repeated link with the same nonce gets the same code with expires_in 600 (min(609, 600)); until is not moved",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {
+     "1d1fff3c934ee85e52857b9e1f79b06f": {
+      "state": "live",
+      "account": {
+       "pending": {
+        "nonce": "11111111111111111111111111111111",
+        "code": "ABCD-2345",
+        "until": 1797336599
+       }
+      },
+      "cases": {}
+     }
+    }
+   },
+   "steps": [
+    {
+     "at": 1797335990,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "pending"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797335990,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "hub-r6-month-utc-boundary",
    "why": "G2 \"the month it first stored the case\"; ruling R6, state.md: \"the month of a stored case is the hub clock's month in UTC\" - 2026-12-31T23:59:59Z is December, one second later is January; a later merge keeps the first month",
    "params": {

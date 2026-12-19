@@ -4,7 +4,7 @@ The text is `.collab/arena/votes-b.md` (FROZEN 2026-12-19). This table covers ev
 and 8 - and (E3), (E4), (E11) - that fixes behaviour of this crate, plus the section 1 words the wire uses.
 Test names are `file::test`; `unit` = `src/<module>.rs`, the others are under `tests/`. A sentence that this
 layer does not implement says where it lives; a sentence of this layer without a test says why.
-Where the text left a choice to this layer the coordinator ruled (R1-R9, `.collab/votes-b/state.md`); the code cites the
+Where the text left a choice to this layer the coordinator ruled (R1-R10, `.collab/votes-b/state.md`); the code cites the
 ruling at the place, and the table at the end maps each ruling to its tests and vectors. Nothing is left open.
 
 ## Section 1 (the wire's words)
@@ -118,7 +118,7 @@ The whole corpus (`vectors/`, written from the text by a script that is not the 
 order), `hub_sequences` (H1-H6, E3, E4, the sweep, with the whole hub state compared after every step),
 `ledger_snapshots` (payload bytes, name, signature, body only), `names_are_unique_across_the_corpus`.
 
-## Rulings below the text (`.collab/votes-b/state.md`, R1-R9)
+## Rulings below the text (`.collab/votes-b/state.md`, R1-R10)
 
 Implemented as ruled; the code cites the ruling at each place (no `// OPEN:` is left in the crate):
 
@@ -133,3 +133,4 @@ Implemented as ruled; the code cites the ruling at each place (no `// OPEN:` is 
 | R7 - (E11) in an answer only the answer object's own member names count (ignored ones included); inside an ignored member nothing is looked at | `answer::confirmed` (`json::object_members` reads the top level, skips nested values) | unit `answer::what_is_not_confirmed` (a name twice at the top, also an ignored one: not confirmed; a name twice inside an ignored member: confirmed); vectors `ans-*-dup-*` |
 | R8 - a typed code: case and hyphens, wherever they stand, are disregarded; white space is not | `code::Code::from_typed` | unit `code::written_and_typed`; `hub_rows::h6_confirms_the_holder_in_time_only`; vector `hub-github-rows` (`abcd2345`) |
 | R9 - a rules number above 2^64-1 is refused as malformed (`400`); a refusal's body is `{"ok":false,"error":"<a fixed word>"}` | `PayloadError::IntegerTooLarge`; `answer::ErrorWord` (the fixed set), `Answer::status`, `Answer::refusal` | unit `payload::named_refusals` (`18446744073709551616`), `answer::refusal_bodies_are_fixed_words` |
+| R10 - the rows are functions of the clock value they are given; the hub hands them a clock that does not go back while it runs (the hub's part); for an older sample a row answers what the function gives: a `link`'s time left is `min(until - now + 1, lifetime)`, the stored `until` is not moved; a run-out attempt removed by (E3) or the sweep is gone (nothing to revive); H6 removes nothing, so after "no such code" an older in-time sample confirms | `HubContext::now` (doc), `hub::time_left` (bounded by the lifetime, the one place), `hub::h3_link` | unit `hub::in_time_boundary` (older samples: 600); `hub_rows::h3_repeated_link_around_until` (RC1: repeats at `NOW - 1000` and `NOW - 1` answer the same code with 600, confirmed, no write); vectors `hub-r10-*` |

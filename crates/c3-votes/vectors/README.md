@@ -125,9 +125,10 @@ The merge of §6 as a function of (stored case, accepted case message, token lim
 
 ## hub.json
 
-Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3 (revised), R6. The order
-before the rows (ruling R2): a per-address rate limit (`429`, before the body is read, changes nothing),
-then `413`, `400` (envelope), `401`; from there the request is "of that voter whose signature verified".
+Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3 (revised), R6,
+R10. The order before the rows (ruling R2): a per-address rate limit (`429`, before the body is read,
+changes nothing), then `413`, `400` (envelope), `401`; from there the request is "of that voter whose
+signature verified".
 A request step is one that passed the size, envelope and signature checks (unless it says
 `rate_limited`): the hub function gets the voter id and the payload P and does the rest, in this order -
 the (E3) removal of a run-out attempt of that voter, the payload and rules check (`400`), E4 (`404`), the
@@ -135,13 +136,20 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
 (ruling R2). So "verified, payload refused" is a request step whose P is refused by the payload check.
 
 - `clock` - `T0` (2026-12-15T12:00:00Z), `T1` (2027-01-15T12:00:00Z) and `TL` (2026-12-31T23:59:59Z) in
-  seconds since 1970. The clock is whole seconds (R3 (revised)).
+  seconds since 1970. The clock is whole seconds (R3 (revised)). R10 (state.md, "the acceptor's decision
+  pass on the crate"): the rows are functions of the clock value a step gives them (`at`) and of nothing
+  else about time. A step's `at` may be lower than an earlier step's - an older sample, or a restart (the
+  same stored state with a clock that starts lower); the row answers what its function gives for that
+  value. The time left a `link` answers is `min(until - at + 1, 600)`; the stored `until` is not moved.
+  After a verified request or the sweep removed a run-out attempt, nothing is left for an older sample to
+  revive; H6 removes nothing, so after "no such code" an older sample that is in time confirms. (The hub
+  itself hands its rows a clock that does not go back while it runs; that is not part of these vectors.)
 - `voters` - the voter ids of keys A, B, C.
 - `vectors[]` - one sequence each:
   - `params` - `accepted_rules`, `case_cap` (the cap of stored cases per voter), `account_secret`
     (whether the hub has its account secret, E4).
-  - `initial` - the hub state before the first step (empty, except in the two `hub-r2-e4-*` vectors,
-    which start with a stored attempt).
+  - `initial` - the hub state before the first step (empty, except in the two `hub-r2-e4-*` vectors and
+    `hub-r10-restart-lower-clock`, which start with a stored attempt).
   - `steps[]` - each one of:
     - a request: `{"at", "request": {"voter", "payload"}, "inject"?, "expect", "after"}`. `inject` holds
       what the text leaves to the hub and the vector fixes:
@@ -171,9 +179,10 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
 - The expiry rule is R3 (revised) (state.md, "two cheap readings of the crate"; the earlier R3 is
   withdrawn): a code issued at `t` is in time for the 600 seconds `t` to `until = t + 599`; in time is
   `at <= until`, run out is `at > until` (E3 "past until"). A repeated `link` with the same nonce is
-  answered with the same code and `expires_in = until - at + 1` - 600 at the issue, 2 at `until - 1`, 1 at
-  `until`; the hub never answers `expires_in: 0`. At `until` `link_status` says `pending` and H6 confirms;
-  at `until + 1` H6 says no such code, `link_status` says `gone`, and a `link` gets a new code with 600.
+  answered with the same code and `expires_in = min(until - at + 1, 600)` (the bound is R10) - 600 at the
+  issue and at any clock below it, 2 at `until - 1`, 1 at `until`; the hub never answers `expires_in: 0`.
+  At `until` `link_status` says `pending` and H6 confirms; at `until + 1` H6 says no such code,
+  `link_status` says `gone`, and a `link` gets a new code with 600.
 
 ## ledger.json
 

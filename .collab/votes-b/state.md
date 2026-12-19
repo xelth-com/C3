@@ -146,3 +146,20 @@ revised R3; `free()` fails closed; the model's GitHub rows take the text's rule 
 1,873,238 and 988,805); the crate's rows are compared with the model's own rows on every hub transition, for every
 candidate code and at three clock values, with six planted changes found; no disagreement. Brief 27 is the
 acceptor's decision pass on the crate (brief 23 was the cheap readings').
+
+## 2026-12-19 - the acceptor's decision pass on the crate (brief 27, reply 28): HOLD for one M
+
+gpt-6.3-astra: C 0, D 0, M 1. All rulings retained (R2, R3 revised, R4 named; R1, R6-R9 agree). The one finding
+(F28-1): a repeated `link` with the same nonce at a clock value EARLIER than the issue second gives a `200` with
+`expires_in` above 600, which section 7 does not allow and the crate's own reader does not confirm. Valid.
+
+- **R10 - the clock the rows are given.** The rows are functions of the clock value they are given and of nothing
+  else about time. The time left that a `link` answers is never above the lifetime: `min(until - now + 1, 600)`;
+  the stored `until` is not moved. The hub hands the rows a clock that does not go back while it runs (the largest
+  value it has handed out); that is the hub's, named in the hub's brief. What a row answers for an older sample is
+  what the function gives, pinned by vectors: after a verified request or the sweep removed a run-out attempt,
+  nothing is left for an older sample to revive; H6 removes nothing, so after "no such code" an older sample that
+  is in time confirms.
+
+Her line for the vectors: the clock handed across H6, the sweep and a restart, with an older sample after the
+expiry was already seen. By the stopping rule the next pass on the crate is the closure pass, on this fix alone.

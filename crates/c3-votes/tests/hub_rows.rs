@@ -364,7 +364,15 @@ fn h3_repeated_link_around_until() {
     let until = NOW + 599;
     assert_eq!(v, live(pending(X, 9, until)));
     let at = |now: u64| HubContext { now, ..ctx() };
-    for (now, left) in [(NOW, 600), (until - 1, 2), (until, 1)] {
+    // Ruling R10 (the acceptor's check RC1): a repeat at a clock sample older than the issue
+    // second answers the same code with at most the lifetime, and `until` is not moved.
+    for (now, left) in [
+        (NOW - 1000, 600),
+        (NOW - 1, 600),
+        (NOW, 600),
+        (until - 1, 2),
+        (until, 1),
+    ] {
         let s = run(&p, &v, &at(now), None);
         no_writes(&s);
         assert_eq!(
