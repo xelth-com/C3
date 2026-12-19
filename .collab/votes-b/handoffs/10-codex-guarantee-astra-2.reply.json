@@ -1,0 +1,547 @@
+{
+  "schema_version": "1",
+  "verdict": "ADVISE",
+  "verdict_reason": "Hold draft 6 because the defined outcome and sender guarantees still exceed the tables, and several wire and recovery decisions remain ambiguous.",
+  "reply_markdown": "**Recommendation — HOLD draft 6.** The earlier `over`, deletion-race and two-file recovery counterexamples have been addressed. The merge itself checks out. The remaining problems concern what the guarantee calls an outcome, dispatch eligibility, and several interfaces.\n\n## 1. Which sentences are checkable?\n\n| Guarantee | Assessment |\n|---|---|\n| G1 | The run-start gate, mark checks, snapshot eligibility and whole-case restriction are checkable. |\n| G2 | The derivations are checkable. “Nothing but” still omits `over`. The retention sentence needs the pending expiry and the point at which the code disappears. |\n| G3 | Checkable for a live voter. The accepted set determines the merge, independently of arrival month. |\n| G4 | Checkable. The strict-subset and lower-rule exclusions follow from monotonic U and V until `over` or deletion. |\n| G5 | Snapshot creation is checkable. “Outcome of these records” and “sender next runs” each admit a counterexample below. |\n| G6 | Recorded, applied and confirmed now have distinct testable boundaries. The cross-key and post-retirement restrictions are coherent, subject to defining successful response parsing. |\n| G7 | The accepted-set assertion holds. Its reference to G5 inherits the dispatch problem. |\n\n## 2. Do the tables keep them?\n\n**G5, outcome.** C1/C1e mark A's reply. C1x contributes B's unmarked reply to the same eligible case. Choose two listed, independent players, one clean finding of A judged major and a resulting stage 1 duel. C2 must produce an empty snapshot because the case is not whole. C0→C3→H1 accepts it alone. All G5 antecedents hold. H1 is `empty`, although `task_cases` and `case_vote`, which section 1 defines as the outcome, give players. Define G5 over the snapshot's privacy-filtered outcome.\n\n**G5, dispatch.** C2 queues a case under k naming intake A. Let its due time pass. The next allowed `c3 arena` run uses intake B. Its C0 starts and does nothing. The file survives, k remains active and no POST occurs. Qualify “sender” by usability and queue survival.\n\n**G2.** C2 crosses a size limit and C3 sends `over:true`. That bit is outside G2's exhaustive inventory.\n\nI found no corresponding failure in H1's join. An independent bounded enumeration checked 2,141,490 delivery prefixes with repeats, two rules, competing and empty outcomes, explicit `over` and union overflow. C4/C5 retain the retiring key on unsuccessful confirmation, repeated H2 is idempotent, and C7 compares the signing key. H2 serializes deletion against H1 and H3–H6. The GitHub code-reuse issue is separate from retirement.\n\n## 3. Promises and exclusions\n\nThe timing exclusion removes a deadline. It does not fix a promise to dispatch at the next actual sender. Section 10 also promises too much at a fair end. Accept a 201-unit `over`, then append a judgment reducing it to 200 units. The joined snapshot can now be ordinary, while H1 correctly remains `over` under exclusion 11. Carry G5's preconditions into the fair-end statement.\n\n## 4. Cells, wire and vectors\n\nSpecify whether pruning compares tokenless `over` files, code reuse after cancellation, the exact JSON encoding used for the size decision, successful response validation, `429` scheduling and GitHub rejection exits. Findings give the individual inputs and proposed rules.\n\nI independently recomputed the public key, voter, MAC, mark, digest, case id, seven canonical texts and tokens, and signed `forget`. The finding token is `965d3fe99c6e73ea`. The repeated judgment changes `af5f1d9c3c71c801` to `c0eab778b60f687c`. The `forget` name starts `61fe89f2`, hashing the payload alone. All match when treating the reply examples as normalized inputs. Their literal ledger fields do not match section 8.\n\n## 5. Missing model dimensions\n\nSeparate the raw stage 1 result from the transmitted outcome. Add due times and ineligible sender opportunities, size limits that can cease to bind as evidence grows, pruning, actual response fields and reusable code values. The present model assumes fresh codes and a token-count-only overflow. Its closing sequence also chooses the highest rules number and skips an already accepted `over` beside an ordinary closing snapshot.\n\nI read the brief, draft sections 1–8 and 10, vectors, relevant earlier findings, selected explorer branches and immediate stage 1 definitions. I did not rerun the Rust explorer, inspect every model branch, or review the excluded implementation, counting formula, public output, browser page or product decisions.",
+  "findings": [
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 41
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 47
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 84
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 180
+        },
+        {
+          "path": "crates/c3-core/src/arena.rs",
+          "line": 421
+        },
+        {
+          "path": "crates/c3-core/src/arena.rs",
+          "line": 666
+        },
+        {
+          "path": "crates/c3-core/tests/votes_model.rs",
+          "line": 601
+        }
+      ],
+      "claim": "G5 promises the stage 1 outcome defined in section 1 even when the mandatory whole-case check makes the transmitted and accepted outcome empty.",
+      "trigger": "C1/C1e mark the first listed model's eligible reply under k. C1x adds an eligible unmarked reply of a second listed model. The first model has a finding created with by_model and judged major by an independent coordinator. C2 reads the resulting contested, decided, mine but non-whole case. C0, C3 and H1 deliver its empty snapshot as the sole accepted message.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:41-50,81-85,178-180",
+          "observation": "The defined outcome comes from task_cases and case_vote. The snapshot separately requires a whole case to transmit players. G5 promises the outcome of the records without that qualification."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/arena.rs:117-127,427-434,469-505,511-526,666-701",
+          "observation": "Eligibility and the stage 1 vote calculation do not test the draft's arena mark. Two eligible independent players with a proven finding can produce a nonempty vote."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:580-611,2523-2544",
+          "observation": "The model assigns outcome code zero when the case is not whole and compares the hub to that already filtered code."
+        },
+        {
+          "kind": "inferred",
+          "reference": "G5 applied to the sole accepted mixed-mark snapshot",
+          "observation": "There are no extra tokens, higher rules, competing outcomes or over messages. The hub holds empty while the defined stage 1 outcome has players."
+        }
+      ],
+      "verification": "Construct the two-reply fixture and compare case_vote(task_cases(...)) with the mandatory C2 snapshot and the first H1 result.",
+      "remedy": "Define a separate transmitted outcome as the result after the whole-case, listed-player and duel checks, including the empty result. Use that term consistently in G3, G5, the merge and section 10.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 22
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 86
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 176
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 205
+        }
+      ],
+      "claim": "G5 promises dispatch at the next sender after the due time, although an allowed sender can start with an unusable key and perform no dispatch.",
+      "trigger": "An allowed run configured for A executes C2 with active k naming A. Its queued file becomes due. The next allowed arena run is configured for B. C0 starts with k active but unusable. No file was lost and no deletion occurred.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:20-23,85-87,176,198-199,205-207",
+          "observation": "Note h starts a sender for every allowed arena run. C0 explicitly does nothing for an active key that is unusable. G5 says the message goes when a sender next runs."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:1735-1740,1755-1775",
+          "observation": "The explorer treats an unusable-key sender as no step and selects queued messages without due times."
+        },
+        {
+          "kind": "inferred",
+          "reference": "C2(A) followed by C0(B)",
+          "observation": "A sender has actually run after the due time without sending the intact message. The exclusion of a delivery deadline does not remove this trigger."
+        }
+      ],
+      "verification": "Trace the same due file through consecutive allowed C0 starts configured for B and then A, recording which start has an obligation to POST.",
+      "remedy": "Promise an attempt at the next allowed sender that finds the file still queued and due under its active, usable signing key. Apply the same conditions to unanswered case-message retries.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 49
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 62
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 266
+        }
+      ],
+      "claim": "G2's exhaustive disclosure inventory excludes the case-derived over flag that C2 and section 7 require C3 to transmit.",
+      "trigger": "An eligible case acquires its 1025th token. C2 creates the over form and C3 posts it to the correct intake.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:45-50,62-65,266-269",
+          "observation": "The ordinary outcome is model keys and problem numbers. G2's additional fixed members are version, kind, public key and signature. The over form instead includes a mandatory over boolean."
+        },
+        {
+          "kind": "inferred",
+          "reference": "C2 and C3 with an oversized snapshot",
+          "observation": "A conforming request discloses the size-limit flag, which is absent from both permitted lists in G2."
+        }
+      ],
+      "verification": "Compare the complete set of case-derived members of each of the two section 1 snapshot forms with the G2 allowlist.",
+      "remedy": "Explicitly allow the single over flag in place of tokens and outcome for the four size-limit conditions.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 49
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 166
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 231
+        },
+        {
+          "path": "crates/c3-core/tests/votes_model.rs",
+          "line": 1932
+        }
+      ],
+      "claim": "The local pruning rule does not specify whether a tokenless over file participates in strict-subset comparisons, allowing two senders to produce different permanent hub results from the same unaccepted queue.",
+      "trigger": "C2 queues an over snapshot because the case has 201 units. Before dispatch, a judgment reduces the case to 200 units. C2 writes an ordinary snapshot at the same rules number. One implementation treats absent seen as the empty set and removes the over file. Another compares only ordinary snapshots and retains both.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:49-50,166-168,230-235,266-269",
+          "observation": "The over form has no seen member. Pruning applies to files whose tokens are a strict subset without defining a comparison for this form. Acceptance of an over is absorbing."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:1932-1947",
+          "observation": "The modeled C2 inserts the new message without executing the subset-pruning rule."
+        },
+        {
+          "kind": "inferred",
+          "reference": "Two permissible interpretations of tokenless local files",
+          "observation": "Draining the first queue can produce a counting case. Draining the second makes it permanently over. G3 permits different accepted sets and does not settle this local policy."
+        }
+      ],
+      "verification": "Run the two-read 201-to-200-unit trace on paper and enumerate the exact filenames that C2 must leave before the first C0.",
+      "remedy": "State explicitly whether over files can be pruned and whether a new over file prunes ordinary files. Restrict the strict-subset comparison to ordinary snapshots unless a separate over policy is intended.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 135
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 266
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 350
+        },
+        {
+          "path": "crates/c3-core/tests/votes_model.rs",
+          "line": 598
+        },
+        {
+          "path": "crates/c3-core/tests/votes_model.rs",
+          "line": 2573
+        },
+        {
+          "path": "crates/c3-core/tests/votes_model.rs",
+          "line": 2581
+        }
+      ],
+      "claim": "Section 10's fair-end assertion is stronger than G5 and false for a previously accepted size overflow that a later ordinary snapshot no longer exhibits.",
+      "trigger": "Two marked eligible replies yield 201 distinct proven units with one creation and one judgment event per finding. C2, C3 and H1 accept over. Append one judgment reducing one finding to minor. Read the joined 200-unit case and deliver everything. The closing snapshot is ordinary and the live hub remains over.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:81-85,135-136,231-232,266-269,350-352",
+          "observation": "G5 excludes prior accepted over messages and section 3 makes them permanent. Section 10 permits over at the fair end only when the closing snapshot says so."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/findings.rs:218-240,353-356 and crates/c3-core/src/arena.rs:406-410,663-700",
+          "observation": "A later severity judgment replaces the earlier judgment while appending history. A finding that ceases to be judged major can leave the unit set."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Read-only Node calculation of representative compact v2 envelopes for 605 tokens and 201 units, then 606 tokens and 200 units",
+          "observation": "The representative bodies measured 13,856 and 13,873 bytes. Both token counts fit, and the later case fits the ordinary unit and body limits."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:598-600,2571-2589",
+          "observation": "The model's overflow depends only on token count. The closing read uses the highest configured rules number and skips an accepted over beside an ordinary closing snapshot."
+        }
+      ],
+      "verification": "Evaluate section 10's closing assertion immediately after H1 accepts the 200-unit snapshot in the specified trace.",
+      "remedy": "State the fair-end assertion with G5's full qualifying conditions, including a live voter, no competing outcome, sufficient rules number and no accepted over. Add a modeled size dimension that can decrease while evidence grows.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 222
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 224
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 225
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 227
+        },
+        {
+          "path": "crates/c3-core/tests/votes_model.rs",
+          "line": 3864
+        }
+      ],
+      "claim": "The GitHub table calls a replaced or unlinked code dead but guarantees uniqueness only among currently pending codes. H6 cannot distinguish an old displayed code from a later assignment of the same value.",
+      "trigger": "H3 gives voter A code z. H5 cancels it. H3 for voter B later issues z, satisfying the simultaneous uniqueness rule. The original browser confirmation for A then reaches H6 with z.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:222-228,278-281",
+          "observation": "H5 kills the pending code, H6 resolves the supplied code against the current live pending entry, and the uniqueness requirement lasts only while a code is pending and in time."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:3736-3738,3864-3869,3958-3988",
+          "observation": "The model allocates monotonically fresh code numbers and stops at the bound. A previously displayed code value cannot be reassigned in either search."
+        },
+        {
+          "kind": "inferred",
+          "reference": "H3(A), H5(A), H3(B), H6(z)",
+          "observation": "The current lookup can confirm B using the value displayed for A. This is a different property from permanent revocation of an issued attempt."
+        }
+      ],
+      "verification": "Extend the abstract code allocator to permit reuse of a canceled code and distinguish the originating attempt of a delayed browser confirmation from the current holder of its value.",
+      "remedy": "Define whether H6 confirms a particular issued attempt or the current holder of a code value. If cancellation must invalidate the old attempt, bind H6 to that attempt as well as the human-readable code and test reassignment.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 45
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 249
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 253
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 267
+        }
+      ],
+      "claim": "Member order and absence of whitespace do not fix JSON string escaping or the enclosing request serialization, so equal content can have different names and the same logical snapshot can receive different over decisions.",
+      "trigger": "Two C3 serializers encode the same 1024-token empty snapshot. One emits literal ASCII hex digits. The other emits equivalent JSON Unicode escapes in the envelope. Both decode to the same envelope values, but only one body fits 32 KiB.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:45-50,249-255,266-269",
+          "observation": "The snapshot is specified as a pure function. The serialization instruction gives payload member order and whitespace rules. The size decision measures the actual escaped envelope."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Read-only Node comparison of two JSON encodings of one 1024-token envelope",
+          "observation": "The encodings decoded to equal objects and measured 21,851 and 104,891 bytes. Equivalent escaping of a payload string also changed its SHA-256 name without changing its parsed value."
+        }
+      ],
+      "verification": "Implement two serializations of the same snapshot using literal ASCII and equivalent Unicode escapes and compare the payload names and the over decisions under the printed rules.",
+      "remedy": "Specify canonical C3 serialization for both JSON layers, including string escaping, integer spelling, envelope member order and whitespace. Measure that canonical envelope when choosing over. Keep hub acceptance of other valid encodings separate.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 93
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 183
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 275
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 283
+        }
+      ],
+      "claim": "The confirmation predicate leaves open whether parsing requires a valid request-specific success object or merely syntactically valid JSON with a matching ack. The distinction controls deletion of the retiring key.",
+      "trigger": "C5 receives HTTP 200 and a JSON object with the correct ack but ok=false or no deleted member. A generic JSON parser accepts it. A typed forget-success parser rejects it.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:91-94,183,275-289",
+          "observation": "The response inventory requires ok=true and deleted for forget. The separate confirmed predicate says status 200, the body parses, and ack matches, without defining what parsing validates."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:1987-1992,2022-2025",
+          "observation": "Unconfirmed responses are abstracted as lost answers. The successful forget branch is already a validated answer tag."
+        }
+      ],
+      "verification": "Apply the proposed success predicate to valid JSON with a matching ack and each of false ok, missing deleted, invalid deleted type and a complete valid body. Require one specified key-retention result for each.",
+      "remedy": "Require a successful parse against the complete request-specific response schema, including ok=true, matching ack and valid required fields. Define deleted as the nonnegative count of cases removed. Route every failed validation through the unconfirmed branch.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 143
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 220
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 241
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 287
+        }
+      ],
+      "claim": "The 429 transition requires adding Retry-After to now without specifying the hub's required header representation or the client's fallback when the header cannot supply a duration.",
+      "trigger": "A case POST receives a 429 with no Retry-After, a date-form value, or a malformed value. C3 must decide whether to retain the previous due time or persist a new one.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:143,181,220,239-241,287-289",
+          "observation": "The hub can return 429 through two paths. The queue permits a due-time rewrite, but no required 429 response header or invalid-header transition is given."
+        }
+      ],
+      "verification": "Fill the C3 queue's next due time for a 429 with a numeric duration, missing header and malformed header using only section 7.",
+      "remedy": "Require a nonnegative integer delay in seconds on the hub's 429 responses and define a deterministic fallback for missing, invalid or unrepresentable values.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 184
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 202
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 285
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 289
+        }
+      ],
+      "claim": "C6 lacks a total command-result mapping for the separately classified permanent rejections and for initial GitHub requests that enter C7.",
+      "trigger": "An allowed C6 sends link or unlink and receives 400 or 401, or receives 410 before polling. The table must determine whether the command stops, its exit status and whether a successful cleanup changes that status.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:184-185,202-205,282-289",
+          "observation": "The permanent-refusal paragraph specifies the case-file action only. GitHub nonzero termination is in the anything-else paragraph. Note g explicitly assigns a nonzero 410 result to polling but does not state it for an initial link or unlink."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/tests/votes_model.rs:4257-4281",
+          "observation": "The modeled GitHub replies enter C7 or end the process. The model does not exercise permanent HTTP rejection classes and their command results."
+        }
+      ],
+      "verification": "Complete a request-by-answer matrix for link, link_status and unlink covering successful responses, permanent refusal, 409, 410 and unsuccessful transport, with a terminal exit code for each.",
+      "remedy": "State that every permanent GitHub refusal terminates nonzero and reports the reason, define the 409 result explicitly, and make every GitHub 410 invoke C7 while preserving a nonzero result for the original operation.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 66
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 212
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 222
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 225
+        }
+      ],
+      "claim": "G2's storage description omits pending expiry and can be read as retaining a confirmation code until unlink or forget even after H6 has replaced the pending state.",
+      "trigger": "H3 creates pending(x, code, until), another H3 replaces it, H6 confirms the replacement, and H4 later reads the confirmed state.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:65-68,211-213,222-225",
+          "observation": "The state definition stores until while pending and only account hash and nonce while confirmed. G2 groups nonce, pending code and account hash under a shared retention phrase."
+        }
+      ],
+      "verification": "Write the retained account fields beside each of none, pending and confirmed and compare each row with G2.",
+      "remedy": "Enumerate pending(nonce, code, expiry) and confirmed(account hash, nonce) separately in G2, including replacement, expiry, unlink and deletion behavior.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 301
+        },
+        {
+          "path": ".collab/arena/votes-b-vectors.json",
+          "line": 24
+        },
+        {
+          "path": ".collab/arena/votes-b-vectors.json",
+          "line": 47
+        }
+      ],
+      "claim": "The reply vectors encode normalized provider and marked fields while section 8 describes extracting reviewer.provider and deriving the mark from arena. Treating record as a literal ledger entry therefore fails both reply vectors.",
+      "trigger": "Feed either tokens[].record reply directly into an implementation following section 8's ledger field paths and mark comparison.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b-vectors.json:23-57 and .collab/arena/votes-b.md:301-305",
+          "observation": "Both examples have top-level provider and marked. Neither contains reviewer.provider or arena."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Read-only Node recomputation of the supplied case digest and reply HMAC inputs",
+          "observation": "Using the normalized fields reproduced 25ff4f630d0a6d4b and b5716c0ea2de41b5. Literal ledger extraction instead produced fb6434dc2aebc48b and 8e428c08088c9dfa."
+        }
+      ],
+      "verification": "Run the same reply encoder on the published records and on equivalent ledger-shaped records with nested reviewer and the matching arena mark.",
+      "remedy": "Provide actual ledger-shaped reply fixtures or explicitly label the current objects as normalized canonical inputs and define their mapping. Include one example exercising model resolution precedence.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 53
+        },
+        {
+          "path": ".collab/arena/votes-b.md",
+          "line": 251
+        },
+        {
+          "path": ".collab/arena/votes-b-vectors.json",
+          "line": 135
+        }
+      ],
+      "claim": "The phrase 'the same bytes its name is the SHA-256 of' can refer to the full prefixed signature input, although section 1 and the worked example use only the decoded payload bytes for the name.",
+      "trigger": "An implementer hashes the complete byte sequence just described for signing when constructing the request name and expected acknowledgment.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": ".collab/arena/votes-b.md:53,249-255 and .collab/arena/votes-b-vectors.json:133-139",
+          "observation": "Section 1 says the name hashes the payload. Section 7 places the name clause immediately after describing the combined signature input."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Read-only Node SHA-256 and Ed25519 recomputation of the forget vector",
+          "observation": "Hashing the payload alone yielded the published name beginning 61fe89f2. Hashing the prefixed signature bytes yielded 8b41a7bc. The signature itself matched the prefixed bytes."
+        }
+      ],
+      "verification": "Compare the two candidate digests of the published forget payload and require the payload-only digest in the acknowledgment test.",
+      "remedy": "Give two explicit formulas using a named byte string P for the UTF-8 decoded payload, with name = SHA-256(P) and signature input = prefix concatenated with P.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "The ten Rust explorer searches and planted mutations were not rerun. The independent enumeration covered only the bounded merge and ordinary G5 predicate.",
+    "The proposed v2 product and hub are unimplemented. Filesystem durability, actual locking, HTTP handling and concurrent hub persistence remain unverified.",
+    "The vector recomputation used Node's established cryptographic operations and the supplied public test fixture. It did not exercise a production C3 or hub encoder.",
+    "The complete explorer, unrelated handoffs, detailed historical disposition table, excluded legacy votes implementation, counting formula, public JSON, browser page, history replay implementation and section 11 were not reviewed."
+  ],
+  "first_run_checklist": []
+}
