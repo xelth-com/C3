@@ -37,3 +37,19 @@ revision of B"; GLM-5.4, mistral-large-4 and DeepSeek-Flash call it B with an er
 
 Open check (GLM's RC1): `cargo tree -e features -i serde_json` in the hub's repository - moot while the crate has
 no `serde_json`.
+
+## 2026-12-19 - the closure pass on the erratum (brief 21, reply 22): the text is frozen
+
+gpt-6.3-astra: eight of the eleven decisions closed; HOLD for two C and one D inside the erratum, each with the
+sentence to change, and "I would freeze after the three sentence changes, then review the crate". The three are in
+the text as she wrote them (F22-1: G5 needs a successful key-state read, a failed read at C2 makes no snapshot;
+F22-2: the late-answer rule speaks of message files only, a `410` always goes to C7; F22-3: a run-out attempt is
+removed at the voter's next verified request, before the row and the cap). By the stopping rule - one decision
+pass, one closure pass - there is no further reading of the text: **`.collab/arena/votes-b.md` is frozen.** The
+three sentences are named in the brief of the next object, where a counterexample can still be raised.
+
+Her list "for the vectors" (the start of the crate's test list, with decision 5 above):
+- failed queue creation, write beside and rename, followed by regeneration;
+- both message names present; a delayed `200`, `403`, `429` and `410`, also with another key active by then;
+- tied `n`, players that normalize to one key, resolved aliases, models that are only on a published list;
+- expiry at the boundary, a code value issued again after clean-up, an escaped member name twice, U+0085, U+FEFF.

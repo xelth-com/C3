@@ -10034,6 +10034,322 @@
                                         "base_commit":  "55b15500be9094cfbd69accd05b331c9fc2fe23e",
                                         "tree_sha256":  "de3a955886fe6972165778ad7c6e4bf05b0d38fbc3e9c3338156c90ad0c86a8f"
                                     }
+                     },
+                     {
+                         "id":  "F22-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  28
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  99
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  201
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  227
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  247
+                                           }
+                                       ],
+                         "claim":  "C — E1 permits a failed key-state read at C2 while G5 still requires the run to make a snapshot. The definition of usable depends on the active key and matching intake, so a failed lock acquisition does not itself make the key unusable.",
+                         "trigger":  "An allowed findings command reads a mine, contested, decided task with a matching active key. Another process holds arena.key.lock when C2 attempts its read. The read fails, the key remains active and no queue-file operation has failed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:28-30,99-103",
+                                              "observation":  "Usability depends on active state and intake. G5 requires snapshot creation on the task read and describes failure of the subsequent file write."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:201-203,227,247-249",
+                                              "observation":  "E1 requires one locked read for a row and permits that read to fail. C2 runs on the specified task reads, but its failed-read outcome is absent from E1\u0027s list."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "C2 with unchanged active(k) and unsuccessful lock acquisition",
+                                              "observation":  "The task-read trigger and usability predicate remain true, while C2 cannot obtain the key-state observation required to make the snapshot. This precedes every queue-write failure addressed by E6."
+                                          }
+                                      ],
+                         "verification":  "Walk C2 for an allowed findings command with a matching active key and eligible case, forcing only its lock acquisition to fail. Check whether G5 can be satisfied without using an unlocked or stale key read.",
+                         "remedy":  "Change G5 to say that an allowed run which reads a task and successfully reads a usable key makes the snapshots. Add to E1 that a failed C2 read makes no snapshot, reports the failure once and leaves regeneration to the next task read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/22-codex-erratum-closure.md",
+                                        "thread":  "01a28ebe-a55b-7290-ac90-380c5605a8cd",
+                                        "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                        "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T15:44:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T15:53:21+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid (C): E1 let a key-state read fail at C2 while G5 still required a snapshot. G5 now needs a successful read that shows a usable key; a failed read at C2 makes no snapshot and the next read makes them - her sentence.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md as frozen: G5, section 4 (E1)",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T15:53:21+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: blocker",
+                                             "evidence":  "re-read .collab/arena/votes-b.md as frozen: G5, section 4 (E1)",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  "",
+                                             "severity":  "blocker"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "blocker",
+                                        "evidence":  "re-read .collab/arena/votes-b.md as frozen: G5, section 4 (E1)",
+                                        "when":  "2026-12-19T15:53:21+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                        "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
+                                    }
+                     },
+                     {
+                         "id":  "F22-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  124
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  213
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  232
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  269
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  364
+                                           }
+                                       ],
+                         "claim":  "C — E10\u0027s unconditional late-answer no-op conflicts with mandatory C7 processing of a case request\u0027s 410 when the queued file disappears or its acknowledgement already exists.",
+                         "trigger":  "Machine A sends a due case signed by active key k. Machine B with a copy of k completes H2 before the hub processes the case. A loses its queued file while the request is in flight. H1 returns 410 while k remains active on A.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:124-126,149-150",
+                                              "observation":  "G7 permits queued-file loss and the text admits two machines sharing a key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:211-215",
+                                              "observation":  "E10 says an answer for a disappeared or acknowledged file changes nothing except removal of a leftover queued file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:232,269-270,359-364",
+                                              "observation":  "H2 retires the shared voter. H1 then returns 410. The answer table directs every such case answer to C7, which retires the matching active key and invokes C5."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "H2 followed by H1 with local queue loss before delivery of 410",
+                                              "observation":  "E10 leaves k active while C7 requires retirement and a forget retry. The trace requires neither a torn key read nor a partial file operation."
+                                          }
+                                      ],
+                         "verification":  "Replay that trace with successful local key operations and a confirmed repeated forget. Compare the final local key state under E10 and C7.",
+                         "remedy":  "Replace the late-answer sentence with wording that limits the no-op to updates of the message files and states that a 410 always invokes C7 for the signing key, even when the message file has disappeared or its .ok exists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/22-codex-erratum-closure.md",
+                                        "thread":  "01a28ebe-a55b-7290-ac90-380c5605a8cd",
+                                        "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                        "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T15:44:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T15:53:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid (C): the late-answer rule would have swallowed a 410. It speaks of message files only now; a 410 goes to C7 whatever became of the file - her sentence.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md as frozen: section 4 (E10)",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T15:53:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: blocker",
+                                             "evidence":  "re-read .collab/arena/votes-b.md as frozen: section 4 (E10)",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  "",
+                                             "severity":  "blocker"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "blocker",
+                                        "evidence":  "re-read .collab/arena/votes-b.md as frozen: section 4 (E10)",
+                                        "when":  "2026-12-19T15:53:22+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                        "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
+                                    }
+                     },
+                     {
+                         "id":  "F22-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  83
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  151
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  278
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  293
+                                           }
+                                       ],
+                         "claim":  "D — E3 leaves the physical retention of an expired attempt ambiguous when the voter\u0027s next authenticated request is refused for good. This determines when the hub may issue that code value again.",
+                         "trigger":  "A live voter at the case cap has an expired pending attempt that the daily sweep has not removed. Its next request is a valid, signed new case, which the hub refuses with 403.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:81-85,278-281",
+                                              "observation":  "G2 requires removal on the next request or sweep. A code value becomes free once no stored attempt holds it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:151-154,293-295",
+                                              "observation":  "Exclusion 8 says a permanently refused message changes nothing at the hub. The new-case cap supplies a refusal for an authenticated live voter."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Expired pending attempt followed by a cap refusal before the next sweep",
+                                              "observation":  "Treating expiry as independent cleanup frees the value immediately. Treating the refusal as leaving all stored state unchanged reserves it until a later request or sweep. The text does not explicitly separate those effects."
+                                          }
+                                      ],
+                         "verification":  "Apply a valid over-cap H1 request to a voter holding an expired attempt before the sweep, then test whether the same code value is available for issuance to another voter.",
+                         "remedy":  "Specify that the hub removes an expired attempt when handling the next authenticated voter request, before applying the case cap, and that exclusion 8\u0027s no-change rule allows this expiry cleanup. Alternatively explicitly defer cleanup on refused requests and narrow G2 accordingly.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/22-codex-erratum-closure.md",
+                                        "thread":  "01a28ebe-a55b-7290-ac90-380c5605a8cd",
+                                        "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                        "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T15:44:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T15:53:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid (D): when an expired attempt is removed if the next request is refused. It is removed at the voter\u0027s next verified request, before the row and any cap; exclusion 8 names that removal - her first remedy.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md as frozen: G2 (E3), \u0027Not promised\u0027 8",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T15:53:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read .collab/arena/votes-b.md as frozen: G2 (E3), \u0027Not promised\u0027 8",
+                                             "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                             "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read .collab/arena/votes-b.md as frozen: G2 (E3), \u0027Not promised\u0027 8",
+                                        "when":  "2026-12-19T15:53:22+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
+                                        "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -10289,6 +10605,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797691147
+                    },
+                    {
+                        "n":  13,
+                        "consult_id":  "41876183-c838-456d-ab52-11674de4f798",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "core-contract",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T15:39:48+01:00",
+                        "useful":  "yes",
+                        "note":  "Closure pass: eight decisions closed, two conflicts and one open decision inside the erratum, each with the sentence to change; a list for the vectors",
+                        "when":  "2026-12-19T15:53:22+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797692002
                     }
                 ]
 }

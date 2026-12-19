@@ -1,9 +1,10 @@
-# Arena votes, variant B: the guarantee, what is not promised, the transitions (draft 9, 2026-12-19)
+# Arena votes, variant B: the guarantee, what is not promised, the transitions (FROZEN 2026-12-19)
 
-**Status: draft 8 plus the erratum a council asked for (handoffs 16-20; decisions in `.collab/votes-b/state.md`):
-eleven decisions, marked (E1) to (E11) where they stand. After the closure pass the text is frozen - reopened only
-for a counterexample, for two results the text allows where one was meant, or for a changed product decision. The
-layer below it is code (section 10).** A text to be accepted BEFORE any code. It replaces the section "C3" and the message format of
+**Status: FROZEN on 2026-12-19.** It is draft 8 plus the erratum a council asked for (handoffs 16-20; decisions in
+`.collab/votes-b/state.md`): eleven decisions, marked (E1) to (E11) where they stand; the acceptor's closure pass
+(handoff 22) closed eight of them and changed three sentences - in G5 and (E1), in (E3) and "Not promised" 8, in
+(E10) - which stand here as she wrote them. The text is reopened only for a counterexample, for two results it
+allows where one was meant, or for a changed product decision. The layer below it is code (section 10). It replaces the section "C3" and the message format of
 `stage2-contract.md`. How votes are counted (pairs, weights, the three fits, the public JSON) stays as that page has it.
 The code of 0.2.24 (`crates/c3/src/telemetry/votes/`, switched off) is to be replaced, not patched.
 
@@ -81,7 +82,8 @@ text of the records is in a message. The hub keeps: per case - the voter id, the
 and the month it first stored the case; per live voter with a GitHub attempt - while it is pending the attempt's
 nonce, the code and its expiry (replaced, confirmed, unlinked or forgotten, the attempt is removed in that step; (E3) run
 out - past `until` by the hub's clock - it is dead at once: no row reads it, and the hub removes it when it next
-handles a request of that voter or in its sweep, which runs at least once a day), once confirmed the hash of the account and
+handles a request of that voter whose signature verified - before the row and before any cap, also when the request
+is then refused - or in its sweep, which runs at least once a day), once confirmed the hash of the account and
 the nonce (until `unlink` or `forget`); per retired voter - the id alone.
 No address, no message as sent.
 
@@ -96,8 +98,8 @@ sent outcome, and that outcome has players.
 V), disputed (two outcomes at U and V), empty or `over`. A message whose token set is a strict subset of U, or
 whose rules number is below V, never counts again, whatever arrives later; only a message with exactly U and V can.
 
-**G5 - what is made, and what holds once it is accepted.** When an allowed run with a usable key reads a task's
-records (the moments: note f under the C3 table), it makes the snapshot of every case that is mine, contested and
+**G5 - what is made, and what holds once it is accepted.** When an allowed run reads a task's records (the moments:
+note f under the C3 table) and its key-state read succeeds and shows a usable key, it makes the snapshot of every case that is mine, contested and
 decided, and queues it unless a file of that name is there (row C2) - (E6) or says that it could not: when the
 file cannot be written (the folder, the file beside, the rename), nothing is queued and nothing is left beside,
 the run says so in one line and goes on, and the next read makes the snapshot again. If the hub accepted that message, then at every later
@@ -149,7 +151,8 @@ delay a message or send it twice; the hub's merged state stays the function of G
 7. **Other installations**: a teammate's C3 never votes on replies it did not run. Two machines with one copied key
    are one voter; the hub joins what they send, and neither knows what the other deleted (G6).
 8. **A message the hub refuses for good** (a rules number it does not know yet, the cap of cases per voter for a NEW
-   case): it changes nothing at the hub, stays queued and is tried again at most once a day. The
+   case): it changes nothing at the hub but the removal of an attempt that had run out (E3), stays queued and is tried again
+   at most once a day. The
    cap counts every case the hub stores for the voter, whatever its state, and never refuses a message for a case
    the hub already holds.
 9. **C3's clock**: only the due time and the polling of note (g) read it; no sentence of section 2 depends on it.
@@ -200,7 +203,8 @@ A put-back adds or overwrites files; a key file that was removed is a lost key (
 The state is read from the files: `arena.key.retiring` there - retiring, whatever else is there; else `arena.key`
 there - active; else none. Both files there is reached only by a put-back; row C4 says how it ends. (E1) A key-state read is one step: both
 names are looked at while `arena.key.lock` is held, and a row acts on one such read. A read that does not get the
-lock is a failed step: the commands C4 and C6 end nonzero, a consultation gets no mark, a sender does nothing.
+lock is a failed step: the commands C4 and C6 end nonzero, a consultation gets no mark, a sender does nothing, and C2 makes no snapshot and says so once - the next read of
+the task makes them.
 
 There is no state file, no revision counter, no kept plan, no salt, no deletion marker, no floor. "Is this case
 already sent" is not kept: it is a file of that name being there, and losing it only repeats a message. A folder
@@ -210,9 +214,10 @@ it may remove, in the same folder, `.ok` files - acknowledged ones only - of cas
 whose tokens are a strict subset of the new one's: the hub has them, and for the guarantee a removed file is a
 lost one (G7). A queued file is never removed that way, and an `over` file takes no part in it. (E10) When both
 `<name>` and `<name>.ok` are there, the `.ok` stands: whichever sender or C2 finds the pair removes the queued one,
-unsent. An answer that comes for a file that is gone, or whose `.ok` is already there, changes nothing except that
-a leftover queued file of that name is removed; a new due time is written only into a queued file that is still
-there.
+unsent. An answer that comes for a file that is gone, or whose `.ok` is already there, changes no message file
+except that a leftover queued file of that name is removed; a new due time is written only into a queued file that
+is still there. What the answer means for the key is not touched by that: a `410` goes to C7 for the key that
+signed the request, whatever became of the file.
 
 ## 5. Transitions - C3
 
