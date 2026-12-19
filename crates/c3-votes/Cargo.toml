@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
+[features]
+# The corpus (`vectors/*.json`) as text, for a consumer's own tests: the hub runs the same vectors
+# through its storage (council decision 6: the vectors travel with the crate). Adds no behaviour.
+vectors = []
+
 [dependencies]
 sha2.workspace = true
 

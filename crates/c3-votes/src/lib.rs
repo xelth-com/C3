@@ -64,6 +64,8 @@ pub mod limits;
 pub mod merge;
 pub mod payload;
 pub mod request;
+#[cfg(feature = "vectors")]
+pub mod vectors;
 
 pub use answer::{
     classify, confirmed, retry_after_delay, Answer, AnswerClass, Confirmed, ErrorWord, LinkState,
