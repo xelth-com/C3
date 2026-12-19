@@ -143,9 +143,11 @@ pub struct Player {
 }
 
 impl Player {
-    /// A player; each list is put in ascending order, and a unit twice in one list or a unit in
-    /// both `lost` and `lower` is refused. The range of the units is checked by
-    /// [`Outcome::new`], which knows `<U>`.
+    /// A player; each list is put in ascending order, and a unit twice in one list is refused.
+    /// What needs the whole outcome - the range of the units (`<U>`), a unit in both `lost` and
+    /// `lower`, a unit both proven and refuted, a unit no player covers - is checked by
+    /// [`Outcome::new`]; a `Player` is only of use inside an [`Outcome`], so every value that
+    /// reaches the wire passed both.
     pub fn new(
         m: &str,
         mut proven: Vec<u32>,

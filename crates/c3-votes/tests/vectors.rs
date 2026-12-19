@@ -716,11 +716,10 @@ fn hub_sequences() {
                     for (key, val) in want {
                         assert_eq!(got.get(key), Some(val), "{here}: {key} in {got}");
                     }
-                    // And C3 confirms it - except a link at `until` itself, whose `expires_in`
-                    // is 0 (ruling R3: the hub answers it, C3 does not confirm it).
+                    // And C3 confirms it: ruling R3 (revised) - the hub never sends a `200`
+                    // its own client does not confirm.
                     let payload = verified.payload.as_ref().expect("a payload");
-                    let at_until = got.get("expires_in").and_then(Value::as_u64) == Some(0);
-                    assert_eq!(
+                    assert!(
                         c3_votes::confirmed(
                             payload.kind(),
                             &verified.name,
@@ -729,7 +728,6 @@ fn hub_sequences() {
                             &Limits::V2
                         )
                         .is_some(),
-                        !at_until,
                         "{here}"
                     );
                 }

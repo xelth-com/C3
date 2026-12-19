@@ -10350,6 +10350,517 @@
                                         "base_commit":  "a48ad9a52322b6056f98f40a3b8a76f26290b61e",
                                         "tree_sha256":  "69505548792b30f65dbdd26b29a73f06d66460e199bead92c88fb6967d7bc139"
                                     }
+                     },
+                     {
+                         "id":  "F24-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/SENTENCES.md",
+                                               "line":  42
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/SENTENCES.md",
+                                               "line":  60
+                                           }
+                                       ],
+                         "claim":  "SENTENCES.md is stale against the code and ruling R3: line 42 names `HubResult::NeedCode`, which does not exist (the variant is `DrawAgain`, hub.rs:195); line 60 says H4 answers `gone` at `until` and H6 \u0027no such code\u0027 at `until`, the opposite of R3, of line 129 of the same file, of the tests it cites (hub_rows.rs:469 and 538-541) and of the vectors hub-expiry-boundary and hub-h6-at-until.",
+                         "trigger":  "Anyone auditing coverage through the sentence map reads that the crate refuses at `until`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/SENTENCES.md:42,60,129",
+                                              "observation":  "NeedCode is named on line 42; line 60 says \u0027at until: gone\u0027 and \u0027at until: no such code\u0027; line 129 states R3 (pending and confirms at until)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/hub.rs:189-196; crates/c3-votes/tests/hub_rows.rs:469,520,537-541",
+                                              "observation":  "enum HubResult { Step, DrawAgain }; the test asserts LinkState::Pending at now == until and H6Answer::Confirmed at now == until (the holder\u0027s until is NOW + 1, the call is at NOW + 1)."
+                                          }
+                                      ],
+                         "verification":  "grep -n \u0027NeedCode\u0027 and \u0027at `until`\u0027 in crates/c3-votes/SENTENCES.md and compare each cell with tests/hub_rows.rs.",
+                         "remedy":  "Write DrawAgain for NeedCode on line 42; on line 60 write that at `until` link_status says pending and H6 confirms (R3), run out at until + 1.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/24-zcode-crate-review-zai.md",
+                                        "thread":  "sess_c0de9c86-8794-4276-9741-f64164ece4bb",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T17:14:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: line 42 names DrawAgain, the E3 row says pending/confirmed at until and gone/no such code past it.",
+                                             "evidence":  "grep NeedCode in SENTENCES.md gives 0; line 60 read",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "grep NeedCode in SENTENCES.md gives 0; line 60 read",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "grep NeedCode in SENTENCES.md gives 0; line 60 read",
+                                        "when":  "2026-12-19T17:49:57+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
+                                    }
+                     },
+                     {
+                         "id":  "F24-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/tests/votes_model.rs",
+                                               "line":  4696
+                                           }
+                                       ],
+                         "claim":  "The explorer\u0027s own GitHub rows free a code value as soon as its attempt has run out, even while the attempt is still stored (free_codes relies on pending_in_time, which requires !expired). The frozen text frees a value only \u0027once no stored attempt holds it\u0027, and the crate blocks it (free(), held_by \u0027run out or not\u0027). The GitHub searches therefore over-approximate the crate\u0027s rows on this axis, and the known limit (no refinement check of the crate\u0027s rows against the model) is a real gap.",
+                         "trigger":  "A run-out attempt still stored (its voter made no verified request, the sweep has not run) while another voter\u0027s link draws that value.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/tests/votes_model.rs:4680-4700",
+                                              "observation":  "pending_in_time(h, c) is LIVE \u0026\u0026 PENDING \u0026\u0026 !h.expired \u0026\u0026 h.code == c; free_codes keeps every value no voter is pending_in_time for; the comment cites G2 \u0027gone when the code is ... run out\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md (searched \u0027gone when\u0027, \u0027code is run out\u0027: no match)",
+                                              "observation":  "The frozen G2 has no such words; (E3) keeps a run-out attempt stored until the voter\u0027s next verified request or the sweep."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/hub.rs:154-168,363-368; crates/c3-votes/vectors/hub.json \u0027hub-r6-redraw-run-out-stored\u0027",
+                                              "observation":  "held_by is documented \u0027run out or not\u0027; free() answers false for Some(other); the vector expects EFGH-6789 to be drawn after ABCD-2345, held by a voter whose attempt ran out at 1797336600 and is still stored at 1797336700."
+                                          }
+                                      ],
+                         "verification":  "RC1.",
+                         "remedy":  "Make the model\u0027s free-value rule the frozen text\u0027s (a stored attempt holds its value, run out or not), re-run the two GitHub searches, record the new state counts, then do the refinement check of the crate\u0027s rows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/24-zcode-crate-review-zai.md",
+                                        "thread":  "sess_c0de9c86-8794-4276-9741-f64164ece4bb",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T17:14:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the model\u0027s free_codes freed a run-out value while its attempt was still stored. The model takes the text\u0027s rule (a stored attempt holds its value until (E3) or the sweep removes it), and the crate\u0027s rows are compared with the model\u0027s rows on every hub transition; six changes planted into the crate\u0027s rows are found.",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; the worker\u0027s run of the ignored searches: 11 passed in 106.9 s, GitHub searches 1,873,238 and 988,805 states; votes_model.rs free_codes read",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; the worker\u0027s run of the ignored searches: 11 passed in 106.9 s, GitHub searches 1,873,238 and 988,805 states; votes_model.rs free_codes read",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; the worker\u0027s run of the ignored searches: 11 passed in 106.9 s, GitHub searches 1,873,238 and 988,805 states; votes_model.rs free_codes read",
+                                        "when":  "2026-12-19T17:49:57+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
+                                    }
+                     },
+                     {
+                         "id":  "F24-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  366
+                                           }
+                                       ],
+                         "claim":  "free() fails open on an inconsistent held-code index: with held_by == Some(me) and an account that is pending, in time, with another code, the candidate is issued. With a consistent hub the state is unreachable (the voter\u0027s only stored attempt is its account\u0027s); if the index were right, the hub would issue a value it still holds.",
+                         "trigger":  "A hub whose held-code index disagrees with the voter record passed in the same step.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/hub.rs:363-368",
+                                              "observation":  "Some(holder) =\u003e holder == me \u0026\u0026 account.pending_code() != Some(candidate.code)."
+                                          }
+                                      ],
+                         "verification":  "Call hub_step with a link for a voter Live { Pending { nonce n1, code c1, until in the future } } and a candidate { code c2, held_by: Some(me) }: the Step has issued == Some(c2).",
+                         "remedy":  "Some(_) =\u003e expired == Some(candidate.code): the only way a held value is free in this step is the (E3) removal of that very code.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/24-zcode-crate-review-zai.md",
+                                        "thread":  "sess_c0de9c86-8794-4276-9741-f64164ece4bb",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T17:14:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: free() fails closed - a value the index says this voter holds is free only when this step\u0027s (E3) removal took exactly it.",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; hub.rs free() read; unit free_fails_closed, hub_rows h3_free_fails_closed_on_an_inconsistent_index",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; hub.rs free() read; unit free_fails_closed, hub_rows h3_free_fails_closed_on_an_inconsistent_index",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; hub.rs free() read; unit free_fails_closed, hub_rows h3_free_fails_closed_on_an_inconsistent_index",
+                                        "when":  "2026-12-19T17:49:57+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
+                                    }
+                     },
+                     {
+                         "id":  "F24-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/src/payload.rs",
+                                               "line":  146
+                                           }
+                                       ],
+                         "claim":  "Player::new\u0027s doc says a unit in both lost and lower is refused there; the function checks only duplicates inside one list. Outcome::check_structure makes that check and every constructor goes through it, so values stay valid by construction; only the doc is wrong.",
+                         "trigger":  "A reader who relies on Player::new alone for that rule.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/payload.rs:145-168,261-267",
+                                              "observation":  "Player::new sorts each list and refuses equal neighbours inside a list; LostAndLower is returned only in check_structure, which Outcome::new and decode_case call."
+                                          }
+                                      ],
+                         "verification":  "Player::new(\"aa\", vec![], vec![1], vec![1]) returns Ok(Player).",
+                         "remedy":  "Move the sentence to Outcome::new\u0027s doc, or add the check to Player::new.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/24-zcode-crate-review-zai.md",
+                                        "thread":  "sess_c0de9c86-8794-4276-9741-f64164ece4bb",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T17:14:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the doc of Player::new says what it checks; a unit in both lost and lower is refused by Outcome::new.",
+                                             "evidence":  "the crate worker\u0027s report; no behaviour changed; own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed;",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "the crate worker\u0027s report; no behaviour changed; own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed;",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "the crate worker\u0027s report; no behaviour changed; own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed;",
+                                        "when":  "2026-12-19T17:49:58+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
+                                    }
+                     },
+                     {
+                         "id":  "F24-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  206
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes/src/hub.rs",
+                                               "line":  421
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/state.md",
+                                               "line":  73
+                                           }
+                                       ],
+                         "claim":  "R3 (in time while now \u003c= until, until = issued + 600) leaves exactly one second per attempt at which a repeated link is in time with expires_in 0, an answer the client by definition does not confirm. I would rule otherwise: until = issued + 599 (600 whole seconds), under which every in-time repeated link answers expires_in of at least 1 and no sentence of sections 6-7 is contradicted. Not classed D: until is not on the wire and an attempt lives 600 seconds, so nothing is fixed for good. The crate implements R3 as ruled.",
+                         "trigger":  "A repeated link with the same nonce at now == until.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/src/hub.rs:206-208,406-413,421; crates/c3-votes/src/answer.rs:311",
+                                              "observation":  "in_time is now \u003c= until; left = until - now, so 0 at until; confirmed() refuses expires_in outside 1..=600; a new code gets until = now + 600."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:355,386-387; .collab/votes-b/state.md:105-107",
+                                              "observation":  "\u0027expires_in (an integer from 1 to 600: seconds left)\u0027; \u0027It is in time for 600 seconds.\u0027; R3 stands with its cost named, and the alternatives considered there contradict a sentence - issued + 599 was not among them."
+                                          }
+                                      ],
+                         "verification":  "A closure-pass decision, not a check: read the four sentences with until = issued + 599 and confirm none is contradicted.",
+                         "remedy":  "Sentence for the closure pass: \u0027A code is in time at 600 whole seconds, the second it was issued and the 599 after; until = issued + 599, so a repeated link in time never answers below expires_in: 1.\u0027 Then hub.rs:421 adds lifetime - 1 and the vectors hub-r3-at-until, hub-expiry-boundary and hub-h6-at-until move by one second.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/24-zcode-crate-review-zai.md",
+                                        "thread":  "sess_c0de9c86-8794-4276-9741-f64164ece4bb",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T17:14:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Taken: R3 is revised - until is the last second in time (issue + 599), time left is until - now + 1, so the hub never sends expires_in 0.",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; hub.rs until_of, time_left, in_time read; vectors hub-r3-until-minus-one-to-plus-one, hub-h6-at-until pass",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; hub.rs until_of, time_left, in_time read; vectors hub-r3-until-minus-one-to-plus-one, hub-h6-at-until pass",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "own run: cargo test -p c3-votes -j 1 - unit 33, hub_rows 24, limits 5, mutations 3, vectors 7, votes_model 25 passed; hub.rs until_of, time_left, in_time read; vectors hub-r3-until-minus-one-to-plus-one, hub-h6-at-until pass",
+                                        "when":  "2026-12-19T17:49:58+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
+                                    }
+                     },
+                     {
+                         "id":  "F25-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/SENTENCES.md",
+                                               "line":  60
+                                           }
+                                       ],
+                         "claim":  "The E3 table row\u0027s parentheticals say link_status is `gone` and H6 says `no such code` \u0027at until\u0027, but R3, the code and the tests all say at now == until the attempt is still in time (pending / confirmed).",
+                         "trigger":  "Reading the sentence table\u0027s E3 row after R3 and the boundary tests.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/SENTENCES.md:60",
+                                              "observation":  "Row says h4 \u0027(at until: gone)\u0027 and h6 \u0027(at until: no such code)\u0027, then \u0027- R3: in time at until\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/tests/hub_rows.rs:469,538-541",
+                                              "observation":  "Tests assert Pending at until==NOW and Confirmed at NOW+1==until, NoSuchCode only past it; hub.rs in_time is now \u003c= until."
+                                          }
+                                      ],
+                         "verification":  "Reword the two parentheticals to \u0027past until\u0027 and re-run hub_rows tests.",
+                         "remedy":  "Change \u0027(at `until`: `gone`)\u0027 to \u0027(past `until`: `gone`)\u0027 and \u0027(at `until`: no such code)\u0027 to \u0027(past `until`: no such code)\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-muse-crate-review-meta.md",
+                                        "thread":  "01a28f00-6f7f-7c50-9091-45d2d88ebffe",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T16:57:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "c1832a81fb5436ecd871bdb5dc127bac43e96486538355bc3cc5817f2d81cb4a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the E3 row of the sentence table said the opposite of R3; rewritten.",
+                                             "evidence":  "SENTENCES.md line 60 read",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T17:49:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "SENTENCES.md line 60 read",
+                                             "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                             "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "SENTENCES.md line 60 read",
+                                        "when":  "2026-12-19T17:49:58+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "43853532759c6922bd801bdce5cb4e8cdfcafe55",
+                                        "tree_sha256":  "ce44b1586b94a4f63aa01c552a0287c3afa30bdd5a5090c333c93f214f0e0057"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -10628,6 +11139,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797692002
+                    },
+                    {
+                        "n":  14,
+                        "consult_id":  "111f92c1-b526-4423-807b-5c4af183c6a7",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T16:52:19+01:00",
+                        "useful":  "yes",
+                        "note":  "Read every production line against the text: a better ruling for the expiry second, the model\u0027s free-value rule against the frozen text, a fail-open corner, stale table lines, four vectors",
+                        "when":  "2026-12-19T17:24:42+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797697482
+                    },
+                    {
+                        "n":  15,
+                        "consult_id":  "8add08da-b45a-4a3b-bb1e-a4f24d6814b1",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T16:51:38+01:00",
+                        "useful":  "partly",
+                        "note":  "A correct read of the rows and the order of checks and one valid wording nit; did not read the corpus, the runner or the model, and named the missing refinement check as the one gap",
+                        "when":  "2026-12-19T17:24:42+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797697482
                     }
                 ]
 }

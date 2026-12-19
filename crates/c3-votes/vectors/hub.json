@@ -794,7 +794,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {
@@ -1091,7 +1091,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1142,7 +1142,7 @@
   },
   {
    "name": "hub-github-rows",
-   "why": "H3, H4, H5, H6 for one voter: link, the same code again with the time left, status, a typed code \"without regard to case and the hyphen\", 409, unlink",
+   "why": "H3, H4, H5, H6 for one voter: link, the same code again with the time left (ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1: 500 at T0 + 100), status, a typed code \"without regard to case and the hyphen\", 409, unlink",
    "params": {
     "accepted_rules": [
      1,
@@ -1181,7 +1181,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1215,7 +1215,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1245,7 +1245,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1275,7 +1275,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1595,7 +1595,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1629,7 +1629,7 @@
          "pending": {
           "nonce": "22222222222222222222222222222222",
           "code": "EFGH-6789",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {}
@@ -1654,7 +1654,7 @@
          "pending": {
           "nonce": "22222222222222222222222222222222",
           "code": "EFGH-6789",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {}
@@ -1684,7 +1684,7 @@
          "pending": {
           "nonce": "22222222222222222222222222222222",
           "code": "EFGH-6789",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {}
@@ -1721,7 +1721,7 @@
   },
   {
    "name": "hub-expiry-boundary",
-   "why": "(E3) \"run out - past until by the hub's clock\": at until the attempt is in time (H4 pending, the sweep keeps it); one second later H6 does not confirm and the attempt stays stored until the voter's next verified request, which removes it before the row (H4: gone)",
+   "why": "(E3) \"run out - past until by the hub's clock\"; ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1: at until (T0 + 599) the attempt is in time (H4 pending, the sweep keeps it); at until + 1 H6 does not confirm and the attempt stays stored until the voter's next verified request, which removes it before the row (H4: gone)",
    "params": {
     "accepted_rules": [
      1,
@@ -1760,7 +1760,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1769,7 +1769,7 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336599,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -1790,7 +1790,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1799,7 +1799,7 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336599,
      "sweep": true,
      "after": {
       "voters": {
@@ -1809,7 +1809,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1818,7 +1818,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "confirm": {
       "typed": "ABCD-2345",
       "account": "github-account-1"
@@ -1834,7 +1834,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1843,7 +1843,7 @@
      }
     },
     {
-     "at": 1797336602,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -1870,7 +1870,7 @@
   },
   {
    "name": "hub-h6-at-until",
-   "why": "H6: \"in time\" at the second until itself (run out is \"past until\")",
+   "why": "H6: \"in time\" at the second until itself (run out is \"past until\"); ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1: the code issued at T0 confirms at T0 + 599",
    "params": {
     "accepted_rules": [
      1,
@@ -1909,7 +1909,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -1918,7 +1918,7 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336599,
      "confirm": {
       "typed": "ABCD-2345",
       "account": "github-account-1"
@@ -2024,7 +2024,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {
@@ -2127,7 +2127,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797337400
+          "until": 1797337399
          }
         },
         "cases": {}
@@ -2223,7 +2223,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2232,7 +2232,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":9,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
@@ -2293,7 +2293,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2302,7 +2302,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"forget\",\"x\":1}"
@@ -2324,7 +2324,7 @@
   },
   {
    "name": "hub-e3-then-link-same-nonce",
-   "why": "(E3) removed before the row: a link with the same nonce after the run-out finds none and gets a new code (H3 none)",
+   "why": "(E3) removed before the row: a link with the same nonce after the run-out (until + 1, ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1) finds none and gets a new code (H3 none)",
    "params": {
     "accepted_rules": [
      1,
@@ -2363,7 +2363,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2372,7 +2372,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -2397,7 +2397,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797337201
+          "until": 1797337199
          }
         },
         "cases": {}
@@ -2422,7 +2422,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797337201
+          "until": 1797337199
          }
         },
         "cases": {}
@@ -2473,7 +2473,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2503,7 +2503,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2548,7 +2548,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2640,7 +2640,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797423010
+          "until": 1797423009
          }
         },
         "cases": {
@@ -2922,7 +2922,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2931,7 +2931,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
@@ -2950,7 +2950,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2959,7 +2959,7 @@
      }
     },
     {
-     "at": 1797336602,
+     "at": 1797336601,
      "confirm": {
       "typed": "ABCD-2345",
       "account": "github-account-1"
@@ -2975,7 +2975,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -2984,7 +2984,7 @@
      }
     },
     {
-     "at": 1797336603,
+     "at": 1797336602,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -3050,7 +3050,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3059,7 +3059,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"forget\",\"x\":1}"
@@ -3078,7 +3078,7 @@
      }
     },
     {
-     "at": 1797336602,
+     "at": 1797336601,
      "request": {
       "voter": "b78fa643d2a1c2040f0c4b0f29758874",
       "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
@@ -3110,7 +3110,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797337202
+          "until": 1797337200
          }
         },
         "cases": {}
@@ -3119,7 +3119,7 @@
      }
     },
     {
-     "at": 1797336603,
+     "at": 1797336602,
      "confirm": {
       "typed": "ABCD-2345",
       "account": "github-account-2"
@@ -3169,7 +3169,7 @@
        "pending": {
         "nonce": "11111111111111111111111111111111",
         "code": "ABCD-2345",
-        "until": 1797336600
+        "until": 1797336599
        }
       },
       "cases": {
@@ -3193,7 +3193,7 @@
    },
    "steps": [
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
@@ -3233,7 +3233,7 @@
   },
   {
    "name": "hub-r2-e4-keeps-in-time",
-   "why": "(E4) \"answers every link with 404 before any row and changes nothing\"; ruling R2, state.md: an attempt still in time is not touched",
+   "why": "(E4) \"answers every link with 404 before any row and changes nothing\"; ruling R2, state.md: an attempt still in time is not touched (ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1: in time up to T0 + 599)",
    "params": {
     "accepted_rules": [
      1,
@@ -3250,7 +3250,7 @@
        "pending": {
         "nonce": "11111111111111111111111111111111",
         "code": "ABCD-2345",
-        "until": 1797336600
+        "until": 1797336599
        }
       },
       "cases": {
@@ -3293,7 +3293,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {
@@ -3317,7 +3317,7 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336599,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -3336,7 +3336,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {
@@ -3362,8 +3362,42 @@
    ]
   },
   {
+   "name": "hub-e4-unknown-voter-new-voters-full",
+   "why": "(E4) \"A hub that has no account secret answers every link with 404 before any row and changes nothing\" - the cap of new voters (H3 unknown: 429) is a row, so an unknown voter gets 404, not 429, and stays unknown; state.md (\"two cheap readings of the crate\"): \"link of an unknown voter to a hub without the account secret while new voters are full is 404, not 429 (E4 comes before any row)\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": false
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1b66572ee5a9518e67753ad132e1d779",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"33333333333333333333333333333333\"}"
+     },
+     "inject": {
+      "new_voters_full": true,
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 404
+     },
+     "after": {
+      "voters": {}
+     }
+    }
+   ]
+  },
+  {
    "name": "hub-r3-at-until",
-   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - at now == until a repeated link with the same nonce gets the same code with expires_in 0 (\"the time it has left\"; C3 does not confirm it), link_status says pending, H6 confirms",
+   "why": "ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1 (\"run out\" is \"past until\", E3; the hub never answers expires_in 0) - with until = T0 + 599: at until - 1 a repeated link with the same nonce gets the same code with expires_in 2, at until with expires_in 1; at until link_status says pending and H6 confirms",
    "params": {
     "accepted_rules": [
      1,
@@ -3402,7 +3436,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3411,7 +3445,7 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336598,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -3425,7 +3459,7 @@
        "ok": true,
        "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
        "code": "ABCD-2345",
-       "expires_in": 0
+       "expires_in": 2
       }
      },
      "after": {
@@ -3436,7 +3470,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3445,7 +3479,41 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336599,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 1
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -3466,7 +3534,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3475,7 +3543,7 @@
      }
     },
     {
-     "at": 1797336600,
+     "at": 1797336599,
      "confirm": {
       "typed": "ABCD-2345",
       "account": "github-account-1"
@@ -3502,8 +3570,8 @@
    ]
   },
   {
-   "name": "hub-r3-past-until-link",
-   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - one second later the attempt has run out: a repeated link with the same nonce finds none (E3 removal before the row) and gets a NEW code with expires_in 600",
+   "name": "hub-r3-until-minus-one-to-plus-one",
+   "why": "ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1 (\"run out\" is \"past until\", E3; the hub never answers expires_in 0); state.md: \"a repeated link at until - 1, until, until + 1 answers 2, 1, then a new code with 600\" - one sequence over the three seconds; at until + 1 H6 says no such code (the attempt stays stored, H6 is no request of the voter), link_status says gone (E3 removal), and a link with the same nonce gets a new code with 600 (H3 none)",
    "params": {
     "accepted_rules": [
      1,
@@ -3542,7 +3610,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3551,7 +3619,154 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336598,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 2
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 1
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336599,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "pending"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -3576,7 +3791,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797337201
+          "until": 1797337199
          }
         },
         "cases": {}
@@ -3587,8 +3802,8 @@
    ]
   },
   {
-   "name": "hub-r3-past-until-status",
-   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - one second later link_status says gone",
+   "name": "hub-r3-past-until-link",
+   "why": "ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1 (\"run out\" is \"past until\", E3; the hub never answers expires_in 0) - at until + 1 (T0 + 600) the attempt has run out: a repeated link with the same nonce finds none (E3 removal before the row) and gets a NEW code with expires_in 600 and until T0 + 1199",
    "params": {
     "accepted_rules": [
      1,
@@ -3627,7 +3842,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3636,7 +3851,92 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337199
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r3-past-until-status",
+   "why": "ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1 (\"run out\" is \"past until\", E3; the hub never answers expires_in 0) - at until + 1 (T0 + 600) link_status says gone",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336599
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
      "request": {
       "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
       "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
@@ -3663,7 +3963,7 @@
   },
   {
    "name": "hub-r3-past-until-confirm",
-   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - one second later H6 does not confirm (\"no such code\"); the attempt stays stored (H6 is no request of the voter)",
+   "why": "ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1 (\"run out\" is \"past until\", E3; the hub never answers expires_in 0) - at until + 1 (T0 + 600) H6 does not confirm (\"no such code\"); the attempt stays stored (H6 is no request of the voter)",
    "params": {
     "accepted_rules": [
      1,
@@ -3702,7 +4002,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3711,7 +4011,7 @@
      }
     },
     {
-     "at": 1797336601,
+     "at": 1797336600,
      "confirm": {
       "typed": "ABCD-2345",
       "account": "github-account-1"
@@ -3727,7 +4027,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3923,7 +4223,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -3960,7 +4260,7 @@
          "pending": {
           "nonce": "22222222222222222222222222222222",
           "code": "EFGH-6789",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {}
@@ -3985,7 +4285,7 @@
          "pending": {
           "nonce": "22222222222222222222222222222222",
           "code": "EFGH-6789",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {}
@@ -4038,7 +4338,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -4075,7 +4375,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797336605
+          "until": 1797336604
          }
         },
         "cases": {}
@@ -4086,7 +4386,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -4124,7 +4424,7 @@
          "pending": {
           "nonce": "22222222222222222222222222222222",
           "code": "JKLM-NPQR",
-          "until": 1797336610
+          "until": 1797336609
          }
         },
         "cases": {}
@@ -4135,7 +4435,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -4188,7 +4488,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -4225,7 +4525,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797337300
+          "until": 1797337299
          }
         },
         "cases": {}
@@ -4236,7 +4536,7 @@
          "pending": {
           "nonce": "44444444444444444444444444444444",
           "code": "ABCD-2345",
-          "until": 1797336600
+          "until": 1797336599
          }
         },
         "cases": {}
@@ -4266,7 +4566,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797337300
+          "until": 1797337299
          }
         },
         "cases": {}
@@ -4307,7 +4607,7 @@
          "pending": {
           "nonce": "11111111111111111111111111111111",
           "code": "EFGH-6789",
-          "until": 1797337300
+          "until": 1797337299
          }
         },
         "cases": {}
@@ -4323,7 +4623,7 @@
          "pending": {
           "nonce": "33333333333333333333333333333333",
           "code": "ABCD-2345",
-          "until": 1797337320
+          "until": 1797337319
          }
         },
         "cases": {}

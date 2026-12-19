@@ -5,3 +5,4 @@ crates/c3-core/schemas/*.json text eol=lf
 .collab/** -text
 crates/c3-core/tests/fixtures/** -text
 crates/c3/tests/fixtures/** -text
+crates/c3-votes/vectors/** -text

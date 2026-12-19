@@ -14,7 +14,8 @@ text, and the script only asserts that a second derivation of its own agrees.
 
 Where the text left a result open, the coordinator ruled on it ("rulings below the text", R1-R6, in
 `.collab/votes-b/state.md`); a vector that rests on a ruling cites it in its `why` ("ruling R<n>, state.md")
-beside the sentence of the text.
+beside the sentence of the text. R3 was later revised (section "two cheap readings of the crate" of
+state.md); the vectors follow R3 (revised) and cite it as "ruling R3 (revised), state.md".
 
 Common to every file: a JSON object with `about` and `vectors` (an array). Every vector has a `name`
 (unique across all files of this directory) and a `why` (the section and sentence of the text it pins;
@@ -124,7 +125,7 @@ The merge of §6 as a function of (stored case, accepted case message, token lim
 
 ## hub.json
 
-Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3, R6. The order
+Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3 (revised), R6. The order
 before the rows (ruling R2): a per-address rate limit (`429`, before the body is read, changes nothing),
 then `413`, `400` (envelope), `401`; from there the request is "of that voter whose signature verified".
 A request step is one that passed the size, envelope and signature checks (unless it says
@@ -134,7 +135,7 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
 (ruling R2). So "verified, payload refused" is a request step whose P is refused by the payload check.
 
 - `clock` - `T0` (2026-12-15T12:00:00Z), `T1` (2027-01-15T12:00:00Z) and `TL` (2026-12-31T23:59:59Z) in
-  seconds since 1970. The clock is whole seconds (ruling R3).
+  seconds since 1970. The clock is whole seconds (R3 (revised)).
 - `voters` - the voter ids of keys A, B, C.
 - `vectors[]` - one sequence each:
   - `params` - `accepted_rules`, `case_cap` (the cap of stored cases per voter), `account_secret`
@@ -149,7 +150,7 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
         stored attempt holds, the attempt being replaced and attempts that have run out but are still
         stored included (ruling R6). (`code` is `codes` with one value.)
       - `new_voters_full` - true when the cap of new voters refuses a new voter in this step (default
-        false);
+        false); the cap is a row, so a `link` to a hub without the account secret is `404` first (E4);
       - `rate_limited` - true when the per-address rate limit refuses this request before its body is
         read (ruling R2): the answer is `429` and nothing changes, not even the E3 removal.
       `expect` is `{"status": n}` and, for a `200`, `"body"`: the members the answer must hold (`ok`,
@@ -161,14 +162,18 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
   - `after` - the whole hub state after the step.
 - **Hub state**: `{"voters": {id: voter}}`; an unknown voter is absent. A voter is `{"state": "retired"}`
   or `{"state": "live", "account": a, "cases": {case id: stored case}}` where `a` is `"none"`,
-  `{"pending": {"nonce", "code", "until"}}` (`until` = the second the code was issued + 600) or
+  `{"pending": {"nonce", "code", "until"}}` (`until` = the last second in time: the second the code
+  was issued + 599, R3 (revised)) or
   `{"confirmed": {"account", "nonce"}}` (`account` is the signed-in account as given to H6; the hub
   stores its hash - compare through the same hash). A stored case is a stored case of `merge.json` with
   `"month": "YYYY-MM"` - the UTC month of the step that first stored it (G2, ruling R6; not part of the
   merged state).
-- An attempt has run out when `at > until` (E3 "past until"); at `at == until` it is in time (ruling R3):
-  a repeated `link` with the same nonce is answered with the same code and `expires_in: 0` (which C3 does
-  not confirm), `link_status` says `pending`, H6 confirms.
+- The expiry rule is R3 (revised) (state.md, "two cheap readings of the crate"; the earlier R3 is
+  withdrawn): a code issued at `t` is in time for the 600 seconds `t` to `until = t + 599`; in time is
+  `at <= until`, run out is `at > until` (E3 "past until"). A repeated `link` with the same nonce is
+  answered with the same code and `expires_in = until - at + 1` - 600 at the issue, 2 at `until - 1`, 1 at
+  `until`; the hub never answers `expires_in: 0`. At `until` `link_status` says `pending` and H6 confirms;
+  at `until + 1` H6 says no such code, `link_status` says `gone`, and a `link` gets a new code with 600.
 
 ## ledger.json
 

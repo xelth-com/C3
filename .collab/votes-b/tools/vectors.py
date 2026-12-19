@@ -692,6 +692,8 @@ def build_requests(base):
     p1('req-case-c-not-hex', '<C> with a g', P_case('g' + C[1:], 1, T3, 0, []))
     p1('req-case-rules-0', '"<N> an integer, 1 or more" - 0', P_case(C, 0, T3, 0, []))
     p1('req-case-rules-leading-zero', '"no leading zero" - rules 01', P_case(C, '01', T3, 0, []))
+    p1('req-case-rules-20-digits-leading-zero', '"An integer is written in decimal: 0, or a digit 1-9 followed by digits; no sign, no leading zero" - rules 00000000000000000001: 20 digits, a leading zero, the value 1 is an accepted rules number and fits 64 bits, and the spelling alone refuses it; state.md ("two cheap readings of the crate"): "a 20-digit rules number with a leading zero is 400"',
+       P_case(C, '0' * 19 + '1', T3, 0, []))
     p1('req-case-rules-minus', '"no sign" - rules -1', P_case(C, '-1', T3, 0, []))
     p1('req-case-rules-plus', '"no sign" - rules +1', P_case(C, '+1', T3, 0, []))
     p1('req-case-rules-exponent', '"no exponent" - rules 1e0', P_case(C, '1e0', T3, 0, []))
@@ -900,7 +902,8 @@ def build_answers(msgs):
 
     URL = 'https://hub.example/confirm'
     okl = '{"ok":true,"ack":"' + NL + '","code":"ABCD-2345","url":"' + URL + '","expires_in":600}'
-    R3A = '; ruling R3, state.md: at now == until the hub answers a repeated link with expires_in 0, which C3 does not confirm'
+    R3A = ('; ruling R3 (revised), state.md: the hub never sends expires_in 0 (until is the last second in time, the time left is'
+           ' until - now + 1: 600 at the issue, 1 at until); the vector pins what C3 does with the value it gets')
     add('ans-link-600', A7 + ': link - code, url (a string), expires_in 1 to 600' + R3A, 'link', NL, 200, okl,
         yes(code='ABCD-2345', url=URL, expires_in=600))
     add('ans-link-1', A7 + ': link - expires_in 1; a code of every allowed kind of character' + R3A, 'link', NL, 200,
@@ -1185,7 +1188,7 @@ def build_hub():
     seq('hub-h2-and-after', 'H2 live: "deletes its cases, account and pending code; becomes retired; 200, deleted: n"; G6: every other request after it: 410, a forget again: 200, deleted 0; H6 for a retired voter: "no such code"', [
         rq(T0, VA, p_ab_o1, ok(p_ab_o1, state='counts'), H(A=live(cases={C1: stored([ta, tb], 1, one(O1), M12)}))),
         rq(T0 + 10, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600),
-           H(A=live(pend(X1, K1, T0 + 610), {C1: stored([ta, tb], 1, one(O1), M12)})), code=K1),
+           H(A=live(pend(X1, K1, T0 + 609), {C1: stored([ta, tb], 1, one(O1), M12)})), code=K1),
         confirm(T0 + 20, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1), {C1: stored([ta, tb], 1, one(O1), M12)}))),
         rq(T0 + 30, VA, P_FORGET, ok(P_FORGET, deleted=1), H(A=retired())),
         rq(T0 + 40, VA, p_ab_o1, st(410), H(A=retired())),
@@ -1200,12 +1203,15 @@ def build_hub():
         rq(T0 + 1, VC, P_link(X1), st(410), H(C=retired()), code=K1),
     ])
     seq('hub-h2-pending-attempt', 'H2 live with a pending attempt: the attempt goes with it, the code is "no such code" after', [
-        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), H(A=live(pend(X1, K1, T0 + 600))), code=K1),
+        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), H(A=live(pend(X1, K1, T0 + 599))), code=K1),
         rq(T0 + 10, VA, P_FORGET, ok(P_FORGET, deleted=0), H(A=retired())),
         confirm(T0 + 20, K1, ACCT1, NO, H(A=retired())),
     ])
-    A0 = H(A=live(pend(X1, K1, T0 + 600)))
-    seq('hub-github-rows', 'H3, H4, H5, H6 for one voter: link, the same code again with the time left, status, a typed code "without regard to case and the hyphen", 409, unlink', [
+    # ruling R3 (revised), state.md ("two cheap readings of the crate"): an attempt issued at t has until = t + 599
+    # (the last second in time), in time is now <= until, a repeated link answers expires_in = until - now + 1
+    R3R = 'ruling R3 (revised), state.md: until is the last second in time, the issue second + 599; in time is now <= until; the time left (expires_in) is until - now + 1'
+    A0 = H(A=live(pend(X1, K1, T0 + 599)))
+    seq('hub-github-rows', 'H3, H4, H5, H6 for one voter: link, the same code again with the time left (' + R3R + ': 500 at T0 + 100), status, a typed code "without regard to case and the hyphen", 409, unlink', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
         rq(T0 + 100, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=500), A0, code=K2),
         rq(T0 + 200, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
@@ -1226,54 +1232,54 @@ def build_hub():
     ])
     seq('hub-h3-other-nonce', 'H3 "pending otherwise: pending(x, a new code), the old code is dead" - another nonce in time', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 10, VA, P_link(X2), ok(P_link(X2), code=K2, expires_in=600), H(A=live(pend(X2, K2, T0 + 610))), code=K2),
-        confirm(T0 + 20, K1, ACCT1, NO, H(A=live(pend(X2, K2, T0 + 610)))),
-        rq(T0 + 30, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live(pend(X2, K2, T0 + 610)))),
+        rq(T0 + 10, VA, P_link(X2), ok(P_link(X2), code=K2, expires_in=600), H(A=live(pend(X2, K2, T0 + 609))), code=K2),
+        confirm(T0 + 20, K1, ACCT1, NO, H(A=live(pend(X2, K2, T0 + 609)))),
+        rq(T0 + 30, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live(pend(X2, K2, T0 + 609)))),
         confirm(T0 + 40, K2, ACCT1, YES(VA), H(A=live(conf(ACCT1, X2)))),
     ])
-    seq('hub-expiry-boundary', '(E3) "run out - past until by the hub\'s clock": at until the attempt is in time (H4 pending, the sweep keeps it); one second later H6 does not confirm and the attempt stays stored until the voter\'s next verified request, which removes it before the row (H4: gone)', [
+    seq('hub-expiry-boundary', '(E3) "run out - past until by the hub\'s clock"; ' + R3R + ': at until (T0 + 599) the attempt is in time (H4 pending, the sweep keeps it); at until + 1 H6 does not confirm and the attempt stays stored until the voter\'s next verified request, which removes it before the row (H4: gone)', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
-        sweep(T0 + 600, A0),
-        confirm(T0 + 601, K1, ACCT1, NO, A0),
-        rq(T0 + 602, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        rq(T0 + 599, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
+        sweep(T0 + 599, A0),
+        confirm(T0 + 600, K1, ACCT1, NO, A0),
+        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
     ])
-    seq('hub-h6-at-until', 'H6: "in time" at the second until itself (run out is "past until")', [
+    seq('hub-h6-at-until', 'H6: "in time" at the second until itself (run out is "past until"); ' + R3R + ': the code issued at T0 confirms at T0 + 599', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        confirm(T0 + 600, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1)))),
+        confirm(T0 + 599, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1)))),
     ])
     p_c2_new = pc(C2, [ta], 1, O1)
     st_a = {C1: stored([ta, tb], 1, one(O1), M12)}
     seq('hub-e3-403-code-again', '(E3) a run-out attempt is removed at the voter\'s next verified request "before the row and before any cap, also when the request is then refused" (403 here); its code is free again ("a value is free again once no stored attempt holds it") and, issued to another voter, confirms that voter (H6, "Not promised" 12)', [
         rq(T0, VA, p_ab_o1, ok(p_ab_o1, state='counts'), H(A=live(cases=st_a))),
-        rq(T0 + 10, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), H(A=live(pend(X1, K1, T0 + 610), st_a)), code=K1),
+        rq(T0 + 10, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), H(A=live(pend(X1, K1, T0 + 609), st_a)), code=K1),
         rq(T0 + 700, VA, p_c2_new, st(403), H(A=live(cases=st_a))),
         rq(T0 + 800, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600),
-           H(A=live(cases=st_a), B=live(pend(Y1, K1, T0 + 1400))), code=K1),
+           H(A=live(cases=st_a), B=live(pend(Y1, K1, T0 + 1399))), code=K1),
         confirm(T0 + 810, 'ABCD-2345', ACCT2, YES(VB), H(A=live(cases=st_a), B=live(conf(ACCT2, Y1)))),
     ], params={'case_cap': 1})
     p_r9 = pc(C1, [ta, tb], 9, O1)
     seq('hub-e3-400-rules', '(E3) and "Not promised" 8: a message with a rules number the hub does not accept "changes nothing at the hub but the removal of an attempt that had run out"', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, p_r9, st(400), H(A=live())),
+        rq(T0 + 600, VA, p_r9, st(400), H(A=live())),
     ])
     seq('hub-e3-400-malformed', '(E3): the removal happens for a request "whose signature verified ... also when the request is then refused" - here by the payload check (400)', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, '{"v":2,"kind":"forget","x":1}', st(400), H(A=live())),
+        rq(T0 + 600, VA, '{"v":2,"kind":"forget","x":1}', st(400), H(A=live())),
     ])
-    seq('hub-e3-then-link-same-nonce', '(E3) removed before the row: a link with the same nonce after the run-out finds none and gets a new code (H3 none)', [
+    seq('hub-e3-then-link-same-nonce', '(E3) removed before the row: a link with the same nonce after the run-out (until + 1, ' + R3R + ') finds none and gets a new code (H3 none)', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600), H(A=live(pend(X1, K2, T0 + 1201))), code=K2),
-        confirm(T0 + 610, K1, ACCT1, NO, H(A=live(pend(X1, K2, T0 + 1201)))),
+        rq(T0 + 600, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600), H(A=live(pend(X1, K2, T0 + 1199))), code=K2),
+        confirm(T0 + 610, K1, ACCT1, NO, H(A=live(pend(X1, K2, T0 + 1199)))),
     ])
     st_b = {C1: stored([ta, tb], 1, one(O1), M12)}
     seq('hub-e3-other-voter-and-sweep', '(E3): only a request of THAT voter removes its attempt; the sweep removes it too ("or in its sweep"); then the code is free again', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 700, VB, p_ab_o1, ok(p_ab_o1, state='counts'), H(A=live(pend(X1, K1, T0 + 600)), B=live(cases=st_b))),
-        confirm(T0 + 701, K1, ACCT1, NO, H(A=live(pend(X1, K1, T0 + 600)), B=live(cases=st_b))),
+        rq(T0 + 700, VB, p_ab_o1, ok(p_ab_o1, state='counts'), H(A=live(pend(X1, K1, T0 + 599)), B=live(cases=st_b))),
+        confirm(T0 + 701, K1, ACCT1, NO, H(A=live(pend(X1, K1, T0 + 599)), B=live(cases=st_b))),
         sweep(T0 + 86400, H(A=live(), B=live(cases=st_b))),
         rq(T0 + 86410, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600),
-           H(A=live(), B=live(pend(Y1, K1, T0 + 87010), st_b)), code=K1),
+           H(A=live(), B=live(pend(Y1, K1, T0 + 87009), st_b)), code=K1),
     ])
     seq('hub-e4-no-account-secret', '(E4) "A hub that has no account secret answers every link with 404 before any row and changes nothing"', [
         rq(T0, VA, P_link(X1), st(404), H(), code=K1),
@@ -1291,46 +1297,59 @@ def build_hub():
     seq('hub-r2-rate-limit', '§6 "the hub may answer any request 429 by a rate limit per address; it keeps nothing for that"; '
         + R2 + '"A rate-limit 429 is decided first, before the body is read: it changes nothing" - a run-out attempt of the sender stays stored (and stays dead: H6 does not confirm it); the sender\'s next request that is read removes it (E3)', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, p_ab_o1, st(429), A0, rate_limited=True),
-        confirm(T0 + 602, K1, ACCT1, NO, A0),
-        rq(T0 + 603, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        rq(T0 + 600, VA, p_ab_o1, st(429), A0, rate_limited=True),
+        confirm(T0 + 601, K1, ACCT1, NO, A0),
+        rq(T0 + 602, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
     ])
     seq('hub-r2-400-frees-code', '(E3) "a request of that voter whose signature verified ... also when the request is then refused"; '
         + R2 + 'a payload refused with 400 after the signature verified removes the run-out attempt; its value is free ("a value is free again once no stored attempt holds it") and confirms the voter it is issued to next', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, '{"v":2,"kind":"forget","x":1}', st(400), H(A=live())),
-        rq(T0 + 602, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600), H(A=live(), B=live(pend(Y1, K1, T0 + 1202))), codes=[K1]),
-        confirm(T0 + 603, K1, ACCT2, YES(VB), H(A=live(), B=live(conf(ACCT2, Y1)))),
+        rq(T0 + 600, VA, '{"v":2,"kind":"forget","x":1}', st(400), H(A=live())),
+        rq(T0 + 601, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600), H(A=live(), B=live(pend(Y1, K1, T0 + 1200))), codes=[K1]),
+        confirm(T0 + 602, K1, ACCT2, YES(VB), H(A=live(), B=live(conf(ACCT2, Y1)))),
     ])
-    init_e4 = H(A=live(pend(X1, K1, T0 + 600), st_a))
+    init_e4 = H(A=live(pend(X1, K1, T0 + 599), st_a))
     seq('hub-r2-e4-removes-run-out', '(E4) "changes nothing" with (E3); ' + R2
         + 'E4\'s "changes nothing" is read as exclusion 8 reads it, "nothing but that removal": a link to a hub without the account secret from a voter whose attempt has run out gets 404 and the attempt is removed; the voter\'s cases stay', [
-        rq(T0 + 601, VA, P_link(X2), st(404), H(A=live(cases=st_a)), code=K2),
+        rq(T0 + 600, VA, P_link(X2), st(404), H(A=live(cases=st_a)), code=K2),
     ], params={'account_secret': False}, initial=init_e4)
     seq('hub-r2-e4-keeps-in-time', '(E4) "answers every link with 404 before any row and changes nothing"; ' + R2
-        + 'an attempt still in time is not touched', [
+        + 'an attempt still in time is not touched (' + R3R + ': in time up to T0 + 599)', [
         rq(T0 + 100, VA, P_link(X2), st(404), init_e4, code=K2),
-        rq(T0 + 600, VA, P_link(X1), st(404), init_e4, code=K2),
+        rq(T0 + 599, VA, P_link(X1), st(404), init_e4, code=K2),
     ], params={'account_secret': False}, initial=init_e4)
+    seq('hub-e4-unknown-voter-new-voters-full', '(E4) "A hub that has no account secret answers every link with 404 before any row and changes nothing" - the cap of new voters (H3 unknown: 429) is a row, so an unknown voter gets 404, not 429, and stays unknown; state.md ("two cheap readings of the crate"): "link of an unknown voter to a hub without the account secret while new voters are full is 404, not 429 (E4 comes before any row)"', [
+        rq(T0, VC, P_link(X3), st(404), H(), new_voters_full=True, code=K1),
+    ], params={'account_secret': False})
 
-    R3 = 'ruling R3, state.md: the hub\'s clock is whole seconds and "in time" is now <= until ("run out" is "past until", E3)'
-    seq('hub-r3-at-until', R3 + ' - at now == until a repeated link with the same nonce gets the same code with expires_in 0 ("the time it has left"; C3 does not confirm it), link_status says pending, H6 confirms', [
+    R3 = R3R + ' ("run out" is "past until", E3; the hub never answers expires_in 0)'
+    seq('hub-r3-at-until', R3 + ' - with until = T0 + 599: at until - 1 a repeated link with the same nonce gets the same code with expires_in 2, at until with expires_in 1; at until link_status says pending and H6 confirms', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 600, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=0), A0, code=K2),
-        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
-        confirm(T0 + 600, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1)))),
+        rq(T0 + 598, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=2), A0, code=K2),
+        rq(T0 + 599, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=1), A0, code=K2),
+        rq(T0 + 599, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
+        confirm(T0 + 599, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1)))),
     ])
-    seq('hub-r3-past-until-link', R3 + ' - one second later the attempt has run out: a repeated link with the same nonce finds none (E3 removal before the row) and gets a NEW code with expires_in 600', [
+    seq('hub-r3-until-minus-one-to-plus-one', R3 + '; state.md: "a repeated link at until - 1, until, until + 1 answers 2, 1, then a new code with 600" - one sequence over the three seconds; at until + 1 H6 says no such code (the attempt stays stored, H6 is no request of the voter), link_status says gone (E3 removal), and a link with the same nonce gets a new code with 600 (H3 none)', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600), H(A=live(pend(X1, K2, T0 + 1201))), code=K2),
+        rq(T0 + 598, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=2), A0, code=K2),
+        rq(T0 + 599, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=1), A0, code=K2),
+        rq(T0 + 599, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
+        confirm(T0 + 600, K1, ACCT1, NO, A0),
+        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        rq(T0 + 600, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600), H(A=live(pend(X1, K2, T0 + 1199))), code=K2),
     ])
-    seq('hub-r3-past-until-status', R3 + ' - one second later link_status says gone', [
+    seq('hub-r3-past-until-link', R3 + ' - at until + 1 (T0 + 600) the attempt has run out: a repeated link with the same nonce finds none (E3 removal before the row) and gets a NEW code with expires_in 600 and until T0 + 1199', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        rq(T0 + 601, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+        rq(T0 + 600, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600), H(A=live(pend(X1, K2, T0 + 1199))), code=K2),
     ])
-    seq('hub-r3-past-until-confirm', R3 + ' - one second later H6 does not confirm ("no such code"); the attempt stays stored (H6 is no request of the voter)', [
+    seq('hub-r3-past-until-status', R3 + ' - at until + 1 (T0 + 600) link_status says gone', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
-        confirm(T0 + 601, K1, ACCT1, NO, A0),
+        rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='gone'), H(A=live())),
+    ])
+    seq('hub-r3-past-until-confirm', R3 + ' - at until + 1 (T0 + 600) H6 does not confirm ("no such code"); the attempt stays stored (H6 is no request of the voter)', [
+        rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K1),
+        confirm(T0 + 600, K1, ACCT1, NO, A0),
     ])
 
     R6 = 'ruling R6, state.md: '
@@ -1346,23 +1365,23 @@ def build_hub():
             + R6 + '"a candidate value is not issued while any stored attempt holds it, the one being replaced included - the hub draws again" (inject.codes: the candidates in the order drawn)')
     seq('hub-r6-redraw-own-code', DRAW + ' - the first candidate is the code of the attempt being replaced (another nonce, in time)', [
         rq(T0, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, codes=[K1]),
-        rq(T0 + 10, VA, P_link(X2), ok(P_link(X2), code=K2, expires_in=600), H(A=live(pend(X2, K2, T0 + 610))), codes=[K1, K2]),
-        confirm(T0 + 20, K1, ACCT1, NO, H(A=live(pend(X2, K2, T0 + 610)))),
+        rq(T0 + 10, VA, P_link(X2), ok(P_link(X2), code=K2, expires_in=600), H(A=live(pend(X2, K2, T0 + 609))), codes=[K1, K2]),
+        confirm(T0 + 20, K1, ACCT1, NO, H(A=live(pend(X2, K2, T0 + 609)))),
     ])
     seq('hub-r6-redraw-other-voter', DRAW + ' - step 2: the first candidate is another voter\'s pending code, the second is issued; step 3 (A replaces its attempt by another nonce): the first candidate is B\'s code, the second A\'s own code being replaced, the third is issued', [
-        rq(T0, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600), H(B=live(pend(Y1, K1, T0 + 600))), codes=[K1]),
+        rq(T0, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600), H(B=live(pend(Y1, K1, T0 + 599))), codes=[K1]),
         rq(T0 + 5, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600),
-           H(A=live(pend(X1, K2, T0 + 605)), B=live(pend(Y1, K1, T0 + 600))), codes=[K1, K2]),
+           H(A=live(pend(X1, K2, T0 + 604)), B=live(pend(Y1, K1, T0 + 599))), codes=[K1, K2]),
         rq(T0 + 10, VA, P_link(X2), ok(P_link(X2), code=K3, expires_in=600),
-           H(A=live(pend(X2, K3, T0 + 610)), B=live(pend(Y1, K1, T0 + 600))), codes=[K1, K2, K3]),
+           H(A=live(pend(X2, K3, T0 + 609)), B=live(pend(Y1, K1, T0 + 599))), codes=[K1, K2, K3]),
     ])
     seq('hub-r6-redraw-run-out-stored', DRAW + ' - an attempt that has run out but is still stored holds its value; once its voter\'s next request removed it (E3) the value is issued', [
-        rq(T0, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600), H(B=live(pend(Y1, K1, T0 + 600))), codes=[K1]),
+        rq(T0, VB, P_link(Y1), ok(P_link(Y1), code=K1, expires_in=600), H(B=live(pend(Y1, K1, T0 + 599))), codes=[K1]),
         rq(T0 + 700, VA, P_link(X1), ok(P_link(X1), code=K2, expires_in=600),
-           H(A=live(pend(X1, K2, T0 + 1300)), B=live(pend(Y1, K1, T0 + 600))), codes=[K1, K2]),
-        rq(T0 + 710, VB, P_status(Y1), ok(P_status(Y1), state='gone'), H(A=live(pend(X1, K2, T0 + 1300)), B=live())),
+           H(A=live(pend(X1, K2, T0 + 1299)), B=live(pend(Y1, K1, T0 + 599))), codes=[K1, K2]),
+        rq(T0 + 710, VB, P_status(Y1), ok(P_status(Y1), state='gone'), H(A=live(pend(X1, K2, T0 + 1299)), B=live())),
         rq(T0 + 720, VC, P_link(X3), ok(P_link(X3), code=K1, expires_in=600),
-           H(A=live(pend(X1, K2, T0 + 1300)), B=live(), C=live(pend(X3, K1, T0 + 1320))), codes=[K1]),
+           H(A=live(pend(X1, K2, T0 + 1299)), B=live(), C=live(pend(X3, K1, T0 + 1319))), codes=[K1]),
     ])
     return {'about': 'Sequences through the hub\'s rows H1-H6 of section 6. See README.md.',
             'clock': {'T0': T0, 'T0_utc': '2026-12-15T12:00:00Z', 'T1': T1, 'T1_utc': '2027-01-15T12:00:00Z',
@@ -2010,12 +2029,12 @@ def sim_hub(params, state, step):
         if isinstance(a, dict) and 'confirmed' in a:
             return {'status': 409}, S_
         if pending(v) and a['pending']['nonce'] == p['nonce'] and at <= a['pending']['until']:
-            return okb(code=a['pending']['code'], expires_in=a['pending']['until'] - at), S_
+            return okb(code=a['pending']['code'], expires_in=a['pending']['until'] - at + 1), S_   # R3 (revised)
         held = {w['account']['pending']['code'] for w in V.values() if pending(w)}
         code = next(c for c in (inj.get('codes') or [inj['code']]) if c not in held)   # R6: draw again
         if 'code' in inj:
             assert inj['code'] not in held, 'the injected code is still held'
-        v['account'] = pend(p['nonce'], code, at + 600)
+        v['account'] = pend(p['nonce'], code, at + 599)                # R3 (revised): the last second in time
         return okb(code=code, expires_in=600), S_
     # a case message
     cid = p['case']
@@ -2198,6 +2217,8 @@ def self_check(req, ans, mer, hub, led):
         for i, stp in enumerate(sq['steps']):
             ans_, state2 = sim_hub(sq['params'], state, stp)
             assert ans_ == stp.get('expect'), (sq['name'], i, ans_, stp.get('expect'))
+            body = (stp.get('expect') or {}).get('body') or {}
+            assert 'expires_in' not in body or 1 <= body['expires_in'] <= 600, (sq['name'], i)   # R3 (revised): never 0
             assert state2 == stp['after'], (sq['name'], i, state2, stp['after'])
             state = stp['after']
     for fx in led['vectors']:
@@ -2230,7 +2251,8 @@ text, and the script only asserts that a second derivation of its own agrees.
 
 Where the text left a result open, the coordinator ruled on it ("rulings below the text", R1-R6, in
 `.collab/votes-b/state.md`); a vector that rests on a ruling cites it in its `why` ("ruling R<n>, state.md")
-beside the sentence of the text.
+beside the sentence of the text. R3 was later revised (section "two cheap readings of the crate" of
+state.md); the vectors follow R3 (revised) and cite it as "ruling R3 (revised), state.md".
 
 Common to every file: a JSON object with `about` and `vectors` (an array). Every vector has a `name`
 (unique across all files of this directory) and a `why` (the section and sentence of the text it pins;
@@ -2340,7 +2362,7 @@ The merge of §6 as a function of (stored case, accepted case message, token lim
 
 ## hub.json
 
-Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3, R6. The order
+Short sequences through the rows H1-H6 of §6, the marks E3, E4 and the rulings R2, R3 (revised), R6. The order
 before the rows (ruling R2): a per-address rate limit (`429`, before the body is read, changes nothing),
 then `413`, `400` (envelope), `401`; from there the request is "of that voter whose signature verified".
 A request step is one that passed the size, envelope and signature checks (unless it says
@@ -2350,7 +2372,7 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
 (ruling R2). So "verified, payload refused" is a request step whose P is refused by the payload check.
 
 - `clock` - `T0` (2026-12-15T12:00:00Z), `T1` (2027-01-15T12:00:00Z) and `TL` (2026-12-31T23:59:59Z) in
-  seconds since 1970. The clock is whole seconds (ruling R3).
+  seconds since 1970. The clock is whole seconds (R3 (revised)).
 - `voters` - the voter ids of keys A, B, C.
 - `vectors[]` - one sequence each:
   - `params` - `accepted_rules`, `case_cap` (the cap of stored cases per voter), `account_secret`
@@ -2365,7 +2387,7 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
         stored attempt holds, the attempt being replaced and attempts that have run out but are still
         stored included (ruling R6). (`code` is `codes` with one value.)
       - `new_voters_full` - true when the cap of new voters refuses a new voter in this step (default
-        false);
+        false); the cap is a row, so a `link` to a hub without the account secret is `404` first (E4);
       - `rate_limited` - true when the per-address rate limit refuses this request before its body is
         read (ruling R2): the answer is `429` and nothing changes, not even the E3 removal.
       `expect` is `{"status": n}` and, for a `200`, `"body"`: the members the answer must hold (`ok`,
@@ -2377,14 +2399,18 @@ row (with its caps: `429` for a new voter, `403` for a new case). The removal st
   - `after` - the whole hub state after the step.
 - **Hub state**: `{"voters": {id: voter}}`; an unknown voter is absent. A voter is `{"state": "retired"}`
   or `{"state": "live", "account": a, "cases": {case id: stored case}}` where `a` is `"none"`,
-  `{"pending": {"nonce", "code", "until"}}` (`until` = the second the code was issued + 600) or
+  `{"pending": {"nonce", "code", "until"}}` (`until` = the last second in time: the second the code
+  was issued + 599, R3 (revised)) or
   `{"confirmed": {"account", "nonce"}}` (`account` is the signed-in account as given to H6; the hub
   stores its hash - compare through the same hash). A stored case is a stored case of `merge.json` with
   `"month": "YYYY-MM"` - the UTC month of the step that first stored it (G2, ruling R6; not part of the
   merged state).
-- An attempt has run out when `at > until` (E3 "past until"); at `at == until` it is in time (ruling R3):
-  a repeated `link` with the same nonce is answered with the same code and `expires_in: 0` (which C3 does
-  not confirm), `link_status` says `pending`, H6 confirms.
+- The expiry rule is R3 (revised) (state.md, "two cheap readings of the crate"; the earlier R3 is
+  withdrawn): a code issued at `t` is in time for the 600 seconds `t` to `until = t + 599`; in time is
+  `at <= until`, run out is `at > until` (E3 "past until"). A repeated `link` with the same nonce is
+  answered with the same code and `expires_in = until - at + 1` - 600 at the issue, 2 at `until - 1`, 1 at
+  `until`; the hub never answers `expires_in: 0`. At `until` `link_status` says `pending` and H6 confirms;
+  at `until + 1` H6 says no such code, `link_status` says `gone`, and a `link` gets a new code with 600.
 
 ## ledger.json
 

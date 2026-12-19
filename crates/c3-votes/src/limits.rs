@@ -23,7 +23,9 @@ pub const MAX_PLAYERS: usize = 32;
 pub const MAX_BODY: usize = 32768;
 
 /// Section 7, the code: "It is in time for 600 seconds."; the answer to `link`:
-/// "`expires_in` (an integer from 1 to 600: seconds left)".
+/// "`expires_in` (an integer from 1 to 600: seconds left)". Ruling R3 (revised): a code issued
+/// at second `t` is in time from `t` to `until = t + 599`, with `until - now + 1` seconds left
+/// (600 at the issue, 1 at `until`); at `until + 1` it has run out.
 pub const CODE_LIFETIME: u64 = 600;
 
 /// Section 7: "C3 takes a delay from it when it is an integer from 0 to 86400".
@@ -51,7 +53,9 @@ pub struct Limits {
     pub max_players: usize,
     /// Most bytes of a request body (413), and of the body a form-1 message would be sent in.
     pub max_body: usize,
-    /// Seconds a code is in time after it was issued; also the upper bound of `expires_in`.
+    /// Seconds a code is in time, the issue second included (`until` = issue + this - 1,
+    /// ruling R3 revised); also the upper bound of `expires_in`. At least 1 (0 is outside the
+    /// contract and is taken as 1).
     pub code_lifetime: u64,
 }
 

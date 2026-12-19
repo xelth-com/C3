@@ -70,8 +70,9 @@ pub use answer::{
 };
 pub use code::Code;
 pub use hub::{
-    h6_confirm, hub_step, in_time, remove_run_out, Account, AccountHash, CodeCandidate, H6Answer,
-    H6Step, HubContext, HubResult, Month, Step, StoredCase, Voter, VoterRead,
+    h6_confirm, hub_step, in_time, remove_run_out, time_left, until_of, Account, AccountHash,
+    CodeCandidate, H6Answer, H6Step, HubContext, HubResult, Month, Step, StoredCase, Voter,
+    VoterRead,
 };
 pub use json::JsonError;
 pub use limits::Limits;

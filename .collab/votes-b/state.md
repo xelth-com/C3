@@ -118,3 +118,31 @@ Rulings on what the crate's author marked open (2026-12-19, same class):
   ("every step of the crate is one of the model's branches"; about two minutes for all searches). It is named to
   the acceptor as a known limit.
 - Brief 23 puts the crate before two cheap readers and then the acceptor (decision pass).
+
+## 2026-12-19 - two cheap readings of the crate (brief 23; replies 24 GLM-5.4, 25 Muse; 26 Grok failed on its plan's balance)
+
+Both ACCEPT: no input found on which the crate and sections 6-7 disagree. What they brought, and what is done:
+
+- **R3 is revised** (GLM, F24-5). The text never says that `until` is the issue time plus 600; it says a code "is
+  in time for 600 seconds", has run out "past `until`", and that `expires_in` is "from 1 to 600: seconds left".
+  One reading keeps all three: **`until` is the last second in time - the issue second plus 599; in time is
+  `now <= until`; the time left is `until - now + 1`**, 600 at the issue and 1 at `until`. The hub then never sends
+  a `200` its own client does not confirm. The earlier R3 (`until` = issue + 600, `expires_in: 0` at the boundary)
+  is withdrawn; an answer with `expires_in` 0 stays a vector of what C3 does not confirm.
+- **The model's free-value rule and the rows** (GLM, F24-2; Muse names the same gap): the explorer's GitHub rows
+  freed a value as soon as its attempt had run out; the frozen text frees it "once no stored attempt holds it".
+  The model takes the text's rule (a run-out attempt stays stored and holds its value until the voter's next
+  verified request or the sweep removes it), and the refinement check of the crate's rows against the model's own
+  rows - until now a known limit - is done before the acceptor's pass.
+- `free()` in `hub.rs` fails closed (F24-3): a value the index says this voter holds is free only when this very
+  step's (E3) removal took it.
+- Wording: `SENTENCES.md` lines 42 and 60 (F24-1, F25-1), the doc of `Player::new` (F24-4).
+- For the vectors (GLM): `link` of an unknown voter to a hub without the account secret while new voters are full
+  is `404`, not `429` (E4 comes before any row); a 20-digit rules number with a leading zero is `400`; a repeated
+  `link` at `until - 1`, `until`, `until + 1` answers 2, 1, then a new code with 600.
+
+Done after the two cheap readings (2026-12-19, before the acceptor's pass): the corpus has 444 vectors under the
+revised R3; `free()` fails closed; the model's GitHub rows take the text's rule for a code's value (state counts
+1,873,238 and 988,805); the crate's rows are compared with the model's own rows on every hub transition, for every
+candidate code and at three clock values, with six planted changes found; no disagreement. Brief 27 is the
+acceptor's decision pass on the crate (brief 23 was the cheap readings').

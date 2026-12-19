@@ -306,7 +306,7 @@ fn h3_unknown_becomes_live_with_a_pending_code() {
     let p = Payload::Link(X);
     let s = run(&p, &Voter::Unknown, &ctx(), Some(&fresh(1234)));
     let code = Code::from_bits(1234);
-    assert_eq!(s.voter, Some(live(pending(X, 1234, NOW + 600))));
+    assert_eq!(s.voter, Some(live(pending(X, 1234, NOW + 599))));
     assert_eq!(s.issued, Some(code));
     assert_eq!(
         client(&p, &s.answer),
@@ -329,14 +329,16 @@ fn h3_unknown_becomes_live_with_a_pending_code() {
 fn h3_live_none_gets_a_code() {
     let p = Payload::Link(X);
     let s = run(&p, &live(Account::None), &ctx(), Some(&fresh(5)));
-    assert_eq!(s.voter, Some(live(pending(X, 5, NOW + 600))));
+    assert_eq!(s.voter, Some(live(pending(X, 5, NOW + 599))));
     assert_eq!(s.released, None);
 }
 
 #[test]
 fn h3_same_nonce_in_time_gives_the_same_code_with_the_time_left() {
     let p = Payload::Link(X);
-    for (until, left) in [(NOW + 600, 600), (NOW + 1, 1), (NOW + 250, 250)] {
+    // Ruling R3 (revised): `until` is the last second in time; the time left is
+    // `until - now + 1` - 600 at the issue, 1 at `until` - and C3 confirms every one.
+    for (until, left) in [(NOW + 599, 600), (NOW + 1, 2), (NOW, 1), (NOW + 249, 250)] {
         let v = live(pending(X, 9, until));
         // No candidate needed: the same code again.
         let s = run(&p, &v, &ctx(), None);
@@ -350,12 +352,42 @@ fn h3_same_nonce_in_time_gives_the_same_code_with_the_time_left() {
             })
         );
     }
-    // Ruling R3: at `until` the code is in time with 0 seconds left; the hub answers
-    // `expires_in: 0` and C3 does not confirm it.
-    let s = run(&p, &live(pending(X, 9, NOW)), &ctx(), None);
-    no_writes(&s);
-    assert_eq!(s.answer.status, 200);
-    assert_eq!(client(&p, &s.answer), None);
+}
+
+#[test]
+fn h3_repeated_link_around_until() {
+    // Issued at NOW: in time up to NOW + 599. A repeated `link` at `until - 1`, `until`,
+    // `until + 1` answers 2, 1, then a new code with 600 (the run-out one removed by (E3)).
+    let p = Payload::Link(X);
+    let issued = run(&p, &live(Account::None), &ctx(), Some(&fresh(9)));
+    let v = issued.voter.expect("a pending attempt");
+    let until = NOW + 599;
+    assert_eq!(v, live(pending(X, 9, until)));
+    let at = |now: u64| HubContext { now, ..ctx() };
+    for (now, left) in [(NOW, 600), (until - 1, 2), (until, 1)] {
+        let s = run(&p, &v, &at(now), None);
+        no_writes(&s);
+        assert_eq!(
+            client(&p, &s.answer),
+            Some(Confirmed::Link {
+                code: Code::from_bits(9),
+                url: "https://hub.example/confirm".into(),
+                expires_in: left
+            }),
+            "{now}"
+        );
+    }
+    let s = run(&p, &v, &at(until + 1), Some(&fresh(10)));
+    assert_eq!(s.expired, Some(Code::from_bits(9)));
+    assert_eq!(s.voter, Some(live(pending(X, 10, until + 1 + 599))));
+    assert_eq!(
+        client(&p, &s.answer),
+        Some(Confirmed::Link {
+            code: Code::from_bits(10),
+            url: "https://hub.example/confirm".into(),
+            expires_in: 600
+        })
+    );
 }
 
 #[test]
@@ -363,7 +395,7 @@ fn h3_another_nonce_replaces_the_code() {
     let p = Payload::Link(Y);
     let v = live(pending(X, 9, NOW + 100));
     let s = run(&p, &v, &ctx(), Some(&fresh(10)));
-    assert_eq!(s.voter, Some(live(pending(Y, 10, NOW + 600))));
+    assert_eq!(s.voter, Some(live(pending(Y, 10, NOW + 599))));
     assert_eq!(s.released, Some(Code::from_bits(9)));
     assert_eq!(s.issued, Some(Code::from_bits(10)));
     // The old value cannot be issued again while this voter still holds it.
@@ -385,7 +417,7 @@ fn h3_run_out_attempt_is_cleaned_then_a_new_code() {
     let s = run(&p, &v, &ctx(), Some(&fresh(11)));
     assert_eq!(s.expired, Some(Code::from_bits(9)));
     assert_eq!(s.released, None);
-    assert_eq!(s.voter, Some(live(pending(X, 11, NOW + 600))));
+    assert_eq!(s.voter, Some(live(pending(X, 11, NOW + 599))));
     // A code value issued again after clean-up: the voter's own run-out value is free again.
     let own = CodeCandidate {
         code: Code::from_bits(9),
@@ -394,6 +426,39 @@ fn h3_run_out_attempt_is_cleaned_then_a_new_code() {
     let s = run(&p, &v, &ctx(), Some(&own));
     assert_eq!(s.expired, Some(Code::from_bits(9)));
     assert_eq!(s.issued, Some(Code::from_bits(9)));
+}
+
+#[test]
+fn h3_free_fails_closed_on_an_inconsistent_index() {
+    let me = c3_votes::voter_id(&KEY);
+    let p = Payload::Link(Y);
+    let v = live(pending(X, 9, NOW + 100));
+    // The index says this voter holds 5, but its account holds 9 and no (E3) removal took 5.
+    let said_mine = CodeCandidate {
+        code: Code::from_bits(5),
+        held_by: Some(me),
+    };
+    for voter in [&v, &live(Account::None), &Voter::Unknown] {
+        assert_eq!(
+            hub_step(&verified(&p), &read(voter), &ctx(), Some(&said_mine)),
+            HubResult::DrawAgain
+        );
+    }
+    // (E3) removed 9 in this step, not 5: still not free.
+    let run_out = live(pending(X, 9, NOW - 1));
+    assert_eq!(
+        hub_step(&verified(&p), &read(&run_out), &ctx(), Some(&said_mine)),
+        HubResult::DrawAgain
+    );
+    // The index says nobody holds 9, but this voter's own in-time account holds it.
+    let said_free = CodeCandidate {
+        code: Code::from_bits(9),
+        held_by: None,
+    };
+    assert_eq!(
+        hub_step(&verified(&p), &read(&v), &ctx(), Some(&said_free)),
+        HubResult::DrawAgain
+    );
 }
 
 #[test]

@@ -18,6 +18,21 @@
 //! (G3) - stays this file's own and calls nothing of the crate: it is the second
 //! implementation the crate's merge is compared with after every step.
 //!
+//! The hub's rows are both: the model has its own (the independent side), and on every hub
+//! transition the explorer takes, the crate's rows (`CrateRows`: `hub_step`, `h6_confirm`,
+//! `remove_run_out`) run on the same input through a second adapter (`mod hubrows` and the
+//! comparison functions) and must give the model's successor - the voter, its case, which
+//! code values it holds - and the model's answer, read by this file's own reader (invariants
+//! HUB and GH-CRATE). The clock is the adapter's: an attempt in time is compared at its issue
+//! second and at its last second in time (`until`), a run-out one at `until + 1`. Where the
+//! model branches over the pool of code values, each value is offered in turn: the crate must
+//! give the model's branch for a value the model offers and `DrawAgain` for one it does not.
+//! The comparison is memoised per input (the rows are pure); each search prints the number of
+//! distinct compared inputs per row. Not in the model, so covered by the crate's vectors only:
+//! caps, `429`, `403`, `413`/`400`/`401`, a hub without the account secret (`404`), a voter
+//! with both cases and an account, more than one case per voter, and the clock beyond the
+//! three values above.
+//!
 //! Abstractions: no files, no network, no crypto. One task with one case. Tokens are bits
 //! (three replies r1..r3 and three history events e1..e3), keys are generation numbers g1, g2,
 //! a message is (generation, payload) interned to a small id, and its name is that id. A
@@ -40,30 +55,39 @@
 //! | Search | Bounds | What it is for | States | Transitions | Time |
 //! |---|---|---|---|---|---|
 //! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, one `.ok` lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,423 | 1,876,432 | 3 s |
-//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 23 s |
-//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 20 s |
+//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 25 s |
+//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 21 s |
 //! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders (as search 1), no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, G5, I7 | 1,040,774 | 5,494,657 | 9 s |
-//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 10 s |
+//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 12 s |
 //! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | safety after "Not promised" 2 | 295,881 | 1,094,246 | 2 s |
 //! | 7 two intakes | 2 generations, 2 replies, 1 event, rules 1..2, a run configured for intake A or B, C2 runs 1, runs 5, one machine | usability (C1, C2, C0 - a sender of the other intake over a queued file sends nothing), `make` names the run's intake, C4/C5 to the key's intake; I10, I12, I13 | 101,715 | 332,736 | 1 s |
-//! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 8 s |
+//! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 10 s |
 //! | 9 a size that stops binding | 1 generation, 2 replies, 2 events, W1+W2 joined, rules 1..2, a snapshot is `over` with e1 and without e2 (the hub's token bound never binds), no sender while retiring, C2 runs 3, runs 6, one machine | F10-5: G5 at the fair end with all its conditions where `over` is not monotone; must reach `over` accepted beside an ordinary closing snapshot | 893,833 | 4,299,296 | 7 s |
-//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no voter's pending code, 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10; must reach "Not promised" 12 between two voters | 1,737,826 | 8,345,893 | 10 s |
-//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 853,360 | 4,401,050 | 7 s |
+//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no stored attempt holds them (a run-out attempt holds its value until (E3) at the voter's next request or the sweep removes it), 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10, GH-CRATE; must reach "Not promised" 12 between two voters | 1,873,238 | 9,162,217 | 11 s |
+//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 988,805 | 5,268,534 | 7 s |
 //!
 //! The eleven exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
 //! tests and the adapter's tests. Run the searches (about two minutes, about 1 GB) with
 //! `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-votes --test votes_model -- --ignored --nocapture`
-//! whenever the tables of `votes-b.md` or this crate's merge change.
+//! whenever the tables of `votes-b.md` or this crate's merge or hub rows change.
 //!
 //! The GitHub rows H3-H6 are explored in two smaller searches (`mod github`).
 //! The `planted_*` tests plant a known bug into a copy of the rules and require the explorer
 //! to find it: a model that cannot fail proves nothing. They cover I1 (four rule changes of
 //! the merge, each a wrapper that spoils the crate's result: `mod spoiled`), I2, I4, I6L,
 //! I8-I13, G5S (with the reviewer's `over` trace), G5 (draft 6's fair-end check where `over`
-//! stops binding), GH-I2 and the dead code.
+//! stops binding), GH-I2, the dead code, and the comparison with the crate's rows: HUB (H1
+//! merging for a retired voter) and GH-CRATE (`forget` keeping a pending code, `link` leaving
+//! the replaced code alive, `link_status` saying `pending` for a run-out attempt, (E3)
+//! skipped, H6 confirming a run-out code), each a wrapper that spoils the crate's row
+//! (`mod spoiled_rows`).
 
-use c3_votes::{CaseContent, CaseState, Limits};
+use c3_votes::{
+    Account, AccountHash, CaseContent, CaseId, CaseMessage, CaseState, Code, CodeCandidate, H6Step,
+    HubContext, HubResult, Limits, Month, Payload, StoredCase, Verified, Voter as CVoter,
+    VoterRead,
+};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
@@ -175,7 +199,8 @@ const I12: usize = 12;
 const G5S: usize = 13;
 const G5: usize = 14;
 const I13: usize = 15;
-const NINV: usize = 16;
+const HUB: usize = 16;
+const NINV: usize = 17;
 const INV_NAMES: [&str; NINV] = [
     "I1 (G3): the hub's stored state differs from the order-free function of the accepted set",
     "I2 (G6): a retired voter became live, or something is stored under a retired voter",
@@ -193,6 +218,7 @@ const INV_NAMES: [&str; NINV] = [
     "G5S (G5 as stated): an accepted snapshot whose preconditions hold (no token it lacks, no higher rules number, no other sent outcome at its tokens and number, no `over`) is not the hub's state; or an accepted `over` and the case is not over",
     "G5 (fair end, section 10): after the closing sequence the hub's state of the case is not what G5 with all its conditions - or, where a condition fails, G3/G4 and \"Not promised\" 11 - say it is",
     "I13 (C0, F10-2): the sender of an allowed run whose active key is not usable POSTed something, removed a folder or changed a queued file",
+    "HUB (section 6, the crate's rows): on a hub transition the crate's `hub_step` gives another successor or answer than the model's row for the same input",
 ];
 
 // ------------------------------------------------------------------ configuration
@@ -300,6 +326,9 @@ struct Cfg {
     /// The hub's merge of a case message: the crate's `c3_votes::merge`; a planted test puts
     /// a wrapper from `mod spoiled` here.
     hub_merge: Merge,
+    /// The crate's hub rows the model's rows are compared with (`CRATE_ROWS`; a planted test
+    /// puts wrappers from `mod spoiled_rows` here).
+    hub_rows: CrateRows,
 }
 
 impl Cfg {
@@ -339,6 +368,7 @@ impl Cfg {
             stop_on: None,
             bugs: Bugs::default(),
             hub_merge: c3_votes::merge,
+            hub_rows: CRATE_ROWS,
         }
     }
 
@@ -555,6 +585,7 @@ impl Cfg {
             stop_on: Some(stop_on),
             bugs,
             hub_merge: c3_votes::merge,
+            hub_rows: CRATE_ROWS,
         }
     }
 
@@ -1328,6 +1359,502 @@ mod spoiled {
             }
             _ => merged,
         }
+    }
+}
+
+// ------------------------------------------------------------------ the crate's hub rows
+
+/// The crate's hub rows as the explorer calls them - `hub_step` (H1-H5 with (E3) before the
+/// row), `h6_confirm` and `remove_run_out` (the hub's sweep) - or, in a planted test, wrappers
+/// that spoil their results (`mod spoiled_rows`). On every hub transition the explorer takes,
+/// the crate's row on the same input must give the model's own successor and answer (the
+/// model's rows stay the independent side): a difference is the violation `HUB` (main
+/// model) or `GH-CRATE` (`mod github`).
+#[derive(Clone, Copy)]
+struct CrateRows {
+    step: StepFn,
+    h6: H6Fn,
+    sweep: SweepFn,
+}
+type StepFn = fn(&Verified, &VoterRead<'_>, &HubContext<'_>, Option<&CodeCandidate>) -> HubResult;
+type H6Fn = fn(&str, AccountHash, Option<&CVoter>, u64) -> H6Step;
+type SweepFn = fn(&CVoter, u64) -> (CVoter, Option<Code>);
+
+/// The crate's own rows.
+const CRATE_ROWS: CrateRows = CrateRows {
+    step: c3_votes::hub_step,
+    h6: c3_votes::h6_confirm,
+    sweep: c3_votes::remove_run_out,
+};
+
+/// The adapter between the model's hub and the crate's rows: the clock, the hub's context,
+/// the request envelope, and a small reader of the crate's answers that is this file's own
+/// (not the crate's client reader).
+mod hubrows {
+    use c3_votes::{Answer, HubContext, Limits, Name, Payload, Verified, VoterId};
+
+    /// The second an attempt that is in time was issued, on the adapter's clock (2026-12-19).
+    pub const T0: u64 = 1_797_638_400;
+    /// Section 7: "It is in time for 600 seconds."
+    pub const LIFE: u64 = 600;
+    /// The last second in time of an attempt issued at `T0` (ruling R3, revised); one second
+    /// later it has run out. An attempt in time is compared at `T0` and at `UNTIL`, a run-out
+    /// one at `UNTIL + 1`, a voter without an attempt at `T0`.
+    pub const UNTIL: u64 = T0 + LIFE - 1;
+    pub const URL: &str = "https://hub.example/arena/link";
+
+    /// The hub the model has: no caps, new voters allowed, the account secret present. (Caps,
+    /// `429`, `403` and (E4)'s `404` are not in the model: they stay with the vectors.)
+    pub fn ctx(limits: Limits, now: u64) -> HubContext<'static> {
+        HubContext {
+            now,
+            limits,
+            max_cases: u64::MAX,
+            new_voter_allowed: true,
+            retry_after: 0,
+            account_secret: true,
+            url: URL,
+        }
+    }
+
+    pub fn name(tag: u8) -> Name {
+        Name([tag; 32])
+    }
+
+    /// A request whose signature verified, of the voter with id byte `voter`. (Signatures are
+    /// outside the model: the crate takes the check injected, and its rows read only the voter
+    /// id, the name and the payload.)
+    pub fn verified(voter: u8, name: Name, payload: Payload) -> Verified {
+        Verified {
+            key: [voter; 32],
+            sig: [0; 64],
+            voter: VoterId([voter; 16]),
+            name,
+            p: Vec::new(),
+            payload: Ok(payload),
+        }
+    }
+
+    /// An answer as this file reads it.
+    #[derive(PartialEq, Eq, Debug)]
+    pub enum Heard {
+        /// `200` with `ok` true and `ack` naming the request: its other members in their
+        /// order, each value as written (a string without its quotes, or digits).
+        Ok(Vec<(String, String)>),
+        /// Any other status (section 7: C3 reads no body of those).
+        Status(u16),
+    }
+
+    pub fn ok(members: &[(&str, &str)]) -> Heard {
+        Heard::Ok(
+            members
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect(),
+        )
+    }
+
+    /// Reads an answer of the crate: exactly `{"ok":true,"ack":"<name>"` then members
+    /// `,"<k>":"<text>"` or `,"<k>":<digits>`, then `}`.
+    pub fn read(a: &Answer, name: &Name) -> Result<Heard, String> {
+        if a.retry_after.is_some() && a.status != 429 {
+            return Err(format!("a Retry-After on a {} answer", a.status));
+        }
+        if a.status != 200 {
+            return Ok(Heard::Status(a.status));
+        }
+        let body = std::str::from_utf8(&a.body).map_err(|_| "a 200 body that is not UTF-8")?;
+        let bad = || format!("a 200 body this file cannot read: {body}");
+        let hex: String = name.0.iter().map(|b| format!("{b:02x}")).collect();
+        let head = format!("{{\"ok\":true,\"ack\":\"{hex}\"");
+        let mut rest = body
+            .strip_prefix(head.as_str())
+            .and_then(|r| r.strip_suffix('}'))
+            .ok_or_else(bad)?;
+        let mut members = Vec::new();
+        while !rest.is_empty() {
+            let r = rest.strip_prefix(",\"").ok_or_else(bad)?;
+            let (key, r) = r.split_once("\":").ok_or_else(bad)?;
+            let (value, r) = if let Some(r) = r.strip_prefix('"') {
+                let (v, r) = r.split_once('"').ok_or_else(bad)?;
+                if v.contains('\\') {
+                    return Err(bad());
+                }
+                (v, r)
+            } else {
+                let end = r.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(r.len());
+                if end == 0 {
+                    return Err(bad());
+                }
+                r.split_at(end)
+            };
+            members.push((key.to_string(), value.to_string()));
+            rest = r;
+        }
+        Ok(Heard::Ok(members))
+    }
+}
+
+/// The rows the comparison covers, for the count of distinct compared inputs.
+const ROW_NAMES: [&str; 11] = [
+    "H1 case message",
+    "H1 `410` (retired voter)",
+    "H2 forget",
+    "H2 forget at the other intake",
+    "H2 forget (GitHub rows)",
+    "H3 link",
+    "H4 link_status",
+    "H5 unlink",
+    "H6 typed value",
+    "(E3) removal before a row",
+    "sweep",
+];
+const R_H1: u8 = 0;
+const R_H1_410: u8 = 1;
+const R_H2: u8 = 2;
+const R_H2_OTHER: u8 = 3;
+const R_H2_GH: u8 = 4;
+const R_H3: u8 = 5;
+const R_H4: u8 = 6;
+const R_H5: u8 = 7;
+const R_H6: u8 = 8;
+const R_E3: u8 = 9;
+const R_SWEEP: u8 = 10;
+
+/// The comparison of the crate's rows with the model's, memoised per input (the voter's state,
+/// the request, who holds each pool value, and the model's successor): the rows are pure, so
+/// one comparison decides every transition with that input. `None`: the same.
+#[derive(Default)]
+struct RowsMemo {
+    seen: HashMap<(u8, u128), Option<String>>,
+    /// The first difference found, with its row.
+    first: Option<String>,
+}
+
+thread_local! {
+    static ROWS_MEMO: RefCell<RowsMemo> = RefCell::new(RowsMemo::default());
+}
+
+fn rows_memo(row: u8, key: u128, compare: impl FnOnce() -> Option<String>) -> Option<String> {
+    if let Some(v) = ROWS_MEMO.with(|m| m.borrow().seen.get(&(row, key)).cloned()) {
+        return v;
+    }
+    let v = compare();
+    ROWS_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        if let (None, Some(d)) = (&m.first, &v) {
+            m.first = Some(format!("{}: {d}", ROW_NAMES[usize::from(row)]));
+        }
+        m.seen.insert((row, key), v.clone());
+    });
+    v
+}
+
+fn rows_memo_reset() {
+    ROWS_MEMO.with(|m| *m.borrow_mut() = RowsMemo::default());
+}
+
+/// Distinct compared inputs per row (rows with none left out), and the first difference.
+fn rows_memo_summary() -> (String, Option<String>) {
+    ROWS_MEMO.with(|m| {
+        let m = m.borrow();
+        let mut n = [0usize; ROW_NAMES.len()];
+        for &(row, _) in m.seen.keys() {
+            n[usize::from(row)] += 1;
+        }
+        let list: Vec<String> = ROW_NAMES
+            .iter()
+            .zip(n)
+            .filter(|&(_, k)| k > 0)
+            .map(|(name, k)| format!("{name} {k}"))
+            .collect();
+        (list.join(", "), m.first.clone())
+    })
+}
+
+/// The model's stored case and voter status, packed (40 bits).
+fn hub_key(h: &Hub) -> u128 {
+    u128::from(h.status)
+        | u128::from(h.tag) << 8
+        | u128::from(h.u) << 16
+        | u128::from(h.v) << 24
+        | u128::from(h.c) << 32
+}
+
+fn hub_str(h: &Hub) -> String {
+    let status = ["unknown", "live", "retired"][usize::from(h.status)];
+    match h.tag {
+        ABSENT => format!("{status}, no case"),
+        OVER => format!("{status}, case over"),
+        _ => format!(
+            "{status}, case (U {:#08b}, V {}, {})",
+            h.u,
+            h.v,
+            state_word(h)
+        ),
+    }
+}
+
+/// A case message of the model as the crate's value (form 1, or form 2 for `over`).
+fn case_message(cfg: &Cfg, pl: u16) -> CaseMessage {
+    let case = CaseId([0x0c; 16]);
+    let (rules, content) = adapter::content(pl);
+    match content {
+        CaseContent::Over => CaseMessage::over(case, rules),
+        CaseContent::Seen { seen, outcome } => {
+            CaseMessage::seen(case, rules, seen, outcome, &adapter::limits(cfg.over_bound))
+        }
+    }
+    .unwrap_or_else(|e| panic!("adapter: a model message the crate refuses to build: {e:?}"))
+}
+
+/// Part of every hub transition the main model takes (H1, H1's `410`, H2, and H2 at the other
+/// intake): the crate's `hub_step` on the same input must give the model's successor - the
+/// voter's status and its case - and the model's answer. `Some`: the difference.
+fn crate_rows_main(
+    cfg: &Cfg,
+    it: &Interner,
+    s: &State,
+    req: u16,
+    t: &State,
+    ans: u8,
+) -> Option<String> {
+    if req & OTHER_INTAKE != 0 {
+        // The intake the key does not name: there the voter is unknown, or retired by an
+        // earlier such `forget`.
+        let bit = 1 << (req & 0xf);
+        let (before, after) = (s.other & bit != 0, t.other & bit != 0);
+        let key = u128::from(before) | u128::from(after) << 1 | u128::from(ans) << 8;
+        return rows_memo(R_H2_OTHER, key, || {
+            let pre = Hub {
+                status: if before { RETIRED } else { UNKNOWN },
+                ..Hub::default()
+            };
+            let post = Hub {
+                status: if after { RETIRED } else { UNKNOWN },
+                ..Hub::default()
+            };
+            compare_main(cfg, &pre, None, &post, ans)
+        });
+    }
+    let g = req_gen(it, req);
+    let (pre, post) = (s.hub[g as usize], t.hub[g as usize]);
+    let (row, pl) = if req & FORGET != 0 {
+        (R_H2, None)
+    } else if pre.status == RETIRED {
+        (R_H1_410, Some(it.get(req).1))
+    } else {
+        (R_H1, Some(it.get(req).1))
+    };
+    let key = hub_key(&pre)
+        | hub_key(&post) << 40
+        | u128::from(ans) << 80
+        | u128::from(pl.map_or(0x1_0000, u32::from)) << 88;
+    rows_memo(row, key, || compare_main(cfg, &pre, pl, &post, ans))
+}
+
+/// One input of the main model's hub: the crate's step against the model's (`pre` -> `post`,
+/// answer `ans`); `pl`: the case message's payload, `None` for `forget`.
+fn compare_main(cfg: &Cfg, pre: &Hub, pl: Option<u16>, post: &Hub, ans: u8) -> Option<String> {
+    let voter = match pre.status {
+        UNKNOWN => CVoter::Unknown,
+        LIVE => CVoter::Live {
+            account: Account::None,
+        },
+        _ => CVoter::Retired,
+    };
+    let stored = adapter::case_state(pre).map(|state| StoredCase {
+        state,
+        month: Month::of(hubrows::T0),
+    });
+    let read = VoterRead {
+        voter: &voter,
+        stored_cases: u64::from(stored.is_some()),
+        case: stored.as_ref(),
+    };
+    let payload = match pl {
+        None => Payload::Forget,
+        Some(pl) => Payload::Case(case_message(cfg, pl)),
+    };
+    let name = hubrows::name(0x31);
+    let req = hubrows::verified(1, name, payload);
+    let ctx = hubrows::ctx(adapter::limits(cfg.over_bound), hubrows::T0);
+    let st = match (cfg.hub_rows.step)(&req, &read, &ctx, None) {
+        HubResult::Step(st) => st,
+        HubResult::DrawAgain => {
+            return Some("the crate asks for another code candidate where no row needs one".into())
+        }
+    };
+    if st.expired.is_some() || st.released.is_some() || st.issued.is_some() {
+        return Some(format!(
+            "the crate's step moves a code (expired {:?}, released {:?}, issued {:?}) of a voter without an account",
+            st.expired, st.released, st.issued
+        ));
+    }
+    let status = match st.voter.as_ref().unwrap_or(&voter) {
+        CVoter::Unknown => UNKNOWN,
+        CVoter::Retired => RETIRED,
+        CVoter::Live {
+            account: Account::None,
+        } => LIVE,
+        CVoter::Live { account } => return Some(format!("an account appeared: {account:?}")),
+    };
+    let (tag, u, v, c) = if st.delete_cases {
+        (ABSENT, 0, 0, NOTHING)
+    } else if let Some(sc) = &st.case {
+        adapter::hub_case(&sc.state)
+    } else {
+        (pre.tag, pre.u, pre.v, pre.c)
+    };
+    let got = Hub {
+        status,
+        tag,
+        u,
+        v,
+        c,
+    };
+    if got != *post {
+        return Some(format!(
+            "from ({}) the crate's successor is ({}), the model's ({})",
+            hub_str(pre),
+            hub_str(&got),
+            hub_str(post)
+        ));
+    }
+    let heard = match hubrows::read(&st.answer, &name) {
+        Ok(h) => h,
+        Err(e) => return Some(e),
+    };
+    let deleted = u64::from(pre.status == LIVE && pre.tag != ABSENT).to_string();
+    let want = match ans {
+        ANS_ACK => hubrows::ok(&[("state", state_word(post))]),
+        ANS_RETIRED => hubrows::Heard::Status(410),
+        ANS_FORGOT => hubrows::ok(&[("deleted", &deleted)]),
+        _ => return Some(format!("the model's answer {ans} has no reading")),
+    };
+    (heard != want).then(|| {
+        format!(
+            "from ({}) the crate answers {heard:?}, the model {want:?}",
+            hub_str(pre)
+        )
+    })
+}
+
+/// Planted rule changes of the hub rows, each a wrapper that spoils the crate's result in one
+/// way; the comparison with the model's rows must find every one.
+mod spoiled_rows {
+    use c3_votes::{
+        h6_confirm, hub_step, Account, AccountHash, Answer, CodeCandidate, H6Step, HubContext,
+        HubResult, LinkState, Payload, Verified, Voter, VoterRead,
+    };
+
+    /// H2: `forget` keeps the voter's pending code - its value is not released.
+    pub fn forget_keeps_pending(
+        req: &Verified,
+        read: &VoterRead<'_>,
+        ctx: &HubContext<'_>,
+        cand: Option<&CodeCandidate>,
+    ) -> HubResult {
+        let mut r = hub_step(req, read, ctx, cand);
+        if let (Ok(Payload::Forget), HubResult::Step(st)) = (&req.payload, &mut r) {
+            st.released = None;
+        }
+        r
+    }
+
+    /// H3: `link` with another nonce leaves the old code alive - the replaced value is not
+    /// released.
+    pub fn link_keeps_old_code(
+        req: &Verified,
+        read: &VoterRead<'_>,
+        ctx: &HubContext<'_>,
+        cand: Option<&CodeCandidate>,
+    ) -> HubResult {
+        let mut r = hub_step(req, read, ctx, cand);
+        if let (Ok(Payload::Link(_)), HubResult::Step(st)) = (&req.payload, &mut r) {
+            st.released = None;
+        }
+        r
+    }
+
+    /// H4: `link_status` says `pending` for a run-out attempt of that nonce.
+    pub fn status_pending_when_run_out(
+        req: &Verified,
+        read: &VoterRead<'_>,
+        ctx: &HubContext<'_>,
+        cand: Option<&CodeCandidate>,
+    ) -> HubResult {
+        let mut r = hub_step(req, read, ctx, cand);
+        if let (
+            Ok(Payload::LinkStatus(x)),
+            Voter::Live {
+                account: Account::Pending { nonce, until, .. },
+            },
+            HubResult::Step(st),
+        ) = (&req.payload, read.voter, &mut r)
+        {
+            if nonce == x && ctx.now > *until {
+                st.answer = Answer::link_status(&req.name, LinkState::Pending);
+            }
+        }
+        r
+    }
+
+    /// (E3) skipped: a run-out attempt is not removed before the row.
+    pub fn e3_skipped(
+        req: &Verified,
+        read: &VoterRead<'_>,
+        ctx: &HubContext<'_>,
+        cand: Option<&CodeCandidate>,
+    ) -> HubResult {
+        let mut r = hub_step(req, read, ctx, cand);
+        if let HubResult::Step(st) = &mut r {
+            let cleaned = Some(Voter::Live {
+                account: Account::None,
+            });
+            if st.expired.take().is_some() && st.voter == cleaned {
+                st.voter = None;
+            }
+        }
+        r
+    }
+
+    /// H1: a case message of a retired voter is merged as if the voter were live.
+    pub fn case_from_retired(
+        req: &Verified,
+        read: &VoterRead<'_>,
+        ctx: &HubContext<'_>,
+        cand: Option<&CodeCandidate>,
+    ) -> HubResult {
+        if matches!(read.voter, Voter::Retired) && matches!(req.payload, Ok(Payload::Case(_))) {
+            let live = Voter::Live {
+                account: Account::None,
+            };
+            let read = VoterRead {
+                voter: &live,
+                ..*read
+            };
+            return hub_step(req, &read, ctx, cand);
+        }
+        hub_step(req, read, ctx, cand)
+    }
+
+    /// H6 confirms a code that has run out.
+    pub fn h6_confirms_run_out(
+        typed: &str,
+        account: AccountHash,
+        holder: Option<&Voter>,
+        now: u64,
+    ) -> H6Step {
+        if let Some(Voter::Live {
+            account: Account::Pending { until, .. },
+        }) = holder
+        {
+            if now > *until {
+                return h6_confirm(typed, account, holder, *until);
+            }
+        }
+        h6_confirm(typed, account, holder, now)
     }
 }
 
@@ -2666,7 +3193,10 @@ fn hub_steps(cfg: &Cfg, it: &Interner, s: &State, slots: usize, out: &mut Vec<(S
         let pr = s.procs[p];
         if (pr.pc == PC_WAIT || pr.pc == PC5_WAIT) && (pr.ans == ANS_NONE || cfg.dup_apply) {
             let mut t = s.clone();
-            let (ans, v) = hub_apply(cfg, it, &mut t, pr.req);
+            let (ans, mut v) = hub_apply(cfg, it, &mut t, pr.req);
+            if crate_rows_main(cfg, it, s, pr.req, &t, ans).is_some() {
+                v |= 1 << HUB;
+            }
             t.procs[p].ans = ans;
             let g = req_gen(it, pr.req);
             let state = state_code(&t.hub[g as usize]);
@@ -2694,7 +3224,10 @@ fn hub_steps(cfg: &Cfg, it: &Interner, s: &State, slots: usize, out: &mut Vec<(S
             if !keep {
                 set_remove(&mut t.net, r);
             }
-            let (ans, v) = hub_apply(cfg, it, &mut t, r);
+            let (ans, mut v) = hub_apply(cfg, it, &mut t, r);
+            if crate_rows_main(cfg, it, s, r, &t, ans).is_some() {
+                v |= 1 << HUB;
+            }
             let state = state_code(&t.hub[req_gen(it, r) as usize]);
             out.push((
                 Step::HubOrphan {
@@ -3630,6 +4163,9 @@ struct Run {
     /// A shortest trace to a fair end after an accepted `over` whose closing snapshot is
     /// ordinary (F10-5: the hub stays `over`), if reached.
     shrunk: Option<Vec<String>>,
+    /// The crate's hub rows: distinct compared inputs per row, and the first difference.
+    compared: String,
+    crate_diff: Option<String>,
 }
 
 impl Run {
@@ -3648,6 +4184,13 @@ impl Run {
             }
         );
         eprintln!("[votes model]   bounds: {}", cfg.describe());
+        eprintln!(
+            "[votes model]   the crate's hub rows compared, distinct inputs: {}",
+            self.compared
+        );
+        if let Some(d) = &self.crate_diff {
+            eprintln!("[votes model]   the crate's rows differ - {d}");
+        }
         let short = |k: usize| INV_NAMES[k].split(':').next().unwrap_or("").to_string();
         let names: Vec<String> = (0..NINV)
             .filter(|&k| self.found[k].is_some())
@@ -3767,6 +4310,7 @@ fn record(
 /// is recorded with a shortest trace, and the search goes on (unless `stop_on` is met).
 fn explore(cfg: &Cfg) -> Run {
     let start = Instant::now();
+    rows_memo_reset();
     let mut it = Interner::default();
     let init = State::initial(cfg);
     let mut index: HashMap<State, u32> = HashMap::new();
@@ -3854,7 +4398,10 @@ fn explore(cfg: &Cfg) -> Run {
             }
         }
     }
+    let (compared, crate_diff) = rows_memo_summary();
     Run {
+        compared,
+        crate_diff,
         states: index.len(),
         transitions,
         depth,
@@ -4501,17 +5048,30 @@ fn planted_c0_ignores_usable_is_found() {
 /// `link_status` and `unlink` alike, section 7), a browser that types any value ever shown
 /// (also a replaced or unlinked one, also after a deletion, also after the value was issued
 /// again to another voter), codes that run out, requests applied in any order, and an old
-/// key file put back. Code VALUES come from a pool of two and are issued again once they are
-/// no voter's pending code (section 6: "The hub issues no value that is the pending code of
-/// any voter or that it issued in the last 24 hours" - the 24 hours are outside the model, so
-/// it reissues sooner than the hub would). Two searches:
+/// key file put back. Code VALUES come from a pool of two and are issued again once no stored
+/// attempt holds them (section 6: "a value is free again once no stored attempt holds it"; a
+/// replaced attempt holds its value until the step that replaces it, ruling R6). A run-out
+/// attempt is dead at once - no row reads it - but stays stored and holds its value until
+/// (E3) removes it: at that voter's next request (every request of the model is one whose
+/// signature verified), before the row, or by the hub's sweep, a step that may come at any
+/// time. On every hub transition the crate's rows are compared with the model's (`CrateRows`;
+/// the violation GH-CRATE). Two searches:
 /// `ROWS` (four runs) and `RESENT` (three runs; one attempt sends `link` a second time with
 /// the same nonce while the first is in flight - the row "pending with x, in time: the same
 /// code").
 /// One intake only: a run configured for another intake has no usable key, and C6 refuses it
 /// before any request is made (row C6), which leaves nothing to search here.
 mod github {
-    use std::collections::{HashMap, VecDeque};
+    use super::{
+        hubrows, rows_memo, rows_memo_reset, rows_memo_summary, CrateRows, R_E3, R_H2_GH, R_H3,
+        R_H4, R_H5, R_H6, R_SWEEP,
+    };
+    use c3_votes::{
+        Account, AccountHash, Code, CodeCandidate, H6Answer, HubResult, Limits, Nonce, Payload,
+        Step as CStep, Voter as CVoter, VoterId, VoterRead,
+    };
+    use hubrows::{T0, UNTIL};
+    use std::collections::{BTreeSet, HashMap, VecDeque};
 
     const GENS: u8 = 2;
     /// The pool of code values the hub issues from (1..=CODES, each issued again once it is no
@@ -4588,16 +5148,19 @@ mod github {
     const GH_POLL: usize = 3;
     const GH_I8: usize = 4;
     const GH_I10: usize = 5;
-    pub const NAMES: [&str; 6] = [
+    const GH_CRATE: usize = 6;
+    pub const NAMES: [&str; 7] = [
         "GH-I2 (G6): a retired voter holds an account or a pending code, or became live again",
         "GH-H6: a confirmation attached an account to a voter that is not live (unknown or retired)",
         "GH-H6 (H3, H5, H2): a typed value changed a voter whose pending code in time it is not at that moment (dead for that voter: replaced, unlinked, deleted, used or run out), or changed more than one voter",
         "GH-H4 (note g): a confirmation recorded nonce x with a code that was not given for x (a poller with x would read `confirmed`)",
         "GH-I8 (G6): a `forget` signed with a key that no C4 retired and the hub never called retired",
         "GH-I10 (G6): a key file was removed before the hub retired that key",
+        "GH-CRATE (section 6, the crate's rows): on a hub transition the crate's `hub_step`, `h6_confirm` or `remove_run_out` gives another successor, code index or answer than the model's row for the same input",
     ];
     pub const I2_INDEX: usize = GH_I2;
     pub const DEAD_INDEX: usize = GH_DEAD;
+    pub const CRATE_INDEX: usize = GH_CRATE;
     /// Not a violation: the flag of a step that is the witness of "Not promised" 12 (a value
     /// shown for one voter confirms another that holds it as its pending code now).
     const WITNESS: u32 = 1 << 31;
@@ -4666,6 +5229,9 @@ mod github {
         pub found: Vec<Option<Vec<String>>>,
         /// A shortest trace to "Not promised" 12 between two voters, if reached.
         pub reused: Option<Vec<String>>,
+        /// The crate's hub rows: distinct compared inputs per row, and the first difference.
+        pub compared: String,
+        pub crate_diff: Option<String>,
     }
 
     fn g(x: u8) -> String {
@@ -4691,29 +5257,490 @@ mod github {
             && !(v.status == LIVE && v.acc == PENDING && v.nonce == x && !v.expired)
     }
 
-    /// The values H3 may issue now: no voter's pending code (section 6). A code that ran out
-    /// is no longer kept (G2: "gone when the code is ... run out"), so it is free again.
+    /// The voter's stored attempt has run out (it is dead, and stored until (E3) removes it).
+    fn run_out(h: &Voter) -> bool {
+        h.status == LIVE && h.acc == PENDING && h.expired
+    }
+
+    /// The value the voter's stored attempt holds, in time or run out.
+    fn held(h: &Voter) -> Option<u8> {
+        (h.status == LIVE && h.acc == PENDING && h.code != 0).then_some(h.code)
+    }
+
+    /// The values H3 may issue now: those no stored attempt holds (section 6: "a value is free
+    /// again once no stored attempt holds it") - an attempt in time, the one being replaced
+    /// included (ruling R6), and one that has run out but is still stored.
     fn free_codes(s: &S) -> Vec<u8> {
         (1..=CODES)
-            .filter(|&c| !s.hub.iter().any(|h| pending_in_time(h, c)))
+            .filter(|&c| !s.hub.iter().any(|h| held(h) == Some(c)))
             .collect()
     }
 
-    /// Every way the hub can apply `req` now: one, or one per value H3 may issue.
-    fn apply_all(bugs: Bugs, s: &S, req: u16) -> Vec<(S, u8, u32)> {
-        let picks = if needs_code(s, req) {
-            free_codes(s)
+    /// (E3): the voter's run-out attempt is removed (when the hub handles a request of that
+    /// voter, before the row, or by the sweep). Answers whether there was one.
+    fn e3(s: &mut S, gi: usize) -> bool {
+        if run_out(&s.hub[gi]) {
+            s.hub[gi] = Voter {
+                status: LIVE,
+                ..Voter::default()
+            };
+            true
         } else {
-            vec![0]
-        };
-        picks
-            .into_iter()
-            .map(|c| {
-                let mut t = s.clone();
+            false
+        }
+    }
+
+    /// Every way the hub can apply `req` now: (E3) first, then one successor, or one per value
+    /// H3 may issue; and the comparison of the crate's `hub_step` with these successors
+    /// (`Some`: the difference - then every successor carries GH-CRATE, and when the model has
+    /// none, a step that changes nothing carries it).
+    fn apply_all(
+        bugs: Bugs,
+        rows: CrateRows,
+        s: &S,
+        req: u16,
+    ) -> (Vec<(S, u8, u32)>, Option<String>) {
+        let gi = (req & 0xf) as usize;
+        let mut u = s.clone();
+        let removed = e3(&mut u, gi);
+        let needs = needs_code(&u, req);
+        let picks = if needs { free_codes(&u) } else { vec![0] };
+        let mut out: Vec<(S, u8, u32)> = picks
+            .iter()
+            .map(|&c| {
+                let mut t = u.clone();
                 let (a, v) = apply(bugs, &mut t, req, c);
                 (t, a, v)
             })
-            .collect()
+            .collect();
+        let diff = compare_request(rows, s, req, removed, needs, &picks, &out);
+        if diff.is_some() {
+            for o in &mut out {
+                o.2 |= 1 << GH_CRATE;
+            }
+            if out.is_empty() {
+                out.push((s.clone(), A_NONE, 1 << GH_CRATE));
+            }
+        }
+        (out, diff)
+    }
+
+    // ---- the comparison with the crate's rows (`CrateRows`)
+
+    /// The one GitHub account the browser is signed in with.
+    const ACCOUNT: AccountHash = AccountHash([0xac; 32]);
+
+    fn code_of(c: u8) -> Code {
+        Code::from_bits(u64::from(c))
+    }
+
+    fn value_of(code: Code) -> Result<u8, String> {
+        (1..=CODES)
+            .find(|&c| code_of(c) == code)
+            .ok_or_else(|| format!("a code value outside the pool: {}", code.written()))
+    }
+
+    fn nonce(x: u8) -> Nonce {
+        Nonce([x; 16])
+    }
+
+    fn nonce_of(n: &Nonce) -> Result<u8, String> {
+        let x = n.0[0];
+        if n.0.iter().all(|&b| b == x) && (1..=NONCES).contains(&x) {
+            Ok(x)
+        } else {
+            Err(format!("a nonce the model never made: {n:?}"))
+        }
+    }
+
+    /// The model's voter as the crate stores it; an attempt (in time or run out) has its last
+    /// second in time at `UNTIL`.
+    fn crate_voter(v: &Voter) -> CVoter {
+        match v.status {
+            UNKNOWN => CVoter::Unknown,
+            RETIRED => CVoter::Retired,
+            _ => CVoter::Live {
+                account: match v.acc {
+                    NONE => Account::None,
+                    PENDING => Account::Pending {
+                        nonce: nonce(v.nonce),
+                        code: code_of(v.code),
+                        until: UNTIL,
+                    },
+                    _ => Account::Confirmed {
+                        account: ACCOUNT,
+                        nonce: nonce(v.nonce),
+                    },
+                },
+            },
+        }
+    }
+
+    /// What the model keeps of a voter, as compared: status, account, nonce, code, run out.
+    type Fields = (u8, u8, u8, u8, bool);
+
+    fn fields(v: &Voter) -> Fields {
+        (v.status, v.acc, v.nonce, v.code, v.expired)
+    }
+
+    /// The crate's voter as the model's, at clock `now`.
+    fn model_fields(v: &CVoter, now: u64) -> Result<Fields, String> {
+        Ok(match v {
+            CVoter::Unknown => (UNKNOWN, NONE, 0, 0, false),
+            CVoter::Retired => (RETIRED, NONE, 0, 0, false),
+            CVoter::Live { account } => match account {
+                Account::None => (LIVE, NONE, 0, 0, false),
+                Account::Pending { nonce, code, until } => (
+                    LIVE,
+                    PENDING,
+                    nonce_of(nonce)?,
+                    value_of(*code)?,
+                    now > *until,
+                ),
+                Account::Confirmed { account, nonce } => {
+                    if *account != ACCOUNT {
+                        return Err(format!("confirmed with another account: {account:?}"));
+                    }
+                    (LIVE, CONFIRMED, nonce_of(nonce)?, 0, false)
+                }
+            },
+        })
+    }
+
+    /// The clock values an input is compared at: an attempt in time at its issue second and
+    /// at its last second in time, a run-out one a second after that, any other voter at `T0`.
+    fn nows(v: &Voter) -> Vec<u64> {
+        if v.status == LIVE && v.acc == PENDING {
+            if v.expired {
+                vec![UNTIL + 1]
+            } else {
+                vec![T0, UNTIL]
+            }
+        } else {
+            vec![T0]
+        }
+    }
+
+    fn clock(now: u64) -> &'static str {
+        match now {
+            T0 => "at the issue second",
+            UNTIL => "at `until`",
+            _ => "at `until` + 1",
+        }
+    }
+
+    /// The model's voter, packed (21 bits).
+    fn voter_key(v: &Voter) -> u128 {
+        u128::from(v.status)
+            | u128::from(v.acc) << 2
+            | u128::from(v.nonce) << 4
+            | u128::from(v.code) << 8
+            | u128::from(v.expired) << 12
+            | u128::from(v.prev) << 13
+            | u128::from(v.prev_nonce) << 17
+    }
+
+    /// The code index of one voter after a step of the crate: the value it held, less what
+    /// the step says it removed or released, plus what it issued.
+    fn index_after(
+        before: Option<u8>,
+        removed: Option<Code>,
+        released: Option<Code>,
+        issued: Option<Code>,
+    ) -> Result<BTreeSet<u8>, String> {
+        let mut held: BTreeSet<u8> = before.into_iter().collect();
+        for (what, code) in [("removed (E3)", removed), ("released", released)] {
+            if let Some(code) = code {
+                let c = value_of(code)?;
+                if !held.remove(&c) {
+                    return Err(format!(
+                        "the step {what} c{c}, a value the voter did not hold"
+                    ));
+                }
+            }
+        }
+        if let Some(code) = issued {
+            held.insert(value_of(code)?);
+        }
+        Ok(held)
+    }
+
+    /// The crate's answer against the model's (`expires_in`: what a `link` answer must say).
+    fn same_answer(
+        st: &CStep,
+        name: &c3_votes::Name,
+        a: u8,
+        expires_in: u64,
+    ) -> Result<(), String> {
+        let heard = hubrows::read(&st.answer, name)?;
+        let code;
+        let secs = expires_in.to_string();
+        let want = match a {
+            A_OK => hubrows::ok(&[]),
+            A_409 => hubrows::Heard::Status(409),
+            A_410 => hubrows::Heard::Status(410),
+            A_FORGOT => hubrows::ok(&[("deleted", "0")]),
+            A_PENDING => hubrows::ok(&[("state", "pending")]),
+            A_CONFIRMED => hubrows::ok(&[("state", "confirmed")]),
+            A_GONE => hubrows::ok(&[("state", "gone")]),
+            x if x & A_CODE != 0 => {
+                code = code_of(x & 0xf).written();
+                hubrows::ok(&[
+                    ("code", &code),
+                    ("url", hubrows::URL),
+                    ("expires_in", &secs),
+                ])
+            }
+            _ => return Err(format!("the model's answer {a} has no reading")),
+        };
+        if heard == want {
+            Ok(())
+        } else {
+            Err(format!("the crate answers {heard:?}, the model {want:?}"))
+        }
+    }
+
+    /// One request (H2-H5 with (E3) before the row): every clock value of the input, every
+    /// candidate (none, and each pool value with the voter that holds it); the crate must give
+    /// the model's successor for a value the model offers and `DrawAgain` for one it does not
+    /// (a row that needs no code: the model's one successor for every candidate).
+    fn compare_request(
+        rows: CrateRows,
+        s: &S,
+        req: u16,
+        removed: bool,
+        needs: bool,
+        picks: &[u8],
+        out: &[(S, u8, u32)],
+    ) -> Option<String> {
+        let gi = (req & 0xf) as usize;
+        let v = s.hub[gi];
+        let holder = |c: u8| (0..GENS as usize).find(|&i| held(&s.hub[i]) == Some(c));
+        let mut key = voter_key(&v) | u128::from(req >> 4) << 24;
+        for c in 1..=CODES {
+            let who = match holder(c) {
+                None => 0u8,
+                Some(i) if i == gi => 1,
+                Some(_) => 2,
+            };
+            key |= u128::from(who) << (32 + 2 * c);
+        }
+        let row = match req >> 8 {
+            LINK => R_H3,
+            STATUS => R_H4,
+            UNLINK => R_H5,
+            _ => R_H2_GH,
+        };
+        let diff = rows_memo(row, key, || {
+            let me = gi as u8 + 1;
+            let pre = crate_voter(&v);
+            let read = VoterRead {
+                voter: &pre,
+                stored_cases: 0,
+                case: None,
+            };
+            let x = ((req >> 4) & 0xf) as u8;
+            let payload = match req >> 8 {
+                LINK => Payload::Link(nonce(x)),
+                STATUS => Payload::LinkStatus(nonce(x)),
+                UNLINK => Payload::Unlink,
+                _ => Payload::Forget,
+            };
+            let name = hubrows::name(0x47);
+            let verified = hubrows::verified(me, name, payload);
+            for now in nows(&v) {
+                let ctx = hubrows::ctx(Limits::V2, now);
+                for value in 0..=CODES {
+                    let cand = (value != 0).then(|| CodeCandidate {
+                        code: code_of(value),
+                        held_by: holder(value).map(|i| VoterId([i as u8 + 1; 16])),
+                    });
+                    let want = if !needs {
+                        out.first()
+                    } else {
+                        picks
+                            .iter()
+                            .position(|&p| value != 0 && p == value)
+                            .map(|i| &out[i])
+                    };
+                    let at = format!(
+                        "{} for {} {}, candidate {}",
+                        req_str(req),
+                        g(gi as u8),
+                        clock(now),
+                        if value == 0 {
+                            "none".to_string()
+                        } else {
+                            format!("c{value}")
+                        }
+                    );
+                    match ((rows.step)(&verified, &read, &ctx, cand.as_ref()), want) {
+                        (HubResult::DrawAgain, None) => {}
+                        (HubResult::DrawAgain, Some(_)) => {
+                            return Some(format!(
+                                "{at}: the crate draws again, the model issues that value"
+                            ))
+                        }
+                        (HubResult::Step(_), None) => {
+                            return Some(format!(
+                                "{at}: the crate takes the candidate, the model does not offer it"
+                            ))
+                        }
+                        (HubResult::Step(st), Some((t, a, _))) => {
+                            // A new code: 600 seconds left; the same code again: `until - now + 1`
+                            // (ruling R3, revised: 600 at the issue second, 1 at `until`).
+                            let expires_in = if needs {
+                                hubrows::LIFE
+                            } else {
+                                (UNTIL + 1).saturating_sub(now)
+                            };
+                            if let Err(e) =
+                                same_step(&v, &st, now, &t.hub[gi], *a, &name, expires_in)
+                            {
+                                return Some(format!("{at}: {e}"));
+                            }
+                        }
+                    }
+                }
+            }
+            None
+        });
+        if removed {
+            rows_memo(R_E3, key, || diff.clone());
+        }
+        diff
+    }
+
+    /// The crate's step against the model's successor `post` and answer `a` of voter `pre`.
+    fn same_step(
+        pre: &Voter,
+        st: &CStep,
+        now: u64,
+        post: &Voter,
+        a: u8,
+        name: &c3_votes::Name,
+        expires_in: u64,
+    ) -> Result<(), String> {
+        let voter = st.voter.clone().unwrap_or_else(|| crate_voter(pre));
+        let got = model_fields(&voter, now)?;
+        if got != fields(post) {
+            return Err(format!(
+                "the crate's voter {got:?}, the model's {:?} (status, account, nonce, code, run out)",
+                fields(post)
+            ));
+        }
+        if st.issued.is_some() {
+            match &voter {
+                CVoter::Live {
+                    account: Account::Pending { until, .. },
+                } if *until == now + hubrows::LIFE - 1 => {}
+                other => {
+                    return Err(format!(
+                        "a code issued {} is not in time for 600 seconds: {other:?}",
+                        clock(now)
+                    ))
+                }
+            }
+        }
+        // (H2 of a live voter deletes its cases - none here, so `delete_cases` changes nothing.)
+        if st.case.is_some() {
+            return Err("the step writes a case for a request that is no case message".into());
+        }
+        let index = index_after(held(pre), st.expired, st.released, st.issued)?;
+        let want: BTreeSet<u8> = held(post).into_iter().collect();
+        if index != want {
+            return Err(format!(
+                "the code index after the crate's step holds {index:?} for the voter (expired {:?}, released {:?}, issued {:?}), the model's {want:?}",
+                st.expired.map(|c| c.written()),
+                st.released.map(|c| c.written()),
+                st.issued.map(|c| c.written())
+            ));
+        }
+        same_answer(st, name, a, expires_in)
+    }
+
+    /// H6: the crate's `h6_confirm` with the voter that holds the typed value (run out or
+    /// not) against the model's step from `s` to `t`.
+    fn compare_h6(rows: CrateRows, s: &S, c: u8, t: &S) -> Option<String> {
+        let key = u128::from(c)
+            | voter_key(&s.hub[0]) << 8
+            | voter_key(&s.hub[1]) << 32
+            | voter_key(&t.hub[0]) << 56
+            | voter_key(&t.hub[1]) << 80;
+        rows_memo(R_H6, key, || {
+            let holder = (0..GENS as usize).find(|&i| held(&s.hub[i]) == Some(c));
+            let hv = holder.map(|i| crate_voter(&s.hub[i]));
+            let confirmed =
+                (0..GENS as usize).any(|i| t.hub[i].acc == CONFIRMED && s.hub[i].acc != CONFIRMED);
+            for now in holder.map_or_else(|| vec![T0], |i| nows(&s.hub[i])) {
+                let at = format!("c{c} typed {}", clock(now));
+                let r = (rows.h6)(&code_of(c).written(), ACCOUNT, hv.as_ref(), now);
+                if (r.answer == H6Answer::Confirmed) != confirmed {
+                    return Some(format!(
+                        "{at}: the crate answers {:?}, the model {}",
+                        r.answer,
+                        if confirmed {
+                            "confirms"
+                        } else {
+                            "no such code"
+                        }
+                    ));
+                }
+                for i in 0..GENS as usize {
+                    let got = match (&r.voter, holder == Some(i)) {
+                        (Some(nv), true) => match model_fields(nv, now) {
+                            Ok(f) => f,
+                            Err(e) => return Some(format!("{at}: {e}")),
+                        },
+                        _ => fields(&s.hub[i]),
+                    };
+                    if got != fields(&t.hub[i]) {
+                        return Some(format!(
+                            "{at}: {} after the crate's step {got:?}, the model's {:?}",
+                            g(i as u8),
+                            fields(&t.hub[i])
+                        ));
+                    }
+                }
+                let before = holder.and_then(|i| held(&s.hub[i]));
+                let want: BTreeSet<u8> = holder.and_then(|i| held(&t.hub[i])).into_iter().collect();
+                match index_after(before, None, r.released, None) {
+                    Ok(index) if index == want => {}
+                    Ok(index) => {
+                        return Some(format!(
+                        "{at}: the code index holds {index:?} for the holder, the model's {want:?}"
+                    ))
+                    }
+                    Err(e) => return Some(format!("{at}: {e}")),
+                }
+            }
+            None
+        })
+    }
+
+    /// The sweep: the crate's `remove_run_out` on a run-out attempt against the model's.
+    fn compare_sweep(rows: CrateRows, pre: &Voter, post: &Voter) -> Option<String> {
+        rows_memo(R_SWEEP, voter_key(pre), || {
+            let now = UNTIL + 1;
+            let (nv, code) = (rows.sweep)(&crate_voter(pre), now);
+            match model_fields(&nv, now) {
+                Ok(f) if f == fields(post) => {}
+                Ok(f) => {
+                    return Some(format!(
+                        "the crate's voter {f:?}, the model's {:?}",
+                        fields(post)
+                    ))
+                }
+                Err(e) => return Some(e),
+            }
+            (code != Some(code_of(pre.code))).then(|| {
+                format!(
+                    "the sweep frees {:?}, the attempt held c{}",
+                    code.map(|c| c.written()),
+                    pre.code
+                )
+            })
+        })
     }
     fn req_str(r: u16) -> String {
         let k = ["?", "link", "link_status", "unlink", "forget"][(r >> 8) as usize];
@@ -4747,8 +5774,9 @@ mod github {
         }
     }
 
-    /// H2-H5 for one request; `pick` is the value H3 issues when it needs a new code (one of
-    /// `free_codes`, see `apply_all`).
+    /// H2-H5 for one request, after (E3) removed the voter's run-out attempt (`apply_all`), so
+    /// no row here reads one; `pick` is the value H3 issues when it needs a new code (one of
+    /// `free_codes`).
     fn apply(bugs: Bugs, s: &mut S, req: u16, pick: u8) -> (u8, u32) {
         let kind = req >> 8;
         let x = ((req >> 4) & 0xf) as u8;
@@ -4770,8 +5798,8 @@ mod github {
                 } else {
                     let c = pick;
                     debug_assert!(c != 0 && free_codes(s).contains(&c));
-                    // Another attempt, or this one run out: the old code is dead (it is no
-                    // longer the pending code; only the planted bug keeps it).
+                    // Another attempt: the old code is dead and its value free once this step
+                    // replaced it (only the planted bug keeps it).
                     let (prev, prev_nonce) =
                         if bugs.replaced_code_confirms && before == LIVE && v.acc == PENDING {
                             (v.code, v.nonce)
@@ -4844,7 +5872,15 @@ mod github {
         v
     }
 
-    fn successors(bugs: Bugs, cfg: GhCfg, s: &S, out: &mut Vec<(String, S, u32)>) {
+    /// A step label, with the difference of the crate's row when there is one.
+    fn labelled(label: String, diff: &Option<String>) -> String {
+        match diff {
+            Some(d) => format!("{label} [the crate's row differs: {d}]"),
+            None => label,
+        }
+    }
+
+    fn successors(bugs: Bugs, rows: CrateRows, cfg: GhCfg, s: &S, out: &mut Vec<(String, S, u32)>) {
         out.clear();
         // An old key file is put back (when there is none, so no key is lost).
         if s.putback > 0 && s.act == 0 && s.ret == 0 {
@@ -4933,16 +5969,55 @@ mod github {
             if changed > 1 {
                 v |= 1 << GH_DEAD;
             }
-            out.push((format!("browser: value c{c} is typed (H6) -> {what}"), t, v));
+            let diff = compare_h6(rows, s, c, &t);
+            if diff.is_some() {
+                v |= 1 << GH_CRATE;
+            }
+            out.push((
+                labelled(
+                    format!("browser: value c{c} is typed (H6) -> {what}"),
+                    &diff,
+                ),
+                t,
+                v,
+            ));
         }
-        // Time passes: a pending code runs out; the hub no longer keeps it (G2: "gone when the
-        // code is ... run out"), and the value is free to be issued again.
+        // Time passes: a pending code runs out. The attempt is dead at once - no row reads it -
+        // but stays stored and holds its value until (E3) removes it.
         for i in 0..GENS as usize {
             if s.hub[i].acc == PENDING && !s.hub[i].expired {
                 let mut t = s.clone();
                 t.hub[i].expired = true;
-                t.hub[i].code = 0;
-                out.push((format!("the pending code of {} runs out", g(i as u8)), t, 0));
+                out.push((
+                    format!(
+                        "the pending code c{} of {} runs out (still stored)",
+                        s.hub[i].code,
+                        g(i as u8)
+                    ),
+                    t,
+                    0,
+                ));
+            }
+        }
+        // (E3), the hub's sweep: a run-out attempt is removed, at any time; its value is free.
+        for i in 0..GENS as usize {
+            if run_out(&s.hub[i]) {
+                let mut t = s.clone();
+                e3(&mut t, i);
+                let diff = compare_sweep(rows, &s.hub[i], &t.hub[i]);
+                let v = if diff.is_some() { 1 << GH_CRATE } else { 0 };
+                out.push((
+                    labelled(
+                        format!(
+                            "the hub's sweep removes the run-out attempt of {} (c{} free)",
+                            g(i as u8),
+                            s.hub[i].code
+                        ),
+                        &diff,
+                    ),
+                    t,
+                    v,
+                ));
             }
         }
         for p in 0..2 {
@@ -4952,14 +6027,18 @@ mod github {
         for p in 0..2 {
             let pr = s.procs[p];
             if matches!(pr.pc, WAIT | WAIT_STATUS | C5WAIT) && pr.ans == A_NONE {
-                for (mut t, a, v) in apply_all(bugs, s, pr.req) {
+                let (results, diff) = apply_all(bugs, rows, s, pr.req);
+                for (mut t, a, v) in results {
                     t.procs[p].ans = a;
                     out.push((
-                        format!(
-                            "hub applies P{}'s {} -> {}",
-                            p + 1,
-                            req_str(pr.req),
-                            ans_str(a)
+                        labelled(
+                            format!(
+                                "hub applies P{}'s {} -> {}",
+                                p + 1,
+                                req_str(pr.req),
+                                ans_str(a)
+                            ),
+                            &diff,
                         ),
                         t,
                         v,
@@ -4979,12 +6058,16 @@ mod github {
             }
             u.net
                 .sort_unstable_by_key(|&x| if x == 0 { u16::MAX } else { x });
-            for (t, a, v) in apply_all(bugs, &u, r) {
+            let (results, diff) = apply_all(bugs, rows, &u, r);
+            for (t, a, v) in results {
                 out.push((
-                    format!(
-                        "hub applies a request still in flight: {} -> {}",
-                        req_str(r),
-                        ans_str(a)
+                    labelled(
+                        format!(
+                            "hub applies a request still in flight: {} -> {}",
+                            req_str(r),
+                            ans_str(a)
+                        ),
+                        &diff,
                     ),
                     t,
                     v,
@@ -5292,7 +6375,8 @@ mod github {
         }
     }
 
-    pub fn explore(bugs: Bugs, stop_on: Option<usize>, cfg: GhCfg) -> GhRun {
+    pub fn explore(bugs: Bugs, rows: CrateRows, stop_on: Option<usize>, cfg: GhCfg) -> GhRun {
+        rows_memo_reset();
         let init = S {
             next_nonce: 1,
             putback: 1,
@@ -5323,7 +6407,7 @@ mod github {
                 truncated = true;
                 break 'bfs;
             }
-            successors(bugs, cfg, &s, &mut buf);
+            successors(bugs, rows, cfg, &s, &mut buf);
             for (label, t, tv) in buf.drain(..) {
                 transitions += 1;
                 if tv & WITNESS != 0 && reused.is_none() {
@@ -5357,12 +6441,15 @@ mod github {
                 }
             }
         }
+        let (compared, crate_diff) = rows_memo_summary();
         GhRun {
             states: index.len(),
             transitions,
             truncated,
             found,
             reused,
+            compared,
+            crate_diff,
         }
     }
 
@@ -5382,9 +6469,9 @@ mod github {
     pub fn bounds(cfg: GhCfg) -> String {
         format!(
             "1 machine, 2 processes, {} runs, {GENS} key generations, a pool of {CODES} code values \
-             (issued again once no voter's pending code), {NONCES} nonces, {POLLS} poll per \
-             attempt, `link` sent again within an attempt {}, 1 old key file put back, 2 requests \
-             in flight",
+             (issued again once no stored attempt holds them; a run-out attempt holds its value \
+             until (E3) or the sweep removes it), {NONCES} nonces, {POLLS} poll per attempt, \
+             `link` sent again within an attempt {}, 1 old key file put back, 2 requests in flight",
             cfg.runs, cfg.resend
         )
     }
@@ -5393,7 +6480,7 @@ mod github {
 fn github_search(title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
     let _one_at_a_time = serial();
     let start = Instant::now();
-    let run = github::explore(github::Bugs::default(), None, cfg);
+    let run = github::explore(github::Bugs::default(), CRATE_ROWS, None, cfg);
     eprintln!(
         "[votes model] {title}: {} states, {} transitions, {:.1} s{}; bounds: {}",
         run.states,
@@ -5406,6 +6493,13 @@ fn github_search(title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
         },
         github::bounds(cfg)
     );
+    eprintln!(
+        "[votes model]   the crate's hub rows compared, distinct inputs: {}",
+        run.compared
+    );
+    if let Some(d) = &run.crate_diff {
+        eprintln!("[votes model]   the crate's rows differ - {d}");
+    }
     match &run.reused {
         Some(tr) => eprintln!(
             "[votes model]   reached (\"Not promised\" 12): a value shown for one voter confirms another that holds it as its pending code now - shortest trace, {} steps",
@@ -5447,40 +6541,137 @@ fn github_one_attempt_sends_link_twice() {
     );
 }
 
+/// A planted test of the GitHub rows: `bugs` in the model's rows or `rows` spoiling the
+/// crate's; the search stops at the first violation of `index` and must find one.
+fn planted_github(title: &str, bugs: github::Bugs, rows: CrateRows, index: usize) {
+    let _one_at_a_time = serial();
+    let run = github::explore(bugs, rows, Some(index), github::ROWS);
+    let shown: Vec<Option<Vec<String>>> = run
+        .found
+        .iter()
+        .enumerate()
+        .map(|(k, f)| if k == index { f.clone() } else { None })
+        .collect();
+    eprintln!(
+        "[votes model] planted: {title}: {} states; the crate's rows compared, distinct inputs: {}{}{}",
+        run.states,
+        run.compared,
+        run.crate_diff
+            .as_ref()
+            .map_or(String::new(), |d| format!("\n    the crate's rows differ - {d}")),
+        github::render(&shown).replace('\n', "\n    ")
+    );
+    assert!(
+        run.found[index].is_some(),
+        "the explorer must find it: {}",
+        github::NAMES[index]
+    );
+}
+
 #[test]
 fn planted_h2_keeps_pending_code_is_found() {
-    let _one_at_a_time = serial();
     let bugs = github::Bugs {
         h2_keeps_pending: true,
         ..github::Bugs::default()
     };
-    let run = github::explore(bugs, Some(github::I2_INDEX), github::ROWS);
-    eprintln!(
-        "[votes model] planted: H2 keeps the pending code: {} states{}",
-        run.states,
-        github::render(&run.found).replace('\n', "\n    ")
-    );
-    assert!(
-        run.found[github::I2_INDEX].is_some(),
-        "the explorer must find a pending code stored under a retired voter"
+    planted_github(
+        "H2 keeps the pending code",
+        bugs,
+        CRATE_ROWS,
+        github::I2_INDEX,
     );
 }
 
 #[test]
 fn planted_replaced_code_confirms_is_found() {
-    let _one_at_a_time = serial();
     let bugs = github::Bugs {
         replaced_code_confirms: true,
         ..github::Bugs::default()
     };
-    let run = github::explore(bugs, Some(github::DEAD_INDEX), github::ROWS);
-    eprintln!(
-        "[votes model] planted: a replaced code still confirms: {} states{}",
-        run.states,
-        github::render(&run.found).replace('\n', "\n    ")
+    planted_github(
+        "a replaced code still confirms",
+        bugs,
+        CRATE_ROWS,
+        github::DEAD_INDEX,
+    );
+}
+
+/// The crate's rows spoiled in one way each: the comparison with the model's rows must find
+/// every one (it shows that the comparison runs on that row).
+fn planted_crate_row(title: &str, rows: CrateRows) {
+    planted_github(title, github::Bugs::default(), rows, github::CRATE_INDEX);
+}
+
+#[test]
+fn planted_crate_forget_keeps_pending_is_found() {
+    planted_crate_row(
+        "the crate's `forget` keeps the pending code",
+        CrateRows {
+            step: spoiled_rows::forget_keeps_pending,
+            ..CRATE_ROWS
+        },
+    );
+}
+
+#[test]
+fn planted_crate_link_keeps_old_code_is_found() {
+    planted_crate_row(
+        "the crate's `link` with another nonce leaves the old code alive",
+        CrateRows {
+            step: spoiled_rows::link_keeps_old_code,
+            ..CRATE_ROWS
+        },
+    );
+}
+
+#[test]
+fn planted_crate_status_pending_when_run_out_is_found() {
+    planted_crate_row(
+        "the crate's `link_status` says `pending` for a run-out attempt",
+        CrateRows {
+            step: spoiled_rows::status_pending_when_run_out,
+            ..CRATE_ROWS
+        },
+    );
+}
+
+#[test]
+fn planted_crate_e3_skipped_is_found() {
+    planted_crate_row(
+        "the crate skips the (E3) removal",
+        CrateRows {
+            step: spoiled_rows::e3_skipped,
+            ..CRATE_ROWS
+        },
+    );
+}
+
+#[test]
+fn planted_crate_h6_confirms_run_out_is_found() {
+    planted_crate_row(
+        "the crate's H6 confirms a run-out code",
+        CrateRows {
+            h6: spoiled_rows::h6_confirms_run_out,
+            ..CRATE_ROWS
+        },
+    );
+}
+
+#[test]
+fn planted_crate_case_from_retired_is_found() {
+    let cfg = Cfg {
+        hub_rows: CrateRows {
+            step: spoiled_rows::case_from_retired,
+            ..CRATE_ROWS
+        },
+        ..Cfg::small(HUB, Bugs::default())
+    };
+    let run = planted(
+        "planted: the crate accepts a case message from a retired voter",
+        cfg,
     );
     assert!(
-        run.found[github::DEAD_INDEX].is_some(),
-        "the explorer must find a replaced code that confirms an account"
+        run.found[HUB].is_some(),
+        "the explorer must find the crate's H1 merging for a retired voter"
     );
 }

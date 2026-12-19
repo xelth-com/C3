@@ -41,7 +41,8 @@ pub enum Account {
         nonce: Nonce,
         /// The code.
         code: Code,
-        /// The second it was issued + the lifetime; past it the code has run out.
+        /// The last second the code is in time: the second it was issued + the lifetime - 1
+        /// (ruling R3, revised); past it the code has run out.
         until: u64,
     },
     /// Confirmed: the hash of the account and the nonce of the attempt that confirmed it.
@@ -196,15 +197,29 @@ pub enum HubResult {
 }
 
 /// Whether a pending code is in time at `now`. (E3): "run out - past `until` by the hub's
-/// clock"; so it is in time while `now <= until`, with `until` = the second it was issued + the
-/// lifetime (600 s: "It is in time for 600 seconds").
+/// clock"; so it is in time while `now <= until`.
 ///
-/// Ruling R3: the hub's clock is whole seconds and "in time" is `now <= until`. At
-/// `now == until` a repeated `link` with the same nonce answers `expires_in: 0` (which C3 does
-/// not confirm), `link_status` says `pending` and H6 confirms; at `until + 1` the attempt has
-/// run out (vectors `hub-expiry-boundary`, `hub-h6-at-until`).
+/// Ruling R3 (revised): the hub's clock is whole seconds; `until` is the last second in time -
+/// the second the code was issued + 599 ("It is in time for 600 seconds"); in time is
+/// `now <= until`, and the time left is `until - now + 1` ([`time_left`]): 600 at the issue, 1
+/// at `until` - so `expires_in` stays "from 1 to 600" and every in-time answer is one C3
+/// confirms. At `until` `link_status` says `pending` and H6 confirms; at `until + 1` the attempt
+/// has run out.
 pub fn in_time(until: u64, now: u64) -> bool {
     now <= until
+}
+
+/// The seconds an attempt that is in time at `now` has left (ruling R3, revised):
+/// `until - now + 1`, so 1 at `until`. Only meaningful while [`in_time`] holds.
+pub fn time_left(until: u64, now: u64) -> u64 {
+    until.saturating_sub(now).saturating_add(1)
+}
+
+/// The `until` of a code issued at `now` with a lifetime of `lifetime` seconds (ruling R3,
+/// revised): `now + lifetime - 1`, saturating. A lifetime of 0 is outside the contract and is
+/// taken as 1.
+pub fn until_of(now: u64, lifetime: u64) -> u64 {
+    now.saturating_add(lifetime.max(1) - 1)
 }
 
 /// (E3): a run-out attempt is dead at once and is removed when the hub next handles a request
@@ -357,13 +372,19 @@ fn h2_forget(name: &Name, voter: &Voter, read: &VoterRead<'_>, base: Step) -> Hu
     }
 }
 
-/// Whether `candidate` may be issued to `me`, whose account after (E3)'s clean-up is `account`:
-/// no stored attempt may hold the value - not another voter's (run out or not), and not this
-/// voter's own pending one (a replaced code must die, not move to the new attempt).
-fn free(candidate: &CodeCandidate, me: VoterId, account: &Account) -> bool {
+/// Whether `candidate` may be issued to `me`, whose account after (E3)'s clean-up is `account`
+/// and whose run-out attempt this very step removed `removed`: no stored attempt may hold the
+/// value - not another voter's (run out or not), and not this voter's own pending one (a
+/// replaced code must die, not move to the new attempt; ruling R6).
+///
+/// Fails closed on an inconsistent index: a value the index says `me` holds is free only when
+/// this step's (E3) removal took exactly that value; a value the index says nobody holds is
+/// still not free while `me`'s own account holds it.
+fn free(candidate: &CodeCandidate, me: VoterId, account: &Account, removed: Option<Code>) -> bool {
+    let mine = account.pending_code() == Some(candidate.code);
     match candidate.held_by {
-        None => account.pending_code() != Some(candidate.code),
-        Some(holder) => holder == me && account.pending_code() != Some(candidate.code),
+        None => !mine,
+        Some(holder) => holder == me && removed == Some(candidate.code) && !mine,
     }
 }
 
@@ -404,8 +425,8 @@ fn h3_link(
             })
         }
         Account::Pending { nonce, code, until } if *nonce == x && in_time(*until, ctx.now) => {
-            // The same code again, with the time it has left (0 at `until`: see `in_time`).
-            let left = until.saturating_sub(ctx.now);
+            // The same code again, with the time it has left (1 at `until`: ruling R3, revised).
+            let left = time_left(*until, ctx.now);
             return HubResult::Step(Step {
                 answer: Answer::link(name, code, ctx.url, left),
                 ..base
@@ -415,10 +436,10 @@ fn h3_link(
         Account::Pending { code, .. } => Some(*code),
         Account::None => None,
     };
-    let Some(c) = candidate.filter(|c| free(c, me, &account)) else {
+    let Some(c) = candidate.filter(|c| free(c, me, &account, base.expired)) else {
         return HubResult::DrawAgain;
     };
-    let until = ctx.now.saturating_add(lifetime);
+    let until = until_of(ctx.now, lifetime);
     HubResult::Step(Step {
         voter: Some(Voter::Live {
             account: Account::Pending {
@@ -429,7 +450,7 @@ fn h3_link(
         }),
         released,
         issued: Some(c.code),
-        answer: Answer::link(name, &c.code, ctx.url, lifetime),
+        answer: Answer::link(name, &c.code, ctx.url, time_left(until, ctx.now)),
         ..base
     })
 }
@@ -597,10 +618,47 @@ mod tests {
     }
 
     #[test]
+    fn free_fails_closed() {
+        let me = VoterId([1; 16]);
+        let other = VoterId([2; 16]);
+        let a = Code::from_bits(5);
+        let b = Code::from_bits(6);
+        let pend = |code| Account::Pending {
+            nonce: Nonce([1; 16]),
+            code,
+            until: 600,
+        };
+        let cand = |held_by| CodeCandidate { code: a, held_by };
+        // Consistent: this step's (E3) removal took exactly `a` - free again.
+        assert!(free(&cand(Some(me)), me, &Account::None, Some(a)));
+        // Inconsistent index, case 1: it says `me` holds `a`, but no removal took `a`.
+        assert!(!free(&cand(Some(me)), me, &pend(b), None));
+        assert!(!free(&cand(Some(me)), me, &Account::None, None));
+        assert!(!free(&cand(Some(me)), me, &Account::None, Some(b)));
+        // Inconsistent index, case 2: it says nobody holds `a`, but `me`'s own account does.
+        assert!(!free(&cand(None), me, &pend(a), None));
+        // Nobody holds it, and `me` does not: free.
+        assert!(free(&cand(None), me, &pend(b), None));
+        assert!(free(&cand(None), me, &Account::None, Some(a)));
+        // Another voter's value is never free.
+        assert!(!free(&cand(Some(other)), me, &Account::None, Some(a)));
+        assert!(!free(&cand(Some(other)), me, &Account::None, None));
+    }
+
+    #[test]
     fn in_time_boundary() {
+        // Ruling R3 (revised): issued at 1, `until` = 600; in time from 1 to 600 with 600 .. 1
+        // seconds left; run out at 601.
+        assert_eq!(until_of(1, 600), 600);
+        assert_eq!(time_left(600, 1), 600);
+        assert_eq!(time_left(600, 599), 2);
+        assert_eq!(time_left(600, 600), 1);
         assert!(in_time(600, 0));
         assert!(in_time(600, 600));
         assert!(!in_time(600, 601));
+        assert_eq!(until_of(u64::MAX - 5, 600), u64::MAX);
+        assert_eq!(until_of(7, 0), 7);
+        assert_eq!(time_left(u64::MAX, u64::MAX), 1);
         let v = Voter::Live {
             account: Account::Pending {
                 nonce: Nonce([1; 16]),

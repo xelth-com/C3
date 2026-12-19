@@ -1646,6 +1646,16 @@
    }
   },
   {
+   "name": "req-case-rules-20-digits-leading-zero",
+   "why": "§7 form 1: \"An integer is written in decimal: 0, or a digit 1-9 followed by digits; no sign, no leading zero\" - rules 00000000000000000001: 20 digits, a leading zero, the value 1 is an accepted rules number and fits 64 bits, and the spelling alone refuses it; state.md (\"two cheap readings of the crate\"): \"a 20-digit rules number with a leading zero is 400\"",
+   "body": "{\"key\":\"03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8\",\"payload\":\"{\\\"v\\\":2,\\\"kind\\\":\\\"case\\\",\\\"case\\\":\\\"10721939c9e6e465fc874af67b384573\\\",\\\"rules\\\":00000000000000000001,\\\"seen\\\":[\\\"0123456789abcdef\\\",\\\"1111111111111111\\\",\\\"fedcba9876543210\\\"],\\\"units\\\":0,\\\"players\\\":[]}\",\"sig\":\"db4a582bc036a26a477422ef87101bc46b935ced97bc675995ec34999cfe6365e0087d12dfe6094850016cfb8f2250d3a1cb36433e70b6ef6f6a360b82575e01\"}",
+   "expect": {
+    "result": "refused",
+    "status": 400,
+    "check": "payload"
+   }
+  },
+  {
    "name": "req-case-rules-minus",
    "why": "§7 form 1: \"no sign\" - rules -1",
    "body": "{\"key\":\"03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8\",\"payload\":\"{\\\"v\\\":2,\\\"kind\\\":\\\"case\\\",\\\"case\\\":\\\"10721939c9e6e465fc874af67b384573\\\",\\\"rules\\\":-1,\\\"seen\\\":[\\\"0123456789abcdef\\\",\\\"1111111111111111\\\",\\\"fedcba9876543210\\\"],\\\"units\\\":0,\\\"players\\\":[]}\",\"sig\":\"cb7297f30cfe10aae540c889546a6e265685f825964df82a7e871eb241515eb3d7130c01e2fa54137dc5d987b6db2d7616234b54341f16adf40f3a616217fd0f\"}",

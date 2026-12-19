@@ -80,7 +80,10 @@ impl Answer {
         Answer::ok(format!("{},\"deleted\":{deleted}", ok_head(name)))
     }
 
-    /// `200` to `link`: `ok`, `ack`, `code`, `url`, `expires_in`.
+    /// `200` to `link`: `ok`, `ack`, `code`, `url`, `expires_in`. A plain writer: it writes the
+    /// value it is given. The hub's rows only give the time left of an attempt in time (ruling
+    /// R3, revised: 1 to the lifetime), so they never build an answer C3 does not confirm; the
+    /// reader ([`confirmed`]) keeps refusing 0 and more than the lifetime.
     pub fn link(name: &Name, code: &Code, url: &str, expires_in: u64) -> Answer {
         let mut s = ok_head(name);
         s.push_str(",\"code\":\"");
