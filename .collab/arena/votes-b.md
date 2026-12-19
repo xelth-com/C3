@@ -1,4 +1,4 @@
-# Arena votes, variant B: the guarantee, what is not promised, the transitions (draft 5, 2026-12-19)
+# Arena votes, variant B: the guarantee, what is not promised, the transitions (draft 6, 2026-12-19)
 
 **Status: a text to be accepted BEFORE any code.** It replaces the section "C3" and the message format of
 `stage2-contract.md`. How votes are counted (pairs, weights, the three fits, the public JSON) stays as that page has it.
@@ -15,7 +15,8 @@ rules, and the machine keeps one file that matters.
   histories (`findings.json`). A history only grows: every status, judged severity and link is one event of it.
 - **key**: an Ed25519 key in the telemetry home; its file also names the intake it was made for, for good.
   Voter id = 32 hex of `SHA-256("c3-arena-voter-v1\n" || public key)`.
-  `mac` = `SHA-256("c3-arena-mac-v1\n" || the seed)`; every derived value below is `HMAC-SHA256(mac, ...)`, cut.
+  `mac` = `SHA-256("c3-arena-mac-v1\n" || the seed)`; every derived value below is the first n hex digits of
+  `HMAC-SHA256(mac, ...)`. Hex is lowercase everywhere, on the wire too.
 - **allowed** (a property of one run of `c3`, read once when the run starts): this build has the votes on,
   telemetry is on for the run, and the notice that names the votes is on record.
 - **usable** (a key, for a run): it is the active key and names the intake this run is configured for. Every request
@@ -60,9 +61,11 @@ say.
 
 **G2 - what leaves.** Of a case, a message holds nothing but the case id, the rules number, the tokens and the
 outcome (keys of listed models and numbers of problems); besides that only the fixed members of section 7 (version,
-kind, public key, signature). The case id and the tokens are HMAC values that only the key can make; no text, path,
-name or time is in a message. The hub keeps, per case, the voter id, the case id, the merged state of G3 and the
-month it first stored the case - no address, no message as sent.
+kind, public key, signature). The case id and the tokens are HMAC values that only the key can make; no task name,
+path, time or text of the records is in a message. The hub keeps, per case, the voter id, the case id, the merged
+state of G3 and the month it first stored the case; for a voter that asked for a GitHub confirmation the attempt's
+nonce, the pending code and - once confirmed - the hash of the account, until `unlink` or `forget`; for a retired
+voter the id alone. No address, no message as sent.
 
 **G3 - one result, whatever the order.** For a live voter and one case, the merged state the hub holds is a
 function of the SET of case messages it accepted for that voter and case; order, repeats and timing change nothing.
@@ -88,8 +91,8 @@ only the retired voter id - and refuses every other request signed with that key
 it was signed, queued or sent. The hub applies the requests of one voter one at a time. On the machine, the
 deletion of k is **recorded** when `retire(k)` renamed the key file; from then on C3 keeps that file until a
 `forget` is **confirmed** (a `200` that names it, section 7), however many answers fail or are lost. A run on that
-machine that starts after the recording signs nothing but the `forget` with k, as long as the key files stay as C3
-left them. Until the hub applied the `forget`, a vote under k can still be made, sent and counted - by a run that
+machine that starts after the recording writes no mark of k and signs nothing with k but the `forget` - as long as
+no key file is put back. (A run that later finds another key active works with that key.) Until the hub applied the `forget`, a vote under k can still be made, sent and counted - by a run that
 had read the key before, by a second machine with a copy of the key, on a machine where an old key file was put
 back; the `forget` deletes it with the rest, and after it nothing counts under k. A `forget` is signed only with a
 key read from `arena.key.retiring`, a file that only the user's command (C4) or the hub's `410` (C7) makes. A reply
@@ -116,24 +119,28 @@ delay a message or send it twice; the hub's merged state stays the function of G
 5. **Records nobody reads again**: C3 learns of a change only at the moments of note f. With telemetry switched off
    later nothing more goes out, a correction neither.
 6. **Unlinkability**: votes are pseudonymous. The hub sees a request's address (and does not store it), the number
-   of replies, findings and events of a case (its tokens) and the month. A case that has a reply without the mark -
+   of replies, findings and events of a case (its tokens), the month and, for a voter that confirmed, the hash of
+   its GitHub account until `unlink` or `forget`. A case that has a reply without the mark -
    telemetry was off for it, or another key ran it - is reported as an empty snapshot: the hub learns that it
    exists and does not count.
 7. **Other installations**: a teammate's C3 never votes on replies it did not run. Two machines with one copied key
    are one voter; the hub joins what they send, and neither knows what the other deleted (G6).
 8. **A message the hub refuses for good** (a rules number it does not know yet, the cap of cases per voter for a NEW
    case): it changes nothing at the hub, is shown by `c3 arena --sent`, and is tried again at most once a day. The
-   cap never refuses a message for a case the hub already holds.
+   cap counts every case the hub stores for the voter, whatever its state, and never refuses a message for a case
+   the hub already holds.
 9. **The clock**: only the due time reads it.
 10. **A time by which anything arrives**: nothing makes a sender run (note h); G5 says what is true once a message
     was accepted.
+11. **A case that was ever too large**: once an accepted message said `over` - under any rules number - the case
+    never counts for that voter.
 
 ## 4. Local files (telemetry home) - all of them
 
 | File | What it is | Lost | An older copy put back | Two processes |
 |---|---|---|---|---|
 | `arena.key` (active) or `arena.key.retiring` | the voter and its intake | "Not promised" 2 | the same key: nothing changes; a retired one: the hub says `410`, row C7 | changed only by `make`, `retire(k)`, `drop(k)` below |
-| `arena-msg/<voter>/<name>` | one queued case message with its due time; only the due time is ever rewritten (after a refusal) | made again when the task is read again (G5) | sent again; G3 | written beside and renamed, so both write the same file |
+| `arena-msg/<voter>/<name>` | one queued case message with its due time; only the due time is ever rewritten (after a refusal or a `429`) | made again when the task is read again (G5) | sent again; G3 | written beside and renamed, so both write the same file |
 | `arena-msg/<voter>/<name>.ok` | the same file, renamed after the hub acknowledged that name; what `c3 arena --sent` shows word for word | the message is made and sent again; G3 | nothing: the hub did acknowledge it | the second rename finds no file and is skipped |
 | `notice-shown` (exists today) | level 2: the notice named the votes | the notice shows again; runs until then are not allowed | the same | as today; written after the notice was printed |
 
@@ -144,8 +151,11 @@ with the active key there is afterwards, if any;
 `retire(k)` - if `arena.key` holds k and there is no `arena.key.retiring`, rename it to `arena.key.retiring`;
 `drop(k)` - if `arena.key.retiring` holds k, remove `arena-msg/<k>` and then that file.
 An operation whose condition does not hold changes nothing. One that cannot get the lock, or fails at its first
-file change, changes nothing and says so (a command then ends nonzero). `drop` can stop between its two removals:
+file change, changes nothing and says so: C4, C5 and C6 then end nonzero; a consultation whose `make` failed
+runs on as it would and gets no mark. `drop` can stop between its two removals:
 the retiring file is then still there, and the next C5 ends it (H2 answers a repeat with `200`).
+
+A put-back adds or overwrites files; a key file that was removed is a lost key ("Not promised" 2).
 
 The state is read from the files: `arena.key.retiring` there - retiring, whatever else is there; else `arena.key`
 there - active; else none. Both files there is reached only by a put-back; row C4 says how it ends.
@@ -169,7 +179,7 @@ Key state: `none`, `active(k)`, `retiring(k)`.
 | C1x | a consultation in a run that is not allowed | nothing, no mark | no mark | no mark |
 | C2 | an allowed run read a task (note f) | nothing | k usable: every case that is mine, contested and decided: make the snapshot; if neither `<name>` nor `<name>.ok` is there, write `<name>` with a due time within 24 h. k not usable: nothing | nothing |
 | C3 | (from C0) one due message of the active key | - | POST it to the key's intake; then by the answer, section 7: confirmed - rename the file to `<name>.ok`; `410` - C7 for the key that signed it; refused for good - keep it, due again in a day; anything else - keep it | - |
-| C4 | `c3 arena --forget`, and the FIRST step of `c3 forget-me` (with `--local` too), in any run | says: no key here; what a lost key sent stays at the hub | `retire(k)`; then again from the state the files show | C5; when it was confirmed, again from the state the files show |
+| C4 | `c3 arena --forget`, and the FIRST step of `c3 forget-me` (with `--local` too), in any run | says: no key here; what a lost key sent stays at the hub. Ends zero | `retire(k)`; then again from the state the files show | C5; when it was confirmed, again from the state the files show |
 | C5 | send `forget`, signed with the key read from `arena.key.retiring`, to that key's intake | - | - | confirmed: `drop(k)`. Otherwise the file stays; a command says so and ends nonzero. C0 and every repeat of C4 try again |
 | C6 | `c3 arena --confirm-github` / `--forget-github` | allowed run: `make`, then by the state the files show. Not allowed: refused, with the reason | k usable and the run allowed: note g. Otherwise refused, with the reason | refused: a deletion is on its way |
 | C7 | the hub answers `410` to a request that key j signed (anything but a `forget`) | nothing | j is k: `retire(k)`, then C5 (the hub answers a retired voter's `forget` with `200`). j is another key: nothing | j is k: C5. Another: nothing |
@@ -177,8 +187,11 @@ Key state: `none`, `active(k)`, `retiring(k)`.
 Notes. (a) C4 has no precondition that can fail before `retire`: no reference, no intake check, no request. When
 `retire` itself fails (the lock, the disk), nothing is recorded, the key stays active and the command says so,
 nonzero. (b) C4 goes round until the files show no key: so a retiring file put back beside a newer active key ends
-with both deleted at the hub and both files gone. It stops, nonzero, at the first step that fails (`retire`, a `forget` that is not confirmed, `drop`), and
-ends zero only when it found a key, every `forget` it sent was confirmed and no key file is left; the sender (C0) never goes round - after `drop` an active key simply stays
+with both deleted at the hub and both files gone. It stops, nonzero, at the first step that fails (`retire`, a `forget` that is not confirmed, `drop`) - a step
+whose condition no longer holds because another process did it is not a failure: C4 reads the files again, and
+gives up, nonzero, after eight rounds - and
+ends zero when no key file is left - also when there was none from the start. `c3 forget-me` goes on with its other
+steps whatever C4 ended with, never touches a key file or `arena-msg/`, and ends nonzero when C4 did. The sender (C0) never goes round - after `drop` an active key simply stays
 active. (c) After `drop` the next allowed consultation that STARTS makes a new key by C1. A consultation whose
 end-read no longer finds the key it remembered active gets no mark. The replies made under the old key carry the
 old mark and are never whole under a new one - that is what keeps a forgotten vote from coming back, on this
@@ -205,8 +218,8 @@ Before any row: the envelope, the signature, the payload and the rules number ar
 | # | Request | unknown | live | retired |
 |---|---|---|---|---|
 | H1 | a case message | becomes live (cap of new voters: `429`), then as live | merge, below; `200` with `state` | `410` |
-| H2 | `forget` | becomes retired (cap of new voters: `429`); `200`, `deleted: 0` | deletes its cases, account and pending code; becomes retired; `200`, `deleted: n` | `200`, `deleted: 0` |
-| H3 | `link` with nonce x | becomes live (cap of new voters: `429`) with `pending(x, a new code)` | `none`: `pending(x, a new code)`. `pending` with x and in time: the same code again. `pending` otherwise: `pending(x, a new code)`, the old code is dead. `confirmed`: `409` | `410` |
+| H2 | `forget` | becomes retired - no cap refuses a `forget`; `200`, `deleted: 0` | deletes its cases, account and pending code; becomes retired; `200`, `deleted: n` | `200`, `deleted: 0` |
+| H3 | `link` with nonce x | becomes live (cap of new voters: `429`) with `pending(x, a new code)` | `none`: `pending(x, a new code)`. `pending` with x and in time: the same code again, with the time it has left. `pending` otherwise: `pending(x, a new code)`, the old code is dead. `confirmed`: `409` | `410` |
 | H4 | `link_status` with nonce x | `200`, `gone` | `pending` with x and in time: `pending`. `confirmed` with x: `confirmed`. Anything else: `gone` | `410` |
 | H5 | `unlink` | `200` | the account becomes `none` (a pending code is dead) | `410` |
 | H6 | a confirmation from the browser (a signed-in GitHub account types a code) | "no such code" | the one live voter whose pending code this is, in time: `confirmed(hash of the account, its nonce)`. Otherwise "no such code" | "no such code"; nothing is attached |
@@ -224,7 +237,8 @@ The merge of a case message into the case of a live voter:
 3. The case counts when `C' = one(o)` and `o` has players. `state` in the answer: `counts`, `empty`, `incomplete`,
    `disputed`, `over`.
 A NEW case over the voter's cap of cases is refused (`403`) and nothing is stored; a message for a stored case is
-never refused by that cap.
+never refused by that cap. The cap counts every stored case of the voter, whatever its state. Besides the rows,
+the hub may answer any request `429` by a rate limit per address; it keeps nothing for that.
 
 `disputed` is a safety net. One build that alone appends to one copy of the records cannot reach it. It is reached
 by records changed outside C3, by two builds that disagree under one rules number, and by two copies in which the
@@ -232,10 +246,11 @@ same events were appended in another order (events equal to the second) - in all
 
 ## 7. The wire
 
-`POST <intake>/v2/arena`, one request per message, JSON, at most 32 KiB:
+`POST <intake>/v2/arena`, `Content-Type: application/json`, one request per message, the body at most 32 KiB:
 `{"key":"<64 hex: Ed25519 public key>","payload":"<a JSON text, as a string>","sig":"<128 hex>"}`. The signature
-covers the bytes `c3-arena-v2\n` followed by the UTF-8 bytes of `payload` as sent (verified strictly, weak keys
-refused). Unknown members are refused, every number is an integer. C3 writes a payload with its members in the order shown
+covers the bytes `c3-arena-v2\n` followed by the UTF-8 bytes of the VALUE of `payload` (the string after the
+envelope's JSON decoding) - the same bytes its name is the SHA-256 of (verified strictly, weak keys refused). Hex
+is lowercase; the hub refuses anything else (`400`). Unknown members are refused, every number is an integer. C3 writes a payload with its members in the order shown
 here and no white space outside strings, so equal content has one name; the hub does not depend on that - it
 checks the signature over the bytes as sent and names what it got. This replaces every payload of contract v1.
 
@@ -247,9 +262,11 @@ Payloads:
    no duplicates: `proven` - proven problems this model named, `lost` - refuted blocker or major claims it made,
    `lower` - refuted ones it named only as minor or note. A unit is proven (only in `proven` lists) or refuted
    (only in `lost` and `lower` lists), never both; every unit is in the `proven` or the `lost` list of at least one
-   player; `lost` and `lower` of one player share nothing. The whole request is at most 32 KiB. A case that breaks
-   one of these limits is sent as the `over` form, which has no other member than `v`, `kind`, `case`, `rules`,
-   `over`. Two outcomes are the same when `units` and `players` are equal as values.
+   player; `lost` and `lower` of one player share nothing. These lists are what `case_vote` yields by construction; the
+   hub refuses a snapshot that breaks them (`400`). The `over` form is for size alone - more than 1024 tokens, more
+   than 200 units, more than 32 players, or a request body (the envelope as C3 would POST it, the payload escaped
+   inside) over 32 KiB - and has no other member than `v`, `kind`, `case`, `rules`, `over`. These limits belong to
+   `"v":2`: a build with other limits speaks another version. Two outcomes are the same when `units` and `players` are equal as values.
 2. `{"v":2,"kind":"forget"}`
 3. `{"v":2,"kind":"link","nonce":"<32 hex, made new for each attempt>"}`
 4. `{"v":2,"kind":"link_status","nonce":"<the attempt's>"}`
@@ -258,12 +275,16 @@ Payloads:
 Answers. Every `200` body is a JSON object with `"ok":true` and `"ack":"<the name of the payload it answers>"`;
 besides that: case - `"state"`; forget - `"deleted":n`; link - `"code"`, `"url"`, `"expires_in"`; link_status -
 `"state"` (`pending`, `confirmed`, `gone`); unlink - nothing more.
+The code is eight characters of `A`-`Z` without `I` and `O` and of `2`-`9`, written as two groups of four with a
+hyphen; the hub compares it without regard to case and the hyphen. It is in time for 600 seconds, and `expires_in`
+says how many seconds are left. `url` is the hub's page where a signed-in GitHub account types the code; that page
+and its requests are the hub's own and not part of this wire - what a confirmation does to the state is row H6.
 What C3 makes of an answer:
 - **confirmed**: status `200`, the body parses, and `ack` is the name of what was sent.
 - `410`: the voter is retired (row C7).
 - **refused for good**: `400` (malformed, or a rules number the hub does not accept), `401` (signature), `403` (cap
   of cases), `413` (too large). A case message is kept and due again in a day.
-- **anything else** - `429` (after its `Retry-After`), any `5xx`, no answer, a `200` that is not confirmed, any
+- **anything else** - `429` (a case message is then due at now plus its `Retry-After`), any `5xx`, no answer, a `200` that is not confirmed, any
   other status: the request is not done. A case message stays queued; a `forget` stays owed (C5); a GitHub command
   says so and ends nonzero. `409` comes only to `link` on a confirmed voter: the command says "already confirmed".
 
@@ -289,9 +310,9 @@ decimal without sign or leading zeros.
   first).
 
 A build that needs another canonical text makes other case ids (another prefix than `"case\n"`); the cases sent
-before stay as last sent ("Not promised" 4). The vectors hold, for one test seed: `mac`, a mark, a case digest and
-id, and the text and token of two replies (one with missing members), a finding, and four events (a creation, a
-judged severity, the same event once more, a link). Both sides are tested against them.
+before stay as last sent ("Not promised" 4). The vectors hold, for one test seed: the public key, the voter id, `mac`, a mark, a case
+digest and id, the text and token of two replies (one with missing members), a finding, and four events (a
+creation, a judged severity, the same event once more, a link), and a signed `forget` as it is POSTed. Both sides are tested against them.
 
 ## 9. Where the 53 findings of the four passes go
 
@@ -332,12 +353,20 @@ judged severity, the same event once more, a link). Both sides are tested agains
 3. The vectors of section 8, and traces of the model written as vectors, test the hub's merge and C3's snapshot.
 4. Code: the hub (xelth.com) first, then C3. 5. Acceptance asks one thing: does the code keep sections 2, 5, 6, 7, 8.
 
-State of step 2 on 2026-12-19: explored for draft 4 - six searches and one for the GitHub rows, 8.1 million states,
-every search complete, no check fails; seven planted rule changes are each found (among them the row C7 of draft
-1, a 21-step trace). On draft 2 it had shown three sentences of G6 to be stronger than the tables. What draft 5
-adds (row C0, the round of C4, two intakes, `over` in G5, the nonce of a GitHub attempt) is being added to it.
-Limits of the model: two key generations, the lock as one step, "what a second machine does after a deletion
-elsewhere" checked along one continuation.
+State of step 2 on 2026-12-19: explored for draft 5 - ten searches (keys and deletion; a second machine; counting;
+counting with a damaged folder; two machines counting; a lost key file; two intakes; key files put back; the GitHub
+rows; one GitHub attempt that sends `link` twice), 11.4 million states, every search complete, no check fails.
+Twelve planted rule changes are each found: the row C7 of draft 1; a sender that acts only on a due message; a C4
+that stops after the first `drop`; a `forget` sent to the run's intake; the G5 of draft 4 (without "and no
+`over`"); a replaced code that still confirms; and six more. The searches also REACH the two traces draft 4 was
+refused for: `over` delivered before the snapshot at the bound, and a mark written after `retire` that counts
+through a second machine before H2. Before that, on draft 2, the model had shown three sentences of G6 to be
+stronger than the tables. GLM-5.4 read draft 5 (handoff 08): no counterexample; its eleven remarks on wording and
+bytes are in draft 6, which changed no row the model reads.
+Limits of the model: two key generations, two intakes, the lock as one step, a put-back of one key file at a time,
+no sender start while a key is retiring in the four counting searches (the sender's own row is checked in the
+others), "what a second machine does after a deletion elsewhere" along one continuation, the caps and the rate
+limit left out.
 
 ## 11. What changes for the user against the design of 0.2.24 (the operator's decisions, not part of the acceptance)
 

@@ -1,6 +1,8 @@
 {
  "note": "a test key, used nowhere else; every value below is derived as votes-b.md section 8 says",
  "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+ "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
  "mac": "3beff00336f06d119eb050ff31c4403e3d8bdc762167a8be5db09b98b5fff12e",
  "mark": {
   "consult_id": "11111111-2222-4333-8444-555555555555",
@@ -128,8 +130,12 @@
    "token": "593f035dfc38ec89"
   }
  ],
- "names": {
-  "forget_payload": "{\"v\":2,\"kind\":\"forget\"}",
-  "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+ "forget": {
+  "payload": "{\"v\":2,\"kind\":\"forget\"}",
+  "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+  "signed_bytes_hex": "63332d6172656e612d76320a7b2276223a322c226b696e64223a22666f72676574227d",
+  "sig": "78b5bfce1a18a88f0bd9f943e54e8b30b38829a7db07aca65a4519a9ec3a3b90797fd9688de5d92e57a640687e850edb73f35064c86c25566eb0557245da7f0a",
+  "request_body": "{\"key\":\"03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8\",\"payload\":\"{\\\"v\\\":2,\\\"kind\\\":\\\"forget\\\"}\",\"sig\":\"78b5bfce1a18a88f0bd9f943e54e8b30b38829a7db07aca65a4519a9ec3a3b90797fd9688de5d92e57a640687e850edb73f35064c86c25566eb0557245da7f0a\"}",
+  "answer_confirmed": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":0}"
  }
 }

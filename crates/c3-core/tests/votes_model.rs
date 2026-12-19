@@ -1,45 +1,53 @@
 //! Exhaustive state-space explorer for "arena votes, variant B"
-//! (`.collab/arena/votes-b.md`, section 8 step 2).
+//! (`.collab/arena/votes-b.md`, section 8 step 2), draft 5 of the text.
 //!
 //! The protocol exists only as text. This file is an abstract model of its two transition
-//! tables - C3 (section 5, rows C1-C7) and the hub (section 6, rows H1-H6 and the merge rule) -
-//! and a breadth-first search over every reachable state, with the invariants I1..I10 and the
-//! convergence property G5 checked after every step. Its purpose is to find counterexamples to
-//! the guarantee G1..G7 inside the stated scope before a reviewer reads the text. A violation it
-//! reports is a finding against the text, not a defect of this file; the rules below follow the
-//! text as written, and every place where the text left a choice open is marked `AMBIGUOUS:`.
+//! tables - C3 (section 5, rows C0-C7 and notes a-h) and the hub (section 6, rows H1-H6 and the
+//! merge rule) - and a breadth-first search over every reachable state, with the invariants
+//! I1..I12, G5 as stated (G5S) and the convergence property G5 checked after every step. Its
+//! purpose is to find counterexamples to the guarantee G1..G7 inside the stated scope before a
+//! reviewer reads the text. A violation it reports is a finding against the text, not a defect
+//! of this file; the rules below follow the text as written, and every place where the text
+//! left a choice open is marked `AMBIGUOUS:`.
 //!
 //! Abstractions: no files, no network, no crypto. One task with one case. Tokens are bits
 //! (three replies r1..r3 and three history events e1..e3), keys are generation numbers g1, g2,
-//! a message is (generation, payload) interned to a small id, and its name is that id.
-//! Bounded steps (budgets) keep the space finite: they are printed with the result.
+//! a message is (generation, payload) interned to a small id, and its name is that id. A `200`
+//! that is not confirmed (section 7) is the same step as a lost answer. Bounded steps (budgets)
+//! keep the space finite: they are printed with the result.
 //!
-//! All bounds at once (`Cfg::full`) do not fit one search, so six `search_*` tests split them.
-//! Each has every rule and the features one group of invariants needs. Common to all: M1 has
-//! two process slots (interchangeable, stored in sorted order: symmetry reduction) and M2 one;
-//! a folder holds 6 entries; 4 requests can be in flight; C1e's end-read and ledger write are
-//! two steps; at most two key generations. A violation reached only after a lost key file
-//! ("Not promised" 2) is listed apart. States, transitions and seconds of one run (release
-//! profile of the test command, one thread) - each search is complete, none hits the cap:
+//! All bounds at once (`Cfg::full`) do not fit one search, so eight `search_*` tests split them.
+//! Each has every rule and the features one group of invariants needs; every invariant is
+//! checked in every search. Common to all: M1 has two process slots (interchangeable, stored in
+//! sorted order: symmetry reduction) and M2 one; a folder holds 6 entries; 4 requests can be in
+//! flight; C1e's end-read and ledger write are two steps; at most two key generations; one
+//! intake unless named. A violation reached only after a lost key file ("Not promised" 2) is
+//! listed apart. States, transitions and seconds of one run (release profile of the test
+//! command, one thread, a quiet machine; with other sessions busy some took twice as long) -
+//! each search is complete, none hits the cap:
 //!
-//! | Search | Bounds | States | Transitions | Time |
-//! |---|---|---|---|---|
-//! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 (folders lost/kept/put back, key files put back), deaths, C2 runs 2, runs 6, one machine | 1,228,960 | 4,752,619 | 14 s |
-//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, C2 runs 1, runs 5 | 1,935,640 | 10,086,918 | 27 s |
-//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, C2 runs 3, runs 6, one machine | 2,185,609 | 10,928,357 | 34 s |
-//! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders, C2 runs 2, runs 5, one machine | 1,035,298 | 5,554,016 | 16 s |
-//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, C2 runs 2, runs 5 | 985,832 | 4,827,164 | 15 s |
-//! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | 131,054 | 460,028 | 1.4 s |
-//! | GitHub rows H3-H6 | 1 machine, 2 processes, 5 runs, 2 generations, 2 codes, 1 old key file put back, 2 requests in flight | 620,031 | 3,129,630 | 6 s |
+//! | Search | Bounds | What it is for | States | Transitions | Time |
+//! |---|---|---|---|---|---|
+//! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,399 | 1,869,897 | 4 s |
+//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 26 s |
+//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) | 2,106,860 | 10,352,297 | 18 s |
+//! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders, no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, I7 | 1,039,334 | 5,463,157 | 8 s |
+//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 8 s |
+//! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | safety after "Not promised" 2 | 295,881 | 1,094,246 | 3 s |
+//! | 7 two intakes | 2 generations, 2 replies, 1 event, rules 1..2, a run configured for intake A or B, C2 runs 1, runs 5, one machine | usability (C1, C2, C0), `make` names the run's intake, C4/C5 to the key's intake; I10, I12 | 101,715 | 332,424 | 1 s |
+//! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 9 s |
+//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, 2 codes, 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt: nothing attached to a retired or unknown voter, a dead code never confirms, a confirmation records the nonce its code was given for; GH-I8, GH-I10 | 950,791 | 4,284,159 | 5 s |
+//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 528,144 | 2,433,965 | 3 s |
 //!
-//! The seven exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
-//! tests. Run the searches (about two minutes, under 1 GB) with
+//! The ten exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
+//! tests. Run the searches (about two minutes, about 1 GB) with
 //! `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-core --test votes_model -- --ignored --nocapture`
 //! whenever the tables of `votes-b.md` change.
 //!
-//! The GitHub rows H3-H6 are explored in a second, smaller search (`mod github`).
+//! The GitHub rows H3-H6 are explored in two smaller searches (`mod github`).
 //! The `planted_*` tests plant a known bug into a copy of the rules and require the explorer
-//! to find it: a model that cannot fail proves nothing.
+//! to find it: a model that cannot fail proves nothing. They cover I1, I2, I4, I6L, I8-I12,
+//! G5S (with the reviewer's `over` trace), GH-I2 and the dead code.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -63,6 +71,8 @@ const OK: u16 = 0x100;
 /// Request flag: a `forget`, the low bits are the generation (else the request is a case
 /// message, the value its id).
 const FORGET: u16 = 0x200;
+/// Request flag: sent to the intake the key does NOT name (only a planted bug does that).
+const OTHER_INTAKE: u16 = 0x400;
 
 /// Token bits of a copy of the records: replies r1..r3 (bits 0-2), events e1..e3 (bits 3-5).
 const REPLY_BITS: u8 = 0b00_0111;
@@ -102,6 +112,8 @@ const PC5_WAIT: u8 = 10;
 const PC5_DROP1: u8 = 11;
 /// `drop(k)`, second half: remove `arena.key.retiring`, release the lock.
 const PC5_DROP2: u8 = 12;
+/// C4 goes round (note b): read the key state again and go on from it.
+const PC_C4_READ: u8 = 13;
 
 // Process flags.
 const F_ALLOWED: u8 = 1;
@@ -111,6 +123,8 @@ const F_ALLOWED: u8 = 1;
 const F_AFTER_LIVE: u8 = 2;
 /// The run is a C4 command (`c3 arena --forget` / `c3 forget-me`).
 const F_C4: u8 = 32;
+/// The run is configured for intake B (else A).
+const F_INTAKE_B: u8 = 64;
 
 // Answers a process can hold.
 const ANS_NONE: u8 = 0;
@@ -141,8 +155,11 @@ const I7: usize = 7;
 const I8: usize = 8;
 const I9: usize = 9;
 const I10: usize = 10;
-const G5: usize = 11;
-const NINV: usize = 12;
+const I11: usize = 11;
+const I12: usize = 12;
+const G5S: usize = 13;
+const G5: usize = 14;
+const NINV: usize = 15;
 const INV_NAMES: [&str; NINV] = [
     "I1 (G3): the hub's stored state differs from the order-free function of the accepted set",
     "I2 (G6): a retired voter became live, or something is stored under a retired voter",
@@ -154,8 +171,11 @@ const INV_NAMES: [&str; NINV] = [
     "I7 (G7): local damage changed the hub, or a violation of I1-I5 needs local damage",
     "I8 (G6): a `forget` not signed with the key read from `arena.key.retiring` then, a retiring file holding a key that neither the user's command (C4) nor the hub's `410` retired, or a voter the hub accepted a message from retired by another `forget`",
     "I9 (G6, C1e): a reply carries mark(k) that was not decided on an end-read that saw active(k), with k the key remembered at the start",
-    "I10 (G6 'C3 keeps the key until the hub answered'): a key file was removed by C3 before the hub retired that key",
-    "G5 (convergence): after the closing sequence the hub's state of the case is not the outcome of the joined copy",
+    "I10 (G6, C5): a key file was dropped while the hub of the key's intake still holds a case of that key (its `forget` was not applied there)",
+    "I11 (C0): from a state with a retiring key, one sender run alone does not reach `drop`",
+    "I12 (C4, note b): a C4 run ended zero while a key file is left on its machine, or a key it found is not retired at the hub of its intake",
+    "G5S (G5 as stated): an accepted snapshot whose preconditions hold (no token it lacks, no higher rules number, no other outcome at its tokens and number, no `over`) is not the hub's state; or an accepted `over` and the case is not over",
+    "G5 (fair end): after the closing sequence the hub's state of the case is not the outcome of the joined copy",
 ];
 
 // ------------------------------------------------------------------ configuration
@@ -177,6 +197,15 @@ struct Bugs {
     c1e_ignores_remembered: bool,
     /// C7 does nothing on `410`, whatever the key state.
     c7_ignores_410: bool,
+    /// C0 as an earlier text had it: in state retiring the sender sends the `forget` only when
+    /// it finds a due message.
+    sender_needs_due: bool,
+    /// C4 stops after its first `drop` and reports zero (no round, note b).
+    c4_stops_after_drop: bool,
+    /// C5 sends the `forget` to the intake the RUN is configured for, not the key's.
+    c5_to_run_intake: bool,
+    /// G5 checked without its precondition "the hub accepted no `over`".
+    g5_without_over: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -205,6 +234,15 @@ struct Cfg {
     dmg_lose: bool,
     /// M2 runs every program; off: M2 only reads (C2) and sends (C3).
     m2_full: bool,
+    /// Intakes a run can be configured for (1: A only; 2: A or B).
+    intakes: u8,
+    /// A sender starts while a key is retiring (row C0: C5). Off: no such run starts - a bound
+    /// on which runs happen, not a change of a rule; I11 checks that run from every state
+    /// either way.
+    sender_c5: bool,
+    /// Keep the ghost of the G6 witness (`late_vote_counted`): which replies were marked on M1
+    /// after `retire` there. A ghost only - it splits states, so one search keeps it.
+    late_witness: bool,
     /// Restore history depth 1: a copy of a machine's home is kept at most once, and keeping
     /// it is not a damage step (only emptying and putting back are). Off: every copy kept
     /// is a damage step and a later copy replaces it.
@@ -252,6 +290,9 @@ impl Cfg {
             dmg_lose: true,
             keep_once: false,
             m2_full: true,
+            intakes: 1,
+            sender_c5: true,
+            late_witness: false,
             reads: 3,
             runs: 8,
             copies: 1,
@@ -269,14 +310,38 @@ impl Cfg {
     }
 
     /// Search 1, keys and deletion on one machine: two generations, two processes, `forget`
-    /// at any point, C7, the lock, deaths, message folders lost or put back, key files put
-    /// back. Records small: one copy, one event, rules 1.
+    /// at any point (C4 going round, a sender's C5), C7, the lock, deaths, message folders
+    /// lost, kept or put back. Records small: one copy, one event, rules 1. Key files put back
+    /// are search 8.
     fn keys() -> Self {
         Cfg {
             events: 1,
             w2: false,
             rules: 1,
             reads: 2,
+            dmg_key: false,
+            dmg_lose: false,
+            m2: false,
+            copies: 0,
+            runs: 6,
+            ..Cfg::full()
+        }
+    }
+
+    /// Search 8, key files put back on one machine, each file alone (two damage steps: keep a
+    /// copy, put one file back): an old `arena.key.retiring` beside a newer active key, an old
+    /// `arena.key` beside a retiring one or over a newer one (lost); C4 going round, a
+    /// sender's C5, C7, deaths. Two generations, two replies, one event, rules 1, one C2 run.
+    fn key_files() -> Self {
+        Cfg {
+            replies: 2,
+            events: 1,
+            w2: false,
+            rules: 1,
+            reads: 1,
+            damage: 2,
+            dmg_folder: false,
+            dmg_key: true,
             dmg_lose: false,
             m2: false,
             copies: 0,
@@ -288,7 +353,7 @@ impl Cfg {
     /// Search 2, a second machine with a copy of the key (and of the message folder): two
     /// generations, `forget` on either machine, M2 reads its copy W2 (joined from W1). Two
     /// replies (rules 2 counts them, rules 1 does not), one C2 run: both machines reading and
-    /// sending is search 5.
+    /// sending is search 5. No sender starts while a key is retiring (searches 1 and 8).
     fn second_machine() -> Self {
         Cfg {
             replies: 2,
@@ -296,6 +361,7 @@ impl Cfg {
             reads: 1,
             damage: 0,
             deaths: false,
+            sender_c5: false,
             runs: 5,
             ..Cfg::full()
         }
@@ -314,6 +380,7 @@ impl Cfg {
             m2: false,
             copies: 0,
             deaths: false,
+            sender_c5: false,
             runs: 6,
             ..Cfg::full()
         }
@@ -335,6 +402,7 @@ impl Cfg {
             m2: false,
             copies: 0,
             deaths: false,
+            sender_c5: false,
             runs: 5,
             ..Cfg::full()
         }
@@ -342,7 +410,7 @@ impl Cfg {
 
     /// Search 5, two machines counting: M2 reads its own copy W2 and sends under the copied
     /// key (it runs nothing else here; search 2 has M2's other programs); one generation, two
-    /// replies, two events, two rules numbers.
+    /// replies, two events, two rules numbers. Keeps the ghost of the G6 witness.
     fn machines() -> Self {
         Cfg {
             gens: 1,
@@ -352,7 +420,28 @@ impl Cfg {
             damage: 0,
             deaths: false,
             m2_full: false,
+            sender_c5: false,
+            late_witness: true,
             reads: 2,
+            runs: 5,
+            ..Cfg::full()
+        }
+    }
+
+    /// Search 7, two intakes: a run is configured for intake A or B; a key names the intake
+    /// of the run that made it; one machine, two generations, two replies, one event.
+    fn intakes() -> Self {
+        Cfg {
+            replies: 2,
+            events: 1,
+            w2: false,
+            rules: 2,
+            reads: 1,
+            damage: 0,
+            m2: false,
+            copies: 0,
+            deaths: false,
+            intakes: 2,
             runs: 5,
             ..Cfg::full()
         }
@@ -393,6 +482,9 @@ impl Cfg {
             dmg_lose: false,
             keep_once: false,
             m2_full: true,
+            intakes: 1,
+            sender_c5: true,
+            late_witness: false,
             reads: 2,
             runs: 255,
             copies: 0,
@@ -414,7 +506,8 @@ impl Cfg {
              over when more than {} tokens, damage steps {} (folders {}, key put back {}, key lost {}, \
              one kept copy that is no damage step {}), C2 runs {}, runs {}, \
              home copies to M2 {}, second machine {} (every program {}), orphan requests applied twice {}, \
-             waiting requests applied twice {}, process deaths {}, C1e in one step {}, convergence {}; \
+             waiting requests applied twice {}, process deaths {}, C1e in one step {}, convergence {}, \
+             intakes {}, a sender starts while a key is retiring {}, G6 witness ghost {}; \
              M1 has 2 process slots, M2 has 1; folder capacity {}, orphan requests {}",
             self.gens,
             self.replies,
@@ -438,6 +531,9 @@ impl Cfg {
             self.deaths,
             self.c1e_atomic,
             self.convergence,
+            self.intakes,
+            self.sender_c5,
+            self.late_witness,
             CAP,
             NET_CAP
         )
@@ -557,8 +653,13 @@ struct Proc {
     ans: u8,
     msg: u16,
     req: u16,
+    /// C4 (ghost for I12): the keys it found on its machine (bit g).
+    found: u8,
 }
 
+/// The hub of a key's intake, for that key. Every request signed with a key goes to the
+/// intake the key names (section 1, "usable"), so a key's cases are only ever at that hub;
+/// the other intake sees nothing of the key unless a planted bug sends it there (`other`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 struct Hub {
     status: u8,
@@ -613,6 +714,14 @@ struct State {
     c4_retired: u8,
     /// Ghost (I8): the hub answered `410 retired` to a request signed by g (bit g).
     hub410: u8,
+    /// Key g names intake B (bit g), else A; fixed by `make`.
+    kintake: u8,
+    /// The intake key g does NOT name has retired that voter (bit g): only a planted bug sends
+    /// anything there.
+    other: u8,
+    /// Ghost (witness of G6): reply i was marked under the key of M1 after M1 recorded the
+    /// deletion of that key (bit i).
+    late: u8,
 }
 
 impl State {
@@ -638,6 +747,9 @@ impl State {
             lock: [0; 2],
             c4_retired: 0,
             hub410: 0,
+            kintake: 0,
+            other: 0,
+            late: 0,
         }
     }
 }
@@ -698,9 +810,109 @@ fn i6_bits(flags: u8) -> u32 {
     }
 }
 
-/// `retire(k)`'s condition (section 4): `arena.key` holds k. A rename over an existing
-/// `arena.key.retiring` is taken not to happen - both files exist only after a key file was
-/// lost or replaced ("Not promised" 2).
+/// The intake a run is configured for (0 = A, 1 = B).
+fn run_intake(flags: u8) -> u8 {
+    u8::from(flags & F_INTAKE_B != 0)
+}
+
+/// The intake key g names (fixed by `make`).
+fn key_intake(s: &State, g: u8) -> u8 {
+    (s.kintake >> g) & 1
+}
+
+/// Section 1, "usable": the active key, and it names the intake this run is configured for.
+fn usable(s: &State, view: u8, flags: u8) -> Option<u8> {
+    kv_active(view).filter(|&g| key_intake(s, g) == run_intake(flags))
+}
+
+/// Row C0 in state retiring(k): C5, "whatever the folders hold". The planted earlier rule
+/// sends the `forget` only when the sender finds a due message.
+fn c0_retiring_sends(cfg: &Cfg, h: &Home) -> bool {
+    !cfg.bugs.sender_needs_due || h.folder.iter().any(|&e| e != 0 && e & OK == 0)
+}
+
+/// I11: from a state with a retiring key on machine m, one allowed sender run alone - no
+/// other run (so no lock is held), the hub answering every request, no answer lost - reaches
+/// `drop`: the retiring file is gone at its end. It runs the model's own steps (C0, C5, the
+/// hub's H2, `drop`). Nothing is promised after a lost key ("Not promised" 2).
+fn sender_alone_drops(cfg: &Cfg, it: &Interner, s: &State, m: usize) -> bool {
+    if s.home[m].ret == 0 || s.np2 || (m == 1 && !cfg.m2_full) {
+        return true;
+    }
+    let p = if m == 0 { 0 } else { 2 };
+    let mut u = s.clone();
+    u.procs = [Proc::default(); 3];
+    u.lock = [0; 2];
+    let mut out = Vec::new();
+    let intakes: &[u8] = if cfg.intakes == 2 && cfg.bugs.c5_to_run_intake {
+        &[0, F_INTAKE_B]
+    } else {
+        &[0]
+    };
+    let cfg = &Cfg {
+        sender_c5: true,
+        ..*cfg
+    };
+    sender_start(cfg, it, &u, p, intakes, &mut out);
+    let Some((_, t, _)) = out.drain(..).next() else {
+        return false;
+    };
+    u = t;
+    for _ in 0..8 {
+        if u.procs[p].prog == IDLE {
+            break;
+        }
+        out.clear();
+        busy_steps(cfg, it, &u, p, &mut out);
+        hub_steps(cfg, it, &u, 3, &mut out);
+        let next = out.drain(..).find(|(st, _, _)| match *st {
+            Step::Die { .. } | Step::Timeout { .. } | Step::AnswerLost { .. } => false,
+            Step::HubOrphan { .. } => false,
+            Step::HubProc { p: q, .. } => q as usize == p,
+            _ => true,
+        });
+        match next {
+            Some((_, t, _)) => u = t,
+            None => return false,
+        }
+    }
+    u.procs[p].prog == IDLE && u.home[m].ret == 0
+}
+
+/// I12: a C4 run ends zero (note b: it found a key, every `forget` it sent was confirmed, no
+/// key file is left). Then no key file is left on its machine, and every key it found there
+/// is retired at the hub of its intake. Not checked after a lost key ("Not promised" 2: what
+/// a lost key sent stays at the hub).
+fn c4_zero_end(s: &State, m: usize, found: u8) -> u32 {
+    if s.np2 {
+        return 0;
+    }
+    let h = s.home[m];
+    let left = h.act != 0 || h.ret != 0;
+    let unretired =
+        (0..MAX_GENS as u8).any(|g| found & (1 << g) != 0 && s.hub[g as usize].status != RETIRED);
+    if left || unretired {
+        1 << I12
+    } else {
+        0
+    }
+}
+
+/// I10: the hub of g's intake has applied the `forget` of g, or holds no case of g and none
+/// can still reach it (no case message of g in flight or waiting for an answer).
+fn forgotten_where_held(it: &Interner, s: &State, g: u8) -> bool {
+    let hub = s.hub[g as usize];
+    if hub.status == RETIRED {
+        return true;
+    }
+    let of_g = |r: u16| r != 0 && r & FORGET == 0 && it.get(r & 0xff).0 == g;
+    hub.status != LIVE
+        && !s.net.iter().any(|&r| of_g(r))
+        && !s.procs.iter().any(|pr| pr.pc == PC_WAIT && of_g(pr.req))
+}
+
+/// `retire(k)`'s condition (section 4): "`arena.key` holds k and there is no
+/// `arena.key.retiring`".
 fn retire_holds(h: &Home, k: u8) -> bool {
     h.act == k + 1 && h.ret == 0
 }
@@ -870,6 +1082,12 @@ fn accepted_of(it: &Interner, acc: &[u16; ACC_CAP], g: u8) -> Vec<(u16, u16)> {
 /// H1 (case message) and H2 (`forget`), each one step that nothing interleaves with.
 /// Returns the answer and transitional violations.
 fn hub_apply(cfg: &Cfg, it: &Interner, t: &mut State, req: u16) -> (u8, u32) {
+    if req & OTHER_INTAKE != 0 {
+        // The intake the key does not name: that voter is unknown there; H2: becomes retired,
+        // `200`, `deleted: 0`.
+        t.other |= 1 << (req & 0xf);
+        return (ANS_FORGOT, 0);
+    }
     if req & FORGET != 0 {
         let g = (req & 0xf) as u8;
         let authorised = (t.c4_retired | t.hub410) & (1 << g) != 0;
@@ -992,7 +1210,23 @@ enum Step {
         prog: u8,
         allowed: bool,
         key: u8,
-        rules: u8,
+        /// The intake the run is configured for (0 = A, 1 = B).
+        intake: u8,
+    },
+    /// Row C0. `swept`: removed folders; `req`: 0 nothing sent, `FORGET` C5 next, else the
+    /// case message C3 POSTs.
+    Sender {
+        p: u8,
+        key: u8,
+        swept: bool,
+        req: u16,
+    },
+    /// C4 goes round (note b): the key state now (none: the command ends zero); `found`: the
+    /// keys the run found so far.
+    C4Read {
+        p: u8,
+        view: u8,
+        found: u8,
     },
     /// result: 0 made `made`, 1 a key file was there (did nothing), 2 lock held, 3 no
     /// generation left (bound).
@@ -1016,11 +1250,6 @@ enum Step {
         key: u8,
         msg: u16,
     },
-    StartSend {
-        p: u8,
-        key: u8,
-        req: u16,
-    },
     Unallowed {
         p: u8,
         i: u8,
@@ -1030,10 +1259,11 @@ enum Step {
         msg: u16,
         written: bool,
     },
-    /// req 0: C5 found no retiring file (nothing signed).
+    /// req 0: C5 found no retiring file (nothing signed); `round`: C4 reads the files next.
     Post {
         p: u8,
         req: u16,
+        round: bool,
     },
     Receive {
         p: u8,
@@ -1060,21 +1290,26 @@ enum Step {
         moved: u8,
     },
     /// result: 0 renamed, 1 condition false (did nothing) and a retiring file is there (C5),
-    /// 2 lock held (command ends nonzero), 3 condition false and no retiring file (stops).
+    /// 2 lock held (command ends nonzero), 3 condition false and no retiring file (stops),
+    /// 4 condition false in C4 (again from the files). In C4, 0 also reads the files next.
     Retire {
         p: u8,
         k: u8,
         result: u8,
+        c4: bool,
     },
-    /// result: 0 removed the folder (lock taken), 1 condition false, 2 lock held.
+    /// result: 0 removed the folder (lock taken), 1 condition false, 2 lock held, 3 condition
+    /// false in C4 (again from the files).
     Drop1 {
         p: u8,
         k: u8,
         result: u8,
     },
+    /// next: 0 the run ends, 1 C4 goes round, 2 C4 ends zero at once (planted bug).
     Drop2 {
         p: u8,
         removed: u8,
+        next: u8,
     },
     Die {
         p: u8,
@@ -1111,24 +1346,27 @@ fn ren_mask(m: usize) -> u8 {
     0x0f << (m * 4)
 }
 
-/// An earlier copy of the key files is put back on machine m. "Not promised" 2: a
-/// lost key is the active or the retiring key file gone, or replaced by something that is not
-/// a key of C3; an OLD key file put back is not a lost key (the hub refuses it, row C7 ends it).
-fn put_back_key(t: &mut State, m: usize, act: u8, ret: u8) {
+/// One key file of an earlier copy is put back on machine m, beside or over what is there
+/// (`act`: `arena.key` holding that key, else `ret`: `arena.key.retiring`; the other is 0).
+/// AMBIGUOUS: a put-back is read as adding or overwriting files only; a restore that also
+/// removes a key file the copy does not hold is a lost key (`LoseKey`, search 6).
+/// "Not promised" 2: an OLD key file put back is not a lost key (the hub refuses it, row C7
+/// ends it); put back over a newer key file, it removes that newer key - and that one is lost.
+/// Section 4: both files there is reached only this way (an old retiring file beside a newer
+/// active key, or an old active file beside the retiring one).
+fn put_back_file(t: &mut State, m: usize, act: u8, ret: u8) {
     let cur = t.home[m];
-    // The active key file gone, its key nowhere in the copy put back.
-    if cur.act != 0 && act == 0 && ret != cur.act {
-        t.np2 = true;
+    if act != 0 {
+        if cur.act != 0 && cur.act != act {
+            t.np2 = true;
+        }
+        t.home[m].act = act;
+    } else {
+        if cur.ret != 0 && cur.ret != ret {
+            t.np2 = true;
+        }
+        t.home[m].ret = ret;
     }
-    // The retiring key file gone or replaced (a put-back from before `retire(k)` included).
-    if cur.ret != 0 && ret != cur.ret {
-        t.np2 = true;
-    }
-    // AMBIGUOUS: the active key file replaced by an OLD key of C3 (k2 active now, the copy
-    // holds k1) is read as "not a lost key", as the wording of "Not promised" 2 says - although
-    // k2 then disappears from this machine and C3 can no longer delete what k2 sent.
-    t.home[m].act = act;
-    t.home[m].ret = ret;
     // G6's scope: this machine's key files are no longer as C3 left them.
     t.ren_live &= !ren_mask(m);
 }
@@ -1207,24 +1445,34 @@ fn env_steps(cfg: &Cfg, s: &State, out: &mut Vec<(Step, State, u32)>) {
                 t.home[m].folder = b.folder;
                 out.push((Step::RestoreFolder { m: mu }, t, 0));
             }
-            if cfg.dmg_key && (b.act, b.ret) != (h.act, h.ret) {
-                for both in [false, true] {
-                    if both && (!cfg.dmg_folder || b.folder == h.folder) {
+            if cfg.dmg_key {
+                // Each key file the copy holds, put back alone (with or without the folder).
+                let files = [(b.act, 0), (0, b.ret)];
+                for (act, ret) in files {
+                    if act == 0 && ret == 0
+                        || (act != 0 && act == h.act)
+                        || (ret != 0 && ret == h.ret)
+                    {
                         continue;
                     }
-                    let mut t = s.clone();
-                    t.dmg -= 1;
-                    put_back_key(&mut t, m, b.act, b.ret);
-                    if both {
-                        t.home[m].folder = b.folder;
+                    for both in [false, true] {
+                        if both && (!cfg.dmg_folder || b.folder == h.folder) {
+                            continue;
+                        }
+                        let mut t = s.clone();
+                        t.dmg -= 1;
+                        put_back_file(&mut t, m, act, ret);
+                        if both {
+                            t.home[m].folder = b.folder;
+                        }
+                        let step = Step::RestoreKey {
+                            m: mu,
+                            act,
+                            ret,
+                            both,
+                        };
+                        out.push((step, t, 0));
                     }
-                    let step = Step::RestoreKey {
-                        m: mu,
-                        act: b.act,
-                        ret: b.ret,
-                        both,
-                    };
-                    out.push((step, t, 0));
                 }
             }
         }
@@ -1296,6 +1544,10 @@ fn write_reply(cfg: &Cfg, s: &State, p: usize, mark: u8, end_view: u8) -> (Step,
         if end_view != g + 1 || pr.key != g + 1 {
             v |= 1 << I9;
         }
+        // Ghost for the witness of G6: written on M1 after `retire(g)` renamed g there.
+        if cfg.late_witness && m == 0 && s.ren_ever & ren_bit(0, g) != 0 {
+            t.late |= 1 << i;
+        }
     }
     (
         Step::EndWrite {
@@ -1341,35 +1593,58 @@ fn start_steps(
     let m = mach(p);
     let pu = p as u8;
     let h = s.home[m];
-    // With `m2_full` off, M2 only reads (C2) and sends (C3).
+    // With `m2_full` off, M2 only reads (C2) and sends (C0/C3).
     let all = m == 0 || cfg.m2_full;
+    // The intake a run is configured for: it decides usability (C1, C2, C0 in state active).
+    // For C4 and C5 it changes nothing under the rules (every request goes to the key's
+    // intake), so it is branched there only for the planted bug that reads it.
+    let intakes: &[u8] = if cfg.intakes == 2 {
+        &[0, F_INTAKE_B]
+    } else {
+        &[0]
+    };
+    let c5_intakes: &[u8] = if cfg.intakes == 2 && cfg.bugs.c5_to_run_intake {
+        &[0, F_INTAKE_B]
+    } else {
+        &[0]
+    };
     {
         let v = key_view(&h);
         let fl = kv_gen(v).map_or(0, |g| after_flags(s, m, g));
         if all && (0..cfg.replies as usize).any(|i| s.marks[i] == 0) {
-            // C1: an allowed run starts a consultation. none: `make` next; active(k):
-            // remember k; retiring: remember nothing.
-            let mut t = s.clone();
-            let (key, pc) = match (v, kv_active(v)) {
-                (0, _) => (0, PC_MAKE),
-                (_, Some(g)) => (g + 1, PC_END_CHECK),
-                _ => (0, PC_END_CHECK),
-            };
-            t.procs[p] = Proc {
-                prog: CONSULT,
-                flags: F_ALLOWED,
-                key,
-                pc,
-                ..Proc::default()
-            };
-            let step = Step::Start {
-                p: pu,
-                prog: CONSULT,
-                allowed: true,
-                key: v,
-                rules: 0,
-            };
-            out.push((step, t, 0));
+            // C1: an allowed run starts a consultation. none: `make` next (the new key names
+            // the run's intake); active(k): remember k if it is usable; retiring: remember
+            // nothing. A run configured for the intake the active key does not name remembers
+            // nothing and its reply gets no mark: the same as C1x below, so only the run whose
+            // intake matches is a step of its own.
+            let ibs: &[u8] = if v == 0 { intakes } else { &[0] };
+            for &ib in ibs {
+                let mut t = s.clone();
+                let (key, pc) = match kv_active(v) {
+                    _ if v == 0 => (0, PC_MAKE),
+                    Some(g) => (g + 1, PC_END_CHECK),
+                    None => (0, PC_END_CHECK),
+                };
+                t.procs[p] = Proc {
+                    prog: CONSULT,
+                    flags: F_ALLOWED | ib,
+                    key,
+                    pc,
+                    ..Proc::default()
+                };
+                let step = Step::Start {
+                    p: pu,
+                    prog: CONSULT,
+                    allowed: true,
+                    key: v,
+                    intake: if v == 0 {
+                        run_intake(ib)
+                    } else {
+                        kv_gen(v).map_or(0, |g| key_intake(s, g))
+                    },
+                };
+                out.push((step, t, 0));
+            }
             // C1x: a consultation in a run that is not allowed: nothing, no mark. It touches
             // no key, so its start and end are one step.
             let mut t = s.clone();
@@ -1387,6 +1662,8 @@ fn start_steps(
         if let Some(g) = kv_active(v) {
             // C2: an allowed run reads the key state and the task and makes the snapshot (one
             // step; the queued file is written in a later step). No snapshot: nothing happens.
+            // Only the run whose intake the key names does it (k usable); a run configured for
+            // the other intake does nothing, which is no step.
             if s.reads > 0 {
                 for rules in 1..=cfg.rules {
                     let snap = evidence_outcome(
@@ -1421,15 +1698,84 @@ fn start_steps(
                     ));
                 }
             }
-            // C3: an allowed sender reads the key state and POSTs a due message (one step).
-            for &e in h.folder.iter() {
-                if e == 0 || e & OK != 0 || it.get(e).0 != g {
+        }
+        // C0: the sender of an allowed run starts.
+        sender_start(cfg, it, s, p, c5_intakes, out);
+        // C4 (`c3 arena --forget`, the first step of `c3 forget-me`; any run): active(k):
+        // `retire(k)`; retiring(k): C5; then again from the state the files show (note b).
+        // none: "no key here" - nothing to model.
+        if all {
+            if let Some(k) = kv_gen(v) {
+                for &ib in c5_intakes {
+                    // C5 reads its key from the retiring file; only `retire` needs one.
+                    let active = v == k + 1;
+                    let mut t = s.clone();
+                    t.procs[p] = Proc {
+                        prog: FORGET_P,
+                        flags: F_C4 | ib,
+                        key: if active { v } else { 0 },
+                        pc: if active { PC_RETIRE } else { PC5_POST },
+                        found: 1 << k,
+                        ..Proc::default()
+                    };
+                    let step = Step::Start {
+                        p: pu,
+                        prog: FORGET_P,
+                        allowed: false,
+                        key: v,
+                        intake: run_intake(ib),
+                    };
+                    out.push((step, t, 0));
+                }
+            }
+        }
+    }
+}
+
+/// Row C0: the sender of an allowed run starts and reads the key state. none: removes every
+/// folder under `arena-msg/`. active(k), k usable: removes the folders of other voters, then C3
+/// for every due message - here one message per run: a run that sends several is, step for
+/// step, several runs that read the same key state (M1 has two slots, the hub applies
+/// requests in any order, and C3 changes nothing but the message's own file). active(k), k
+/// not usable: nothing (no step). retiring(k): C5, whatever the folders hold.
+fn sender_start(
+    cfg: &Cfg,
+    it: &Interner,
+    s: &State,
+    p: usize,
+    c5_intakes: &[u8],
+    out: &mut Vec<(Step, State, u32)>,
+) {
+    let m = mach(p);
+    let pu = p as u8;
+    let h = s.home[m];
+    let v = key_view(&h);
+    let all = m == 0 || cfg.m2_full;
+    let fl = kv_gen(v).map_or(0, |g| after_flags(s, m, g));
+    match (kv_active(v), kv_retiring(v)) {
+        (Some(g), _) => {
+            // The run is configured for the intake k names (k usable); the folders of other
+            // voters go first, in the same step (C3 never reads them).
+            let mut base = s.clone();
+            for x in base.home[m].folder.iter_mut() {
+                if *x != 0 && it.get(*x & 0xff).0 != g {
+                    *x = 0;
+                }
+            }
+            set_norm(&mut base.home[m].folder);
+            let swept = base.home[m].folder != h.folder;
+            let ib = if key_intake(s, g) == 1 { F_INTAKE_B } else { 0 };
+            let mut sent = false;
+            for &e in base.home[m].folder.iter() {
+                if e == 0 || e & OK != 0 {
                     continue;
                 }
-                let mut t = s.clone();
+                sent = true;
+                // C3: POST it to the key's intake.
+                let mut t = base.clone();
                 t.procs[p] = Proc {
                     prog: SEND,
-                    flags: fl | F_ALLOWED,
+                    flags: fl | F_ALLOWED | ib,
                     key: v,
                     pc: PC_WAIT,
                     msg: e,
@@ -1440,67 +1786,64 @@ fn start_steps(
                 if !settles(cfg, it, &t, m, e) {
                     bits |= 1 << I6L;
                 }
-                out.push((
-                    Step::StartSend {
-                        p: pu,
-                        key: v,
-                        req: e,
-                    },
-                    t,
-                    bits,
-                ));
+                let step = Step::Sender {
+                    p: pu,
+                    key: v,
+                    swept,
+                    req: e,
+                };
+                out.push((step, t, bits));
             }
-            // C4, active(k): `retire(k)`, then C5.
-            if !all {
+            if !sent && swept {
+                let step = Step::Sender {
+                    p: pu,
+                    key: v,
+                    swept,
+                    req: 0,
+                };
+                out.push((step, base, 0));
+            }
+        }
+        (_, Some(_)) => {
+            // C5. With `m2_full` off, M2 runs no C5 (search 2 has it).
+            if !all || !cfg.sender_c5 || !c0_retiring_sends(cfg, &h) {
                 return;
             }
-            let mut t = s.clone();
-            t.procs[p] = Proc {
-                prog: FORGET_P,
-                flags: fl | F_C4,
-                key: v,
-                pc: PC_RETIRE,
-                ..Proc::default()
-            };
-            let step = Step::Start {
-                p: pu,
-                prog: FORGET_P,
-                allowed: false,
-                key: v,
-                rules: 0,
-            };
-            out.push((step, t, 0));
-        } else if all && kv_retiring(v).is_some() {
-            // C4 or an allowed sender (C3), retiring(k): C5. Both are the same program here.
-            let mut t = s.clone();
-            t.procs[p] = Proc {
-                prog: FORGET_P,
-                flags: fl | F_C4,
-                key: v,
-                pc: PC5_POST,
-                ..Proc::default()
-            };
-            let step = Step::Start {
-                p: pu,
-                prog: FORGET_P,
-                allowed: false,
-                key: v,
-                rules: 0,
-            };
-            out.push((step, t, 0));
+            for &ib in c5_intakes {
+                let mut t = s.clone();
+                t.procs[p] = Proc {
+                    prog: FORGET_P,
+                    flags: ib,
+                    pc: PC5_POST,
+                    ..Proc::default()
+                };
+                let step = Step::Sender {
+                    p: pu,
+                    key: v,
+                    swept: false,
+                    req: FORGET,
+                };
+                out.push((step, t, 0));
+            }
         }
-        // C4 in state none: "no key here" - nothing to model.
+        _ => {
+            if h.folder[0] != 0 {
+                let mut t = s.clone();
+                t.home[m].folder = [0; CAP];
+                let step = Step::Sender {
+                    p: pu,
+                    key: v,
+                    swept: true,
+                    req: 0,
+                };
+                out.push((step, t, 0));
+            }
+        }
     }
 }
 
 /// The next sub-step of a run that has started.
-fn busy_steps(
-    cfg: &Cfg,
-    it: &mut Interner,
-    s: &State,
-    p: usize,
-    out: &mut Vec<(Step, State, u32)>,
-) {
+fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step, State, u32)>) {
     let pr = s.procs[p];
     let m = mach(p);
     let pu = p as u8;
@@ -1530,14 +1873,18 @@ fn busy_steps(
                 let g = s.next_gen;
                 t.next_gen += 1;
                 t.home[m].act = g + 1;
+                // The new key names the intake of the run that made it, for good.
+                t.kintake &= !(1 << g);
+                t.kintake |= run_intake(pr.flags) << g;
                 made = g + 1;
                 0
             } else {
                 3
             };
             // `make` "answers with the active key there is afterwards, if any"; C1 remembers
-            // that (also when `make` did nothing: a key file appeared, or the lock was held).
-            let remembered = kv_active(key_view(&t.home[m])).map_or(0, |g| g + 1);
+            // it if that key is usable (also when `make` did nothing: a key file appeared, or
+            // the lock was held).
+            let remembered = usable(&t, key_view(&t.home[m]), pr.flags).map_or(0, |g| g + 1);
             t.procs[p].key = remembered;
             t.procs[p].pc = PC_END_CHECK;
             let v = if pr.flags & F_ALLOWED == 0 {
@@ -1637,6 +1984,11 @@ fn busy_steps(
                     0,
                 ));
             } else {
+                // Section 7: a `200` that is not confirmed (no ack, an ack that names something
+                // else, a body that does not parse) means "the request is not done", for every
+                // kind of request - the same branch as an answer that is lost on its way: the
+                // run ends, the file stays (C3) or the retiring file stays (C5; C4 stops
+                // nonzero). So it is this step, with the hub's state as the request left it.
                 let mut t = s.clone();
                 t.procs[p] = Proc::default();
                 out.push((
@@ -1739,9 +2091,11 @@ fn busy_steps(
         }
         PC_RETIRE => {
             let k = kv_gen(pr.key).expect("retire names its key");
+            let c4 = pr.flags & F_C4 != 0;
             let mut t = s.clone();
             let result = if s.lock[m] != 0 {
-                // Cannot get the lock: does nothing and says so; the command ends nonzero.
+                // Cannot get the lock: does nothing and says so; the command ends nonzero
+                // (note a; for C4 the first failing step, note b).
                 t.procs[p] = Proc::default();
                 2
             } else if retire_holds(&h, k) {
@@ -1749,35 +2103,104 @@ fn busy_steps(
                 t.home[m].act = 0;
                 t.ren_live |= ren_bit(m, k);
                 t.ren_ever |= ren_bit(m, k);
-                if pr.flags & F_C4 != 0 {
+                if c4 {
                     t.c4_retired |= 1 << k;
                 }
+                // C4: "then again from the state the files show"; C7: "then C5". For C4 that
+                // read is merged into C5's own read of `arena.key.retiring` (one step less): C5
+                // reads that file anyway, signs with what it holds, and when it finds none C4
+                // reads the files again - the states and outcomes of a separate read, one
+                // stutter step shorter.
                 t.procs[p].pc = PC5_POST;
                 0
+            } else if c4 {
+                // AMBIGUOUS: the condition does not hold, `retire` does nothing (another run
+                // changed the files since C4 read them). Read as no failing step - note (a)
+                // names the lock and the disk as how `retire` fails - so C4 reads the files
+                // again rather than stopping nonzero.
+                t.procs[p].pc = PC_C4_READ;
+                4
             } else if h.ret != 0 {
-                // The condition does not hold, does nothing; `arena.key.retiring` is there:
-                // C5 (C4: "then C5 if `arena.key.retiring` is there"; C7 goes on to C5 too).
+                // C7: the condition does not hold, does nothing; `arena.key.retiring` is there:
+                // C5.
                 t.procs[p].pc = PC5_POST;
                 1
             } else {
-                // Does nothing and no retiring file: the command stops (says so, nonzero).
+                // Does nothing and no retiring file: the run stops.
                 t.procs[p] = Proc::default();
                 3
             };
-            out.push((Step::Retire { p: pu, k, result }, t, 0));
+            out.push((
+                Step::Retire {
+                    p: pu,
+                    k,
+                    result,
+                    c4,
+                },
+                t,
+                0,
+            ));
+        }
+        PC_C4_READ => {
+            // Note b: C4 goes round until the files show no key; it ends zero only when it
+            // found a key, every `forget` it sent was confirmed (a run that reaches this step
+            // stopped at no failing step) and no key file is left.
+            let view = key_view(&h);
+            let mut t = s.clone();
+            let mut v = 0;
+            match kv_gen(view) {
+                None => {
+                    t.procs[p] = Proc::default();
+                    v |= c4_zero_end(&t, m, pr.found);
+                }
+                Some(k) => {
+                    let active = view == k + 1;
+                    t.procs[p].found |= 1 << k;
+                    t.procs[p].key = if active { view } else { 0 };
+                    t.procs[p].pc = if active { PC_RETIRE } else { PC5_POST };
+                }
+            }
+            let step = Step::C4Read {
+                p: pu,
+                view,
+                found: pr.found,
+            };
+            out.push((step, t, v));
         }
         PC5_POST => {
             // C5: the `forget` is signed with the key read from `arena.key.retiring` now, never
-            // from the run's memory. No such file (another run dropped it, or it was lost):
-            // nothing to sign, the command ends (nonzero).
+            // from the run's memory, and goes to that key's intake. No such file (another run
+            // dropped it, or it was lost): nothing to sign; C7 and the sender end.
+            // AMBIGUOUS: C4 then reads the files again - no `forget` was sent, so none failed
+            // (note b lists `retire`, a `forget` not confirmed and `drop` as failing steps).
+            let c4 = pr.flags & F_C4 != 0;
             let mut t = s.clone();
             if h.ret == 0 {
-                t.procs[p] = Proc::default();
-                out.push((Step::Post { p: pu, req: 0 }, t, 0));
+                if c4 {
+                    t.procs[p].pc = PC_C4_READ;
+                    t.procs[p].key = 0;
+                } else {
+                    t.procs[p] = Proc::default();
+                }
+                out.push((
+                    Step::Post {
+                        p: pu,
+                        req: 0,
+                        round: c4,
+                    },
+                    t,
+                    0,
+                ));
                 return;
             }
             let k = h.ret - 1;
-            let req = FORGET | u16::from(k);
+            let mut req = FORGET | u16::from(k);
+            if cfg.bugs.c5_to_run_intake && run_intake(pr.flags) != key_intake(s, k) {
+                req |= OTHER_INTAKE;
+            }
+            if c4 {
+                t.procs[p].found |= 1 << k;
+            }
             t.procs[p].key = 0x10 | k;
             t.procs[p].req = req;
             t.procs[p].ans = ANS_NONE;
@@ -1789,17 +2212,27 @@ fn busy_steps(
             } else {
                 0
             };
-            out.push((Step::Post { p: pu, req }, t, v));
+            out.push((
+                Step::Post {
+                    p: pu,
+                    req,
+                    round: false,
+                },
+                t,
+                v,
+            ));
         }
         PC5_DROP1 => {
             let k = kv_gen(pr.key).expect("drop names its key");
+            let c4 = pr.flags & F_C4 != 0;
             let mut t = s.clone();
             let result = if s.lock[m] != 0 {
+                // A failing step: the run ends nonzero (C4 stops, note b).
                 t.procs[p] = Proc::default();
                 2
             } else if h.ret == k + 1 {
                 for x in t.home[m].folder.iter_mut() {
-                    if *x != 0 && it.get(*x).0 == k {
+                    if *x != 0 && it.get(*x & 0xff).0 == k {
                         *x = 0;
                     }
                 }
@@ -1807,6 +2240,13 @@ fn busy_steps(
                 t.lock[m] = pu + 1;
                 t.procs[p].pc = PC5_DROP2;
                 0
+            } else if c4 {
+                // AMBIGUOUS: the condition does not hold (another run dropped k after the
+                // `forget` was confirmed). Read as no failing step, as for `retire` above; C4
+                // reads the files again.
+                t.procs[p].pc = PC_C4_READ;
+                t.procs[p].key = 0;
+                3
             } else {
                 t.procs[p] = Proc::default();
                 1
@@ -1814,17 +2254,41 @@ fn busy_steps(
             out.push((Step::Drop1 { p: pu, k, result }, t, 0));
         }
         PC5_DROP2 => {
+            let c4 = pr.flags & F_C4 != 0;
             let mut t = s.clone();
             let removed = h.ret;
             t.home[m].ret = 0;
             t.lock[m] = 0;
-            t.procs[p] = Proc::default();
-            let v = if removed != 0 && s.hub[(removed - 1) as usize].status != RETIRED {
-                1 << I10
-            } else {
+            let mut v = 0;
+            let next = if !c4 {
+                // C7 and the sender never go round: after `drop` an active key stays active.
+                t.procs[p] = Proc::default();
                 0
+            } else if cfg.bugs.c4_stops_after_drop {
+                t.procs[p] = Proc::default();
+                v |= c4_zero_end(&t, m, pr.found);
+                2
+            } else {
+                t.procs[p].pc = PC_C4_READ;
+                t.procs[p].key = 0;
+                t.procs[p].req = 0;
+                t.procs[p].ans = ANS_NONE;
+                1
             };
-            out.push((Step::Drop2 { p: pu, removed }, t, v));
+            // I10: the hub of the key's intake, which holds or held its cases, applied its
+            // `forget` before the file goes.
+            if removed != 0 && !forgotten_where_held(it, s, removed - 1) {
+                v |= 1 << I10;
+            }
+            out.push((
+                Step::Drop2 {
+                    p: pu,
+                    removed,
+                    next,
+                },
+                t,
+                v,
+            ));
         }
         _ => unreachable!("unknown program counter {}", pr.pc),
     }
@@ -1946,7 +2410,8 @@ fn msg_ok(it: &Interner, s: &State, id: u16) -> bool {
     mine && contested && decided && (p_code(pl) == 0 || whole)
 }
 
-/// The invariants that read one state: I1, I2, I3, I4, I5.
+/// The invariants that read one state: I1, I2, I3, I4, I5, I8 (the retiring file), I11 (a
+/// sender run from here) and G5S.
 fn check_state(cfg: &Cfg, it: &Interner, s: &State) -> u32 {
     let mut v = 0u32;
     for g in 0..cfg.gens {
@@ -1971,6 +2436,9 @@ fn check_state(cfg: &Cfg, it: &Interner, s: &State) -> u32 {
                     v |= 1 << I5;
                 }
             }
+        }
+        if !g5_as_stated(it, s, g, cfg.bugs.g5_without_over) {
+            v |= 1 << G5S;
         }
     }
     // I8: `arena.key.retiring` is made only by the user's command (C4) or after the hub's
@@ -2003,7 +2471,78 @@ fn check_state(cfg: &Cfg, it: &Interner, s: &State) -> u32 {
     if bad {
         v |= 1 << I4;
     }
+    let machines = if cfg.m2 { 2 } else { 1 };
+    for m in 0..machines {
+        if !sender_alone_drops(cfg, it, s, m) {
+            v |= 1 << I11;
+        }
+    }
     v
+}
+
+/// The witness of G6's "until the hub applied the `forget`, a vote under k can still be made,
+/// sent and counted": the hub, applying a case message that M2 sent, counts the case under k
+/// on a reply that was marked on M1 after `retire(k)` there.
+fn late_vote_counted(it: &Interner, step: &Step, t: &State) -> bool {
+    let Step::HubProc { p: 2, req, .. } = *step else {
+        return false;
+    };
+    if req & FORGET != 0 {
+        return false;
+    }
+    let h = t.hub[it.get(req & 0xff).0 as usize];
+    counts(&h).is_some() && h.u & t.late != 0
+}
+
+/// The reviewer's counterexample to draft 4's G5: the hub, its case already `over`, accepts an
+/// ordinary snapshot (A at the bound, after B = `over`); the draft-4 check (without "and no
+/// `over`") fails there. Not a violation of draft 5: a situation the search must see.
+fn old_g5_fails(it: &Interner, step: &Step, s: &State, t: &State) -> bool {
+    let req = match *step {
+        Step::HubProc {
+            req, ans: ANS_ACK, ..
+        }
+        | Step::HubOrphan {
+            req, ans: ANS_ACK, ..
+        } => req,
+        _ => return false,
+    };
+    if req & FORGET != 0 {
+        return false;
+    }
+    let (g, pl) = it.get(req & 0xff);
+    !p_over(pl) && s.hub[g as usize].tag == OVER && !g5_as_stated(it, t, g, true)
+}
+
+/// G5 as written, for every accepted message of the case of key g (each is the snapshot of a
+/// read by an allowed run with a usable key): an `over` snapshot - the case is `over`; any
+/// other - if the hub accepted for the case no token it lacks, no higher rules number, no
+/// other outcome with exactly its tokens and number, and no `over`, the hub's merged state is
+/// its outcome (counts that outcome, or `empty`). `without_over`: the draft-4 check, without
+/// the precondition "and no `over`".
+fn g5_as_stated(it: &Interner, s: &State, g: u8, without_over: bool) -> bool {
+    let h = s.hub[g as usize];
+    let acc = accepted_of(it, &s.accepted, g);
+    for &(_, q) in &acc {
+        if p_over(q) {
+            if h.tag != OVER {
+                return false;
+            }
+            continue;
+        }
+        let pre = acc.iter().all(|&(_, a)| {
+            if p_over(a) {
+                return without_over;
+            }
+            p_seen(a) & !p_seen(q) == 0
+                && p_rules(a) <= p_rules(q)
+                && !(p_seen(a) == p_seen(q) && p_rules(a) == p_rules(q) && a != q)
+        });
+        if pre && !(h.tag == PRESENT && h.c == 2 + p_code(q)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// G5 from this state: the deterministic closing sequence, then the hub's state of the case
@@ -2040,9 +2579,12 @@ fn converge(cfg: &Cfg, it: &mut Interner, s: &State) -> Option<Vec<String>> {
         cfg.bugs.c2_players_not_whole,
     )?;
     // G5's third exception: the hub accepted another outcome with exactly these tokens and
-    // this number.
+    // this number; and (draft 5) for an ordinary snapshot: the hub accepted an `over`.
     for (_, q) in accepted_of(it, &s.accepted, g) {
         if q != pl && !p_over(q) && p_seen(q) == p_seen(pl) && p_rules(q) == p_rules(pl) {
+            return None;
+        }
+        if p_over(q) && !p_over(pl) {
             return None;
         }
     }
@@ -2175,7 +2717,12 @@ fn msg_str(it: &Interner, id: u16) -> String {
     }
 }
 fn req_str(it: &Interner, req: u16) -> String {
-    if req & FORGET != 0 {
+    if req & OTHER_INTAKE != 0 {
+        format!(
+            "forget({}) to the intake the key does not name",
+            gname((req & 0xf) as u8)
+        )
+    } else if req & FORGET != 0 {
         format!("forget({})", gname((req & 0xf) as u8))
     } else {
         msg_str(it, req)
@@ -2222,6 +2769,25 @@ fn files_str(act: u8, ret: u8) -> String {
     };
     format!("arena.key={}, arena.key.retiring={}", f(act), f(ret))
 }
+/// The run's configured intake, shown only where the search has two.
+fn intake_str(intake: u8) -> &'static str {
+    if intake == 1 {
+        " configured for intake B"
+    } else {
+        ""
+    }
+}
+fn gens_str(bits: u8) -> String {
+    let v: Vec<String> = (0..MAX_GENS as u8)
+        .filter(|g| bits & (1 << g) != 0)
+        .map(gname)
+        .collect();
+    if v.is_empty() {
+        "no key".into()
+    } else {
+        v.join(", ")
+    }
+}
 
 /// `map` gives the display name of each stored slot (the symmetry reduction may have swapped
 /// M1's two slots since the trace began).
@@ -2240,10 +2806,19 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
             format!("{}: the message folder is put back from the earlier copy", mname(m as usize))
         }
         Step::RestoreKey { m, act, ret, both } => format!(
-            "{}: the key file{} put back from the earlier copy ({})",
+            "{}: {} = {} is put back from the earlier copy{}",
             mname(m as usize),
-            if both { " and the message folder are" } else { " is" },
-            files_str(act, ret)
+            if act != 0 {
+                "arena.key"
+            } else {
+                "arena.key.retiring"
+            },
+            gname(act.max(ret) - 1),
+            if both {
+                ", with the message folder"
+            } else {
+                ""
+            }
         ),
         Step::LoseKey { m } => {
             format!("{}: the key file is lost (\"Not promised\" 2)", mname(m as usize))
@@ -2252,26 +2827,64 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
             "M2 gets a copy of M1's telemetry home ({}, and the message folder)",
             files_str(act, ret)
         ),
-        Step::Start { p, prog, allowed, key, rules } => match prog {
+        Step::Start { p, prog, allowed, key, intake } => match prog {
             CONSULT if allowed => format!(
-                "{}: an allowed run starts a consultation (C1), key state {}",
+                "{}: an allowed run{} starts a consultation (C1), key state {}",
                 pname(p),
+                intake_str(intake),
                 key_str(key)
             ),
             CONSULT => format!("{}: a consultation in a run that is not allowed (C1x)", pname(p)),
-            READ => format!(
-                "{}: an allowed run reads the task (C2), key state {}, rules {}",
-                pname(p),
-                key_str(key),
-                rules
-            ),
-            SEND => format!("{}: an allowed sender starts (C3), key state {}", pname(p), key_str(key)),
             _ if kv_retiring(key).is_some() => format!(
-                "{}: `c3 arena --forget` (C4) or an allowed sender (C3), key state {}: C5",
+                "{}: `c3 arena --forget` starts (C4){}, key state {}: C5",
                 pname(p),
+                intake_str(intake),
                 key_str(key)
             ),
-            _ => format!("{}: `c3 arena --forget` starts (C4), key state {}", pname(p), key_str(key)),
+            _ => format!(
+                "{}: `c3 arena --forget` starts (C4){}, key state {}: retire",
+                pname(p),
+                intake_str(intake),
+                key_str(key)
+            ),
+        },
+        Step::Sender { p, key, swept, req } => {
+            let sweep = if !swept {
+                String::new()
+            } else if key == 0 {
+                ", removes every folder under arena-msg/".to_string()
+            } else {
+                ", removes the folders of other voters".to_string()
+            };
+            let then = match req {
+                0 => String::new(),
+                FORGET => ": C5".to_string(),
+                r => format!(", C3 POSTs {} to the key's intake", msg_str(it, r)),
+            };
+            format!(
+                "{}: the sender of an allowed run starts (C0), key state {}{}{}",
+                pname(p),
+                key_str(key),
+                sweep,
+                then
+            )
+        }
+        Step::C4Read { p, view, found } => match kv_gen(view) {
+            None => format!(
+                "{}: C4 goes round: key state none - the command ends zero (found {})",
+                pname(p),
+                gens_str(found)
+            ),
+            Some(_) => format!(
+                "{}: C4 goes round: key state {}: {}",
+                pname(p),
+                key_str(view),
+                if kv_active(view).is_some() {
+                    "retire"
+                } else {
+                    "C5"
+                }
+            ),
         },
         Step::Make { p, made, result, remembered } => {
             let what = match result {
@@ -2306,12 +2919,6 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
             key_str(key),
             msg_str(it, msg)
         ),
-        Step::StartSend { p, key, req } => format!(
-            "{}: an allowed sender (C3), key state {}, POSTs {}",
-            pname(p),
-            key_str(key),
-            msg_str(it, req)
-        ),
         Step::Unallowed { p, i } => {
             if i == 0xff {
                 format!("{}: a run that is not allowed: no reply left (bound)", pname(p))
@@ -2331,11 +2938,16 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
                 format!("{}: C2: <name> or <name>.ok is there, writes nothing", pname(p))
             }
         }
-        Step::Post { p, req: 0 } => format!(
-            "{}: C5: no arena.key.retiring to read a key from; nothing is signed, the command ends nonzero",
-            pname(p)
+        Step::Post { p, req: 0, round } => format!(
+            "{}: C5: no arena.key.retiring to read a key from; nothing is signed, {}",
+            pname(p),
+            if round {
+                "C4 reads the files again"
+            } else {
+                "the run ends"
+            }
         ),
-        Step::Post { p, req } => format!(
+        Step::Post { p, req, .. } => format!(
             "{}: {} POST {}",
             pname(p),
             if req & FORGET != 0 {
@@ -2385,8 +2997,23 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
                 gname(moved - 1)
             ),
         },
-        Step::Retire { p, k, result } => match result {
-            0 => format!("{}: retire({}) renames arena.key to arena.key.retiring", pname(p), gname(k)),
+        Step::Retire { p, k, result, c4 } => match result {
+            0 => format!(
+                "{}: retire({}) renames arena.key to arena.key.retiring; {}",
+                pname(p),
+                gname(k),
+                if c4 {
+                    "C4 again from the files: C5"
+                } else {
+                    "C5"
+                }
+            ),
+            4 => format!(
+                "{}: retire({}): the files no longer show active({}), does nothing; C4 reads the files again",
+                pname(p),
+                gname(k),
+                gname(k)
+            ),
             1 => format!(
                 "{}: retire({}): arena.key does not hold {}, does nothing; arena.key.retiring is there: C5",
                 pname(p),
@@ -2409,19 +3036,28 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
                 gname(k),
                 gname(k)
             ),
-            1 => format!(
-                "{}: drop({}): arena.key.retiring does not hold {}, does nothing",
+            1 | 3 => format!(
+                "{}: drop({}): arena.key.retiring does not hold {}, does nothing{}",
                 pname(p),
                 gname(k),
-                gname(k)
+                gname(k),
+                if result == 3 {
+                    "; C4 reads the files again"
+                } else {
+                    ""
+                }
             ),
             _ => format!("{}: drop({}) cannot get the lock; the run ends nonzero", pname(p), gname(k)),
         },
-        Step::Drop2 { p, removed } => format!(
-            "{}: drop removes arena.key.retiring ({}) and releases the lock -> {}",
+        Step::Drop2 { p, removed, next } => format!(
+            "{}: drop removes arena.key.retiring ({}) and releases the lock; {}",
             pname(p),
             if removed == 0 { "-".into() } else { gname(removed - 1) },
-            "key state as the files say"
+            match next {
+                0 => "the run ends",
+                1 => "C4 reads the files again",
+                _ => "C4 ends zero at once (planted bug)",
+            }
         ),
         Step::Die { p } => format!("{}: the process is killed", pname(p)),
         Step::HubProc { p, req, ans, state } => format!(
@@ -2454,6 +3090,10 @@ struct Run {
     found: Vec<Option<Vec<String>>>,
     /// Violations reached only after a lost key file ("Not promised" 2).
     found_np2: Vec<Option<Vec<String>>>,
+    /// A shortest trace to the situation `late_vote_counted` describes, if reached.
+    late: Option<Vec<String>>,
+    /// A shortest trace to the situation `old_g5_fails` describes, if reached.
+    old_g5: Option<Vec<String>>,
 }
 
 impl Run {
@@ -2490,6 +3130,27 @@ impl Run {
                 names.join(", ")
             }
         );
+        match &self.late {
+            _ if !cfg.late_witness => {}
+            Some(tr) => {
+                eprintln!(
+                    "[votes model]   reached (G6): a reply marked on M1 after retire(k) there is counted at the hub through M2, before H2 - shortest trace, {} steps:",
+                    tr.len()
+                );
+                for (i, line) in tr.iter().enumerate() {
+                    eprintln!("[votes model]     {}. {}", i + 1, line);
+                }
+            }
+            None => eprintln!(
+                "[votes model]   not reached: a reply marked on M1 after retire(k) there, counted through M2"
+            ),
+        }
+        if let Some(tr) = &self.old_g5 {
+            eprintln!(
+                "[votes model]   reached (G5): an ordinary snapshot accepted after the case is over, where draft 4's check fails and draft 5's holds - shortest trace, {} steps",
+                tr.len()
+            );
+        }
     }
 }
 
@@ -2557,6 +3218,8 @@ fn explore(cfg: &Cfg) -> Run {
     let mut parent: Vec<(u32, Step)> = vec![(0, Step::Init)];
     let mut found: Vec<Option<Vec<String>>> = vec![None; NINV];
     let mut found_np2: Vec<Option<Vec<String>>> = vec![None; NINV];
+    let mut late: Option<Vec<String>> = None;
+    let mut old_g5: Option<Vec<String>> = None;
     let mut queue: VecDeque<(u32, u32, State)> = VecDeque::new();
     index.insert(init.clone(), 0);
     queue.push_back((0, 0, init));
@@ -2585,13 +3248,19 @@ fn explore(cfg: &Cfg) -> Run {
         successors(cfg, &mut it, &s, &mut buf, &mut swaps);
         for ((step, t, tv), &swapped) in buf.drain(..).zip(swaps.iter()) {
             transitions += 1;
+            let mut trace = || {
+                let (mut tr, map) = trace_of(&parent, &it, id);
+                tr.push(render(&it, &step, &map));
+                tr
+            };
             if tv != 0 {
-                let mut trace = || {
-                    let (mut tr, map) = trace_of(&parent, &it, id);
-                    tr.push(render(&it, &step, &map));
-                    tr
-                };
                 record(&mut found, &mut found_np2, tv, t.np2, &mut trace);
+            }
+            if late.is_none() && late_vote_counted(&it, &step, &t) {
+                late = Some(trace());
+            }
+            if old_g5.is_none() && old_g5_fails(&it, &step, &s, &t) {
+                old_g5 = Some(trace());
             }
             if !index.contains_key(&t) {
                 let tid = u32::try_from(parent.len()).expect("state ids fit in u32");
@@ -2628,23 +3297,26 @@ fn explore(cfg: &Cfg) -> Run {
         truncated,
         found,
         found_np2,
+        late,
+        old_g5,
     }
 }
 
 // ------------------------------------------------------------------ tests: the text as written
 
 /// The text as written, one search. The bounds of `Cfg::full` at once are too large for one
-/// test, so six searches split them (the tests `search_*`); every rule is the same in all of
+/// test, so eight searches split them (the tests `search_*`); every rule is the same in all of
 /// them. Panics with every invariant that is violated, each with the shortest trace found
 /// (violations reached only after a lost key are listed apart), and if the search was cut at
 /// the state cap.
-fn search(title: &str, cfg: Cfg) {
+fn search(title: &str, cfg: Cfg) -> bool {
     let _one_at_a_time = serial();
     let run = explore(&cfg);
     run.print(title, &cfg);
     let mut found = run.found.clone();
     let found_np2 = run.found_np2.clone();
     let truncated = run.truncated;
+    let late = run.late.is_some();
     drop(run);
     // I7, second half: a violation of I1-I5 that is reachable only with local damage.
     let core = [I1, I2, I3, I4, I5];
@@ -2685,6 +3357,7 @@ fn search(title: &str, cfg: Cfg) {
             )
         }
     );
+    late
 }
 
 #[test]
@@ -2717,13 +3390,32 @@ fn search_4_counting_with_damage() {
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_5_two_machines_counting() {
-    search("search 5, two machines counting", Cfg::machines());
+    let late = search("search 5, two machines counting", Cfg::machines());
+    // G6: "until the hub applied the `forget`, a vote under k can still be made, sent and
+    // counted". Nothing forbids it; this search must see it happen, so that I5 ("after the hub
+    // applied `forget(k)` nothing counts under k") is checked on such traces too.
+    assert!(
+        late,
+        "search 5 must reach a reply marked on M1 after retire(k) there that the hub counts through M2"
+    );
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_6_key_lost() {
     search("search 6, a lost key file", Cfg::key_lost());
+}
+
+#[test]
+#[ignore = "exhaustive search: run with the command in the header of this file"]
+fn search_7_two_intakes() {
+    search("search 7, two intakes", Cfg::intakes());
+}
+
+#[test]
+#[ignore = "exhaustive search: run with the command in the header of this file"]
+fn search_8_key_files_put_back() {
+    search("search 8, key files put back", Cfg::key_files());
 }
 
 // ------------------------------------------------------------------ tests: planted bugs
@@ -2853,41 +3545,165 @@ fn planted_c7_ignores_410_is_found() {
     );
 }
 
+/// Row C0 as draft 4 read: the sender acts only when it finds a due message, so a retiring
+/// key with an empty folder is never finished by a sender (I11, liveness).
+#[test]
+fn planted_sender_needs_due_message_is_found() {
+    let bugs = Bugs {
+        sender_needs_due: true,
+        ..Bugs::default()
+    };
+    let mut cfg = Cfg::small(I11, bugs);
+    cfg.reads = 0;
+    let run = planted("planted: the sender needs a due message", cfg);
+    assert!(
+        run.found[I11].is_some(),
+        "the explorer must find a retiring key that no sender run finishes"
+    );
+}
+
+/// C4 without its round (note b): it stops after its first `drop` and reports zero. A retiring
+/// file put back beside a newer active key then ends zero with the newer key left.
+#[test]
+fn planted_c4_stops_after_first_drop_is_found() {
+    let bugs = Bugs {
+        c4_stops_after_drop: true,
+        ..Bugs::default()
+    };
+    let mut cfg = Cfg::small(I12, bugs);
+    cfg.reads = 0;
+    cfg.events = 0;
+    cfg.damage = 2;
+    cfg.dmg_key = true;
+    let run = planted("planted: C4 stops after the first drop", cfg);
+    assert!(
+        run.found[I12].is_some(),
+        "the explorer must find a C4 run that ends zero with a key file left"
+    );
+}
+
+/// C5 sends the `forget` to the intake the RUN is configured for: intake B answers `200` for a
+/// voter it does not know, the key is dropped, intake A still holds the case (I10).
+#[test]
+fn planted_c5_to_run_intake_is_found() {
+    let bugs = Bugs {
+        c5_to_run_intake: true,
+        ..Bugs::default()
+    };
+    let mut cfg = Cfg::small(I10, bugs);
+    cfg.intakes = 2;
+    cfg.reads = 1;
+    let run = planted("planted: C5 sends to the run's intake", cfg);
+    assert!(
+        run.found[I10].is_some(),
+        "the explorer must find a key dropped while the hub of its intake holds its case"
+    );
+}
+
+/// G5 without its precondition "and no `over`" (the reviewer's counterexample to draft 4): A
+/// at the bound queued, one more event, B = `over` queued, B delivered, A delivered - the case
+/// is `over`, not A's outcome.
+#[test]
+fn planted_g5_without_over_is_found() {
+    let bugs = Bugs {
+        g5_without_over: true,
+        ..Bugs::default()
+    };
+    // No stop at the first violation: the search runs to the end so that it also reaches the
+    // reviewer's order (B delivered before A); A before B violates the old check as well.
+    // Six runs: two consultations, two reads, two senders.
+    let mut cfg = Cfg::small(G5S, bugs);
+    cfg.stop_on = None;
+    cfg.runs = 6;
+    cfg.gens = 1;
+    cfg.events = 2;
+    cfg.event_order = true;
+    cfg.over_bound = 3;
+    cfg.reads = 2;
+    cfg.convergence = false;
+    let _one_at_a_time = serial();
+    let title = "planted: G5 without its `over` precondition";
+    let run = explore(&cfg);
+    run.print(title, &cfg);
+    assert!(
+        run.found[G5S].is_some(),
+        "the explorer must find an `over` accepted beside a snapshot at the bound"
+    );
+    let tr = run.old_g5.as_ref().expect(
+        "the explorer must reach: A at the bound queued, B = over queued, B delivered, A delivered",
+    );
+    eprintln!(
+        "[votes model]   {title}: the reviewer's trace ({} steps):",
+        tr.len()
+    );
+    for (i, line) in tr.iter().enumerate() {
+        eprintln!("[votes model]     {}. {}", i + 1, line);
+    }
+}
+
 // ------------------------------------------------------------------ the GitHub rows H3-H6
 
-/// A second, smaller search for the account rows: one machine, two processes, two key
-/// generations, three codes, `link` -> code -> `link_status`, `unlink`, `forget` (C4/C5 with
+/// Smaller searches for the account rows (section 6, H3-H6; note g): one machine, two
+/// processes, two key generations, a nonce per `--confirm-github` attempt, `link(x)` -> code
+/// -> `link_status(x)`, `unlink`, `forget` (C4 going round, C5 reading `arena.key.retiring`,
 /// `retire(k)` and `drop(k)`), C7 for the key that signed a refused request, a browser that
-/// types any code ever shown (also after a deletion: a late confirmation), codes that expire,
-/// requests applied in any order or twice, and an old key file put back.
-/// The property: nothing is attached to or stored under a retired voter.
+/// types any code ever shown (also a replaced or unlinked one, also after a deletion), codes
+/// that run out, requests applied in any order, and an old key file put back. Two searches:
+/// `ROWS` (four runs) and `RESENT` (three runs; one attempt sends `link` a second time with
+/// the same nonce while the first is in flight - the row "pending with x, in time: the same
+/// code").
+/// One intake only: a run configured for another intake has no usable key, and C6 refuses it
+/// before any request is made (row C6), which leaves nothing to search here.
 mod github {
     use std::collections::{HashMap, VecDeque};
 
     const GENS: u8 = 2;
+    /// Codes the hub can give (1..=CODES), nonces C6 can make (1..=NONCES).
     const CODES: u8 = 2;
-    /// Runs of `c3` (C4 or C6) per trace.
-    pub const RUNS: u8 = 5;
+    const NONCES: u8 = 2;
+    /// A search's bounds: runs of `c3` (C4 or C6) per trace, and whether one attempt may send
+    /// `link` a second time (the same nonce) while the first is still in flight.
+    #[derive(Clone, Copy)]
+    pub struct GhCfg {
+        pub runs: u8,
+        pub resend: bool,
+    }
+    /// The account rows: four runs (five pass 3 million states with a nonce per attempt).
+    pub const ROWS: GhCfg = GhCfg {
+        runs: 4,
+        resend: false,
+    };
+    /// One attempt sends `link` twice: three runs.
+    pub const RESENT: GhCfg = GhCfg {
+        runs: 3,
+        resend: true,
+    };
+    /// `link_status` polls per attempt; after the last one "ten minutes passed".
+    const POLLS: u8 = 1;
     const GH_STATE_CAP: usize = 3_000_000;
 
     const UNKNOWN: u8 = 0;
     const LIVE: u8 = 1;
     const RETIRED: u8 = 2;
+    // A live voter's account.
     const NONE: u8 = 0;
     const PENDING: u8 = 1;
     const CONFIRMED: u8 = 2;
 
-    // Requests: kind << 4 | generation.
-    const LINK: u8 = 1;
-    const STATUS: u8 = 2;
-    const UNLINK: u8 = 3;
-    const FORGET: u8 = 4;
+    // Requests: kind << 8 | nonce << 4 | generation.
+    const LINK: u16 = 1;
+    const STATUS: u16 = 2;
+    const UNLINK: u16 = 3;
+    const FORGET: u16 = 4;
 
     const A_NONE: u8 = 0;
     const A_OK: u8 = 1;
     const A_409: u8 = 2;
     const A_410: u8 = 3;
     const A_FORGOT: u8 = 4;
+    const A_PENDING: u8 = 5;
+    const A_CONFIRMED: u8 = 6;
+    const A_GONE: u8 = 7;
     /// `200` with a pending code (low bits).
     const A_CODE: u8 = 0x10;
 
@@ -2906,30 +3722,47 @@ mod github {
     const C5POST: u8 = 7;
     const C5WAIT: u8 = 8;
     const DROP: u8 = 9;
+    /// C4 goes round (note b): read the key state again.
+    const READ: u8 = 10;
 
     const GH_I2: usize = 0;
     const GH_ATTACH: usize = 1;
-    const GH_I8: usize = 2;
-    const GH_I10: usize = 3;
-    pub const NAMES: [&str; 4] = [
+    const GH_DEAD: usize = 2;
+    const GH_POLL: usize = 3;
+    const GH_I8: usize = 4;
+    const GH_I10: usize = 5;
+    pub const NAMES: [&str; 6] = [
         "GH-I2 (G6): a retired voter holds an account or a pending code, or became live again",
-        "GH-H6 (G6): a confirmation attached an account to a voter that is not live with that code",
+        "GH-H6: a confirmation attached an account to a voter that is not live (unknown or retired)",
+        "GH-H6 (H3, H5, H2): a code that is no live voter's pending code in time - replaced by another attempt, unlinked, deleted, used or run out - confirmed an account",
+        "GH-H4 (note g): a confirmation recorded nonce x with a code that was not given for x (a poller with x would read `confirmed`)",
         "GH-I8 (G6): a `forget` signed with a key that no C4 retired and the hub never called retired",
         "GH-I10 (G6): a key file was removed before the hub retired that key",
     ];
+    pub const I2_INDEX: usize = GH_I2;
+    pub const DEAD_INDEX: usize = GH_DEAD;
 
     #[derive(Clone, Copy, Default)]
     pub struct Bugs {
         /// H2 deletes the voter's cases but leaves its pending code.
         pub h2_keeps_pending: bool,
+        /// H3 gives a new attempt a new code, but the replaced code still confirms.
+        pub replaced_code_confirms: bool,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
     struct Voter {
         status: u8,
         acc: u8,
+        /// pending: the attempt's nonce; confirmed: the nonce the confirmation recorded.
+        nonce: u8,
+        /// pending: its code.
         code: u8,
         expired: bool,
+        /// Kept only by the planted bug: the code the last replacement killed, and the nonce it
+        /// was given for.
+        prev: u8,
+        prev_nonce: u8,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -2938,8 +3771,12 @@ mod github {
         /// 1 + the generation the run uses.
         key: u8,
         pc: u8,
-        req: u8,
+        req: u16,
         ans: u8,
+        /// C6 `--confirm-github`: the attempt's nonce, polls left, `link` already sent again.
+        nonce: u8,
+        polls: u8,
+        resent: bool,
         c4: bool,
     }
 
@@ -2955,8 +3792,9 @@ mod github {
         /// Codes the user has seen (bit c).
         shown: u8,
         next_code: u8,
+        next_nonce: u8,
         procs: [Proc; 2],
-        net: [u8; 2],
+        net: [u16; 2],
         c4_retired: u8,
         hub410: u8,
     }
@@ -2964,15 +3802,22 @@ mod github {
     pub struct GhRun {
         pub states: usize,
         pub transitions: u64,
+        /// The search stopped at `GH_STATE_CAP` before it reached every state.
+        pub truncated: bool,
         pub found: Vec<Option<Vec<String>>>,
     }
 
     fn g(x: u8) -> String {
         format!("g{}", x + 1)
     }
-    fn req_str(r: u8) -> String {
-        let k = ["?", "link", "link_status", "unlink", "forget"][(r >> 4) as usize];
-        format!("{k}({})", g(r & 0xf))
+    fn req_str(r: u16) -> String {
+        let k = ["?", "link", "link_status", "unlink", "forget"][(r >> 8) as usize];
+        let x = (r >> 4) & 0xf;
+        if x == 0 {
+            format!("{k}({})", g((r & 0xf) as u8))
+        } else {
+            format!("{k}({}, nonce n{x})", g((r & 0xf) as u8))
+        }
     }
     fn ans_str(a: u8) -> String {
         match a {
@@ -2980,6 +3825,9 @@ mod github {
             A_409 => "409".into(),
             A_410 => "410 retired".into(),
             A_FORGOT => "200 deleted".into(),
+            A_PENDING => "200 pending".into(),
+            A_CONFIRMED => "200 confirmed".into(),
+            A_GONE => "200 gone".into(),
             x if x & A_CODE != 0 => format!("200 pending code c{}", x & 0xf),
             _ => "no answer".into(),
         }
@@ -2994,59 +3842,81 @@ mod github {
         }
     }
 
-    fn apply(bugs: Bugs, s: &mut S, req: u8) -> Option<(u8, u32)> {
-        let kind = req >> 4;
+    fn apply(bugs: Bugs, s: &mut S, req: u16) -> Option<(u8, u32)> {
+        let kind = req >> 8;
+        let x = ((req >> 4) & 0xf) as u8;
         let gi = (req & 0xf) as usize;
-        let before = s.hub[gi].status;
+        let v = s.hub[gi];
+        let before = v.status;
         let mut viol = 0u32;
         let ans = match kind {
+            // H3 `link` with nonce x.
             LINK => {
-                let v = s.hub[gi];
-                if v.status == RETIRED {
+                if before == RETIRED {
                     A_410
-                } else if v.status == LIVE && v.acc == CONFIRMED {
+                } else if before == LIVE && v.acc == CONFIRMED {
                     A_409
+                } else if before == LIVE && v.acc == PENDING && v.nonce == x && !v.expired {
+                    // The same attempt again, in time: the same code.
+                    // AMBIGUOUS: its `until` is kept (not moved on); H3 does not say.
+                    A_CODE | v.code
                 } else {
                     if s.next_code > CODES {
                         return None; // bound of the model: no more codes
                     }
                     let c = s.next_code;
                     s.next_code += 1;
+                    // Another attempt, or this one run out: the old code is dead (it is no
+                    // longer the pending code; only the planted bug keeps it).
+                    let (prev, prev_nonce) =
+                        if bugs.replaced_code_confirms && before == LIVE && v.acc == PENDING {
+                            (v.code, v.nonce)
+                        } else {
+                            (0, 0)
+                        };
                     s.hub[gi] = Voter {
                         status: LIVE,
                         acc: PENDING,
+                        nonce: x,
                         code: c,
                         expired: false,
+                        prev,
+                        prev_nonce,
                     };
                     A_CODE | c
                 }
             }
-            STATUS => {
-                if before == RETIRED {
-                    A_410
-                } else {
-                    A_OK
-                }
-            }
+            // H4 `link_status` with nonce x.
+            STATUS => match before {
+                RETIRED => A_410,
+                LIVE if v.acc == PENDING && v.nonce == x && !v.expired => A_PENDING,
+                LIVE if v.acc == CONFIRMED && v.nonce == x => A_CONFIRMED,
+                _ => A_GONE,
+            },
+            // H5 `unlink`: account none (a pending code is dead).
             UNLINK => match before {
                 RETIRED => A_410,
                 UNKNOWN => A_OK,
                 _ => {
-                    s.hub[gi].acc = NONE;
-                    s.hub[gi].code = 0;
-                    s.hub[gi].expired = false;
+                    s.hub[gi] = Voter {
+                        status: LIVE,
+                        ..Voter::default()
+                    };
                     A_OK
                 }
             },
+            // H2 `forget`.
             _ => {
                 if before == LIVE && (s.c4_retired | s.hub410) & (1 << gi) == 0 {
                     viol |= 1 << GH_I8;
                 }
-                s.hub[gi].status = RETIRED;
-                if !bugs.h2_keeps_pending {
-                    s.hub[gi].acc = NONE;
-                    s.hub[gi].code = 0;
-                    s.hub[gi].expired = false;
+                if bugs.h2_keeps_pending {
+                    s.hub[gi].status = RETIRED;
+                } else {
+                    s.hub[gi] = Voter {
+                        status: RETIRED,
+                        ..Voter::default()
+                    };
                 }
                 A_FORGOT
             }
@@ -3070,9 +3940,9 @@ mod github {
         v
     }
 
-    fn successors(bugs: Bugs, s: &S, out: &mut Vec<(String, S, u32)>) {
+    fn successors(bugs: Bugs, cfg: GhCfg, s: &S, out: &mut Vec<(String, S, u32)>) {
         out.clear();
-        // An old key file put back (when there is none, so no key is lost).
+        // An old key file is put back (when there is none, so no key is lost).
         if s.putback > 0 && s.act == 0 && s.ret == 0 {
             for h in 0..s.next_gen {
                 let mut t = s.clone();
@@ -3085,22 +3955,46 @@ mod github {
                 ));
             }
         }
-        // The browser: a signed-in account types any code ever shown, at any time.
+        // H6, the browser: a signed-in account types any code ever shown, at any time. The one
+        // live voter whose pending code this is, in time: `confirmed(hash, its nonce)`.
         for c in 1..=CODES {
             if s.shown & (1 << c) == 0 {
                 continue;
             }
             let mut t = s.clone();
             let mut v = 0;
-            let target =
-                (0..GENS as usize).find(|&i| s.hub[i].acc == PENDING && s.hub[i].code == c);
+            let target = (0..GENS as usize).find(|&i| {
+                let h = s.hub[i];
+                h.status == LIVE
+                    && h.acc == PENDING
+                    && !h.expired
+                    && (h.code == c || (bugs.replaced_code_confirms && h.prev == c))
+            });
             let what = match target {
-                Some(i) if s.hub[i].status == LIVE && !s.hub[i].expired => {
+                Some(i) => {
+                    let h = s.hub[i];
+                    // The checks read the state before the step, not the rule: the code must be
+                    // a live voter's pending code in time (else it is dead), given for the
+                    // nonce the confirmation records.
+                    let pending_now = s
+                        .hub
+                        .iter()
+                        .any(|x| x.status == LIVE && x.acc == PENDING && !x.expired && x.code == c);
+                    if !pending_now {
+                        v |= 1 << GH_DEAD;
+                    }
+                    let given_for = if h.code == c { h.nonce } else { h.prev_nonce };
+                    if given_for != h.nonce {
+                        v |= 1 << GH_POLL;
+                    }
                     t.hub[i].acc = CONFIRMED;
                     t.hub[i].code = 0;
-                    format!("confirmed for {}", g(i as u8))
+                    t.hub[i].expired = false;
+                    t.hub[i].prev = 0;
+                    t.hub[i].prev_nonce = 0;
+                    format!("confirmed for {} (nonce n{})", g(i as u8), s.hub[i].nonce)
                 }
-                _ => "no such code".to_string(),
+                None => "no such code".to_string(),
             };
             for i in 0..GENS as usize {
                 if t.hub[i].acc == CONFIRMED && s.hub[i].acc != CONFIRMED && t.hub[i].status != LIVE
@@ -3110,20 +4004,18 @@ mod github {
             }
             out.push((format!("browser: code c{c} is typed (H6) -> {what}"), t, v));
         }
-        // Time passes: a pending code expires.
+        // Time passes: a pending code runs out.
         for i in 0..GENS as usize {
             if s.hub[i].acc == PENDING && !s.hub[i].expired {
                 let mut t = s.clone();
                 t.hub[i].expired = true;
-                out.push((format!("the pending code of {} expires", g(i as u8)), t, 0));
+                out.push((format!("the pending code of {} runs out", g(i as u8)), t, 0));
             }
         }
         for p in 0..2 {
-            proc_steps(s, p, out);
+            proc_steps(cfg, s, p, out);
         }
-        // The hub applies requests: waiting ones, and ones still in flight (in any order). A
-        // request applied twice: a run gives up, its request stays in flight, and the next run
-        // sends the same request again.
+        // The hub applies requests: waiting ones, and ones still in flight (in any order).
         for p in 0..2 {
             let pr = s.procs[p];
             if matches!(pr.pc, WAIT | WAIT_STATUS | C5WAIT) && pr.ans == A_NONE {
@@ -3154,7 +4046,7 @@ mod github {
                 }
             }
             t.net
-                .sort_unstable_by_key(|&x| if x == 0 { u8::MAX } else { x });
+                .sort_unstable_by_key(|&x| if x == 0 { u16::MAX } else { x });
             if let Some((a, v)) = apply(bugs, &mut t, r) {
                 out.push((
                     format!(
@@ -3169,7 +4061,20 @@ mod github {
         }
     }
 
-    fn proc_steps(s: &S, p: usize, out: &mut Vec<(String, S, u32)>) {
+    /// The request stays in flight (a free slot, or the same request is there already).
+    fn to_net(t: &mut S, req: u16) -> bool {
+        match t.net.iter().position(|&x| x == 0 || x == req) {
+            Some(slot) => {
+                t.net[slot] = req;
+                t.net
+                    .sort_unstable_by_key(|&x| if x == 0 { u16::MAX } else { x });
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn proc_steps(cfg: GhCfg, s: &S, p: usize, out: &mut Vec<(String, S, u32)>) {
         let pr = s.procs[p];
         let n = format!("P{}", p + 1);
         let (act, ret) = view(s);
@@ -3177,31 +4082,39 @@ mod github {
             if s.runs == 0 {
                 return;
             }
-            for prog in [P_CONFIRM, P_UNLINK] {
-                let name = if prog == P_CONFIRM {
-                    "--confirm-github"
-                } else {
-                    "--forget-github"
-                };
-                // C6: none: make a key as C1, then as active; active: the request;
-                // retiring: refused (a deletion is on its way).
-                let pc = if act == 0 && ret == 0 {
-                    MAKE
-                } else if act != 0 {
-                    POST
-                } else {
-                    continue;
-                };
-                let mut t = s.clone();
-                t.runs -= 1;
-                t.procs[p] = Proc {
-                    prog,
-                    key: act,
-                    pc,
-                    ..Proc::default()
-                };
-                out.push((format!("{n}: `c3 arena {name}` starts (C6)"), t, 0));
+            // C6 (allowed runs; one not allowed is refused before any request): none: `make`,
+            // then by the state the files show; active: note g; retiring: refused (a deletion
+            // is on its way). `--confirm-github` makes a nonce first.
+            if ret == 0 {
+                for prog in [P_CONFIRM, P_UNLINK] {
+                    if prog == P_CONFIRM && s.next_nonce > NONCES {
+                        continue;
+                    }
+                    let mut t = s.clone();
+                    t.runs -= 1;
+                    let nonce = if prog == P_CONFIRM {
+                        t.next_nonce += 1;
+                        s.next_nonce
+                    } else {
+                        0
+                    };
+                    t.procs[p] = Proc {
+                        prog,
+                        key: act,
+                        pc: if act == 0 { MAKE } else { POST },
+                        nonce,
+                        polls: POLLS,
+                        ..Proc::default()
+                    };
+                    let name = if prog == P_CONFIRM {
+                        format!("--confirm-github` (nonce n{nonce})")
+                    } else {
+                        "--forget-github`".to_string()
+                    };
+                    out.push((format!("{n}: `c3 arena {name} starts (C6)"), t, 0));
+                }
             }
+            // C4: active(k): `retire(k)`; retiring(k): C5; then again from the files (note b).
             if act != 0 || ret != 0 {
                 let mut t = s.clone();
                 t.runs -= 1;
@@ -3226,38 +4139,61 @@ mod github {
         let end = Proc::default();
         match pr.pc {
             MAKE => {
-                // `make`: if neither key file is there, create `arena.key`.
+                // `make`: if neither key file is there, create `arena.key`; it answers with the
+                // active key afterwards, and C6 goes on by the state the files show.
                 if s.act == 0 && s.ret == 0 && s.next_gen < GENS {
                     t.act = s.next_gen + 1;
                     t.next_gen += 1;
                 }
-                // AMBIGUOUS (as in C1): the run then uses the key that is active now.
                 let (a, _) = view(&t);
                 if a == 0 {
                     t.procs[p] = end;
                     out.push((
-                        format!("{n}: `make` leaves no active key; the command ends"),
+                        format!("{n}: `make`: no active key afterwards; C6 is refused"),
                         t,
                         0,
                     ));
                 } else {
                     t.procs[p].key = a;
                     t.procs[p].pc = POST;
-                    out.push((format!("{n}: `make`; uses {}", g(a - 1)), t, 0));
+                    out.push((format!("{n}: `make`; the active key is {}", g(a - 1)), t, 0));
                 }
             }
             POST | POST_STATUS | C5POST => {
-                let kind = match (pr.pc, pr.prog) {
-                    (C5POST, _) => FORGET,
-                    (POST_STATUS, _) => STATUS,
-                    (_, P_CONFIRM) => LINK,
-                    _ => UNLINK,
+                let (kind, gen) = match (pr.pc, pr.prog) {
+                    (C5POST, _) => {
+                        // C5 reads the key from `arena.key.retiring` now. None: nothing to sign;
+                        // C4 reads the files again, C7 ends.
+                        if s.ret == 0 {
+                            if pr.c4 {
+                                t.procs[p].pc = READ;
+                            } else {
+                                t.procs[p] = end;
+                            }
+                            out.push((
+                                format!("{n}: C5: no arena.key.retiring, nothing is signed"),
+                                t,
+                                0,
+                            ));
+                            return;
+                        }
+                        (FORGET, s.ret - 1)
+                    }
+                    (POST_STATUS, _) => (STATUS, k),
+                    (_, P_CONFIRM) => (LINK, k),
+                    _ => (UNLINK, k),
                 };
-                let req = (kind << 4) | k;
+                let nonce = if kind == LINK || kind == STATUS {
+                    pr.nonce
+                } else {
+                    0
+                };
+                let req = (kind << 8) | (u16::from(nonce) << 4) | u16::from(gen);
                 let mut v = 0;
-                if kind == FORGET && (s.c4_retired | s.hub410) & (1 << k) == 0 {
+                if kind == FORGET && (s.c4_retired | s.hub410) & (1 << gen) == 0 {
                     v |= 1 << GH_I8;
                 }
+                t.procs[p].key = gen + 1;
                 t.procs[p].req = req;
                 t.procs[p].ans = A_NONE;
                 t.procs[p].pc = match pr.pc {
@@ -3268,15 +4204,31 @@ mod github {
                 out.push((format!("{n}: POST {}", req_str(req)), t, v));
             }
             WAIT | WAIT_STATUS | C5WAIT => {
+                let link = pr.req >> 8 == LINK;
+                // `link` sent again within the attempt (the same nonce), the first one still in
+                // flight: the hub can apply both, in either order. (The first one lost, or its
+                // answer lost, adds nothing: one `link(x)` then reaches the hub, as without the
+                // repeat.)
+                if cfg.resend && link && !pr.resent && pr.ans == A_NONE {
+                    let mut again = s.clone();
+                    again.procs[p].pc = POST;
+                    again.procs[p].resent = true;
+                    if to_net(&mut again, pr.req) {
+                        out.push((
+                            format!(
+                                "{n}: no answer yet to {}; sends it again, the first is still in flight",
+                                req_str(pr.req)
+                            ),
+                            again,
+                            0,
+                        ));
+                    }
+                }
                 let mut lost = s.clone();
                 lost.procs[p] = end;
                 if pr.ans == A_NONE {
                     let mut orphan = lost.clone();
-                    if let Some(slot) = orphan.net.iter().position(|&x| x == 0 || x == pr.req) {
-                        orphan.net[slot] = pr.req;
-                        orphan
-                            .net
-                            .sort_unstable_by_key(|&x| if x == 0 { u8::MAX } else { x });
+                    if to_net(&mut orphan, pr.req) {
                         out.push((
                             format!(
                                 "{n}: no answer to {}; gives up, the request is still in flight",
@@ -3296,6 +4248,7 @@ mod github {
                     ));
                     return;
                 }
+                // Section 7: a `200` that is not confirmed is "not done", the same as this.
                 out.push((
                     format!("{n}: the answer to {} is lost", req_str(pr.req)),
                     lost,
@@ -3303,18 +4256,35 @@ mod github {
                 ));
                 let a = pr.ans;
                 t.procs[p].ans = A_NONE;
-                if a == A_410 {
+                let then = if a == A_410 {
                     t.procs[p].pc = C7;
+                    "C7"
                 } else if pr.pc == C5WAIT && a == A_FORGOT {
                     t.procs[p].pc = DROP;
+                    "drop"
                 } else if pr.pc == WAIT && a & A_CODE != 0 {
                     t.shown |= 1 << (a & 0xf);
                     t.procs[p].pc = POST_STATUS;
+                    "prints the code; polls link_status"
+                } else if pr.pc == WAIT_STATUS && a == A_PENDING && pr.polls > 1 {
+                    t.procs[p].polls -= 1;
+                    t.procs[p].pc = POST_STATUS;
+                    "polls again"
                 } else {
                     t.procs[p] = end;
-                }
+                    match a {
+                        A_CONFIRMED => "ends zero",
+                        A_PENDING => "ten minutes passed, ends nonzero",
+                        A_GONE => "ends nonzero",
+                        _ => "ends",
+                    }
+                };
                 out.push((
-                    format!("{n}: receives {} to {}", ans_str(a), req_str(pr.req)),
+                    format!(
+                        "{n}: receives {} to {} -> {then}",
+                        ans_str(a),
+                        req_str(pr.req)
+                    ),
                     t,
                     0,
                 ));
@@ -3331,15 +4301,25 @@ mod github {
                 out.push((format!("{n}: C7 for {}", g(k)), t, 0));
             }
             RETIRE => {
-                if s.act == pr.key && s.ret == 0 {
+                let done = s.act == pr.key && s.ret == 0;
+                if done {
                     t.ret = s.act;
                     t.act = 0;
                     if pr.c4 {
                         t.c4_retired |= 1 << k;
                     }
                 }
-                t.procs[p].pc = C5POST;
-                out.push((format!("{n}: retire({})", g(k)), t, 0));
+                // C4: again from the files; C7: then C5.
+                t.procs[p].pc = if pr.c4 { READ } else { C5POST };
+                out.push((
+                    format!(
+                        "{n}: retire({}){}",
+                        g(k),
+                        if done { "" } else { " does nothing" }
+                    ),
+                    t,
+                    0,
+                ));
             }
             DROP => {
                 let mut v = 0;
@@ -3349,20 +4329,41 @@ mod github {
                         v |= 1 << GH_I10;
                     }
                 }
-                t.procs[p] = end;
+                if pr.c4 {
+                    t.procs[p].pc = READ;
+                } else {
+                    t.procs[p] = end;
+                }
                 out.push((format!("{n}: drop({})", g(k)), t, v));
+            }
+            READ => {
+                let what = if act != 0 {
+                    t.procs[p].key = act;
+                    t.procs[p].pc = RETIRE;
+                    format!("active({}): retire", g(act - 1))
+                } else if ret != 0 {
+                    t.procs[p].key = ret;
+                    t.procs[p].pc = C5POST;
+                    format!("retiring({}): C5", g(ret - 1))
+                } else {
+                    t.procs[p] = end;
+                    "none: ends zero".to_string()
+                };
+                out.push((format!("{n}: C4 goes round, key state {what}"), t, 0));
             }
             _ => unreachable!(),
         }
     }
 
-    pub fn explore(bugs: Bugs, stop_on: Option<usize>) -> GhRun {
+    pub fn explore(bugs: Bugs, stop_on: Option<usize>, cfg: GhCfg) -> GhRun {
         let init = S {
             next_code: 1,
+            next_nonce: 1,
             putback: 1,
-            runs: RUNS,
+            runs: cfg.runs,
             ..S::default()
         };
+        let mut truncated = false;
         let mut index: HashMap<S, u32> = HashMap::new();
         let mut parent: Vec<(u32, String)> = vec![(0, String::new())];
         let mut found: Vec<Option<Vec<String>>> = vec![None; NAMES.len()];
@@ -3381,11 +4382,11 @@ mod github {
             v
         };
         'bfs: while let Some((id, s)) = queue.pop_front() {
-            assert!(
-                index.len() <= GH_STATE_CAP,
-                "bound: the GitHub search passed {GH_STATE_CAP} states; shrink it"
-            );
-            successors(bugs, &s, &mut buf);
+            if index.len() > GH_STATE_CAP {
+                truncated = true;
+                break 'bfs;
+            }
+            successors(bugs, cfg, &s, &mut buf);
             for (label, t, tv) in buf.drain(..) {
                 transitions += 1;
                 for (k, slot) in found.iter_mut().enumerate() {
@@ -3417,6 +4418,7 @@ mod github {
         GhRun {
             states: index.len(),
             transitions,
+            truncated,
             found,
         }
     }
@@ -3434,27 +4436,52 @@ mod github {
         s
     }
 
-    pub const I2_INDEX: usize = GH_I2;
+    pub fn bounds(cfg: GhCfg) -> String {
+        format!(
+            "1 machine, 2 processes, {} runs, {GENS} key generations, {CODES} codes, \
+             {NONCES} nonces, {POLLS} poll per attempt, `link` sent again within an attempt {}, \
+             1 old key file put back, 2 requests in flight",
+            cfg.runs, cfg.resend
+        )
+    }
+}
+
+fn github_search(title: &str, cfg: github::GhCfg) {
+    let _one_at_a_time = serial();
+    let start = Instant::now();
+    let run = github::explore(github::Bugs::default(), None, cfg);
+    eprintln!(
+        "[votes model] {title}: {} states, {} transitions, {:.1} s{}; bounds: {}",
+        run.states,
+        run.transitions,
+        start.elapsed().as_secs_f64(),
+        if run.truncated {
+            " - TRUNCATED at the state cap"
+        } else {
+            " - complete"
+        },
+        github::bounds(cfg)
+    );
+    let report = github::render(&run.found);
+    assert!(
+        !run.truncated && report.is_empty(),
+        "{title}: cut at the state cap {}; violations found (shortest traces):\n{report}",
+        run.truncated
+    );
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn github_rows_h3_h6() {
-    let _one_at_a_time = serial();
-    let start = Instant::now();
-    let run = github::explore(github::Bugs::default(), None);
-    eprintln!(
-        "[votes model] GitHub rows H3-H6: {} states, {} transitions, {:.1} s; bounds: 1 machine, \
-         2 processes, {} runs, 2 key generations, 2 codes, 1 old key file put back, 2 requests in flight",
-        run.states,
-        run.transitions,
-        start.elapsed().as_secs_f64(),
-        github::RUNS
-    );
-    let report = github::render(&run.found);
-    assert!(
-        report.is_empty(),
-        "GitHub rows: violations found (shortest traces):\n{report}"
+    github_search("GitHub rows H3-H6", github::ROWS);
+}
+
+#[test]
+#[ignore = "exhaustive search: run with the command in the header of this file"]
+fn github_one_attempt_sends_link_twice() {
+    github_search(
+        "GitHub rows, one attempt sends `link` twice",
+        github::RESENT,
     );
 }
 
@@ -3463,8 +4490,9 @@ fn planted_h2_keeps_pending_code_is_found() {
     let _one_at_a_time = serial();
     let bugs = github::Bugs {
         h2_keeps_pending: true,
+        ..github::Bugs::default()
     };
-    let run = github::explore(bugs, Some(github::I2_INDEX));
+    let run = github::explore(bugs, Some(github::I2_INDEX), github::ROWS);
     eprintln!(
         "[votes model] planted: H2 keeps the pending code: {} states{}",
         run.states,
@@ -3473,5 +4501,24 @@ fn planted_h2_keeps_pending_code_is_found() {
     assert!(
         run.found[github::I2_INDEX].is_some(),
         "the explorer must find a pending code stored under a retired voter"
+    );
+}
+
+#[test]
+fn planted_replaced_code_confirms_is_found() {
+    let _one_at_a_time = serial();
+    let bugs = github::Bugs {
+        replaced_code_confirms: true,
+        ..github::Bugs::default()
+    };
+    let run = github::explore(bugs, Some(github::DEAD_INDEX), github::ROWS);
+    eprintln!(
+        "[votes model] planted: a replaced code still confirms: {} states{}",
+        run.states,
+        github::render(&run.found).replace('\n', "\n    ")
+    );
+    assert!(
+        run.found[github::DEAD_INDEX].is_some(),
+        "the explorer must find a replaced code that confirms an account"
     );
 }

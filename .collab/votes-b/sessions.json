@@ -570,6 +570,192 @@
                                                       "resets_at":  null
                                                   },
                                        "telemetry":  "off"
+                                   },
+                                   {
+                                       "n":  4,
+                                       "when":  "2026-12-19T12:51:28+01:00",
+                                       "purpose":  "core-contract",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "549f6ffd-0b12-41e1-990f-f78106e1dfe9",
+                                       "consult_ref":  "6e4c6a27-fdcf-416c-83fd-4e283e6487cc",
+                                       "reviewer":  {
+                                                        "provider":  "zai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "GLM-5.4",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "zcode",
+                                                        "harness":  "zcode 0.18.4",
+                                                        "provider_fingerprint":  "2f5210acc5f3747092b11098513548c5ff20c34bb7ad20940da8a82136c10a7b",
+                                                        "provider_config":  {
+                                                                                "engine":  "zcode",
+                                                                                "launcher":  "C:\\Program Files\\ZCode\\resources\\glm\\zcode.cjs",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "zai :: GLM-5.4",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (env ZAI_API_KEY set)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  4,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --no-color --no-browser --output-format stream-json -p Your brief is the file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-37a519fa5ccd42fc969d74052b434d38.txt. Read it completely first, then follow it; answer in the format it requires.",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/votes-b/handoffs/07-claude-guarantee-5.md",
+                                       "range":  null,
+                                       "prompt_chars":  8039,
+                                       "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                       "reply_json":  "handoffs/08-zcode-guarantee-glm.reply.json",
+                                       "events":  "handoffs/08-zcode-guarantee-glm.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "GLM-5.4",
+                                       "effort":  "max",
+                                       "effort_requested":  "xhigh",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "zcode-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-19T12:50:58+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                       "reviewed_revision":  "21a6e23",
+                                       "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                       "tree_sha256_after":  "66de3f5e70140cbb982fa5c65b93f32e4014f0859d2779d356ee3caf2fb8b4d2",
+                                       "tree_changed_during_review":  true,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "e6ffcda21e049ad943b082df3c25743472bd7ea06d88c8c4db6ab93ca5508980",
+                                       "brief_sha256_after":  "e6ffcda21e049ad943b082df3c25743472bd7ea06d88c8c4db6ab93ca5508980",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (11 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "warned",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+                                                        "the main working tree changed during the run (1 file: crates/c3-core/tests/votes_model.rs) - the reviewer ran in a throwaway worktree, the change is not the reviewer\u0027s"
+                                                    ],
+                                       "verdict":  "ADVISE",
+                                       "verdict_reason":  "No counterexample to G1..G7 in the tables; two sentences read two ways (G6\u0027s \u0027as C3 left them\u0027, C4\u0027s exit in none) and a few bytes of sections 7 and 8 should change before the text is frozen - I would HOLD for those edits alone.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  2,
+                                                        "minor":  6,
+                                                        "note":  3
+                                                    },
+                                       "finding_ids":  [
+                                                           "F08-1",
+                                                           "F08-2",
+                                                           "F08-3",
+                                                           "F08-4",
+                                                           "F08-5",
+                                                           "F08-6",
+                                                           "F08-7",
+                                                           "F08-8",
+                                                           "F08-9",
+                                                           "F08-10",
+                                                           "F08-11"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  2605878,
+                                                     "cached_input_tokens":  2413440,
+                                                     "output_tokens":  99998,
+                                                     "reasoning_output_tokens":  0,
+                                                     "total_tokens":  2705876
+                                                 },
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  1572,
+                                       "finished_at":  "2026-12-19T13:19:03+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-cc70d57f821e4108bfe021b45d6318ac"
+                                                    },
+                                       "telemetry":  "off"
                                    }
                                ]
               }

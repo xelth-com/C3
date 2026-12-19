@@ -3185,6 +3185,1068 @@
                                         "base_commit":  "140bcac4fd07bccf48bd64ab7fa9e382822e2787",
                                         "tree_sha256":  "62037170b9fa24843c7d4cb5d58efd4fddb2fe58961097a004be4e5bb5d17476"
                                     }
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  91
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  166
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  193
+                                           }
+                                       ],
+                         "claim":  "G6\u0027s sentence \u0027A run on that machine that starts after the recording signs nothing but the forget with k, as long as the key files stay as C3 left them\u0027 reads two ways: \u0027as C3 left them\u0027 at the recording (the state is still retiring(k)) or after any later C3 step. Under the second reading the tables do not keep it: C0 reads the key state when the sender starts, and the sender starts at the END of the run (note h), so a run that started in retiring(k) sends case messages under the next key. Nothing wrongly counts; the sentence is stronger than its rows.",
+                         "trigger":  "State retiring(k1), recorded. An allowed run R (c3 consult) starts; C1 remembers nothing. While R runs, another process completes C5 (200, drop(k1)): state none. A third process\u0027s C1 makes k2 and its reply gets mark(k2). R\u0027s C2 reads active(k2), k2 usable: it makes snapshots; R\u0027s sender (C0, at the end of R) POSTs them under k2. R started after the recording and no file was put back.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:91",
+                                              "observation":  "The sentence and its qualifier \u0027as long as the key files stay as C3 left them\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:166",
+                                              "observation":  "C0, column active(k): \u0027k usable: removes the folders of other voters, then C3 for every due message\u0027 - the key state as it is when the sender starts."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:193",
+                                              "observation":  "Note (h): \u0027A sender starts once at the end of every allowed run\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/tests/votes_model.rs:152",
+                                              "observation":  "I6 is \u0027a run that started after that made or sent a case message WITH THAT key\u0027: the model reads the sentence as being about k only."
+                                          }
+                                      ],
+                         "verification":  "Add to the model the check \u0027a run flagged F_AFTER_LIVE signs or sends anything but forget(k), whatever key is active then\u0027 and run the searches; a violation shows that the sentence and the rows disagree as claimed.",
+                         "remedy":  "Reword G6: \u0027A run on that machine that starts after the recording writes no mark, signs nothing with k but the forget with k, and nothing at all while arena.key.retiring holds k.\u0027 (Pinning the key state at the run\u0027s start in C0 and C2 would also keep the sentence, but only delays votes.)",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the G6 sentence read two ways. Reworded: a run that starts after the recording writes no mark of k and signs nothing with k but the forget, as long as no key file is put back.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: G6",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: G6",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: G6",
+                                        "when":  "2026-12-19T13:35:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  172
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  181
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  146
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  167
+                                           }
+                                       ],
+                         "claim":  "Row C4 in state none \u0027says: no key here\u0027, and note (b) lets C4 end zero only when it found a key, so it ends nonzero. Whether c3 forget-me, whose FIRST step is C4, then goes on to its other steps is not in the text. The same holds for c3 consult when make fails at C1: section 4 says \u0027a command then ends nonzero\u0027 and C1 says nothing about the consultation.",
+                         "trigger":  "c3 forget-me on a machine that never had a key or whose key file is lost; c3 consult when make cannot get the lock or cannot write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:172",
+                                              "observation":  "C4, column none: \u0027says: no key here; what a lost key sent stays at the hub\u0027; the row is also \u0027the FIRST step of c3 forget-me (with --local too), in any run\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:181",
+                                              "observation":  "Note (b): \u0027ends zero only when it found a key, every forget it sent was confirmed and no key file is left\u0027 - so in none it cannot end zero."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:146",
+                                              "observation":  "Section 4: an operation that cannot get the lock or fails \u0027changes nothing and says so (a command then ends nonzero)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:167",
+                                              "observation":  "C1, column none: \u0027make; remember the key it answers with if that key is usable\u0027 - nothing about the consultation when make fails."
+                                          }
+                                      ],
+                         "verification":  "Give the text to the implementer of c3 forget-me and ask for its behaviour when the first step ends nonzero in state none; the answer is not derivable from the text.",
+                         "remedy":  "Note (b), one sentence: \u0027In none C4 ends nonzero and says why; c3 forget-me goes on with its other steps.\u0027 Section 4: \u0027A make that fails leaves the run without a mark; only a c3 arena command ends nonzero.\u0027",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: C4 in the state none ends zero and says so; c3 forget-me goes on with its other steps, never touches a key file, and ends nonzero when C4 did; a consultation whose make failed runs on without a mark.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: note (b), row C4, section 4",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: note (b), row C4, section 4",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: note (b), row C4, section 4",
+                                        "when":  "2026-12-19T13:35:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  236
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  243
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  254
+                                           }
+                                       ],
+                         "claim":  "Section 7 writes \u0027\u003c64 hex\u003e\u0027, \u0027\u003c128 hex\u003e\u0027, \u002732 hex\u0027 and \u002716 hex\u0027 where contract v1 said \u002764 lowercase hex\u0027 and \u0027128 lowercase hex\u0027. The case is not fixed, yet tokens are set members at the hub (\u0027exactly the tokens U\u0027) and \u0027equal content has one name\u0027. A build that spells hex in upper case makes its tokens strangers to the others\u0027.",
+                         "trigger":  "Two C3 builds (or a port) that write hex in different cases; the hub reads them as different tokens, no message has exactly U, the case stays incomplete.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:236-254",
+                                              "observation":  "No \u0027lowercase\u0027 anywhere in the section (grep over the file: no hit for lowercase, lower-case or case-insensitive)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:13",
+                                              "observation":  "v1: \u002764 lowercase hex\u0027, \u0027128 lowercase hex\u0027."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/arena/votes-b.md:70-71",
+                                              "observation":  "G3 compares token sets, so the spelling of a token must be one."
+                                          }
+                                      ],
+                         "verification":  "Write one token of a test message in upper case and ask the hub\u0027s merge whether it is the same member; or ask the hub implementer how seen is compared.",
+                         "remedy":  "Restore \u0027lowercase\u0027 for key, sig, case, tokens and nonce; the hub refuses another case with 400, or compares as bytes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: hex is lowercase everywhere; the hub refuses anything else.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 1 (key), section 7",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 1 (key), section 7",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 1 (key), section 7",
+                                        "when":  "2026-12-19T13:35:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  237
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  18
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b-vectors.json",
+                                               "line":  131
+                                           }
+                                       ],
+                         "claim":  "\u0027the UTF-8 bytes of payload as sent\u0027 names two byte strings: the payload string\u0027s value and its escaped form inside the envelope. The name vector pins it only if the hub verifies and names the same bytes. The vectors hold no public key, voter id or signature, so the signature - the one operation the hub and C3 both perform - is not pinned. \u0027cut\u0027 (line 18) is not defined either.",
+                         "trigger":  "The hub and C3 written by different people, in the order the text gives (the hub first).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:236-240",
+                                              "observation":  "The envelope carries the payload \u0027as a string\u0027; \u0027The signature covers the bytes c3-arena-v2, a line feed, then the UTF-8 bytes of payload as sent\u0027; \u0027it checks the signature over the bytes as sent and names what it got\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b-vectors.json:131-134",
+                                              "observation":  "names: only forget_payload and its name; no public key, voter id or signature anywhere in the file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:15-17",
+                                              "observation":  "v1 had the same wording (\u0027exactly as sent\u0027) and said \u0027the first 32 hex digits\u0027 for the voter id."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-core/tests/votes_model.rs (grep for the vectors\u0027 token and digest values)",
+                                              "observation":  "No hit: the model does not carry the vectors either."
+                                          }
+                                      ],
+                         "verification":  "RC1 and RC2.",
+                         "remedy":  "Section 7: \u0027... the UTF-8 bytes of the payload string\u0027s value (after the envelope\u0027s JSON decoding) - the bytes its name is taken from.\u0027 Line 18: \u0027cut = the first n hex digits\u0027. Vectors: add the public key, the voter id and the signature of the forget payload.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the signature covers the VALUE of the payload string, the bytes its name is taken from; \u0027cut\u0027 is \u0027the first n hex digits\u0027; the vectors hold the public key, the voter id and a signed forget as POSTed.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, section 1, votes-b-vectors.json (voter id equals the v1 vectors\u0027 for the same seed)",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, section 1, votes-b-vectors.json (voter id equals the v1 vectors\u0027 for the same seed)",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, section 1, votes-b-vectors.json (voter id equals the v1 vectors\u0027 for the same seed)",
+                                        "when":  "2026-12-19T13:35:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  199
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  209
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  212
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  259
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  266
+                                           }
+                                       ],
+                         "claim":  "Not in the text: the code\u0027s alphabet, length and case; its lifetime (pending(nonce, code, until) names until without a value); the unit of expires_in; H6\u0027s request and answer on the wire; whether a 429 moves a case message\u0027s due time; the Content-Type of the POST.",
+                         "trigger":  "Writing the hub\u0027s link and H6, and C3\u0027s retry after 429, from the text alone.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:199",
+                                              "observation":  "\u0027pending(nonce, code, until)\u0027 - no duration anywhere (grep for until: only the note g polling limit of ten minutes)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:209-212",
+                                              "observation":  "H3 answers code, url, expires_in; H6 is described in words only (\u0027a signed-in GitHub account types a code\u0027)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:259",
+                                              "observation":  "\u0027expires_in\u0027 with no unit."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:266 and :136",
+                                              "observation":  "429 is \u0027anything else\u0027, while section 4 says the due time is rewritten only \u0027after a refusal\u0027."
+                                          }
+                                      ],
+                         "verification":  "Ask the hub implementer to list what H6 and link needed that the text does not give.",
+                         "remedy":  "One line in section 7: the code is eight characters from A-Z and 2-9, typed without regard to case, in time for ten minutes; expires_in is in seconds; H6 is a POST to url with the code, answering \u0027confirmed\u0027 or \u0027no such code\u0027; a 429 sets the due time to now plus Retry-After; the POST is application/json.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the code\u0027s alphabet, length and lifetime, the unit of expires_in, the Content-Type, the due time after a 429; H6\u0027s page is the hub\u0027s own and not part of the wire.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7",
+                                        "when":  "2026-12-19T13:35:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  235
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  250
+                                           }
+                                       ],
+                         "claim":  "\u0027The whole request is at most 32 KiB\u0027 is one of the limits that make a snapshot over, but the request carries the payload as an escaped JSON string: every quote of the payload is two bytes, some 2.5 KB more for a full snapshot. An implementer who measures the payload text sends up to that much more: 413, \u0027refused for good\u0027, a daily retry that never succeeds, where the text wanted over.",
+                         "trigger":  "A case near the limit: 1024 tokens and many units.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:236",
+                                              "observation":  "\u0027payload: a JSON text, as a string\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:250-251",
+                                              "observation":  "\u0027The whole request is at most 32 KiB. A case that breaks one of these limits is sent as the over form\u0027."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "section 7, payload 1",
+                                              "observation":  "1024 tokens are 19456 bytes as payload text and 21504 as escaped, before players and units."
+                                          }
+                                      ],
+                         "verification":  "Compute the escaped length of a 1024-token snapshot with 32 players and 200 units: above 32768 while the payload text is below.",
+                         "remedy":  "Say: \u0027measured on the bytes C3 would POST, the payload as escaped in the envelope\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the 32 KiB are measured on the request body with the payload escaped inside.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, payload 1",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, payload 1",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, payload 1",
+                                        "when":  "2026-12-19T13:35:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-7",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  208
+                                           }
+                                       ],
+                         "claim":  "H2 for an unknown voter \u0027becomes retired (cap of new voters: 429)\u0027. At the cap the forget is never confirmed, so the retiring file stays, no key is made and no vote leaves that machine until the cap moves. A deletion then depends on a cap that is meant for new voting identities.",
+                         "trigger":  "The hub at its cap of new voters; a machine whose key never sent a message runs c3 arena --forget.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:208",
+                                              "observation":  "H2, column unknown: \u0027becomes retired (cap of new voters: 429); 200, deleted: 0\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:173",
+                                              "observation":  "C5: \u0027Otherwise the file stays; a command says so and ends nonzero. C0 and every repeat of C4 try again\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:266-267",
+                                              "observation":  "429 is \u0027anything else - the request is not done\u0027, not \u0027refused for good\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:166-174",
+                                              "observation":  "In retiring(k): no case message is sent (C0), C2 nothing, C1 remembers nothing, C6 refused."
+                                          }
+                                      ],
+                         "verification":  "Walk C4 from active(k) for a key the hub never saw while H2 answers 429: the state stays retiring(k) in every continuation.",
+                         "remedy":  "\u0027A forget is never refused by the cap of new voters\u0027 (a retired voter holds an id only), or a separate bound for retired ids.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: no cap refuses a forget; a rate limit per address may answer 429 and keeps nothing.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: row H2, section 6",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: row H2, section 6",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: row H2, section 6",
+                                        "when":  "2026-12-19T13:35:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  226
+                                           }
+                                       ],
+                         "claim":  "\u0027A NEW case over the voter\u0027s cap of cases is refused (403)\u0027 does not say which stored states count. Every case with one reply without the mark is sent as an empty snapshot, so if empty, incomplete and over cases count, a voter can be capped out by cases that can never count.",
+                         "trigger":  "Two installations sharing records: every shared case is empty for both.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:226",
+                                              "observation":  "\u0027A NEW case over the voter\u0027s cap of cases is refused (403) and nothing is stored\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:118-121",
+                                              "observation":  "A case with a reply without the mark \u0027is reported as an empty snapshot: the hub learns that it exists\u0027."
+                                          }
+                                      ],
+                         "verification":  "Ask which stored states the hub\u0027s cap counts and compare with the operator\u0027s intent.",
+                         "remedy":  "\u0027The cap counts the cases that are not empty\u0027 or \u0027only cases that ever counted\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as a gap: the cap counts every stored case whatever its state (a storage bound; the number is the operator\u0027s).",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 6, \u0027Not promised\u0027 8",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 6, \u0027Not promised\u0027 8",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 6, \u0027Not promised\u0027 8",
+                                        "when":  "2026-12-19T13:35:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-9",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  250
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  495
+                                           }
+                                       ],
+                         "claim":  "A snapshot that breaks one of the outcome\u0027s own limits (\u0027every unit is in the proven or the lost list of at least one player\u0027) is sent as over, which the hub keeps for good. In v1 such a message was refused and a later, valid snapshot of the same case could still count. If stage 1 can emit a refuted unit that every player named as minor or note, a legitimate case ends.",
+                         "trigger":  "A finding that all its players filed as minor, judged refuted.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:249-251",
+                                              "observation":  "The limit, then \u0027A case that breaks one of these limits is sent as the over form\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:218-219",
+                                              "observation":  "over \u0027keeps no tokens and never counts; only a forget removes it\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:25-26,37",
+                                              "observation":  "The same limit in v1, where a breaking message was a 400 and nothing was stored."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-core/src/arena.rs:494-499",
+                                              "observation":  "A refuted finding goes to lower when the player did not claim major; I did not read case_vote to the end."
+                                          }
+                                      ],
+                         "verification":  "RC3.",
+                         "remedy":  "C3 leaves a unit that no player proved or lost out of units before the check, or the hub keeps a broken outcome as incomplete, not over. Drop this if RC3 shows that stage 1 never emits it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid wording: the over form is for size alone; the structure rules hold by construction (case_vote builds units from the proven and lost sets only - crates/c3-core/src/arena.rs:670-699) and the hub refuses a snapshot that breaks them.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, payload 1",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, payload 1",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: section 7, payload 1",
+                                        "when":  "2026-12-19T13:35:52+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-10",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  63
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  118
+                                           }
+                                       ],
+                         "claim":  "G2\u0027s \u0027no text, path, name or time is in a message\u0027 is false as worded: m keys are names and text, rules is a build number. \u0027Not promised\u0027 6 lists what the hub sees but omits the account hash and nonce a confirmed voter leaves until unlink or forget.",
+                         "trigger":  "Reading G2 beside the payload of section 7.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:61-65",
+                                              "observation":  "\u0027keys of listed models\u0027 are in the message; then \u0027no text, path, name or time is in a message\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:118-121 and :199",
+                                              "observation":  "Item 6 lists address, token count and month; the state \u0027confirmed(account hash, nonce)\u0027 is not named."
+                                          }
+                                      ],
+                         "verification":  "Read G2 with the payload of section 7 beside it and check each member against \u0027text, path, name, time\u0027.",
+                         "remedy":  "\u0027no task name, path, text or time\u0027; item 6: add \u0027and, for a voter that confirms, the hash of its GitHub account until unlink or forget\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: G2 says \u0027no task name, path, time or text of the records\u0027 and lists what the hub keeps for a confirmation; \u0027Not promised\u0027 6 names the account hash.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: G2, \u0027Not promised\u0027 6",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: G2, \u0027Not promised\u0027 6",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: G2, \u0027Not promised\u0027 6",
+                                        "when":  "2026-12-19T13:35:52+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
+                     },
+                     {
+                         "id":  "F08-11",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  50
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  218
+                                           }
+                                       ],
+                         "claim":  "The over limits are not part of the rules number. A build that raises a limit without changing units or the model list shares the number with older builds, and an older build\u0027s over (even at a lower number) ends a case the newer build counts.",
+                         "trigger":  "A later build raises 1024 tokens or 200 units; a copy still on the old build sends over.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:50-51",
+                                              "observation":  "The rules number covers \u0027the way units are counted AND the list of models\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:218",
+                                              "observation":  "Step 1: \u0027the message says over ... the case is over\u0027, whatever its number."
+                                          }
+                                      ],
+                         "verification":  "Decide with the operator whether a limit may change without a new rules number.",
+                         "remedy":  "Add the limits to what makes a rules number, or let step 1 ignore an over whose number is below V.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-zcode-guarantee-glm.md",
+                                        "thread":  "sess_28945c50-8435-4fac-8167-b502d73e069b",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T13:19:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "13e904cb0fd52f3c49033f550c0f7a39a27c2c03a236ad03ff221113b8e52313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: whether a case is over can depend on the rules number (units, players). Taken as a stated limit, not a change of the merge: \u0027Not promised\u0027 11 - once an accepted message said over the case never counts; the size limits belong to v:2.",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: \u0027Not promised\u0027 11, section 7",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T13:35:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "re-read .collab/arena/votes-b.md draft 6: \u0027Not promised\u0027 11, section 7",
+                                             "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                             "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "re-read .collab/arena/votes-b.md draft 6: \u0027Not promised\u0027 11, section 7",
+                                        "when":  "2026-12-19T13:35:53+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "21a6e23304eea01cf38d069a1a022a658c9f1a1b",
+                                        "tree_sha256":  "b84d61da347b5cd561e6d6126f9e575e89aada908ef9e23eb26275f68b46d6a8"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -3256,6 +4318,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797680810
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "549f6ffd-0b12-41e1-990f-f78106e1dfe9",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "core-contract",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T12:51:28+01:00",
+                        "useful":  "yes",
+                        "note":  "No counterexample on draft 5; eleven precise remarks on wording and bytes, all valid (two sentences that read two ways, lowercase hex, the signed bytes, the request size)",
+                        "when":  "2026-12-19T13:35:53+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797683753
                     }
                 ]
 }
