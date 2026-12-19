@@ -771,6 +771,553 @@
                                         "base_commit":  "c157c18bbbd2534dbb2142701d6b23e692d50218",
                                         "tree_sha256":  "3e59405e696e8839215766fc8ebcf28042b4143b3418956b36f47dbdb4670995"
                                     }
+                     },
+                     {
+                         "id":  "F04-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  73
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  147
+                                           }
+                                       ],
+                         "claim":  "G5 promises a snapshot on every allowed read, but C2 forbids any snapshot while retiring, so a retiring-state read both must and must not produce a message.",
+                         "trigger":  "An allowed run (telemetry on, notice shown) reads a mine/contested/decided task after C4 retired the key but before C5 completes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:73-77",
+                                              "observation":  "G5 has no retiring/deletion exception; it says an allowed read makes the snapshot of every mine/contested/decided case."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:147",
+                                              "observation":  "C2 retiring column is \u0027nothing\u0027; C3 retiring sends no case message."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:18-20",
+                                              "observation":  "\u0027allowed\u0027 does not exclude the retiring state, and C1 has a retiring column for allowed runs."
+                                          }
+                                      ],
+                         "verification":  "Re-read G5 with \u0027except while retiring\u0027 inserted and check C1/C1e/C2/C3 retiring rows agree; or define \u0027allowed\u0027 to exclude retiring and check C6/C5 still consistent.",
+                         "remedy":  "Add the deletion exception to G5 (\u0027except while retiring(k); G6 governs\u0027) or define \u0027allowed\u0027 as requiring active-or-none, and state what a retiring read shows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-muse-guarantee-muse.md",
+                                        "thread":  "01a28c26-5c12-7811-b70a-602af2e0c995",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T03:39:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: G5 and row C2 disagreed for a retiring key. Draft 3: G5 says \u0027an allowed run with an active key\u0027.",
+                                             "evidence":  "re-read G5 and row C2 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read G5 and row C2 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read G5 and row C2 of draft 3",
+                                        "when":  "2026-12-19T03:50:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45"
+                                    }
+                     },
+                     {
+                         "id":  "F04-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  69
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  180
+                                           }
+                                       ],
+                         "claim":  "G4\u0027s \u0027no later message makes that outcome count again\u0027 read literally contradicts G3/G5 liveness, which require a new full-coverage message with the records\u0027 outcome to count.",
+                         "trigger":  "Outcome o sent with S1, records grow to U superset S1, then a message with S=U and outcome o arrives.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:69-71",
+                                              "observation":  "Second sentence bars the outcome value from ever counting again after non-covering evidence."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:63-67",
+                                              "observation":  "G3 counts iff some accepted message exactly covers final (U,V) with one outcome."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/arena/votes-b.md:180-185",
+                                              "observation":  "Merge resets C when U/V grow and counts the new covering message, so same-valued o returning is either required (G3) or disputed-blocked, not uniformly barred."
+                                          }
+                                      ],
+                         "verification":  "Run the two-message then full-coverage third-message case through the merge rules and compare \u0027counts\u0027 against each reading of G4.",
+                         "remedy":  "Reword G4 to bar the old message (\u0027that message never covers a larger U/V\u0027), not the outcome value; state the dispute rule is what blocks resurrection.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-muse-guarantee-muse.md",
+                                        "thread":  "01a28c26-5c12-7811-b70a-602af2e0c995",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T03:39:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: \u0027that outcome\u0027 read as a value contradicted G3. Draft 3: G4 speaks of the message - one whose tokens are not all of U, or whose number is below V, never counts again.",
+                                             "evidence":  "re-read G4 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read G4 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read G4 of draft 3",
+                                        "when":  "2026-12-19T03:50:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45"
+                                    }
+                     },
+                     {
+                         "id":  "F04-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  18
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  55
+                                           }
+                                       ],
+                         "claim":  "\u0027allowed ... if there is one\u0027 leaves no-key runs with a mismatched intake undefined, so two builds differ on make/mark.",
+                         "trigger":  "No key file exists and the run\u0027s configured intake differs from a previous (lost) key\u0027s intake, or intake changes between start and end.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:18-20",
+                                              "observation":  "Condition on key-to-intake binding applies only \u0027if there is one\u0027; no-key case is vacuous."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:144-145",
+                                              "observation":  "C1 none makes a key and C1e keys the mark off THEN-state, so the vacuous reading decides creation and marking."
+                                          }
+                                      ],
+                         "verification":  "Ask which intake check a no-key run performs and whether C1 none applies when intake is unset/changed.",
+                         "remedy":  "State the no-key rule explicitly (e.g. no-key run is allowed iff notice shown and telemetry on; made key binds the current intake) and define which intake comparison C1e uses.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-muse-guarantee-muse.md",
+                                        "thread":  "01a28c26-5c12-7811-b70a-602af2e0c995",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T03:39:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: \u0027allowed\u0027 did not say what holds without a key. Draft 3: no key file, or the key file names the configured intake; a key names the intake of the run that made it; read once at the start.",
+                                             "evidence":  "re-read \u0027allowed\u0027 in section 1 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read \u0027allowed\u0027 in section 1 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read \u0027allowed\u0027 in section 1 of draft 3",
+                                        "when":  "2026-12-19T03:50:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45"
+                                    }
+                     },
+                     {
+                         "id":  "F04-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  147
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  151
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  116
+                                           }
+                                       ],
+                         "claim":  "C2\u0027s \u0027after a decision\u0027, C6\u0027s link-vs-unlink branch, and pending-code storage are undefined, so an implementer cannot fill them from the text.",
+                         "trigger":  "Any implementation of the read path (what triggers C2) or the GitHub link flow (when to send link vs unlink, where the code lives).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:147",
+                                              "observation":  "C2 trigger lists \u0027after a decision\u0027 with no definition in section 1."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:151",
+                                              "observation":  "C6 says \u0027link -\u003e the code -\u003e link_status; or unlink\u0027 with no branch condition."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:116-136",
+                                              "observation":  "Section 4 file list has no pending code, link state, or due-time clock source."
+                                          }
+                                      ],
+                         "verification":  "Search the text for \u0027decision\u0027 and \u0027code\u0027 definitions and confirm no storage/branch rule exists.",
+                         "remedy":  "Define the C2 trigger events, the C6 branch condition, and where the pending code lives (or declare it hub-only with no local state).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-muse-guarantee-muse.md",
+                                        "thread":  "01a28c26-5c12-7811-b70a-602af2e0c995",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T03:39:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the moments of C2 and the two GitHub commands were not spelled out. Draft 3: notes (f) and (g) under the C3 table; the code is kept at the hub only.",
+                                             "evidence":  "re-read notes (f), (g) of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "re-read notes (f), (g) of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "re-read notes (f), (g) of draft 3",
+                                        "when":  "2026-12-19T03:50:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45"
+                                    }
+                     },
+                     {
+                         "id":  "F04-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  148
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  178
+                                           }
+                                       ],
+                         "claim":  "The \u0027-\u0027 cells (C3/none, C5/non-retiring, H6/unknown) leave races and browser confirmations without specified behaviour.",
+                         "trigger":  "A due message file observed while key state is none, or a browser confirmation arriving for an unknown voter.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:148",
+                                              "observation":  "C3 none is \u0027-\u0027; section 4 says a foreign folder is removed by \u0027whichever run sees it\u0027 but no row assigns that removal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:178",
+                                              "observation":  "H6 unknown is \u0027-\u0027; H2/H3 define unknown handling but H6 does not."
+                                          }
+                                      ],
+                         "verification":  "Inspect the \u0027-\u0027 cells and confirm no note assigns them; check whether removal/confirmation is meant to be a no-op.",
+                         "remedy":  "Replace each \u0027-\u0027 with \u0027nothing\u0027 plus the actor (e.g. sender removes foreign folder; H6 unknown answers \u0027no such code\u0027) or mark it impossible with why.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-muse-guarantee-muse.md",
+                                        "thread":  "01a28c26-5c12-7811-b70a-602af2e0c995",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T03:39:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the three dash cells say what happens now.",
+                                             "evidence":  "re-read rows C3, C5, H6 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read rows C3, C5, H6 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read rows C3, C5, H6 of draft 3",
+                                        "when":  "2026-12-19T03:50:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45"
+                                    }
+                     },
+                     {
+                         "id":  "F04-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  59
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  88
+                                           }
+                                       ],
+                         "claim":  "G2\u0027s \u0027no ... other id\u0027 and G7\u0027s \u0027cannot change what the hub counts\u0027 are worded so two readers test different things.",
+                         "trigger":  "A test asserting message privacy (tokens encode finding/consult/time) or asserting hub-count stability after duplicate/extra delivery.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:35-42",
+                                              "observation":  "Tokens are HMACs over finding id, consult id, time, author and mark flag, so plaintext-vs-derivable readings of \u0027holds\u0027 differ."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:88-90",
+                                              "observation":  "G7\u0027s \u0027change\u0027 does not distinguish legitimate set-function movement (union growth) from forbidden non-determinism."
+                                          }
+                                      ],
+                         "verification":  "Write the privacy test both ways (no plaintext field vs no derivable information) and the G7 test with an extra covering message; confirm opposite pass/fail.",
+                         "remedy":  "Say \u0027no plaintext text/path/name/time/id other than case id, rules number, tokens and outcome counts\u0027 and \u0027duplicates/delays change delivery but the count stays the set-function of accepted messages\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-muse-guarantee-muse.md",
+                                        "thread":  "01a28c26-5c12-7811-b70a-602af2e0c995",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T03:39:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "03a9535c4a95ade74c9945eadce13454773945248026a07f2a0b87755b57e32b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: G2 says \u0027nothing but\u0027 and that ids and tokens are HMAC values; G7 points at the function of G3.",
+                                             "evidence":  "re-read G2 and G7 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T03:50:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "re-read G2 and G7 of draft 3",
+                                             "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                             "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "re-read G2 and G7 of draft 3",
+                                        "when":  "2026-12-19T03:50:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "eb959e8490eb645d1aee517151ffde42d31fdcb8",
+                                        "tree_sha256":  "5eb0553cbfb565213eb3e83b412c6bf3572e0a1d03dc51503bf3370d7301cf45"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -796,6 +1343,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797647616
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "4f7acefd-42ef-480d-a25a-f081f55ed80c",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "core-contract",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T03:34:12+01:00",
+                        "useful":  "yes",
+                        "note":  "Six findings, all valid ambiguities or missing cells; no counterexample",
+                        "when":  "2026-12-19T03:50:51+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797648651
                     }
                 ]
 }
