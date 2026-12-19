@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/c3-core", "crates/c3", "crates/c3-cli"]
+members = ["crates/c3-core", "crates/c3", "crates/c3-cli", "crates/c3-votes"]
 
 [workspace.package]
 version = "0.2.24"
@@ -15,6 +15,9 @@ c3-core = { path = "crates/c3-core" }
 # default-features = false here so that c3-cli alone decides whether the `index-surreal`
 # feature is on (its own default) — otherwise cargo ignores the crate's `default-features`.
 c3 = { path = "crates/c3", default-features = false }
+# c3-votes: the pure layer under the frozen "arena votes, variant B" contract
+# (`.collab/arena/votes-b.md`, sections 6-8) that the hub and C3 both use.
+c3-votes = { path = "crates/c3-votes" }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: `serde_json::Value` keeps object keys in parse/insertion order, so the
 # polymorphic ledger fields (reviewer.provider_config, panel.limits, ...) round-trip in the

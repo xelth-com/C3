@@ -1,14 +1,22 @@
 //! Exhaustive state-space explorer for "arena votes, variant B"
-//! (`.collab/arena/votes-b.md`, section 10 step 2), draft 7 of the text.
+//! (`.collab/arena/votes-b.md`, section 10 steps 2 and 3). Written from draft 7 of the text;
+//! the erratum that froze it changed none of the rows modelled here.
 //!
-//! The protocol exists only as text. This file is an abstract model of its two transition
-//! tables - C3 (section 5, rows C0-C7 and notes a-h) and the hub (section 6, rows H1-H6 and the
-//! merge rule) - and a breadth-first search over every reachable state, with the invariants
-//! I1..I13, G5 as stated (G5S) and the fair end of section 10 (G5) checked after every step.
-//! Its purpose is to find counterexamples to the guarantee G1..G7 inside the stated scope
-//! before a reviewer reads the text. A violation it reports is a finding against the text, not
-//! a defect of this file; the rules below follow the text as written, and every place where
-//! the text left a choice open is marked `AMBIGUOUS:`.
+//! This file is an abstract model of the text's two transition tables - C3 (section 5, rows
+//! C0-C7 and notes a-h) and the hub (section 6, rows H1-H6 and the merge rule) - and a
+//! breadth-first search over every reachable state, with the invariants I1..I13, G5 as stated
+//! (G5S) and the fair end of section 10 (G5) checked after every step. Its purpose is to find
+//! counterexamples to the guarantee G1..G7 inside the stated scope. A violation it reports is
+//! a finding against the text (or against this crate's merge, below), not a defect of this
+//! file; the rules below follow the text as written, and every place where the text left a
+//! choice open is marked `AMBIGUOUS:`.
+//!
+//! The hub's merge of a case message is not modelled here: the explorer steps through this
+//! crate's `c3_votes::merge` (`Cfg::hub_merge`), through an adapter (`mod adapter`) that maps
+//! the model's token bits, outcome codes and token bound to the crate's tokens, outcomes and
+//! `Limits`. The oracle of I1 - the hub's state as a function of the SET of accepted messages
+//! (G3) - stays this file's own and calls nothing of the crate: it is the second
+//! implementation the crate's merge is compared with after every step.
 //!
 //! Abstractions: no files, no network, no crypto. One task with one case. Tokens are bits
 //! (three replies r1..r3 and three history events e1..e3), keys are generation numbers g1, g2,
@@ -32,28 +40,30 @@
 //! | Search | Bounds | What it is for | States | Transitions | Time |
 //! |---|---|---|---|---|---|
 //! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, one `.ok` lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,423 | 1,876,432 | 3 s |
-//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 25 s |
-//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 22 s |
+//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 23 s |
+//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 20 s |
 //! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders (as search 1), no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, G5, I7 | 1,040,774 | 5,494,657 | 9 s |
-//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 9 s |
+//! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 10 s |
 //! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | safety after "Not promised" 2 | 295,881 | 1,094,246 | 2 s |
 //! | 7 two intakes | 2 generations, 2 replies, 1 event, rules 1..2, a run configured for intake A or B, C2 runs 1, runs 5, one machine | usability (C1, C2, C0 - a sender of the other intake over a queued file sends nothing), `make` names the run's intake, C4/C5 to the key's intake; I10, I12, I13 | 101,715 | 332,736 | 1 s |
-//! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 9 s |
+//! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 8 s |
 //! | 9 a size that stops binding | 1 generation, 2 replies, 2 events, W1+W2 joined, rules 1..2, a snapshot is `over` with e1 and without e2 (the hub's token bound never binds), no sender while retiring, C2 runs 3, runs 6, one machine | F10-5: G5 at the fair end with all its conditions where `over` is not monotone; must reach `over` accepted beside an ordinary closing snapshot | 893,833 | 4,299,296 | 7 s |
-//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no voter's pending code, 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10; must reach "Not promised" 12 between two voters | 1,737,826 | 8,345,893 | 11 s |
-//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 853,360 | 4,401,050 | 5 s |
+//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no voter's pending code, 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10; must reach "Not promised" 12 between two voters | 1,737,826 | 8,345,893 | 10 s |
+//! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 853,360 | 4,401,050 | 7 s |
 //!
 //! The eleven exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
-//! tests. Run the searches (about two minutes, about 1 GB) with
-//! `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-core --test votes_model -- --ignored --nocapture`
-//! whenever the tables of `votes-b.md` change.
+//! tests and the adapter's tests. Run the searches (about two minutes, about 1 GB) with
+//! `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-votes --test votes_model -- --ignored --nocapture`
+//! whenever the tables of `votes-b.md` or this crate's merge change.
 //!
 //! The GitHub rows H3-H6 are explored in two smaller searches (`mod github`).
 //! The `planted_*` tests plant a known bug into a copy of the rules and require the explorer
-//! to find it: a model that cannot fail proves nothing. They cover I1, I2, I4, I6L, I8-I13,
-//! G5S (with the reviewer's `over` trace), G5 (draft 6's fair-end check where `over` stops
-//! binding), GH-I2 and the dead code.
+//! to find it: a model that cannot fail proves nothing. They cover I1 (four rule changes of
+//! the merge, each a wrapper that spoils the crate's result: `mod spoiled`), I2, I4, I6L,
+//! I8-I13, G5S (with the reviewer's `over` trace), G5 (draft 6's fair-end check where `over`
+//! stops binding), GH-I2 and the dead code.
 
+use c3_votes::{CaseContent, CaseState, Limits};
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
@@ -192,8 +202,6 @@ const INV_NAMES: [&str; NINV] = [
 struct Bugs {
     /// H1 merges a case message of a retired voter instead of answering `410 retired`.
     hub_ignores_retired: bool,
-    /// The merge keeps the first message of a case and ignores later ones (no union rule).
-    merge_keeps_first: bool,
     /// C2 gives players to a case that is not whole under the key.
     c2_players_not_whole: bool,
     /// Row C7 as an earlier text had it: on `410` read the key state NOW; `active(x)`: rename whatever
@@ -289,6 +297,9 @@ struct Cfg {
     /// Stop the search as soon as this invariant is violated (planted-bug tests).
     stop_on: Option<usize>,
     bugs: Bugs,
+    /// The hub's merge of a case message: the crate's `c3_votes::merge`; a planted test puts
+    /// a wrapper from `mod spoiled` here.
+    hub_merge: Merge,
 }
 
 impl Cfg {
@@ -327,6 +338,7 @@ impl Cfg {
             convergence: true,
             stop_on: None,
             bugs: Bugs::default(),
+            hub_merge: c3_votes::merge,
         }
     }
 
@@ -542,6 +554,7 @@ impl Cfg {
             convergence: false,
             stop_on: Some(stop_on),
             bugs,
+            hub_merge: c3_votes::merge,
         }
     }
 
@@ -1083,46 +1096,239 @@ fn folder_insert(f: &mut [u16; CAP], e: u16) {
 
 // ------------------------------------------------------------------ the hub (section 6)
 
-fn join_c(a: u8, b: u8) -> u8 {
-    match (a, b) {
-        (NOTHING, x) | (x, NOTHING) => x,
-        (DISPUTED, _) | (_, DISPUTED) => DISPUTED,
-        (x, y) if x == y => x,
-        _ => DISPUTED,
+/// The merge the hub runs on a case message, with the crate's signature: the crate's own
+/// `c3_votes::merge`, or in a planted test a wrapper that spoils its result (`mod spoiled`).
+type Merge = fn(Option<&CaseState>, u64, &CaseContent, &Limits) -> CaseState;
+
+/// The merge rule of section 6 (items 1-3), run by the crate: the stored case and the message
+/// go to `cfg.hub_merge` through the adapter, and its result comes back the same way.
+fn merge(cfg: &Cfg, h: &mut Hub, pl: u16) {
+    let stored = adapter::case_state(h);
+    let (rules, content) = adapter::content(pl);
+    let limits = adapter::limits(cfg.over_bound);
+    let merged = (cfg.hub_merge)(stored.as_ref(), rules, &content, &limits);
+    let (tag, u, v, c) = adapter::hub_case(&merged);
+    h.tag = tag;
+    h.u = u;
+    h.v = v;
+    h.c = c;
+}
+
+/// The adapter between the model's packed values and the crate's types.
+/// - Tokens: bit i of the model's token bits (r1..r3, e1..e3) is the token whose eight bytes
+///   are i + 1, big-endian.
+/// - Outcomes: code 0 is the empty outcome. Code `1 + r + 8 * hi` (r: the reply bits, at
+///   least two of them - a sent outcome with players has a duel) has one player per reply,
+///   models `model-a`, `model-b`, `model-c` for r1, r2, r3, and `hi + 1` units, all proven
+///   by the first player. Two codes are equal exactly when their outcomes are.
+/// - A stored case: absent is `None`, `over` is `CaseState::Over`, `(U, V, C)` is
+///   `CaseState::Open` with C = nothing, disputed or `one` of the outcome of its code.
+/// - Limits: the model's bound (`Cfg::over_bound`: "more than this many tokens is `over`") is
+///   `Limits::max_tokens`; the other limits stay the production ones, far above any outcome
+///   the model makes.
+mod adapter {
+    use super::{p_code, p_over, p_rules, p_seen, Hub, ABSENT, DISPUTED, NOTHING, OVER, PRESENT};
+    use c3_votes::{CaseContent, CaseState, Limits, Merged, Outcome, Player, Token};
+    use std::collections::BTreeSet;
+
+    /// The model names of replies r1, r2, r3.
+    const MODELS: [&str; 3] = ["model-a", "model-b", "model-c"];
+    /// The model's token bits: r1..r3, e1..e3.
+    const TOKEN_BITS: u8 = 6;
+
+    pub fn tokens(bits: u8) -> BTreeSet<Token> {
+        (0..TOKEN_BITS)
+            .filter(|i| (bits >> i) & 1 == 1)
+            .map(|i| Token((u64::from(i) + 1).to_be_bytes()))
+            .collect()
+    }
+
+    pub fn bits(tokens: &BTreeSet<Token>) -> u8 {
+        tokens.iter().fold(0, |acc, t| {
+            let n = u64::from_be_bytes(t.0);
+            assert!(
+                (1..=u64::from(TOKEN_BITS)).contains(&n),
+                "adapter: the crate returned a token the model never made: {t:?}"
+            );
+            acc | 1 << (n - 1)
+        })
+    }
+
+    pub fn outcome(code: u8) -> Outcome {
+        if code == 0 {
+            return Outcome::EMPTY;
+        }
+        let k = code - 1;
+        let r = k & 0b111;
+        let units = u32::from(k >> 3) + 1;
+        let players: Vec<Player> = (0..3)
+            .filter(|i| (r >> i) & 1 == 1)
+            .enumerate()
+            .map(|(j, i)| {
+                let proven = if j == 0 {
+                    (1..=units).collect()
+                } else {
+                    Vec::new()
+                };
+                Player::new(MODELS[i], proven, Vec::new(), Vec::new())
+                    .expect("adapter: a player of a model outcome")
+            })
+            .collect();
+        Outcome::new(units, players)
+            .unwrap_or_else(|e| panic!("adapter: outcome code {code} is no outcome: {e:?}"))
+    }
+
+    pub fn code(o: &Outcome) -> u8 {
+        if !o.has_players() {
+            return 0;
+        }
+        let r = o.players().iter().fold(0u8, |acc, p| {
+            let i = MODELS
+                .iter()
+                .position(|m| *m == p.model().as_str())
+                .unwrap_or_else(|| panic!("adapter: a player the model never named: {p:?}"));
+            acc | 1 << i
+        });
+        let hi = u8::try_from(o.units() - 1)
+            .unwrap_or_else(|_| panic!("adapter: more units than the model makes: {o:?}"));
+        1 + r + 8 * hi
+    }
+
+    /// A message's rules number and content.
+    pub fn content(pl: u16) -> (u64, CaseContent) {
+        let rules = u64::from(p_rules(pl));
+        if p_over(pl) {
+            return (rules, CaseContent::Over);
+        }
+        (
+            rules,
+            CaseContent::Seen {
+                seen: tokens(p_seen(pl)),
+                outcome: outcome(p_code(pl)),
+            },
+        )
+    }
+
+    /// The case part of a hub (the voter's status stays in the model).
+    pub fn case_state(h: &Hub) -> Option<CaseState> {
+        match h.tag {
+            ABSENT => None,
+            OVER => Some(CaseState::Over),
+            _ => Some(CaseState::Open {
+                seen: tokens(h.u),
+                rules: u64::from(h.v),
+                merged: match h.c {
+                    NOTHING => Merged::Nothing,
+                    DISPUTED => Merged::Disputed,
+                    c => Merged::One(outcome(c - 2)),
+                },
+            }),
+        }
+    }
+
+    /// The crate's case as the model's (tag, U, V, C).
+    pub fn hub_case(s: &CaseState) -> (u8, u8, u8, u8) {
+        match s {
+            CaseState::Over => (OVER, 0, 0, NOTHING),
+            CaseState::Open {
+                seen,
+                rules,
+                merged,
+            } => (
+                PRESENT,
+                bits(seen),
+                u8::try_from(*rules)
+                    .unwrap_or_else(|_| panic!("adapter: a rules number the model never made")),
+                match merged {
+                    Merged::Nothing => NOTHING,
+                    Merged::Disputed => DISPUTED,
+                    Merged::One(o) => 2 + code(o),
+                },
+            ),
+        }
+    }
+
+    /// The limits of a model run: its token bound, the rest as in production.
+    pub fn limits(over_bound: u8) -> Limits {
+        Limits {
+            max_tokens: usize::from(over_bound),
+            ..Limits::V2
+        }
     }
 }
 
-/// The merge rule, items 1-3, as written.
-fn merge(cfg: &Cfg, h: &mut Hub, pl: u16) {
-    if cfg.bugs.merge_keeps_first && h.tag != ABSENT {
-        return;
+/// Planted rule changes of the merge, each a wrapper that spoils the crate's result in one
+/// way (G3, G4; section 6, merge items 1-2). I1 - the crate's state against the oracle - must
+/// find every one.
+mod spoiled {
+    use c3_votes::{merge, CaseContent, CaseState, Limits, Merged};
+
+    /// The merge keeps the first message of a case and ignores later ones.
+    pub fn keeps_first(
+        case: Option<&CaseState>,
+        rules: u64,
+        content: &CaseContent,
+        limits: &Limits,
+    ) -> CaseState {
+        let merged = merge(case, rules, content, limits);
+        case.cloned().unwrap_or(merged)
     }
-    let (u, v, c) = if h.tag == PRESENT {
-        (h.u, h.v, h.c)
-    } else {
-        (0, 0, NOTHING)
-    };
-    let s = p_seen(pl);
-    if h.tag == OVER || p_over(pl) || (u | s).count_ones() > u32::from(cfg.over_bound) {
-        h.tag = OVER;
-        h.u = 0;
-        h.v = 0;
-        h.c = NOTHING;
-        return;
+
+    /// A message whose tokens are a strict subset of U (at the case's rules number) counts
+    /// again: its outcome becomes C.
+    pub fn subset_counts_again(
+        case: Option<&CaseState>,
+        rules: u64,
+        content: &CaseContent,
+        limits: &Limits,
+    ) -> CaseState {
+        match (merge(case, rules, content, limits), content) {
+            (
+                CaseState::Open {
+                    seen: u, rules: v, ..
+                },
+                CaseContent::Seen { seen: s, outcome },
+            ) if s.is_subset(&u) && *s != u && rules == v => CaseState::Open {
+                seen: u,
+                rules: v,
+                merged: Merged::One(outcome.clone()),
+            },
+            (merged, _) => merged,
+        }
     }
-    let n = p_rules(pl);
-    let u2 = u | s;
-    let v2 = v.max(n);
-    let keep = if u2 == u && v2 == v { c } else { NOTHING };
-    let add = if s == u2 && n == v2 {
-        2 + p_code(pl)
-    } else {
-        NOTHING
-    };
-    h.tag = PRESENT;
-    h.u = u2;
-    h.v = v2;
-    h.c = join_c(keep, add);
+
+    /// `over` does not stay: a form-1 message after `over` is merged as into an absent case.
+    pub fn over_does_not_stay(
+        case: Option<&CaseState>,
+        rules: u64,
+        content: &CaseContent,
+        limits: &Limits,
+    ) -> CaseState {
+        let merged = merge(case, rules, content, limits);
+        if matches!(case, Some(CaseState::Over)) && matches!(content, CaseContent::Seen { .. }) {
+            return merge(None, rules, content, limits);
+        }
+        merged
+    }
+
+    /// A lower rules number overwrites: a form-1 message with N below V replaces the stored
+    /// case.
+    pub fn lower_rules_overwrites(
+        case: Option<&CaseState>,
+        rules: u64,
+        content: &CaseContent,
+        limits: &Limits,
+    ) -> CaseState {
+        let merged = merge(case, rules, content, limits);
+        match case {
+            Some(CaseState::Open { rules: v, .. })
+                if rules < *v && matches!(content, CaseContent::Seen { .. }) =>
+            {
+                merge(None, rules, content, limits)
+            }
+            _ => merged,
+        }
+    }
 }
 
 /// The case counts (merge item 3): `Some(outcome code)`.
@@ -1220,7 +1426,9 @@ fn hub_apply(cfg: &Cfg, it: &Interner, t: &mut State, req: u16) -> (u8, u32) {
 }
 
 /// The oracle of I1: the hub's state of one case as a direct, order-free function of the SET
-/// of accepted messages (G3 plus the merge's `over` item), computed without the merge.
+/// of accepted messages (G3 plus the merge's `over` item), computed without the merge and
+/// without anything of the crate - the second implementation the crate's merge is compared
+/// with after every step.
 fn oracle(cfg: &Cfg, it: &Interner, acc: &[u16; ACC_CAP], g: u8) -> (u8, u8, u8, u8) {
     let set = accepted_of(it, acc, g);
     let any = !set.is_empty();
@@ -3857,20 +4065,215 @@ fn planted_hub_ignores_retired_is_found() {
     );
 }
 
-#[test]
-fn planted_merge_keeps_first_is_found() {
-    let bugs = Bugs {
-        merge_keeps_first: true,
-        ..Bugs::default()
+/// A planted rule change of the merge: the hub runs the crate's merge through `spoil`; I1 (the
+/// crate's state against this file's oracle) must find it.
+fn planted_merge(title: &str, spoil: Merge, cfg: Cfg) {
+    let cfg = Cfg {
+        hub_merge: spoil,
+        stop_on: Some(I1),
+        ..cfg
     };
-    let run = planted(
-        "planted: the merge keeps the first message",
-        Cfg::small(I1, bugs),
-    );
+    let run = planted(title, cfg);
     assert!(
         run.found[I1].is_some(),
         "the explorer must find a hub state that is not the oracle's"
     );
+}
+
+/// Counting bounds for the merge plants: one generation, two events in a fixed order per
+/// copy (so that one snapshot's tokens can be a strict subset of another's), two C2 runs.
+fn merge_plant_cfg() -> Cfg {
+    Cfg {
+        gens: 1,
+        events: 2,
+        event_order: true,
+        ..Cfg::small(I1, Bugs::default())
+    }
+}
+
+#[test]
+fn planted_merge_keeps_first_is_found() {
+    planted_merge(
+        "planted: the crate's merge keeps the first message",
+        spoiled::keeps_first,
+        Cfg::small(I1, Bugs::default()),
+    );
+}
+
+#[test]
+fn planted_merge_subset_counts_again_is_found() {
+    planted_merge(
+        "planted: the crate's merge lets a strict subset count again",
+        spoiled::subset_counts_again,
+        merge_plant_cfg(),
+    );
+}
+
+#[test]
+fn planted_merge_over_does_not_stay_is_found() {
+    planted_merge(
+        "planted: the crate's merge lets `over` go",
+        spoiled::over_does_not_stay,
+        Cfg {
+            over_bound: 3,
+            ..merge_plant_cfg()
+        },
+    );
+}
+
+#[test]
+fn planted_merge_lower_rules_overwrites_is_found() {
+    planted_merge(
+        "planted: the crate's merge lets a lower rules number overwrite",
+        spoiled::lower_rules_overwrites,
+        Cfg::small(I1, Bugs::default()),
+    );
+}
+
+// ------------------------------------------------------------------ tests: the adapter
+
+/// Every value the model makes goes to the crate's type and back unchanged, and distinct
+/// values stay distinct there.
+#[test]
+fn adapter_round_trip() {
+    for b in 0..64u8 {
+        let t = adapter::tokens(b);
+        assert_eq!(t.len(), b.count_ones() as usize);
+        assert_eq!(adapter::bits(&t), b);
+    }
+    // Every outcome code the model makes: 0 (empty), and a duel (two or three replies) with
+    // either variant under either rules number.
+    let mut codes = vec![0u8];
+    for r in 0..8u8 {
+        if r.count_ones() >= 2 {
+            for hi in 0..4u8 {
+                codes.push(1 + r + 8 * hi);
+            }
+        }
+    }
+    let mut seen_outcomes = Vec::new();
+    for &c in &codes {
+        let o = adapter::outcome(c);
+        assert_eq!(adapter::code(&o), c, "outcome code {c}");
+        assert_eq!(o.has_players(), c != 0);
+        assert!(!seen_outcomes.contains(&o), "two codes, one outcome: {c}");
+        seen_outcomes.push(o);
+    }
+    // Payloads, and the stored case of a hub in every form.
+    for &c in &codes {
+        for seen in 1..64u8 {
+            for rules in 1..=2u8 {
+                let pl = payload(seen, rules, false, c);
+                let (n, content) = adapter::content(pl);
+                assert_eq!(n, u64::from(rules));
+                let CaseContent::Seen { seen: s, outcome } = &content else {
+                    panic!("form 1 became `over`: {pl:#x}");
+                };
+                assert_eq!(adapter::bits(s), seen);
+                assert_eq!(adapter::code(outcome), c);
+            }
+        }
+    }
+    for rules in 1..=2u8 {
+        assert_eq!(
+            adapter::content(payload(0, rules, true, 0)),
+            (u64::from(rules), CaseContent::Over)
+        );
+    }
+    let mut hubs = vec![
+        Hub::default(),
+        Hub {
+            status: LIVE,
+            tag: OVER,
+            ..Hub::default()
+        },
+    ];
+    for u in 1..64u8 {
+        for v in 1..=2u8 {
+            for c in [NOTHING, DISPUTED]
+                .into_iter()
+                .chain(codes.iter().map(|c| 2 + c))
+            {
+                hubs.push(Hub {
+                    status: LIVE,
+                    tag: PRESENT,
+                    u,
+                    v,
+                    c,
+                });
+            }
+        }
+    }
+    for h in hubs {
+        let state = adapter::case_state(&h);
+        assert_eq!(state.is_none(), h.tag == ABSENT);
+        if let Some(s) = state {
+            assert_eq!(adapter::hub_case(&s), (h.tag, h.u, h.v, h.c));
+        }
+    }
+}
+
+/// The model's bound maps to the limit that makes a case `over`: through the adapter, the
+/// crate's merge is `over` exactly when the model's rule says so - the case or the message
+/// `over`, or more than `over_bound` tokens in `U ∪ S` - for every bound the searches use.
+#[test]
+fn adapter_bound_is_the_over_limit() {
+    for over_bound in 1..=6u8 {
+        let limits = adapter::limits(over_bound);
+        assert_eq!(limits.max_tokens, usize::from(over_bound));
+        assert_eq!(
+            Limits {
+                max_tokens: Limits::V2.max_tokens,
+                ..limits
+            },
+            Limits::V2
+        );
+        let mut stored = vec![
+            Hub::default(),
+            Hub {
+                tag: OVER,
+                ..Hub::default()
+            },
+        ];
+        for u in 1..64u8 {
+            if u.count_ones() <= u32::from(over_bound) {
+                stored.push(Hub {
+                    tag: PRESENT,
+                    u,
+                    v: 1,
+                    ..Hub::default()
+                });
+            }
+        }
+        for h in &stored {
+            for seen in 0..64u8 {
+                let pl = if seen == 0 {
+                    payload(0, 1, true, 0)
+                } else {
+                    payload(seen, 1, false, 0)
+                };
+                let model_over = h.tag == OVER
+                    || p_over(pl)
+                    || (h.u | seen).count_ones() > u32::from(over_bound);
+                let mut after = *h;
+                merge(
+                    &Cfg {
+                        over_bound,
+                        ..Cfg::full()
+                    },
+                    &mut after,
+                    pl,
+                );
+                assert_eq!(
+                    after.tag == OVER,
+                    model_over,
+                    "bound {over_bound}, stored ({}, {:#b}), message {seen:#b}",
+                    h.tag,
+                    h.u
+                );
+            }
+        }
+    }
 }
 
 #[test]

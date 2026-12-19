@@ -53,3 +53,68 @@ Her list "for the vectors" (the start of the crate's test list, with decision 5 
 - both message names present; a delayed `200`, `403`, `429` and `410`, also with another key active by then;
 - tied `n`, players that normalize to one key, resolved aliases, models that are only on a published list;
 - expiry at the boundary, a code value issued again after clean-up, an escaped member name twice, U+0085, U+FEFF.
+
+## 2026-12-19 - rulings below the text (class U; each becomes a vector, none a sentence)
+
+The vector corpus was written from the frozen text by a script that is not the crate
+(`.collab/votes-b/tools/vectors.py` -> `crates/c3-votes/vectors/`, 386 vectors). Its author left out what the text
+does not decide. The coordinator rules on each; the rulings are named to the acceptor in the crate's brief, where
+she may class one as D.
+
+- **R1 - an escape that gives no character.** A JSON string with a lone surrogate escape (`\ud800`) has no decoded
+  value: the body is not the JSON object the text asks for. The hub answers `400` at the envelope; an answer with
+  one is not confirmed. The same for a member name.
+- **R2 - the order before the rows, and E3 against E4.** A rate-limit `429` is decided first, before the body is
+  read: it changes nothing. Then `413`, `400` (envelope), `401`. From there the request is "of that voter whose
+  signature verified": a run-out attempt of that voter is removed now, whatever follows - a payload refused with
+  `400`, a `404` of E4, a `403`, a `409`. E4's "changes nothing" is read as exclusion 8 reads it: nothing but that
+  removal. (The one ruling that touches what the hub stores; the removal is invisible to every row, since a
+  run-out attempt is dead at once.)
+- **R3 - the second `now == until`.** The hub's clock is whole seconds; "in time" is `now <= until`, as the text
+  says ("run out" is past `until`). At `now == until` a repeated `link` with the same nonce is answered with
+  `expires_in: 0`, which C3 does not confirm ("anything else"); `link_status` says `pending`; H6 confirms. One
+  second later the attempt has run out.
+- **R4 - how an integer is spelled.** In an answer an integer is a JSON number written as in a payload: decimal
+  digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1; any other spelling is not
+  confirmed. `Retry-After` is HTTP's own: after spaces and tabs at both ends are removed, digits only (leading
+  zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600.
+- **R5 - E9's "that model".** It is the `model` of section 8 (the resolved one first), put in the place of
+  `reviewer.model` before the build's tables are asked - what `player_m` does today, and how the acceptor read E9
+  in her closure pass. An alias that was resolved has the name of the resolved model. (Client side.)
+- **R6 - small ones.** The month of a stored case is the hub clock's month in UTC. "A new code" is new: a candidate
+  value is not issued while any stored attempt holds it, the one being replaced included - the hub draws again.
+  A cap of 0 is not a configuration the contract speaks of. The `arena` member of an entry is compared with the
+  mark after section 8's trimming, byte for byte, no case folding; what an alias is, is `claude::is_alias` of the
+  build (both client side, pinned when the client is written).
+
+Known and expected: `ledger-e2-tied-n` fails against today's stage 1 (it sorts by `n` alone) until the client
+step adds the tie-break the text promises.
+
+Rulings on what the crate's author marked open (2026-12-19, same class):
+
+- **R7 - a member name twice, how deep.** E11 speaks of the answer's own object: only its member names count. What
+  stands inside a member that is ignored is not looked at, beyond the body being JSON at all.
+- **R8 - a typed code.** As the text says and no more: case and hyphens (wherever they stand) are disregarded;
+  white space is not - a value with white space matches nothing. The page that takes the input may trim it before
+  it hands the value over; that is the hub's page, not the rule.
+- **R9 - two that change no result.** A rules number above 2^64-1 is refused as malformed (`400` either way). The
+  body of a refusal is `{"ok":false,"error":"<a fixed word>"}`; the text fixes none and C3 reads none.
+- The crate's author read R6 so: a voter's own run-out value may be issued to it again in the same step, because
+  E3 removed that attempt before the row and no stored attempt holds the value. That is the text ("free again once
+  no stored attempt holds it"); only an attempt still stored - in time, being replaced - blocks its value.
+- R3 stands as ruled, with its cost named: at the one second `now == until` the hub's `200` to a repeated `link`
+  says `expires_in: 0`, the client does not confirm it and the command ends nonzero; a second later a new code is
+  issued. The alternative readings each contradict a sentence ("past `until`", one meaning of "in time").
+
+## 2026-12-19 - the crate exists (before its decision pass)
+
+- `crates/c3-votes` and the corpus (436 vectors) were written by two workers who did not read each other's work;
+  one mismatch at their first meeting (the second a code runs out), decided by the text for the vector.
+- The explorer moved to `crates/c3-votes/tests/votes_model.rs` and steps through the crate's `merge`; its oracle
+  calls nothing of the crate; no disagreement on any explored state; eleven searches with the same state counts;
+  four changes planted into the crate's merge result are found. (Section 10 of the frozen text still names the
+  old path; the text is not edited for it.)
+- Not done, assessed as feasible: a refinement check of the crate's hub rows against the model's own rows
+  ("every step of the crate is one of the model's branches"; about two minutes for all searches). It is named to
+  the acceptor as a known limit.
+- Brief 23 puts the crate before two cheap readers and then the acceptor (decision pass).

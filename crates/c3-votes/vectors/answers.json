@@ -1,0 +1,2130 @@
+{
+ "about": "Hub answers as C3 sees them and what section 7 makes of them. See README.md.",
+ "vectors": [
+  {
+   "name": "ans-case-counts",
+   "why": "§7 \"The answers\": a case message - state counts",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-empty",
+   "why": "§7 \"The answers\": a case message - state empty",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"empty\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "empty"
+    }
+   }
+  },
+  {
+   "name": "ans-case-incomplete",
+   "why": "§7 \"The answers\": a case message - state incomplete",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"incomplete\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "incomplete"
+    }
+   }
+  },
+  {
+   "name": "ans-case-disputed",
+   "why": "§7 \"The answers\": a case message - state disputed",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"disputed\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "disputed"
+    }
+   }
+  },
+  {
+   "name": "ans-case-over",
+   "why": "§7 \"The answers\": a case message - state over",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"over\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "over"
+    }
+   }
+  },
+  {
+   "name": "ans-case-extra-members",
+   "why": "§7 \"The answers\": \"Other members are ignored\"",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"note\":\"x\",\"n\":[1,{\"a\":null}],\"deleted\":-1}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-reordered",
+   "why": "§7 \"The answers\": a JSON object; member order is free",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"state\":\"counts\",\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"ok\":true}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-json-white-space",
+   "why": "§7 \"The answers\" (E11): JSON white space between and around the tokens",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": " \r\n{ \"ok\" : true ,\t\"ack\" : \"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\" ,\n\"state\":\"counts\" }\r\n ",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-escaped-name",
+   "why": "§7 \"The answers\": a member name with an escape (\\u006fk) is \"ok\" after decoding",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"\\u006fk\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-escaped-ack",
+   "why": "§7 \"The answers\": ack with its first digit escaped decodes to the name",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"\\u0038c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-ok-false",
+   "why": "§7 \"The answers\": \"ok, which must be true\" - ok false",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":false,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ok-string",
+   "why": "§7 \"The answers\": \"ok, which must be true\" - ok string",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":\"true\",\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ok-one",
+   "why": "§7 \"The answers\": \"ok, which must be true\" - ok one",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":1,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ok-null",
+   "why": "§7 \"The answers\": \"ok, which must be true\" - ok null",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":null,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ok-missing",
+   "why": "§7 \"The answers\": \"ok, which must be true\" - ok missing",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ack-missing",
+   "why": "§7 \"The answers\": \"ack, which must be the name of what it sent\" - ack missing",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ack-other-name",
+   "why": "§7 \"The answers\": \"ack, which must be the name of what it sent\" - ack other name",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ack-upper",
+   "why": "§7 \"The answers\": \"ack, which must be the name of what it sent\" - ack upper",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8C560830F7825769A6302ADECD7ED5FC2CA16C33ACBE96D918F4D914BEAD3E7B\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-ack-padded",
+   "why": "§7 \"The answers\": \"ack, which must be the name of what it sent\" - ack padded",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\" 8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-state-missing",
+   "why": "§7 \"The answers\": \"state, one of counts, empty, incomplete, disputed, over\" - state missing",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-state-unknown",
+   "why": "§7 \"The answers\": \"state, one of counts, empty, incomplete, disputed, over\" - state unknown",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"maybe\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-state-capital",
+   "why": "§7 \"The answers\": \"state, one of counts, empty, incomplete, disputed, over\" - state capital",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"Counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-state-padded",
+   "why": "§7 \"The answers\": \"state, one of counts, empty, incomplete, disputed, over\" - state padded",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\" counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-state-of-link-status",
+   "why": "§7 \"The answers\": \"state, one of counts, empty, incomplete, disputed, over\" - state of link status",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"pending\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-state-number",
+   "why": "§7 \"The answers\": \"state, one of counts, empty, incomplete, disputed, over\" - state number",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":1}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-dup-state",
+   "why": "§7 \"The answers\" (E11): \"an object in which a member name occurs twice, after decoding, is not confirmed\" - dup state",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-dup-ok",
+   "why": "§7 \"The answers\" (E11): \"an object in which a member name occurs twice, after decoding, is not confirmed\" - dup ok",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"ok\":true}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-dup-state-escaped",
+   "why": "§7 \"The answers\" (E11): \"an object in which a member name occurs twice, after decoding, is not confirmed\" - dup state escaped",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"st\\u0061te\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-dup-ack-escaped",
+   "why": "§7 \"The answers\" (E11): \"an object in which a member name occurs twice, after decoding, is not confirmed\" - dup ack escaped",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"\\u0061ck\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-dup-ignored-member",
+   "why": "§7 \"The answers\" (E11): \"an object in which a member name occurs twice, after decoding, is not confirmed\" - dup ignored member",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"x\":1,\"x\":1}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-nel-before",
+   "why": "§7 \"The answers\" (E11): \"a JSON object as its body\"; only JSON white space may surround it - U+0085, U+FEFF (no white space, §8), U+00A0 and U+000B are not JSON white space: nel before",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body_hex": "c2857b226f6b223a747275652c2261636b223a2238633536303833306637383235373639613633303261646563643765643566633263613136633333616362653936643931386634643931346265616433653762222c227374617465223a22636f756e7473227d",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-nel-after",
+   "why": "§7 \"The answers\" (E11): \"a JSON object as its body\"; only JSON white space may surround it - U+0085, U+FEFF (no white space, §8), U+00A0 and U+000B are not JSON white space: nel after",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body_hex": "7b226f6b223a747275652c2261636b223a2238633536303833306637383235373639613633303261646563643765643566633263613136633333616362653936643931386634643931346265616433653762222c227374617465223a22636f756e7473227dc285",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-bom-before",
+   "why": "§7 \"The answers\" (E11): \"a JSON object as its body\"; only JSON white space may surround it - U+0085, U+FEFF (no white space, §8), U+00A0 and U+000B are not JSON white space: bom before",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body_hex": "efbbbf7b226f6b223a747275652c2261636b223a2238633536303833306637383235373639613633303261646563643765643566633263613136633333616362653936643931386634643931346265616433653762222c227374617465223a22636f756e7473227d",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-bom-after",
+   "why": "§7 \"The answers\" (E11): \"a JSON object as its body\"; only JSON white space may surround it - U+0085, U+FEFF (no white space, §8), U+00A0 and U+000B are not JSON white space: bom after",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body_hex": "7b226f6b223a747275652c2261636b223a2238633536303833306637383235373639613633303261646563643765643566633263613136633333616362653936643931386634643931346265616433653762222c227374617465223a22636f756e7473227defbbbf",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-nbsp-after",
+   "why": "§7 \"The answers\" (E11): \"a JSON object as its body\"; only JSON white space may surround it - U+0085, U+FEFF (no white space, §8), U+00A0 and U+000B are not JSON white space: nbsp after",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body_hex": "7b226f6b223a747275652c2261636b223a2238633536303833306637383235373639613633303261646563643765643566633263613136633333616362653936643931386634643931346265616433653762222c227374617465223a22636f756e7473227dc2a0",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-vertical-tab-after",
+   "why": "§7 \"The answers\" (E11): \"a JSON object as its body\"; only JSON white space may surround it - U+0085, U+FEFF (no white space, §8), U+00A0 and U+000B are not JSON white space: vertical tab after",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}\u000b",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-array",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - array",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "[{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}]",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-null",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - null",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "null",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-empty",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - empty",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-string",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - string",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "\"ok\"",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-truncated",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - truncated",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-trailing-byte",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - trailing byte",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}x",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-not-object-two-objects",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\" - two objects",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-invalid-utf8",
+   "why": "§7 \"The answers\": not a JSON text - byte 0xFF inside an ignored member's string",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body_hex": "7b226f6b223a747275652c2261636b223a2238633536303833306637383235373639613633303261646563643765643566633263613136633333616362653936643931386634643931346265616433653762222c227374617465223a22636f756e7473222c2278223a22ff227d",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-r1-lone-surrogate-value",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\"; ruling R1, state.md: a lone surrogate escape gives no character - not confirmed (in the value of an ignored member)",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"note\":\"\\ud800\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-r1-lone-surrogate-member-name",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\"; ruling R1, state.md: a lone surrogate escape gives no character - not confirmed (as an ignored member's name)",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"\\udc00\":1}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-r1-lone-surrogate-state",
+   "why": "§7 \"The answers\": \"A 200 has a JSON object as its body\"; ruling R1, state.md: a lone surrogate escape gives no character - not confirmed (inside state)",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\\ud800\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-r1-surrogate-pair",
+   "why": "ruling R1, state.md, by contrast: a surrogate pair is one character; an ignored member holding it changes nothing",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\",\"note\":\"\\ud83d\\ude00\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "counts"
+    }
+   }
+  },
+  {
+   "name": "ans-case-status-201",
+   "why": "§7 \"The answers\": \"confirmed when its status is 200\" - 201 with a confirmed body is \"anything else\"",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 201,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-status-400",
+   "why": "§7 the table \"What C3 does with an answer\": 400",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 400,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "refused-for-good"
+   }
+  },
+  {
+   "name": "ans-case-status-401",
+   "why": "§7 the table \"What C3 does with an answer\": 401",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 401,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "refused-for-good"
+   }
+  },
+  {
+   "name": "ans-case-status-403",
+   "why": "§7 the table \"What C3 does with an answer\": 403",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 403,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "refused-for-good"
+   }
+  },
+  {
+   "name": "ans-case-status-413",
+   "why": "§7 the table \"What C3 does with an answer\": 413",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 413,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "refused-for-good"
+   }
+  },
+  {
+   "name": "ans-case-status-404",
+   "why": "§7 the table \"What C3 does with an answer\": 404",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 404,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "404"
+   }
+  },
+  {
+   "name": "ans-case-status-409",
+   "why": "§7 the table \"What C3 does with an answer\": 409",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 409,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "409"
+   }
+  },
+  {
+   "name": "ans-case-status-410",
+   "why": "§7 the table \"What C3 does with an answer\": 410",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 410,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "410"
+   }
+  },
+  {
+   "name": "ans-case-status-500",
+   "why": "§7 the table \"What C3 does with an answer\": 500",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 500,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-status-503",
+   "why": "§7 the table \"What C3 does with an answer\": 503",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 503,
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-no-answer",
+   "why": "§7 the table: \"no answer\" is \"anything else\"",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": null,
+   "body": null,
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-120",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After '120'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "120"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 120
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-0",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After '0'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "0"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 0
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-86400",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After '86400'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "86400"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 86400
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-86401",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After '86401'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "86401"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-absent",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After None",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {},
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-http-date",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After 'Wed, 21 Oct 2026 07:28:00 GMT'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-negative",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After '-5'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "-5"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-fraction",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After '1.5'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "1.5"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-empty",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After ''",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": ""
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-letters",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - Retry-After 'soon'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "soon"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-leading-zero",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '0120'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "0120"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 120
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-spaces",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After ' 120 '",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": " 120 "
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 120
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-tabs",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '\\t120\\t'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "\t120\t"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 120
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-spaces-and-tabs",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After ' \\t120 \\t'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": " \t120 \t"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 120
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-leading-zero-max",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '086400'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "086400"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 86400
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-zeros",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '000'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "000"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 0
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-plus",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '+120'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "+120"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-two-values",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '120, 30'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "120, 30"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-inner-space",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '1 20'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "1 20"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-blank",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After ' \\t '",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": " \t "
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-case-429-retry-after-r4-past-u64",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\"; ruling R4, state.md: \"after spaces and tabs at both ends are removed, digits only (leading zeros allowed), value 0 to 86400; anything else - a sign, a fraction, a date, more than one value - gives 3600\" - Retry-After '18446744073709551616'",
+   "request": {
+    "kind": "case",
+    "name": "8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "18446744073709551616"
+   },
+   "body": "{\"ok\":false}",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-forget-429",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - a forget",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 429,
+   "headers": {
+    "Retry-After": "30"
+   },
+   "body": "",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 30
+   }
+  },
+  {
+   "name": "ans-link-429-absent",
+   "why": "§7: \"C3 takes a delay from it when it is an integer from 0 to 86400; in every other case (no such header, a date, anything else) the delay is 3600 seconds\" - a link, no header",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 429,
+   "headers": {},
+   "body": "",
+   "expect": {
+    "confirmed": false,
+    "row": "429",
+    "delay": 3600
+   }
+  },
+  {
+   "name": "ans-forget-0",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":0}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "deleted": 0
+    }
+   }
+  },
+  {
+   "name": "ans-forget-7",
+   "why": "§7 \"The answers\": forget - deleted 7",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":7}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "deleted": 7
+    }
+   }
+  },
+  {
+   "name": "ans-forget-deleted-negative",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - negative",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":-1}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-deleted-string",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - string",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":\"0\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-deleted-fraction",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - fraction",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":1.5}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-deleted-null",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - null",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":null}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-deleted-true",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - true",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":true}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-deleted-missing",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - missing",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-deleted-state-instead",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\" - state instead",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-1.0",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 1.0: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":1.0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-1e0",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 1e0: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":1e0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-minus-zero",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled -0: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":-0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-leading-zero",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 01: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":01}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-plus",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled +1: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":+1}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-2-64",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 18446744073709551616: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":18446744073709551616}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-20-nines",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 99999999999999999999: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":99999999999999999999}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-0.0",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 0.0: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":0.0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-0e0",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted spelled 0e0: not confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":0e0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-r4-deleted-max",
+   "why": "§7 \"The answers\": forget - \"deleted, an integer of 0 or more\"; ruling R4, state.md: \"a JSON number written as in a payload: decimal digits, no sign, no fraction, no exponent, no leading zero, value at most 2^64-1\" - deleted 18446744073709551615 (2^64-1): confirmed",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51\",\"deleted\":18446744073709551615}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "deleted": 18446744073709551615
+    }
+   }
+  },
+  {
+   "name": "ans-forget-ack-of-case",
+   "why": "§7 \"The answers\": forget - ack names another message",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"8c560830f7825769a6302adecd7ed5fc2ca16c33acbe96d918f4d914bead3e7b\",\"deleted\":0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-forget-status-410",
+   "why": "§7 the table: a 410 to a forget (its column: as \"anything else\"; \"H2 never answers it\")",
+   "request": {
+    "kind": "forget",
+    "name": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51"
+   },
+   "status": 410,
+   "body": "",
+   "expect": {
+    "confirmed": false,
+    "row": "410"
+   }
+  },
+  {
+   "name": "ans-link-600",
+   "why": "§7 \"The answers\": link - code, url (a string), expires_in 1 to 600; ruling R3, state.md: at now == until the hub answers a repeated link with expires_in 0, which C3 does not confirm",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "code": "ABCD-2345",
+     "url": "https://hub.example/confirm",
+     "expires_in": 600
+    }
+   }
+  },
+  {
+   "name": "ans-link-1",
+   "why": "§7 \"The answers\": link - expires_in 1; a code of every allowed kind of character; ruling R3, state.md: at now == until the hub answers a repeated link with expires_in 0, which C3 does not confirm",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"HJKN-PZ98\",\"url\":\"https://hub.example/confirm\",\"expires_in\":1}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "code": "HJKN-PZ98",
+     "url": "https://hub.example/confirm",
+     "expires_in": 1
+    }
+   }
+  },
+  {
+   "name": "ans-link-expires-0",
+   "why": "§7 \"The answers\": link - \"expires_in (an integer from 1 to 600)\" - expires 0; ruling R3, state.md: at now == until the hub answers a repeated link with expires_in 0, which C3 does not confirm",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-expires-601",
+   "why": "§7 \"The answers\": link - \"expires_in (an integer from 1 to 600)\" - expires 601; ruling R3, state.md: at now == until the hub answers a repeated link with expires_in 0, which C3 does not confirm",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":601}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-expires-string",
+   "why": "§7 \"The answers\": link - \"expires_in (an integer from 1 to 600)\" - expires string",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":\"600\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-expires-missing",
+   "why": "§7 \"The answers\": link - \"expires_in (an integer from 1 to 600)\" - expires missing",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-expires-negative",
+   "why": "§7 \"The answers\": link - \"expires_in (an integer from 1 to 600)\" - expires negative",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":-1}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-r4-expires-600.0",
+   "why": "§7 \"The answers\": link - expires_in; ruling R4, state.md: an integer is spelled as in a payload - 600.0: not confirmed",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600.0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-r4-expires-6e2",
+   "why": "§7 \"The answers\": link - expires_in; ruling R4, state.md: an integer is spelled as in a payload - 6e2: not confirmed",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":6e2}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-r4-expires-leading-zero",
+   "why": "§7 \"The answers\": link - expires_in; ruling R4, state.md: an integer is spelled as in a payload - 0600: not confirmed",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":0600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-r4-expires-plus",
+   "why": "§7 \"The answers\": link - expires_in; ruling R4, state.md: an integer is spelled as in a payload - +600: not confirmed",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":+600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-r4-expires-1.0",
+   "why": "§7 \"The answers\": link - expires_in; ruling R4, state.md: an integer is spelled as in a payload - 1.0: not confirmed",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":1.0}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-lower-case",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'abcd-2345'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"abcd-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-no-hyphen",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCD2345'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-nine",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCD-23456'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-23456\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-seven",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCD-234'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-234\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-zero",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCD-2340'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2340\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-one",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCD-2341'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2341\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-letter-i",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCI-2345'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCI-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-letter-o",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCO-2345'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCO-2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-hyphen-moved",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABC-D2345'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABC-D2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-space",
+   "why": "§7 \"The code\": \"Eight characters of A-Z without I and O and of 2-9, written as two groups of four with a hyphen\" - 'ABCD 2345'",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD 2345\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-missing",
+   "why": "§7 \"The answers\": link - code missing",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-code-number",
+   "why": "§7 \"The answers\": link - code number",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":12345678,\"url\":\"https://hub.example/confirm\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-url-missing",
+   "why": "§7 \"The answers\": link - url missing",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-url-number",
+   "why": "§7 \"The answers\": link - url number",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"code\":\"ABCD-2345\",\"url\":1,\"expires_in\":600}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-status-409",
+   "why": "§7 the table: 409 to a link (\"already confirmed\")",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 409,
+   "body": "",
+   "expect": {
+    "confirmed": false,
+    "row": "409"
+   }
+  },
+  {
+   "name": "ans-link-status-404",
+   "why": "§7 the table: 404 to a link (no GitHub confirmation offered, E4)",
+   "request": {
+    "kind": "link",
+    "name": "2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e"
+   },
+   "status": 404,
+   "body": "",
+   "expect": {
+    "confirmed": false,
+    "row": "404"
+   }
+  },
+  {
+   "name": "ans-link-status-pending",
+   "why": "§7 \"The answers\": link_status - \"state, one of pending, confirmed, gone\"",
+   "request": {
+    "kind": "link_status",
+    "name": "dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b\",\"state\":\"pending\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "pending"
+    }
+   }
+  },
+  {
+   "name": "ans-link-status-confirmed",
+   "why": "§7 \"The answers\": link_status - \"state, one of pending, confirmed, gone\"",
+   "request": {
+    "kind": "link_status",
+    "name": "dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b\",\"state\":\"confirmed\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "confirmed"
+    }
+   }
+  },
+  {
+   "name": "ans-link-status-gone",
+   "why": "§7 \"The answers\": link_status - \"state, one of pending, confirmed, gone\"",
+   "request": {
+    "kind": "link_status",
+    "name": "dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b\",\"state\":\"gone\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {
+     "state": "gone"
+    }
+   }
+  },
+  {
+   "name": "ans-link-status-state-counts",
+   "why": "§7 \"The answers\": link_status - a state of a case message",
+   "request": {
+    "kind": "link_status",
+    "name": "dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b\",\"state\":\"counts\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-status-state-missing",
+   "why": "§7 \"The answers\": link_status - no state",
+   "request": {
+    "kind": "link_status",
+    "name": "dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-link-status-ack-of-link",
+   "why": "§7 \"The answers\": link_status - ack of the link (another payload)",
+   "request": {
+    "kind": "link_status",
+    "name": "dca339ded3399ce719e6d948e61df481ccb12926f2f4711c69a8c9041b0ced4b"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"2afd610baa2c1d9d4b07630edd24c5228a01d1f19022a1ab517322566743cf7e\",\"state\":\"pending\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-unlink",
+   "why": "§7 \"The answers\": unlink - \"nothing more\"",
+   "request": {
+    "kind": "unlink",
+    "name": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {}
+   }
+  },
+  {
+   "name": "ans-unlink-extra",
+   "why": "§7 \"The answers\": unlink - other members are ignored",
+   "request": {
+    "kind": "unlink",
+    "name": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807\",\"state\":\"gone\"}",
+   "expect": {
+    "confirmed": true,
+    "row": "confirmed",
+    "values": {}
+   }
+  },
+  {
+   "name": "ans-unlink-ok-false",
+   "why": "§7 \"The answers\": unlink - ok false",
+   "request": {
+    "kind": "unlink",
+    "name": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+   },
+   "status": 200,
+   "body": "{\"ok\":false,\"ack\":\"c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  },
+  {
+   "name": "ans-unlink-dup-ack",
+   "why": "§7 \"The answers\" (E11): \"an object in which a member name occurs twice, after decoding, is not confirmed\" - unlink, ack twice",
+   "request": {
+    "kind": "unlink",
+    "name": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+   },
+   "status": 200,
+   "body": "{\"ok\":true,\"ack\":\"c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807\",\"ack\":\"c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807\"}",
+   "expect": {
+    "confirmed": false,
+    "row": "anything-else"
+   }
+  }
+ ]
+}

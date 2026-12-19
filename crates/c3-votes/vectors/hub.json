@@ -1,0 +1,4337 @@
+{
+ "about": "Sequences through the hub's rows H1-H6 of section 6. See README.md.",
+ "clock": {
+  "T0": 1797336000,
+  "T0_utc": "2026-12-15T12:00:00Z",
+  "T1": 1800014400,
+  "T1_utc": "2027-01-15T12:00:00Z",
+  "TL": 1798761599,
+  "TL_utc": "2026-12-31T23:59:59Z"
+ },
+ "voters": {
+  "A": "1d1fff3c934ee85e52857b9e1f79b06f",
+  "B": "b78fa643d2a1c2040f0c4b0f29758874",
+  "C": "1b66572ee5a9518e67753ad132e1d779"
+ },
+ "outcomes": {
+  "O1": {
+   "units": 1,
+   "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+  },
+  "O2": {
+   "units": 1,
+   "players": "{\"m\":\"model-a\",\"proven\":[],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[1],\"lost\":[],\"lower\":[]}"
+  },
+  "empty": {
+   "units": 0,
+   "players": ""
+  }
+ },
+ "vectors": [
+  {
+   "name": "hub-h1-merge-and-month",
+   "why": "H1 unknown -> live, then the merge of §6; G2: the hub keeps \"the month it first stored the case\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336060,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336120,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\",\"0000000000000003\"],\"units\":0,\"players\":[]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "6ea32755574b106ae2e0f60aeb165d900336dc2ce925d3a6f485ab60086532ce",
+       "state": "empty"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002",
+           "0000000000000003"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 0,
+            "players": ""
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336180,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "empty"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002",
+           "0000000000000003"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 0,
+            "players": ""
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1800014400,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"rules\":1,\"over\":true}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "d7b8b752a5178e37ce443a871d5cdd27d1b1d02f8872e99ff766fafe48ae86c9",
+       "state": "over"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002",
+           "0000000000000003"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 0,
+            "players": ""
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2027-01"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1800014460,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":2,\"seen\":[\"0000000000000001\",\"0000000000000002\",\"0000000000000003\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[1],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "12256fd82482a291491a52d1b78f283db27ad05911cb47291306f3aab38efdb1",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002",
+           "0000000000000003"
+          ],
+          "V": 2,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[1],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2027-01"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h1-unknown-over",
+   "why": "H1 unknown with the over form: live, the case is over",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"over\":true}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "52dbb039465df29cf79ceb94d5dc8c1b15904c7c798255c89970b06e81d202cf",
+       "state": "over"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "over": true,
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-new-voter-cap",
+   "why": "H1/H3 \"cap of new voters: 429\"; H2 \"no cap refuses a forget\"; then H1 retired: 410",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "inject": {
+      "new_voters_full": true
+     },
+     "expect": {
+      "status": 429
+     },
+     "after": {
+      "voters": {}
+     }
+    },
+    {
+     "at": 1797336001,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "inject": {
+      "new_voters_full": true,
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 429
+     },
+     "after": {
+      "voters": {}
+     }
+    },
+    {
+     "at": 1797336002,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "inject": {
+      "new_voters_full": true
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 0
+      }
+     },
+     "after": {
+      "voters": {
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336003,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336004,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 0
+      }
+     },
+     "after": {
+      "voters": {
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "retired"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-case-cap",
+   "why": "§6: \"A NEW case over the voter's cap of cases is refused (403) and nothing is stored; a message for a stored case is never refused by that cap. The cap counts every stored case of the voter, whatever its state.\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 2,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"rules\":1,\"over\":true}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "d7b8b752a5178e37ce443a871d5cdd27d1b1d02f8872e99ff766fafe48ae86c9",
+       "state": "over"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336020,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"rules\":1,\"seen\":[\"0000000000000001\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 403
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336030,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "ae567ad64b6076236d11a03825cd36cfc9d09e733c1b4bb18a05a85172647b01",
+       "state": "over"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336040,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\",\"0000000000000003\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[1],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e3c837f29380b94a06a5b41b75ef8ed146ed4f9fd653839998521030cf5bc705",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002",
+           "0000000000000003"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[1],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336050,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 2
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336060,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"rules\":1,\"seen\":[\"0000000000000001\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h2-and-after",
+   "why": "H2 live: \"deletes its cases, account and pending code; becomes retired; 200, deleted: n\"; G6: every other request after it: 410, a forget again: 200, deleted 0; H6 for a retired voter: \"no such code\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336610
+         }
+        },
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336020,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336030,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 1
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336040,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336041,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336042,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336043,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"unlink\"}"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336044,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 0
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336045,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-2"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h2-unknown",
+   "why": "H2 unknown: \"becomes retired; 200, deleted: 0\"; then H3 retired: 410",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1b66572ee5a9518e67753ad132e1d779",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 0
+      }
+     },
+     "after": {
+      "voters": {
+       "1b66572ee5a9518e67753ad132e1d779": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336001,
+     "request": {
+      "voter": "1b66572ee5a9518e67753ad132e1d779",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 410
+     },
+     "after": {
+      "voters": {
+       "1b66572ee5a9518e67753ad132e1d779": {
+        "state": "retired"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h2-pending-attempt",
+   "why": "H2 live with a pending attempt: the attempt goes with it, the code is \"no such code\" after",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"forget\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "61fe89f22dd36c4bd504cacde7dc042051be247707bb4b62c3b985583167de51",
+       "deleted": 0
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336020,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "retired"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-github-rows",
+   "why": "H3, H4, H5, H6 for one voter: link, the same code again with the time left, status, a typed code \"without regard to case and the hyphen\", 409, unlink",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336100,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 500
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336200,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "pending"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336210,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "26c9918b3262e983e6ef8e0739fadef39d024fa7d5b3e9d6d923392c3b9b66a4",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336300,
+     "confirm": {
+      "typed": "abcd2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336310,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "confirmed"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336320,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "26c9918b3262e983e6ef8e0739fadef39d024fa7d5b3e9d6d923392c3b9b66a4",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336330,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"33333333333333333333333333333333\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 409
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336340,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-2"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336350,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"unlink\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336360,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336370,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"unlink\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-github-unknown",
+   "why": "H4 unknown: \"200, gone\"; H5 unknown: \"200\" - neither makes the voter live; H6 for a code nobody holds: \"no such code\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "324fd4e74db1fe4e2ac3275bc136784c80510953f339d71504677e52625cf8d8",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {}
+     }
+    },
+    {
+     "at": 1797336001,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"unlink\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+      }
+     },
+     "after": {
+      "voters": {}
+     }
+    },
+    {
+     "at": 1797336002,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h3-other-nonce",
+   "why": "H3 \"pending otherwise: pending(x, a new code), the old code is dead\" - another nonce in time",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "11f61175d29c4262925e838970c655675320cbbb737c6c4114c6cfec0492f702",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "22222222222222222222222222222222",
+          "code": "EFGH-6789",
+          "until": 1797336610
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336020,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "22222222222222222222222222222222",
+          "code": "EFGH-6789",
+          "until": 1797336610
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336030,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "22222222222222222222222222222222",
+          "code": "EFGH-6789",
+          "until": 1797336610
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336040,
+     "confirm": {
+      "typed": "EFGH-6789",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "22222222222222222222222222222222"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-expiry-boundary",
+   "why": "(E3) \"run out - past until by the hub's clock\": at until the attempt is in time (H4 pending, the sweep keeps it); one second later H6 does not confirm and the attempt stays stored until the voter's next verified request, which removes it before the row (H4: gone)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "pending"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "sweep": true,
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336602,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h6-at-until",
+   "why": "H6: \"in time\" at the second until itself (run out is \"past until\")",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-e3-403-code-again",
+   "why": "(E3) a run-out attempt is removed at the voter's next verified request \"before the row and before any cap, also when the request is then refused\" (403 here); its code is free again (\"a value is free again once no stored attempt holds it\") and, issued to another voter, confirms that voter (H6, \"Not promised\" 12)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 1,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336610
+         }
+        },
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336700,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"rules\":1,\"seen\":[\"0000000000000001\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 403
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336800,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "b54a9fd40131218885c7c6aaecd37de05df5f5f28d5b24ba168dfb6f964105a4",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797337400
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336810,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-2"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-2",
+          "nonce": "44444444444444444444444444444444"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-e3-400-rules",
+   "why": "(E3) and \"Not promised\" 8: a message with a rules number the hub does not accept \"changes nothing at the hub but the removal of an attempt that had run out\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":9,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 400
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-e3-400-malformed",
+   "why": "(E3): the removal happens for a request \"whose signature verified ... also when the request is then refused\" - here by the payload check (400)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"forget\",\"x\":1}"
+     },
+     "expect": {
+      "status": 400
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-e3-then-link-same-nonce",
+   "why": "(E3) removed before the row: a link with the same nonce after the run-out finds none and gets a new code (H3 none)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337201
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336610,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337201
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-e3-other-voter-and-sweep",
+   "why": "(E3): only a request of THAT voter removes its attempt; the sweep removes it too (\"or in its sweep\"); then the code is free again",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336700,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336701,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797422400,
+     "sweep": true,
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797422410,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "b54a9fd40131218885c7c6aaecd37de05df5f5f28d5b24ba168dfb6f964105a4",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797423010
+         }
+        },
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-e4-no-account-secret",
+   "why": "(E4) \"A hub that has no account secret answers every link with 404 before any row and changes nothing\"",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": false
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 404
+     },
+     "after": {
+      "voters": {}
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336020,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 404
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336030,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336040,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"unlink\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "c3e5992633d7579b1382bc49dc8452435050d07536842ad6629da1048a5b1807"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-h1-unknown-refused-payload",
+   "why": "§6 \"Before any row: ... the payload and the rules number are checked\": an unknown voter whose message has a rules number the hub does not accept stays unknown",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":9,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 400
+     },
+     "after": {
+      "voters": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r2-rate-limit",
+   "why": "§6 \"the hub may answer any request 429 by a rate limit per address; it keeps nothing for that\"; ruling R2, state.md: \"A rate-limit 429 is decided first, before the body is read: it changes nothing\" - a run-out attempt of the sender stays stored (and stays dead: H6 does not confirm it); the sender's next request that is read removes it (E3)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "inject": {
+      "rate_limited": true
+     },
+     "expect": {
+      "status": 429
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336602,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336603,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r2-400-frees-code",
+   "why": "(E3) \"a request of that voter whose signature verified ... also when the request is then refused\"; ruling R2, state.md: a payload refused with 400 after the signature verified removes the run-out attempt; its value is free (\"a value is free again once no stored attempt holds it\") and confirms the voter it is issued to next",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"forget\",\"x\":1}"
+     },
+     "expect": {
+      "status": 400
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336602,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "b54a9fd40131218885c7c6aaecd37de05df5f5f28d5b24ba168dfb6f964105a4",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797337202
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336603,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-2"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-2",
+          "nonce": "44444444444444444444444444444444"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r2-e4-removes-run-out",
+   "why": "(E4) \"changes nothing\" with (E3); ruling R2, state.md: E4's \"changes nothing\" is read as exclusion 8 reads it, \"nothing but that removal\": a link to a hub without the account secret from a voter whose attempt has run out gets 404 and the attempt is removed; the voter's cases stay",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": false
+   },
+   "initial": {
+    "voters": {
+     "1d1fff3c934ee85e52857b9e1f79b06f": {
+      "state": "live",
+      "account": {
+       "pending": {
+        "nonce": "11111111111111111111111111111111",
+        "code": "ABCD-2345",
+        "until": 1797336600
+       }
+      },
+      "cases": {
+       "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+        "U": [
+         "0000000000000001",
+         "0000000000000002"
+        ],
+        "V": 1,
+        "C": {
+         "one": {
+          "units": 1,
+          "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+         }
+        },
+        "month": "2026-12"
+       }
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 404
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r2-e4-keeps-in-time",
+   "why": "(E4) \"answers every link with 404 before any row and changes nothing\"; ruling R2, state.md: an attempt still in time is not touched",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": false
+   },
+   "initial": {
+    "voters": {
+     "1d1fff3c934ee85e52857b9e1f79b06f": {
+      "state": "live",
+      "account": {
+       "pending": {
+        "nonce": "11111111111111111111111111111111",
+        "code": "ABCD-2345",
+        "until": 1797336600
+       }
+      },
+      "cases": {
+       "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+        "U": [
+         "0000000000000001",
+         "0000000000000002"
+        ],
+        "V": 1,
+        "C": {
+         "one": {
+          "units": 1,
+          "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+         }
+        },
+        "month": "2026-12"
+       }
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "at": 1797336100,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 404
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 404
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r3-at-until",
+   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - at now == until a repeated link with the same nonce gets the same code with expires_in 0 (\"the time it has left\"; C3 does not confirm it), link_status says pending, H6 confirms",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 0
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "pending"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336600,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "confirmed",
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "confirmed": {
+          "account": "github-account-1",
+          "nonce": "11111111111111111111111111111111"
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r3-past-until-link",
+   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - one second later the attempt has run out: a repeated link with the same nonce finds none (E3 removal before the row) and gets a NEW code with expires_in 600",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "EFGH-6789"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337201
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r3-past-until-status",
+   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - one second later link_status says gone",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "e85bceb4b4e309b3e20e263497503652cb727f3c2c9d32f2b551412522af72f5",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r3-past-until-confirm",
+   "why": "ruling R3, state.md: the hub's clock is whole seconds and \"in time\" is now <= until (\"run out\" is \"past until\", E3) - one second later H6 does not confirm (\"no such code\"); the attempt stays stored (H6 is no request of the voter)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "code": "ABCD-2345"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336601,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r6-month-utc-boundary",
+   "why": "G2 \"the month it first stored the case\"; ruling R6, state.md: \"the month of a stored case is the hub clock's month in UTC\" - 2026-12-31T23:59:59Z is December, one second later is January; a later merge keeps the first month",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1798761599,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\"],\"units\":1,\"players\":[{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "66e58db2f0d6ca970e62ba31c576816c0f6793664ecfb5864864f96edeb2192c",
+       "state": "counts"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1798761600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2\",\"rules\":1,\"over\":true}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "d7b8b752a5178e37ce443a871d5cdd27d1b1d02f8872e99ff766fafe48ae86c9",
+       "state": "over"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 1,
+            "players": "{\"m\":\"model-a\",\"proven\":[1],\"lost\":[],\"lower\":[]},{\"m\":\"model-b\",\"proven\":[],\"lost\":[],\"lower\":[]}"
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2027-01"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "at": 1798761600,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"case\",\"case\":\"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"rules\":1,\"seen\":[\"0000000000000001\",\"0000000000000002\",\"0000000000000003\"],\"units\":0,\"players\":[]}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "6ea32755574b106ae2e0f60aeb165d900336dc2ce925d3a6f485ab60086532ce",
+       "state": "empty"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": "none",
+        "cases": {
+         "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1": {
+          "U": [
+           "0000000000000001",
+           "0000000000000002",
+           "0000000000000003"
+          ],
+          "V": 1,
+          "C": {
+           "one": {
+            "units": 0,
+            "players": ""
+           }
+          },
+          "month": "2026-12"
+         },
+         "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2": {
+          "over": true,
+          "month": "2027-01"
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r6-redraw-own-code",
+   "why": "§6 \"The hub issues no value that it still holds as the pending code of any voter; a value is free again once no stored attempt holds it\"; ruling R6, state.md: \"a candidate value is not issued while any stored attempt holds it, the one being replaced included - the hub draws again\" (inject.codes: the candidates in the order drawn) - the first candidate is the code of the attempt being replaced (another nonce, in time)",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345",
+       "EFGH-6789"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "11f61175d29c4262925e838970c655675320cbbb737c6c4114c6cfec0492f702",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "22222222222222222222222222222222",
+          "code": "EFGH-6789",
+          "until": 1797336610
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336020,
+     "confirm": {
+      "typed": "ABCD-2345",
+      "account": "github-account-1"
+     },
+     "expect": {
+      "confirm": "no such code"
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "22222222222222222222222222222222",
+          "code": "EFGH-6789",
+          "until": 1797336610
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r6-redraw-other-voter",
+   "why": "§6 \"The hub issues no value that it still holds as the pending code of any voter; a value is free again once no stored attempt holds it\"; ruling R6, state.md: \"a candidate value is not issued while any stored attempt holds it, the one being replaced included - the hub draws again\" (inject.codes: the candidates in the order drawn) - step 2: the first candidate is another voter's pending code, the second is issued; step 3 (A replaces its attempt by another nonce): the first candidate is B's code, the second A's own code being replaced, the third is issued",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "b54a9fd40131218885c7c6aaecd37de05df5f5f28d5b24ba168dfb6f964105a4",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336005,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345",
+       "EFGH-6789"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797336605
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336010,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"22222222222222222222222222222222\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345",
+       "EFGH-6789",
+       "JKLM-NPQR"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "11f61175d29c4262925e838970c655675320cbbb737c6c4114c6cfec0492f702",
+       "code": "JKLM-NPQR",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "22222222222222222222222222222222",
+          "code": "JKLM-NPQR",
+          "until": 1797336610
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "hub-r6-redraw-run-out-stored",
+   "why": "§6 \"The hub issues no value that it still holds as the pending code of any voter; a value is free again once no stored attempt holds it\"; ruling R6, state.md: \"a candidate value is not issued while any stored attempt holds it, the one being replaced included - the hub draws again\" (inject.codes: the candidates in the order drawn) - an attempt that has run out but is still stored holds its value; once its voter's next request removed it (E3) the value is issued",
+   "params": {
+    "accepted_rules": [
+     1,
+     2
+    ],
+    "case_cap": 100,
+    "account_secret": true
+   },
+   "initial": {
+    "voters": {}
+   },
+   "steps": [
+    {
+     "at": 1797336000,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "b54a9fd40131218885c7c6aaecd37de05df5f5f28d5b24ba168dfb6f964105a4",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336700,
+     "request": {
+      "voter": "1d1fff3c934ee85e52857b9e1f79b06f",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"11111111111111111111111111111111\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345",
+       "EFGH-6789"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "28ee45669c9398e8846790334e97d45810906217c3525ee7f5076cc9cbad550b",
+       "code": "EFGH-6789",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337300
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "44444444444444444444444444444444",
+          "code": "ABCD-2345",
+          "until": 1797336600
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336710,
+     "request": {
+      "voter": "b78fa643d2a1c2040f0c4b0f29758874",
+      "payload": "{\"v\":2,\"kind\":\"link_status\",\"nonce\":\"44444444444444444444444444444444\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "324fd4e74db1fe4e2ac3275bc136784c80510953f339d71504677e52625cf8d8",
+       "state": "gone"
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337300
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       }
+      }
+     }
+    },
+    {
+     "at": 1797336720,
+     "request": {
+      "voter": "1b66572ee5a9518e67753ad132e1d779",
+      "payload": "{\"v\":2,\"kind\":\"link\",\"nonce\":\"33333333333333333333333333333333\"}"
+     },
+     "inject": {
+      "codes": [
+       "ABCD-2345"
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "ack": "507dd894cdf41a8211235b991c00da7bcd17e1712149ddcc4b8280f3cee2d804",
+       "code": "ABCD-2345",
+       "expires_in": 600
+      }
+     },
+     "after": {
+      "voters": {
+       "1d1fff3c934ee85e52857b9e1f79b06f": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "11111111111111111111111111111111",
+          "code": "EFGH-6789",
+          "until": 1797337300
+         }
+        },
+        "cases": {}
+       },
+       "b78fa643d2a1c2040f0c4b0f29758874": {
+        "state": "live",
+        "account": "none",
+        "cases": {}
+       },
+       "1b66572ee5a9518e67753ad132e1d779": {
+        "state": "live",
+        "account": {
+         "pending": {
+          "nonce": "33333333333333333333333333333333",
+          "code": "ABCD-2345",
+          "until": 1797337320
+         }
+        },
+        "cases": {}
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

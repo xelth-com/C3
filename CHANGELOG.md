@@ -9,6 +9,14 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- A crate `c3-votes`: the pure layer of the arena votes as they are being redone (the hub keeps the
+  invariants) - the six payloads and the request checks, the answers, the merge and the hub's rows as
+  functions - with its vectors (`crates/c3-votes/vectors/`) and the exhaustive model
+  (`crates/c3-votes/tests/votes_model.rs`, moved from `c3-core`). `c3` does not use it yet; the votes
+  stay switched off.
+
 ## [0.2.24] - 2026-12-19
 
 ### Added
