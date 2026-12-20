@@ -40,9 +40,11 @@ The tests of F41-1 to 7 failed on the old code.
   (`.collab/votes-b/handoffs/44-agy-client-neon.md`): ACCEPT, three notes, answered. GLM-5.4 (ACCEPT) and
   Mistral 5 Flash (HOLD) read the answers to both: nine different findings, one is debt, the others answered. Muse contributor and
   DeepSeek-Flash read the answers to those: both ACCEPT, ten notes; three answered in the last commit, which nobody has read, three left.
-- Locally, Windows, on the commit under review: 111 unit tests of votes, telemetry and environment, `tests/telemetry` 48, `arena_votes` 13,
+- Locally, Windows, on 6423ef0 (the last commit changes three lines of `--status`, the words of one reason and a doc link, and was
+  not built here: the machine was short of memory): 111 unit tests of votes, telemetry and environment, `tests/telemetry` 48, `arena_votes` 13,
   `notspooled_parity` 21, `telemetry_parity` 14, clippy with `-D warnings`. CI: green on all four jobs, Windows and Ubuntu, for 02b29fc (run
-  50659147929). CISTATE
+  50659147929). 6423ef0 (run 50669070574): green on all four jobs; the commit under review
+  (run 50671679616): running when this was written.
 - A live turn with a binary of this code, real reviewers and the real hub (2026-12-20, 20:18): the notice and no mark on the first run, a panel
   of two marked, five votes sent, acknowledged, and deleted by `c3 arena --forget`; a second one found no key. The events went to the real
   intake in the same turn. Its answers name a length and come in one piece, for votes, events, complaints and the deletion.
