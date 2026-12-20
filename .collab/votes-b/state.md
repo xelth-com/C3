@@ -378,3 +378,5 @@ old code. Two rulings:
 source, two left), GLM-5.4 ACCEPT (F08-1..8: all answered, the cap of `c3_work`'s wait as debt), Muse contributor ACCEPT (F09-1:
 answered). Two of GLM's findings were faults of my own answers: the length bound of F39-3 had reached the message files, and the line
 about a retry was untrue for the record that F06-3 had made harmless.
+Muse contributor and Mistral 5 Flash then read the answers to GLM and Muse: both ACCEPT (F11-1..2, F12-1..3). What C3 says about a
+recorded deletion now comes from one function, `retry_words`, for every state of the record.

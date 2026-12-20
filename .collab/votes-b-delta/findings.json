@@ -1939,6 +1939,456 @@
                                         "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
                                         "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
                                     }
+                     },
+                     {
+                         "id":  "F11-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  755
+                                           }
+                                       ],
+                         "claim":  "The new resume-branch line \u0027another deletion stands there now and was not touched; c3 forget-me asks about it\u0027 is untrue when the standing deletion\u0027s record holds no valid reference and no fallback reference or key exists: plain `c3 forget-me` then refuses and asks nothing.",
+                         "trigger":  "forget-pending.json holding cleaning record A is meanwhile replaced by pending record B with public_ref \u0027no/ref\u0027 (or empty); no newest stored reference; no arena key. finish_forget(dir, A) prints the line; plain `c3 forget-me` then refuses with \u0027nothing was sent and nothing removed\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:751-762",
+                                              "observation":  "Resume branch with current.is_some() prints a fixed \u0027c3 forget-me asks about it\u0027 string with no check of the standing record\u0027s reference."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:643-648",
+                                              "observation":  "pending_ref returns None unless the record is pending-phase with a valid public_ref, so a malformed standing ref yields no reference."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:196-211",
+                                              "observation":  "With no resume, no valid reference, no --local and no key, run_forget_me refuses and nothing is asked."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:300-307",
+                                              "observation":  "retry_words gives the conditional wording (\u0027--public-ref \u003cref\u003e asks for it\u0027) that the other four lines use but this line omits."
+                                          }
+                                      ],
+                         "verification":  "Scratch home: write a cleaning record, replace it with a pending malformed-ref record, call finish_forget, observe the line; then run plain `c3 forget-me` and observe the refusal instead of any intake request.",
+                         "remedy":  "Branch the resume line on the standing record: cleanup-due means `c3 forget-me` finishes it locally (no intake ask); otherwise use retry_words(dir) so the malformed case names `--public-ref \u003cref\u003e`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-muse-small-meta.md",
+                                        "thread":  "01a29405-86ea-7d91-a62f-9e67c5fc6bed",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:25:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the line takes its words from retry_words now, like the other four.",
+                                             "evidence":  "complaint.rs forget_inner, the branch of an earlier deletion",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "complaint.rs forget_inner, the branch of an earlier deletion",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "complaint.rs forget_inner, the branch of an earlier deletion",
+                                        "when":  "2026-12-20T16:30:43+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    }
+                     },
+                     {
+                         "id":  "F11-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  973
+                                           },
+                                           {
+                                               "path":  "docs/port/mcp.md",
+                                               "line":  33
+                                           }
+                                       ],
+                         "claim":  "F08-8 is half open: c3_work\u0027s wait_timeout_sec still validates up to 86400 while the tool itself times out at 7200 s; this change fixed only the sentence half.",
+                         "trigger":  "c3_work action wait with wait_timeout_sec 8000 on a run longer than 7200 s: the argument is accepted but the tool is killed at 7200 s.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:972-973",
+                                              "observation":  "c3_work wait branch validates wait_timeout_sec to 86400, unchanged by the patch."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:40",
+                                              "observation":  "CONSULT_TIMEOUT is 7200 s and the c3_work branches return it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/state.md:377-380",
+                                              "observation":  "Coordinator records F08-1..8 as answered with \u0027the cap of c3_work\u0027s wait as debt\u0027."
+                                          }
+                                      ],
+                         "verification":  "Call c3_work wait with wait_timeout_sec 8000 on a run longer than 7200 s and observe the tool kill at 7200 s; or confirm by reading that no later change caps the range.",
+                         "remedy":  "Cap c3_work\u0027s wait at 7000 like c3_status, or document the 86400 acceptance over the 7200 s timeout as deliberate.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-muse-small-meta.md",
+                                        "thread":  "01a29405-86ea-7d91-a62f-9e67c5fc6bed",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:25:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Known and in the debt list: an older matter of c3_work outside the arena votes; the brief said so.",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  755
+                                           }
+                                       ],
+                         "claim":  "The new sentence in forget_inner\u0027s resume branch — \u0027another deletion stands there now and was not touched; c3 forget-me asks about it\u0027 — is not true when the standing record\u0027s public_ref is not a public_ref: a plain `c3 forget-me` then treats the stored reference as none (R41) and refuses without asking the intake, and with --local says the record holds no valid reference — the opposite of the sentence. The line ignores the standing record\u0027s reference, unlike the four retry_words lines the same change introduces; it is also misleading when the standing record is cleanup-due for another instance (forget-me then finishes it locally, asking the intake nothing).",
+                         "trigger":  "forget-pending.json holds a cleaning-phase record for instance A; the user runs `c3 forget-me`; between run_forget_me\u0027s unlocked read of `earlier` and forget_inner\u0027s locked re-read of `current`, the record is replaced by a pending-phase record for instance B whose public_ref is \u0027no/ref\u0027 (the F39-2 state: a record an older build wrote or a hand-written one — the same state the patch\u0027s own test a_malformed_stored_reference_stops_nothing writes).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:751-763",
+                                              "observation":  "the resume branch prints \u0027another deletion stands there now and was not touched; c3 forget-me asks about it\u0027 whenever current.is_some(), whatever the record\u0027s phase or reference, and exits 0"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:186-214",
+                                              "observation":  "run_forget_me filters the stored reference with is_public_ref (line 203) and, with no --local and no key, refuses: \u0027no public reference is stored … nothing was sent and nothing removed\u0027, exit 1 — the intake is not asked"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:300-307",
+                                              "observation":  "retry_words returns \u0027its record holds no valid reference, so c3 forget-me --public-ref \u003cref\u003e asks for it\u0027 for exactly this record — the opposite of the resume-branch sentence"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:643-647",
+                                              "observation":  "pending_ref takes a stored reference only when is_public_ref, so forget_inner itself treats the malformed stored ref as none"
+                                          }
+                                      ],
+                         "verification":  "RC3: a unit test that replaces a cleaning-phase record with a pending-phase record with public_ref \u0027no/ref\u0027 before finish_forget re-reads, observes the \u0027asks about it\u0027 line, then runs plain `c3 forget-me` on that directory and observes the refusal (exit 1, nothing asked).",
+                         "remedy":  "Make the sentence depend on the standing record as the other four lines do — e.g. push \u0027another deletion stands there now and was not touched; \u0027 followed by retry_words(dir), and for a cleanup-due standing record say that the next c3 forget-me finishes its local cleanup.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-vibe-small-mistral.md",
+                                        "thread":  "4829345c-3c51-e8c6-b4cd-260cf09c6842",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:28:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:41:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F11-1.",
+                                             "evidence":  "complaint.rs forget_inner, the branch of an earlier deletion",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:41:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F11-1",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  "",
+                                             "same_as":  "F11-1"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F11-1"
+                     },
+                     {
+                         "id":  "F12-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  442
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  451
+                                           }
+                                       ],
+                         "claim":  "The gate `noted = done.is_ok()` counts a refusal as \u0027tried again in a day\u0027 also when no due time was written: done is Ok when the answer\u0027s file step is Keep (the message file gone at answer time — K15: such an answer changes no message file) or RemoveQueued. In the gone-file state the output says \u0027N refused, tried again in a day\u0027 although nothing is queued and nothing will be tried again — short of the brief\u0027s item-2 claim that a refusal counts only when the new due time was written. Not a regression: the old code counted unconditionally.",
+                         "trigger":  "The sender collects a due message file M and POSTs it; while the POST is in flight a concurrent `c3 arena --forget` confirms and drop(k) removes arena-msg/\u003cvoter\u003e/ (C4 acts under arena.key.lock per step, never under the sender\u0027s arena-send.lock); the hub answers 413; file_now shows M gone, on_answer gives FileStep::Keep, done is Ok.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:432-455",
+                                              "observation":  "done = at.and_then(file step); noted = done.is_ok(); RefusedForGood =\u003e refused += usize::from(noted); the Keep and None steps return Ok(())"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs, on_answer (Sent::Case arm)",
+                                              "observation":  "RefusedForGood wants DueAt(now+DAY), but (file.queued, file.ok) = (false, _) maps to FileStep::Keep — a gone file changes no message file"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md, K15",
+                                              "observation":  "\u0027An answer for a file that is gone, or whose .ok is there, changes no message file but removes a leftover queued one\u0027"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs lock docs; crates/c3-votes-client/src/rows.rs c4/c4_after",
+                                              "observation":  "C4\u0027s steps act under arena.key.lock and never take the sender\u0027s arena-send.lock, so a concurrent forget can remove the folder while a sender\u0027s POST is in flight"
+                                          }
+                                      ],
+                         "verification":  "RC4: a unit test that deletes the message file inside the post hook and answers 413, then observes \u00271 refused, tried again in a day\u0027 with no message file remaining.",
+                         "remedy":  "Count refused only when a due time was actually written, e.g. `let noted = done.is_ok() \u0026\u0026 matches!(reaction.file, Some(FileStep::DueAt(_)));` (FileStep is Copy), or say in the count line that no due time was written.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-vibe-small-mistral.md",
+                                        "thread":  "4829345c-3c51-e8c6-b4cd-260cf09c6842",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:28:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: a message whose file is gone when the answer comes is counted neither as refused nor as kept.",
+                                             "evidence":  "client.rs send_until; test a_refusal_of_a_message_that_is_gone_counts_nothing",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs send_until; test a_refusal_of_a_message_that_is_gone_counts_nothing",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs send_until; test a_refusal_of_a_message_that_is_gone_counts_nothing",
+                                        "when":  "2026-12-20T16:30:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    }
+                     },
+                     {
+                         "id":  "F12-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  305
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  193
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  496
+                                           }
+                                       ],
+                         "claim":  "retry_words\u0027 fallback arm `_ =\u003e \u0027c3 forget-me retries it\u0027` also covers the state where forget-pending.json exists but does not parse (pending_deletion_in returns None; deletion_state counts that record Pending, fail-closed). The refuse_during_deletion and spool lines then say \u0027c3 forget-me retries it\u0027, but a plain `c3 forget-me` reads no reference from that record and refuses (\u0027no public reference is stored … nothing was sent and nothing removed\u0027); only a typed --public-ref or --local rewrites the record. Pre-existing words kept by the new function; print_status has an honest line for this state, these two lines do not.",
+                         "trigger":  "forget-pending.json exists but is not valid JSON (corrupt or hand-edited); a complaint is refused or the spool refuses, and the error line carries retry_words\u0027 fallback wording.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:291-307",
+                                              "observation":  "pending_deletion_in returns None for an unparseable record; retry_words\u0027 match falls to the `_` arm"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:320-330 (deletion_state)",
+                                              "observation":  "an unparseable record maps to DeletionState::Pending (fail closed), reaching the retry_words line in refuse_during_deletion"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:186-214 and 513-519",
+                                              "observation":  "run_forget_me reads no reference from an unparseable record and refuses without --local/--public-ref; print_status has its own honest line (\u0027the deletion record … cannot be read\u0027)"
+                                          }
+                                      ],
+                         "verification":  "Write a non-JSON forget-pending.json into a scratch telemetry dir, trigger a complaint refusal and a spool refusal, observe the \u0027c3 forget-me retries it\u0027 wording, then run plain `c3 forget-me` and observe the refusal.",
+                         "remedy":  "Give retry_words a third arm for a record that exists but cannot be read (e.g. \u0027its record cannot be read, so c3 forget-me --public-ref \u003cref\u003e asks for it\u0027), or record this as tracked debt.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-vibe-small-mistral.md",
+                                        "thread":  "4829345c-3c51-e8c6-b4cd-260cf09c6842",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:28:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: retry_words has its own words for a record that cannot be read.",
+                                             "evidence":  "complaint.rs retry_words; tests/telemetry.rs finishing_an_earlier_deletion_never_starts_another",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:30:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "complaint.rs retry_words; tests/telemetry.rs finishing_an_earlier_deletion_never_starts_another",
+                                             "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                             "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "complaint.rs retry_words; tests/telemetry.rs finishing_an_earlier_deletion_never_starts_another",
+                                        "when":  "2026-12-20T16:30:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
+                                        "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -2033,6 +2483,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797778952
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "2c0ead49-e1c5-4ac9-8607-f08e5f235285",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T16:15:17+01:00",
+                        "useful":  "yes",
+                        "note":  "a true line problem in my newest words, found in eleven minutes",
+                        "when":  "2026-12-20T16:30:48+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797780648
+                    },
+                    {
+                        "n":  8,
+                        "consult_id":  "c17df70f-8678-40e9-8adc-39ae47aeef54",
+                        "lineage":  "mistral :: mistral-5-flash [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-5-flash",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T16:16:31+01:00",
+                        "useful":  "yes",
+                        "note":  "three true edge states, one of them in the count of refusals",
+                        "when":  "2026-12-20T16:30:49+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797780649
                     }
                 ]
 }

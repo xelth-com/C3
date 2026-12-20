@@ -738,6 +738,26 @@ fn a_refusal_that_was_not_noted_is_not_put_off() {
     }
 }
 
+// K13, K15: a message whose file is gone when its refusal comes is neither put off nor kept.
+#[test]
+fn a_refusal_of_a_message_that_is_gone_counts_nothing() {
+    let d = Scratch::new("refusal-gone");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let name = d.put_message(1, &message(1, &[1]), 0, false).to_hex();
+    let path = d.folder(1).join(&name);
+    let (t, posts) = tools(move |_, _| {
+        std::fs::remove_file(&path).unwrap();
+        status(413)
+    });
+    let said = Run::with(true, INTAKE, d.home(), t).sender();
+    assert_eq!(posts.lock().unwrap().len(), 1);
+    let said = said.unwrap_or_default();
+    assert!(
+        !said.contains("in a day") && !said.contains("kept"),
+        "{said}"
+    );
+}
+
 // K20: an intake that is refused has no name to show.
 #[test]
 fn a_refused_intake_is_said_as_one() {

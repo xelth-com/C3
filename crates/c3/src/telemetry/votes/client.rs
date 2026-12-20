@@ -398,7 +398,8 @@ impl Run {
             .filter_map(|(_, file)| self.home.message_at(&k.voter, file))
             .collect();
         due.sort_by_key(|m| (m.due, m.name));
-        let (mut sent, mut refused, mut kept) = (0usize, 0usize, String::new());
+        let (mut sent, mut refused, mut missing) = (0usize, 0usize, 0usize);
+        let mut kept = String::new();
         let mut said = Vec::new();
         let total = due.len();
         let mut gone = false;
@@ -429,6 +430,7 @@ impl Run {
                 (self.tools.now)(),
                 at.as_ref().copied().unwrap_or_default(),
             );
+            let at_hand = at.as_ref().ok().copied();
             let done = at.and_then(|_| {
                 match reaction.file {
                     Some(FileStep::RenameOk) => self.home.acknowledge(&k.voter, &m.name),
@@ -440,6 +442,8 @@ impl Run {
             });
             drop(lock);
             let noted = done.is_ok();
+            // gone meanwhile - deleted, or acknowledged by another sender: nothing of it waits here
+            let there = at_hand.is_none_or(|f| f.queued && !f.ok);
             if let Err(why) = done {
                 said.push(format!(
                     "a message file could not be changed after its answer ({why}), so the message may be sent again"
@@ -447,6 +451,7 @@ impl Run {
             }
             match class {
                 AnswerClass::Confirmed(_) => sent += 1,
+                _ if !there => missing += 1,
                 AnswerClass::RefusedForGood(_) => {
                     refused += usize::from(noted);
                     kept = reply.words();
@@ -469,7 +474,7 @@ impl Run {
             counts.push(format!("{refused} refused, tried again in a day"));
         }
         // after a `410` nothing more is sent with this key: what C7 did is said instead
-        let waiting = total - sent - refused;
+        let waiting = total - sent - refused - missing;
         if waiting > 0 && !gone {
             counts.push(format!("{waiting} kept for a later run"));
         }

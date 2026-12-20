@@ -295,10 +295,15 @@ pub fn pending_deletion_in(dir: &Path) -> Option<PendingDeletion> {
     serde_json::from_str(&text).ok()
 }
 
-/// How the pending deletion recorded in `dir` is asked for again, for a line that names it: `c3 forget-me`
-/// takes the reference the record holds, and one that is no public_ref is none.
+/// What ends the deletion recorded in `dir`, for a line that names it: `c3 forget-me` finishes a cleanup
+/// and takes the reference a pending record holds; one that is no public_ref is none, and so is that of a
+/// record that cannot be read.
 pub fn retry_words(dir: &Path) -> &'static str {
     match pending_deletion_in(dir) {
+        None if dir.join(FORGET_PENDING).exists() => {
+            "its record cannot be read, so c3 forget-me --public-ref <ref> asks for it"
+        }
+        Some(p) if p.cleanup_due() => "c3 forget-me finishes it here",
         Some(p) if !is_public_ref(&p.public_ref) => {
             "its record holds no valid reference, so c3 forget-me --public-ref <ref> asks for it"
         }
@@ -751,10 +756,13 @@ fn forget_inner(
     if resume {
         // finished by another process meanwhile
         out.exit = 0;
-        let rest = if current.is_some() {
-            "another deletion stands there now and was not touched; c3 forget-me asks about it"
+        let rest = if dir.join(FORGET_PENDING).exists() {
+            format!(
+                "another deletion stands there now and was not touched: {}",
+                retry_words(dir)
+            )
         } else {
-            "nothing left to do"
+            "nothing left to do".to_string()
         };
         out.lines.push(format!(
             "{P}: the local deletion was finished meanwhile (by a flush or another forget); {rest}."

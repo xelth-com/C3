@@ -859,6 +859,43 @@ fn finishing_an_earlier_deletion_never_starts_another() {
         telemetry::pending_deletion_in(&dir).unwrap().instance_id,
         new
     );
+    // what is said about it is what `c3 forget-me` does with that record
+    for (reference, phase, words) in [
+        ("CC-8R", telemetry::PHASE_PENDING, "c3 forget-me retries it"),
+        (
+            "no/ref",
+            telemetry::PHASE_PENDING,
+            "c3 forget-me --public-ref <ref> asks for it",
+        ),
+        (
+            "CC-8R",
+            telemetry::PHASE_CLEANING,
+            "c3 forget-me finishes it here",
+        ),
+        (
+            "",
+            "",
+            "its record cannot be read, so c3 forget-me --public-ref <ref>",
+        ),
+    ] {
+        let mut record = other.clone();
+        record["public_ref"] = reference.into();
+        record["phase"] = phase.into();
+        let text = if phase.is_empty() {
+            "no record".to_string()
+        } else {
+            record.to_string()
+        };
+        std::fs::write(dir.join("forget-pending.json"), &text).unwrap();
+        let out = telemetry::finish_forget(&dir, &earlier);
+        let said = out.lines.join("\n");
+        assert!(
+            said.contains("was not touched: ") && said.contains(words),
+            "{said}"
+        );
+        let kept = std::fs::read_to_string(dir.join("forget-pending.json")).unwrap();
+        assert_eq!(kept, text);
+    }
 }
 
 /// (F06-3 of votes-b-delta, R41) A stored reference that is none - here the one of a pending deletion -
