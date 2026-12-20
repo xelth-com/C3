@@ -180,8 +180,8 @@ impl Env for SystemEnv {
         // Strip the operator's provider secrets from the inherited environment before the explicit
         // pairs (a pin like KIMI_VERSION) are set, so third-party install/update code never sees a
         // key. Proxy variables are left in place (an update may need the proxy to reach the network).
-        for (k, _) in std::env::vars() {
-            if is_secret_env(&k) {
+        for (k, _) in std::env::vars_os() {
+            if is_secret_env(&k.to_string_lossy()) {
                 cmd.env_remove(&k);
             }
         }

@@ -834,7 +834,7 @@ fn finishing_an_earlier_deletion_never_starts_another() {
     let out = telemetry::finish_forget(&dir, &earlier);
     assert_eq!(out.exit, 0, "{:?}", out.lines);
     assert!(
-        out.lines.join("\n").contains("finished meanwhile"),
+        out.lines.join("\n").contains("no longer on record here"),
         "{:?}",
         out.lines
     );
@@ -872,20 +872,11 @@ fn finishing_an_earlier_deletion_never_starts_another() {
             telemetry::PHASE_CLEANING,
             "c3 forget-me finishes it here",
         ),
-        (
-            "",
-            "",
-            "its record cannot be read, so c3 forget-me --public-ref <ref>",
-        ),
     ] {
         let mut record = other.clone();
         record["public_ref"] = reference.into();
         record["phase"] = phase.into();
-        let text = if phase.is_empty() {
-            "no record".to_string()
-        } else {
-            record.to_string()
-        };
+        let text = record.to_string();
         std::fs::write(dir.join("forget-pending.json"), &text).unwrap();
         let out = telemetry::finish_forget(&dir, &earlier);
         let said = out.lines.join("\n");
@@ -895,6 +886,143 @@ fn finishing_an_earlier_deletion_never_starts_another() {
         );
         let kept = std::fs::read_to_string(dir.join("forget-pending.json")).unwrap();
         assert_eq!(kept, text);
+    }
+}
+
+/// Answers one connection after the other with these bytes.
+fn raw_mock(answers: Vec<String>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/T", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for answer in answers {
+            let Ok((mut s, _)) = listener.accept() else {
+                return;
+            };
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            while r.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let _ = s.write_all(answer.as_bytes());
+        }
+    });
+    base
+}
+
+/// (F41-3, F41-4) Only a whole 2xx answer of the intake itself that says `ok: true` confirms a deletion;
+/// after anything else the proof stays and nothing is said to be deleted.
+#[test]
+fn only_a_whole_yes_confirms_a_deletion() {
+    let page = |code: u16, head: &str, body: &str| {
+        format!(
+            "HTTP/1.1 {code} X\r\n{head}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    let yes = r#"{"ok":true,"deleted":3}"#;
+    let away = "location: /T/elsewhere\r\n";
+    let long_no = format!("{{\"ok\":false}}{}", " ".repeat(11 << 20));
+    let chunked = "HTTP/1.1 200 X\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n";
+    let cases = [
+        ("a 307", vec![page(307, away, "")]),
+        (
+            "a 302 to a yes",
+            vec![page(302, away, ""), page(200, "", yes)],
+        ),
+        ("a long no", vec![page(200, "", &long_no)]),
+        (
+            "a cut no",
+            vec![
+                "HTTP/1.1 200 X\r\ncontent-length: 99\r\nconnection: close\r\n\r\n{\"ok\":fal"
+                    .into(),
+            ],
+        ),
+        (
+            "a cut yes",
+            vec![format!("{chunked}{:x}\r\n{yes}", yes.len() + 1)],
+        ),
+        ("an empty answer", vec![page(200, "", "")]),
+        ("another answer", vec![page(200, "", "{}")]),
+    ];
+    for (what, answers) in cases {
+        let dir = temp_dir("forget-yes");
+        let iid = telemetry::instance_id_in(&dir);
+        let hub = hub_at(&raw_mock(answers));
+        let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), true), |_| true);
+        let said = out.lines.join("\n");
+        assert_eq!(out.exit, 3, "{what}: {said}");
+        assert!(!out.server_deleted, "{what}: {said}");
+        assert!(!said.contains("the intake deleted"), "{what}: {said}");
+        assert!(dir.join("salt").is_file(), "{what}");
+        let kept = telemetry::pending_deletion_in(&dir).unwrap();
+        assert_eq!(kept.instance_id, iid, "{what}");
+    }
+    let dir = temp_dir("forget-yes");
+    telemetry::instance_id_in(&dir);
+    let hub = hub_at(&raw_mock(vec![page(200, "", yes)]));
+    let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), true), |_| true);
+    assert_eq!(out.exit, 0, "{:?}", out.lines);
+    assert!(out.server_deleted && !dir.join("salt").exists());
+}
+
+/// (F41-2, F41-11) A deletion record that cannot be read is not one that is gone: no deletion is called
+/// finished, none is begun over one that a later read may bring back, and no instance is called unknown to
+/// the intake.
+#[test]
+fn a_record_that_cannot_be_read_is_not_a_finished_deletion() {
+    let dir = temp_dir("unread-record");
+    telemetry::instance_id_in(&dir);
+    let earlier = telemetry::PendingDeletion {
+        instance_id: "an-earlier-instance".into(),
+        public_ref: "CC-7Q".into(),
+        since: "2026-12-20T10:00:00Z".into(),
+        attempts: 1,
+        last_error: String::new(),
+        phase: telemetry::PHASE_CLEANING.into(),
+    };
+    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true,"deleted":3}"#)]);
+    let hub = hub_at(&hub);
+    let ask = |r, local| {
+        let out = telemetry::forget_at(&hub, &dir, &forget_req(r, local), |_| true);
+        (out.exit, out.lines.join("\n"))
+    };
+    let unfinished = || {
+        let out = telemetry::finish_forget(&dir, &earlier);
+        let said = out.lines.join("\n");
+        assert_eq!(out.exit, 1, "{said}");
+        assert!(said.contains("cannot be read"), "{said}");
+        assert!(!said.contains("meanwhile"), "{said}");
+        assert!(!said.contains("nothing left to do"), "{said}");
+    };
+    // a folder of its name: no read gets through
+    let record = dir.join("forget-pending.json");
+    std::fs::create_dir(&record).unwrap();
+    unfinished();
+    for (reference, local) in [(Some("CC-7Q"), true), (Some("CC-7Q"), false), (None, true)] {
+        let (exit, said) = ask(reference, local);
+        assert_eq!(exit, 1, "{said}");
+        assert!(said.contains("cannot be read"), "{said}");
+        assert!(dir.join("salt").is_file(), "{said}");
+    }
+    // a file that is no record, and no salt that names an instance
+    std::fs::remove_dir(&record).unwrap();
+    std::fs::write(&record, "no record").unwrap();
+    unfinished();
+    std::fs::remove_file(dir.join("salt")).unwrap();
+    let (exit, said) = ask(Some("CC-7Q"), false);
+    assert_eq!(exit, 1, "{said}");
+    assert!(said.contains("cannot be read"), "{said}");
+    assert!(!said.contains("holds no event"), "{said}");
+    assert!(log.lock().unwrap().is_empty(), "the intake was asked");
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), "no record");
+    // such a file does not stand in the way of a new deletion, also an empty or a cut one
+    for text in ["no record", "", "{\"instance_id\":"] {
+        std::fs::write(&record, text).unwrap();
+        telemetry::instance_id_in(&dir);
+        assert!(dir.join("salt").is_file());
+        let (exit, said) = ask(None, true);
+        assert_eq!(exit, 0, "{text}: {said}");
+        assert!(!record.exists() && !dir.join("salt").exists(), "{said}");
     }
 }
 
@@ -1348,8 +1476,8 @@ fn a_local_only_forget_leaves_no_record_behind() {
     assert!(log.lock().unwrap().is_empty());
 }
 
-/// (F14-1) A local-only forget whose transaction cannot be recorded (here: a directory stands
-/// where the record goes) removes NOTHING - a cleanup without its record could be interrupted
+/// (F14-1, F41-2) A local-only forget that cannot read the record's place, let alone write it (a
+/// directory stands there), removes NOTHING - a cleanup without its record could be interrupted
 /// with nothing to block or resume it.
 #[test]
 fn a_local_only_forget_that_cannot_record_removes_nothing() {
@@ -1367,7 +1495,7 @@ fn a_local_only_forget_that_cannot_record_removes_nothing() {
     assert!(
         out.lines
             .join("\n")
-            .contains("the local deletion could not be recorded before its cleanup"),
+            .contains("forget-pending.json cannot be read"),
         "{:?}",
         out.lines
     );

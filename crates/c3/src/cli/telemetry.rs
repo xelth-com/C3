@@ -35,8 +35,8 @@ pub struct ForgetMeArgs {
 
     /// The public reference to prove ownership with (default: a pending deletion's, else the
     /// newest one a complaint stored).
-    #[arg(long, default_value = "")]
-    pub public_ref: String,
+    #[arg(long)]
+    pub public_ref: Option<String>,
 
     /// Without any public reference: of the events and complaints remove the LOCAL data only (the
     /// intake keeps them). The arena votes are deleted at the hub all the same, with the key here.
@@ -90,9 +90,9 @@ pub struct TelemetryArgs {
     pub forget: bool,
 
     /// With `--forget`: the public_ref a delivered complaint printed (the intake's proof of
-    /// ownership); empty = a pending deletion's.
-    #[arg(long, default_value = "")]
-    pub public_ref: String,
+    /// ownership); without it a pending deletion's.
+    #[arg(long)]
+    pub public_ref: Option<String>,
 
     /// With `--forget`: remove the local spool, the salt, the references and the counters.
     #[arg(long)]
@@ -186,17 +186,17 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     // complaints only that is left, and nothing is asked of the intake
     let earlier = telemetry::pending_deletion_in(&dir).filter(|p| p.cleanup_due());
     let resume = earlier.is_some();
-    let explicit = args.public_ref.trim().to_string();
+    let explicit = args.public_ref.as_deref().map(str::trim);
     // (F20-11, R41) a typed reference that is no public_ref is refused before anything is asked or deleted;
     // a stored one that is none is no reference, and stops nothing (F39-2)
-    if !explicit.is_empty() && !telemetry::is_public_ref(&explicit) {
-        println!("c3 forget-me: '{explicit}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
+    if let Some(typed) = explicit.filter(|r| !telemetry::is_public_ref(r)) {
+        println!("c3 forget-me: '{typed}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
         return 1;
     }
     let reference = if resume {
         None
-    } else if !explicit.is_empty() {
-        Some(explicit)
+    } else if let Some(typed) = explicit {
+        Some(typed.to_string())
     } else {
         telemetry::pending_deletion_in(&dir)
             .map(|p| p.public_ref)
@@ -322,7 +322,7 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
             println!("{TOOL}: -Local goes with -Forget.");
             return 1;
         }
-        if !args.public_ref.trim().is_empty() {
+        if args.public_ref.is_some() {
             println!("{TOOL}: -PublicRef goes with -Forget.");
             return 1;
         }
@@ -395,8 +395,13 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
         };
     }
     if args.forget {
+        let typed = args.public_ref.as_deref().map(str::trim);
+        if typed == Some("") {
+            println!("{TOOL}: -PublicRef '' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked or removed.");
+            return 1;
+        }
         let req = telemetry::ForgetRequest {
-            public_ref: Some(args.public_ref.trim().to_string()).filter(|r| !r.is_empty()),
+            public_ref: typed.map(str::to_string),
             local: args.local,
             yes: args.yes,
         };

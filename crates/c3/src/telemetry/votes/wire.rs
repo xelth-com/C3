@@ -1,23 +1,22 @@
 //! One POST to the hub (`docs/votes-client.md`, K14, R13): the raw status, the body's bytes and the
 //! raw `Retry-After`. What an answer means is decided in `c3_votes::classify`.
 
-use std::io::Read;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
+
+use crate::telemetry::answer::whole_body;
 
 /// The connect bound of a request.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// The bound of a whole request.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
-/// No answer of the hub is near this size; a longer one counts as one without a body.
-const ANSWER_MAX: u64 = 65_536;
 
 /// What came back from one request.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
     /// The HTTP status; `None`: no answer.
     pub status: Option<u16>,
-    /// The body as it came.
+    /// The body as it came; empty when it did not come whole.
     pub body: Vec<u8>,
     /// The value of `Retry-After`; more than one, joined by a comma.
     pub retry_after: Option<Vec<u8>>,
@@ -110,19 +109,11 @@ fn post_by(intake: &str, body: &[u8], left: Duration, look_up: LookUp) -> Reply 
     let status = resp.status();
     let after = resp.all("retry-after");
     let retry_after = (!after.is_empty()).then(|| after.join(",").into_bytes());
-    let mut body = Vec::new();
-    let read = resp
-        .into_reader()
-        .take(ANSWER_MAX + 1)
-        .read_to_end(&mut body);
-    // a body that did not come whole says nothing - its beginning could read as a confirmation; the
-    // status stands
-    if read.is_err() || body.len() as u64 > ANSWER_MAX {
-        body.clear();
-    }
     Reply {
         status: Some(status),
-        body,
+        // a body that did not come whole says nothing - its beginning could read as a confirmation; the
+        // status stands
+        body: whole_body(resp).unwrap_or_default(),
         retry_after,
         why: String::new(),
     }
@@ -149,7 +140,8 @@ fn loopback(base: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
+    use crate::telemetry::answer::ANSWER_MAX;
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::time::Instant;
 
@@ -256,6 +248,21 @@ mod tests {
             t.join().unwrap();
             assert_eq!(reply.status, Some(200));
             assert!(reply.body.is_empty(), "{} bytes", reply.body.len());
+        }
+        // without a length that it meets nothing shows that it is whole: cut inside a chunk, before the
+        // last one, or not at all
+        for rest in [
+            format!("transfer-encoding: chunked\r\n\r\nc\r\n{good}"),
+            format!("transfer-encoding: chunked\r\n\r\nb\r\n{good}\r\n"),
+            format!("transfer-encoding: chunked\r\n\r\nb\r\n{good}\r\n0\r\n\r\n"),
+            format!("connection: close\r\n\r\n{good}"),
+        ] {
+            let answer = format!("HTTP/1.1 200 OK\r\n{rest}");
+            let (base, t) = once(Box::leak(answer.into_boxed_str()));
+            let reply = post(&base, b"{}", Duration::from_secs(5));
+            t.join().unwrap();
+            assert_eq!(reply.status, Some(200));
+            assert!(reply.body.is_empty(), "{rest}");
         }
         // the longest one there may be comes as it is
         let most = format!("{good}{}", " ".repeat(ANSWER_MAX as usize - good.len()));

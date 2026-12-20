@@ -380,3 +380,15 @@ answered). Two of GLM's findings were faults of my own answers: the length bound
 about a retry was untrue for the record that F06-3 had made harmless.
 Muse contributor and Mistral 5 Flash then read the answers to GLM and Muse: both ACCEPT (F11-1..2, F12-1..3). What C3 says about a
 recorded deletion now comes from one function, `retry_words`, for every state of the record.
+
+**The client, Astra's closure pass (brief 40, handoff 41, 2026-12-20, effort max): HOLD, 11 C and a note; all true.** F39-1 was still open
+for an answer sent in chunks, the other sixteen are closed. Eight of the eleven were in my answers, two in the older deletion of events.
+Answered by kind, not one by one; every test of the behaviour was seen to fail on the old code:
+- **What confirms a deletion** (F41-1, 3, 4). One function, `telemetry/answer.rs` `whole_body`, reads the answers of `/v2/arena` and of the
+  instance's DELETE: a body counts when it is as long as its `Content-Length` says. Without one it is a status without a body (R40, made
+  exact); the hub's answers carry one. The DELETE follows no redirect and takes only `"ok": true`.
+- **A record that cannot be read is not one that is gone** (F41-2, 11). One reader, `read_record`, tells the three cases apart.
+- **What is displayed names what the files hold** (F41-8, 9, 11), not what another run will do: those predictions are deleted.
+- **What was typed is judged as typed** (F41-5): a blank `--public-ref` is a usage error, for `c3 telemetry --forget` too.
+- **The run says what the hub answered** (F41-6), also about a message whose file is gone; a wait for a lock ends at its end (F41-7).
+- **A refused intake starts no sender** (F41-10). The environment is read without a panic at a value that is no text (F41-12).

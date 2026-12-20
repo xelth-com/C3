@@ -58,6 +58,8 @@ struct Hub {
     log: Arc<Mutex<Vec<String>>>,
     /// Its arena answers are followed by more than a client reads: a whole answer, blanks, an `x`.
     runs_on: Arc<Mutex<bool>>,
+    /// Its arena answers come in a chunk that is one byte short when the connection ends.
+    cut: Arc<Mutex<bool>>,
 }
 
 impl Hub {
@@ -68,6 +70,7 @@ impl Hub {
             mem: Arc::default(),
             log: Arc::default(),
             runs_on: Arc::default(),
+            cut: Arc::default(),
         };
         let h = hub.clone();
         thread::spawn(move || {
@@ -89,7 +92,8 @@ impl Hub {
                 let _ = reader.read_exact(&mut body);
                 let what: Vec<&str> = first.split_whitespace().take(2).collect();
                 h.log.lock().unwrap().push(what.join(" "));
-                let (status, body, after) = if what.get(1) == Some(&"/T/v2/arena") {
+                let arena = what.get(1) == Some(&"/T/v2/arena");
+                let (status, body, after) = if arena {
                     let mut a = h.mem.lock().unwrap().answer(&body);
                     if *h.runs_on.lock().unwrap() {
                         a.body.resize(a.body.len() + (1 << 16), b' ');
@@ -100,9 +104,13 @@ impl Hub {
                     (200, br#"{"ok":true,"deleted":3}"#.to_vec(), None)
                 };
                 let after = after.map_or(String::new(), |s| format!("retry-after: {s}\r\n"));
+                let frame = if arena && *h.cut.lock().unwrap() {
+                    format!("transfer-encoding: chunked\r\n\r\n{:x}\r\n", body.len() + 1)
+                } else {
+                    format!("content-length: {}\r\n\r\n", body.len())
+                };
                 let head = format!(
-                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{after}content-length: {}\r\nconnection: close\r\n\r\n",
-                    body.len()
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{after}connection: close\r\n{frame}"
                 );
                 let _ = stream.write_all(&[head.as_bytes(), &body[..]].concat());
             }
@@ -562,17 +570,25 @@ fn a_410_from_the_hub_retires_the_key() {
     e.seed_is_nowhere(&SEED);
 }
 
-// K16, R40: an answer that begins like a confirmation and runs on past what is read confirms nothing: no
-// deletion is reported, the retiring key stays, a message stays queued; a whole answer finishes both.
+// K16, R40: an answer that begins like a confirmation and runs on past what is read, or ends before it is
+// whole, confirms nothing: no deletion is reported, the retiring key stays, a message stays queued; a whole
+// answer finishes both.
 #[test]
-fn an_answer_that_runs_on_confirms_nothing() {
+fn an_answer_that_is_not_whole_confirms_nothing() {
+    for tag in ["runs-on", "cut"] {
+        an_answer_spoiled_by(tag);
+    }
+}
+
+fn an_answer_spoiled_by(tag: &str) {
     let hub = Hub::start();
-    let e = Env::seeded("runs-on", &hub.url);
+    let spoiled = if tag == "cut" { &hub.cut } else { &hub.runs_on };
+    let e = Env::seeded(tag, &hub.url);
     ok(&e.decide("on", "F02-1"));
     let queued = e.messages();
     assert!(!queued.is_empty());
     e.make_due();
-    *hub.runs_on.lock().unwrap() = true;
+    *spoiled.lock().unwrap() = true;
     ok(&e.c3("on", &["arena"]));
     assert!(hub.asked() > 0, "it was sent");
     assert!(
@@ -589,7 +605,7 @@ fn an_answer_that_runs_on_confirms_nothing() {
         "{out}"
     );
     assert!(e.tel().join("arena.key.retiring").exists(), "{out}");
-    *hub.runs_on.lock().unwrap() = false;
+    *spoiled.lock().unwrap() = false;
     let out = ok(&e.c3("on", &["arena", "--forget"]));
     assert!(out.contains("deleted at "), "{out}");
     assert!(!e.tel().join("arena.key.retiring").exists(), "{out}");
@@ -758,11 +774,13 @@ fn forget_me_deletes_the_votes_first() {
     )
     .unwrap();
     let (before, asked) = (files(&e.tel()), hub.log.lock().unwrap().len());
-    let o = e.c3("on", &["forget-me", "--public-ref", "no/ref", "--yes"]);
-    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(text(&o).contains("is not a public_ref"), "{}", text(&o));
-    assert_eq!(files(&e.tel()), before);
-    assert_eq!(hub.log.lock().unwrap().len(), asked);
+    for typed in ["no/ref", "   ", ""] {
+        let o = e.c3("on", &["forget-me", "--public-ref", typed, "--yes"]);
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+        assert!(text(&o).contains("is not a public_ref"), "{}", text(&o));
+        assert_eq!(files(&e.tel()), before);
+        assert_eq!(hub.log.lock().unwrap().len(), asked);
+    }
 
     // no reference: the votes alone; without a key, a refusal
     let e = Env::seeded("me-votes", &hub.url);
@@ -829,7 +847,7 @@ fn a_key_file_that_holds_no_key_is_said() {
     std::fs::remove_file(&file).unwrap();
     let out = ok(&e.c3("off", &["arena"]));
     assert!(
-        out.contains("no key here, so none of them is sent"),
+        out.contains("no key here, and a run that finds none sends none of them"),
         "{out}"
     );
     assert_eq!(e.messages(), before);

@@ -399,7 +399,7 @@ impl Run {
             .collect();
         due.sort_by_key(|m| (m.due, m.name));
         let (mut sent, mut refused, mut missing) = (0usize, 0usize, 0usize);
-        let mut kept = String::new();
+        let (mut kept, mut away) = (String::new(), String::new());
         let mut said = Vec::new();
         let total = due.len();
         let mut gone = false;
@@ -451,7 +451,11 @@ impl Run {
             }
             match class {
                 AnswerClass::Confirmed(_) => sent += 1,
-                _ if !there => missing += 1,
+                // what a `410` did is said with C7
+                _ if !there && reaction.key.is_none() => {
+                    missing += 1;
+                    away = reply.words();
+                }
                 AnswerClass::RefusedForGood(_) => {
                     refused += usize::from(noted);
                     kept = reply.words();
@@ -481,6 +485,11 @@ impl Run {
         if !counts.is_empty() && !kept.is_empty() {
             let last = counts.len() - 1;
             counts[last].push_str(&format!(" ({kept})"));
+        }
+        if missing > 0 {
+            counts.push(format!(
+                "{missing} not confirmed, and no longer queued here ({away})"
+            ));
         }
         counts.extend(said);
         counts
@@ -761,7 +770,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
 fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> String {
     match view {
         KeyView::None if messages => {
-            "no key here, so none of them is sent; what a lost key sent stays at the hub".into()
+            "no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub".into()
         }
         KeyView::None => "no key here".into(),
         KeyView::Active(k) if rows::usable(view, intake).is_none() => {
@@ -771,7 +780,7 @@ fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> Strin
                 format!("C3 is set to {intake} now")
             };
             format!(
-                "voter {} at {}; {now}, so no vote is marked or sent with this key; c3 arena --forget still asks {} to delete",
+                "voter {} at {}; {now}, and a run with that setting marks and sends no vote with this key; c3 arena --forget still asks {} to delete",
                 k.voter.to_hex(),
                 k.intake,
                 k.intake
@@ -779,11 +788,11 @@ fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> Strin
         }
         KeyView::Active(k) => format!("voter {} at {}", k.voter.to_hex(), k.intake),
         KeyView::Retiring(k) => format!(
-            "the votes sent with it to {} are being deleted, so no run that starts now sends a vote; c3 arena --forget finishes that",
+            "the key here is kept only to delete the votes sent with it to {}; c3 arena --forget finishes that",
             k.intake
         ),
         KeyView::NoKey(_) | KeyView::Failed => {
-            format!("{}, so nothing is sent", home.failed_read(view))
+            format!("{}, and a run that finds it so sends nothing", home.failed_read(view))
         }
     }
 }
@@ -814,23 +823,20 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
             _ if m.ok => "acknowledged by the hub".to_string(),
             KeyView::Active(k) if k.voter == *voter && rows::usable(&view, intake).is_none() => {
                 if intake.is_empty() {
-                    "queued, and not sent now: the intake C3 is set to is refused".into()
+                    "queued; the intake C3 is set to is refused".into()
                 } else {
-                    "queued, and not sent now: its key names another intake".into()
+                    "queued; its key names another intake".into()
                 }
             }
             KeyView::Active(k) if k.voter == *voter => format!("queued, due {}", utc(m.due)),
             KeyView::Retiring(k) if k.voter == *voter => {
-                "queued, and sent by no run that starts now: the votes of its key are being deleted"
-                    .into()
+                "queued; its key is kept only to delete the votes sent with it".into()
             }
             KeyView::Retiring(_) => {
-                "queued, and not sent while the votes of another key are being deleted".into()
+                "queued; the deletion of another key's votes comes first".into()
             }
-            KeyView::NoKey(_) | KeyView::Failed => {
-                "queued, and not sent while the key cannot be read".into()
-            }
-            _ => "queued, and not sent any more: its key is not here".into(),
+            KeyView::NoKey(_) | KeyView::Failed => "queued; no key can be read here now".into(),
+            _ => "queued; its key is not here".into(),
         };
         out.push(format!("{} - {state}", m.name.to_hex()));
         out.push(String::from_utf8_lossy(&m.body).into_owned());

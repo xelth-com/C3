@@ -26,13 +26,14 @@
 //! and it differs; a salt that exists but cannot be read stops the cleanup with its record kept.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::telemetry::answer::whole_body;
 use crate::telemetry::event::APP_VERSION;
 use crate::telemetry::notspooled::{self, ForgettingMarker};
 use crate::telemetry::spool::{
@@ -288,23 +289,32 @@ impl PendingDeletion {
     }
 }
 
-/// The deletion transaction recorded in `dir`, if any (`None` also for a record that does not
-/// parse - [`deletion_state`] counts that one as pending).
+/// The deletion record of `dir`: `Ok(None)` when there is none; `InvalidData` for a file that is no
+/// record, another error for one that cannot be read now.
+fn read_record(dir: &Path) -> std::io::Result<Option<PendingDeletion>> {
+    match fs::read_to_string(dir.join(FORGET_PENDING)) {
+        // an empty or cut one, too: serde calls those an unexpected end
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| std::io::Error::new(ErrorKind::InvalidData, e)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The deletion transaction recorded in `dir`, if any (`None` also for a record that cannot be read -
+/// [`deletion_state`] counts that one as pending).
 pub fn pending_deletion_in(dir: &Path) -> Option<PendingDeletion> {
-    let text = fs::read_to_string(dir.join(FORGET_PENDING)).ok()?;
-    serde_json::from_str(&text).ok()
+    read_record(dir).ok().flatten()
 }
 
 /// What ends the deletion recorded in `dir`, for a line that names it: `c3 forget-me` finishes a cleanup
-/// and takes the reference a pending record holds; one that is no public_ref is none, and so is that of a
-/// record that cannot be read.
+/// and takes the reference a pending record holds; one that is no public_ref is none.
 pub fn retry_words(dir: &Path) -> &'static str {
-    match pending_deletion_in(dir) {
-        None if dir.join(FORGET_PENDING).exists() => {
-            "its record cannot be read, so c3 forget-me --public-ref <ref> asks for it"
-        }
-        Some(p) if p.cleanup_due() => "c3 forget-me finishes it here",
-        Some(p) if !is_public_ref(&p.public_ref) => {
+    match read_record(dir) {
+        Err(_) => "its record cannot be read",
+        Ok(Some(p)) if p.cleanup_due() => "c3 forget-me finishes it here",
+        Ok(Some(p)) if !is_public_ref(&p.public_ref) => {
             "its record holds no valid reference, so c3 forget-me --public-ref <ref> asks for it"
         }
         _ => "c3 forget-me retries it",
@@ -326,13 +336,10 @@ pub(crate) enum DeletionState {
 /// The deletion state of `dir`. Decisions are taken on it under the sender lock and the spool lock
 /// (F09-2); every write of the record holds both.
 pub(crate) fn deletion_state(dir: &Path) -> DeletionState {
-    match fs::read_to_string(dir.join(FORGET_PENDING)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DeletionState::None,
-        Err(_) => DeletionState::Pending,
-        Ok(t) => match serde_json::from_str::<PendingDeletion>(&t) {
-            Ok(r) if r.cleanup_due() => DeletionState::Cleanup(r),
-            _ => DeletionState::Pending,
-        },
+    match read_record(dir) {
+        Ok(None) => DeletionState::None,
+        Ok(Some(r)) if r.cleanup_due() => DeletionState::Cleanup(r),
+        _ => DeletionState::Pending,
     }
 }
 
@@ -533,9 +540,9 @@ pub(crate) fn is_public_ref(r: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// The intake's DELETE of an instance: `Ok(())` when it confirmed (a 2xx answer that is not a
-/// JSON object with `ok: false`), else why not (`HTTP 404: unknown public_ref`, the transport
-/// error).
+/// The intake's DELETE of an instance: `Ok(())` when it confirmed - a whole 2xx answer of its own, no
+/// redirect, that says `ok: true` (F41-3, F41-4) -, else why not (`HTTP 404: unknown public_ref`, the
+/// transport error).
 fn delete_instance(
     base: &str,
     instance_id: &str,
@@ -545,28 +552,26 @@ fn delete_instance(
         "{}/v2/instances/{instance_id}?public_ref={public_ref}",
         base.trim_end_matches('/')
     );
-    let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build();
-    let err_of = |code: u16, body: String| {
-        let why = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
-            .filter(|s| !s.is_empty());
-        match why {
-            Some(w) => format!("HTTP {code}: {}", c3_core::one_line(&w)),
-            None => format!("HTTP {code}"),
-        }
-    };
+    let agent = ureq::AgentBuilder::new()
+        .timeout(REQUEST_TIMEOUT)
+        .redirects(0)
+        .build();
     match agent.request("DELETE", &url).call() {
-        Ok(resp) => {
+        Ok(resp) | Err(ureq::Error::Status(_, resp)) => {
             let code = resp.status();
-            let body = resp.into_string().unwrap_or_default();
-            match serde_json::from_str::<Value>(&body) {
-                Ok(v) if v.get("ok") == Some(&Value::Bool(false)) => Err(err_of(code, body)),
-                _ => Ok(()),
+            let said = whole_body(resp)
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .unwrap_or_default();
+            let yes = (200..300).contains(&code);
+            if yes && said.get("ok") == Some(&Value::Bool(true)) {
+                return Ok(());
             }
-        }
-        Err(ureq::Error::Status(code, resp)) => {
-            Err(err_of(code, resp.into_string().unwrap_or_default()))
+            let why = said.get("error").and_then(|e| e.as_str()).unwrap_or("");
+            Err(match why {
+                "" if yes => format!("HTTP {code} that does not say so"),
+                "" => format!("HTTP {code}"),
+                w => format!("HTTP {code}: {}", c3_core::one_line(w)),
+            })
         }
         Err(e) => Err(format!(
             "the intake could not be reached: {}",
@@ -712,7 +717,25 @@ fn forget_inner(
         return out;
     };
     // the transaction as it is NOW
-    let current = pending_deletion_in(dir);
+    let current = match read_record(dir) {
+        Ok(current) => current,
+        // a file that is no record: a new deletion is written over it
+        Err(e) if !resume && e.kind() == ErrorKind::InvalidData => None,
+        Err(e) => {
+            out.exit = 1;
+            let unknown = if resume {
+                "whether that local deletion is finished is not known"
+            } else {
+                nothing
+            };
+            out.lines.push(format!(
+                "{P}: the deletion record {} cannot be read ({}): {unknown}; run the command again.",
+                dir.join(FORGET_PENDING).display(),
+                c3_core::one_line(&e.to_string())
+            ));
+            return out;
+        }
+    };
     // (wave 3b, E3) a forget that may delete local data holds the forgetting marker `{pid,
     // start_time, start_ticks, since}` from here to its end (dropped - removed - on every path): a
     // producer that meets it while its owner lives drops its event at once; one a killed forget
@@ -754,9 +777,9 @@ fn forget_inner(
         return out;
     }
     if resume {
-        // finished by another process meanwhile
+        // another process finished it
         out.exit = 0;
-        let rest = if dir.join(FORGET_PENDING).exists() {
+        let rest = if current.is_some() {
             format!(
                 "another deletion stands there now and was not touched: {}",
                 retry_words(dir)
@@ -765,7 +788,7 @@ fn forget_inner(
             "nothing left to do".to_string()
         };
         out.lines.push(format!(
-            "{P}: the local deletion was finished meanwhile (by a flush or another forget); {rest}."
+            "{P}: that local deletion is no longer on record here; {rest}."
         ));
         return out;
     }
@@ -797,7 +820,7 @@ fn forget_inner(
         match current {
             Some(p) => {
                 finish_cleanup(&mut out, dir, &p, false, remove);
-                if pending_deletion_in(dir).is_some() {
+                if dir.join(FORGET_PENDING).exists() {
                     out.pending = true;
                     out.lines.push(format!("{P}: the pending deletion of instance {} at the intake is kept ({}): {}; until the intake confirms, nothing is spooled or sent.", p.instance_id, dir.join(FORGET_PENDING).display(), retry_words(dir)));
                 }
@@ -828,6 +851,14 @@ fn forget_inner(
     };
     if instance_id.is_empty() {
         out.exit = 1;
+        if dir.join(FORGET_PENDING).exists() {
+            out.lines.push(format!(
+                "{P}: the instance to delete cannot be named: the deletion record {} cannot be read or names none, and there is no salt {}; {nothing}.",
+                dir.join(FORGET_PENDING).display(),
+                dir.join("salt").display()
+            ));
+            return out;
+        }
         out.lines.push(format!(
             "{P}: this machine has no instance id (no salt {}): the intake holds no event or complaint of it; {nothing}{}.",
             dir.join("salt").display(),
@@ -932,7 +963,7 @@ fn finish_cleanup(
     const P: &str = "codex-telemetry";
     let c = run_local_cleanup(dir, txn, own_record, remove);
     out.removed = c.removed.clone();
-    out.pending = pending_deletion_in(dir).is_some();
+    out.pending = dir.join(FORGET_PENDING).exists();
     if let Some(e) = &c.error {
         out.exit = 1;
         let so_far = if c.removed.is_empty() {

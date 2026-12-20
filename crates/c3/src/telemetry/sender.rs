@@ -157,6 +157,15 @@ pub fn sender_environment() -> Vec<(String, String)> {
 /// Start the detached sender (not waited for): `Ok` when it started, else why not. Never blocks
 /// the caller beyond the process creation.
 pub fn start_sender() -> Result<(), String> {
+    start_sender_to(&super::hub())
+}
+
+/// None for an intake that is refused here: the refused value may not reach the sender's environment, and
+/// without it the sender would take the default intake (F41-10).
+fn start_sender_to(hub: &super::Hub) -> Result<(), String> {
+    if hub.base.is_empty() {
+        return Err(hub.error.clone());
+    }
     let exe = std::env::current_exe().map_err(|e| format!("the c3 executable is unknown ({e})"))?;
     let env = sender_environment();
     spawn(&exe, &env, &std::env::temp_dir())
@@ -248,6 +257,16 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn no_sender_starts_for_a_refused_intake() {
+        let refused = super::super::Hub {
+            base: String::new(),
+            source: "CODEX_CONSULT_TELEMETRY_URL".into(),
+            error: "the intake URL is not text".into(),
+        };
+        assert_eq!(start_sender_to(&refused), Err(refused.error.clone()));
     }
 
     #[test]

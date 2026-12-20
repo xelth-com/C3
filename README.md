@@ -599,9 +599,9 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   of the events sends none. A message holds model names and numbers - which reviewers' findings proved true,
   which were refuted, who reported such a problem as a lesser one, and how many replies, findings and
   recorded steps (a finding made, a decision on it) the case has - and fingerprints of the case's records
-  that only this machine's key can make: no text, no path, no name of a project or a person, no time. A case
-  that does not count, such as one with a reply C3 left no mark in, goes out with its fingerprints and no
-  model names; one that is too large goes out as its own fingerprint and that it was too large. The votes are pseudonymous, not anonymous: each is signed with a
+  that only this machine's key can make: no text, no path, no name of a project or a person, no time. Some
+  messages hold the fingerprints and no model names, such as that of a case with one reply C3 left no mark
+  in; a case that is too large goes out as its own fingerprint and that it was too large. The votes are pseudonymous, not anonymous: each is signed with a
   key made on this machine (`<codex home>/c3/telemetry/arena.key`), so the hub can tell that they come from
   the same installation, but nothing in them says whose it is. To know its own votes again C3 writes a
   32-digit mark (`"arena"`) into a consultation's ledger entry in `sessions.json`, which you may commit:

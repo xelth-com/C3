@@ -740,7 +740,7 @@ fn a_refusal_that_was_not_noted_is_not_put_off() {
 
 // K13, K15: a message whose file is gone when its refusal comes is neither put off nor kept.
 #[test]
-fn a_refusal_of_a_message_that_is_gone_counts_nothing() {
+fn a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off() {
     let d = Scratch::new("refusal-gone");
     d.put_key(KeyFileName::Active, 1, INTAKE);
     let name = d.put_message(1, &message(1, &[1]), 0, false).to_hex();
@@ -751,7 +751,11 @@ fn a_refusal_of_a_message_that_is_gone_counts_nothing() {
     });
     let said = Run::with(true, INTAKE, d.home(), t).sender();
     assert_eq!(posts.lock().unwrap().len(), 1);
-    let said = said.unwrap_or_default();
+    let said = said.expect("what the hub answered is said");
+    assert!(
+        said.contains("413") && said.contains("no longer queued here"),
+        "{said}"
+    );
     assert!(
         !said.contains("in a day") && !said.contains("kept"),
         "{said}"
@@ -766,13 +770,13 @@ fn a_refused_intake_is_said_as_one() {
     d.put_message(1, &message(1, &[1]), NOW, false);
     let shown = sent(&d.home(), "").join("\n");
     assert!(
-        shown.contains("queued, and not sent now: the intake C3 is set to is refused"),
+        shown.contains("queued; the intake C3 is set to is refused"),
         "{shown}"
     );
     assert!(!shown.contains("names another intake"), "{shown}");
     for text in [shown, status_line(&d.home(), "")] {
         assert!(
-            text.contains("the intake C3 is set to is refused, so no vote is marked or sent"),
+            text.contains("the intake C3 is set to is refused, and a run with that setting marks and sends no vote"),
             "{text}"
         );
     }
@@ -787,7 +791,7 @@ fn both_key_files_there_and_the_active_ones_messages_wait() {
     d.put_message(2, &message(1, &[1]), NOW, false);
     let shown = sent(&d.home(), INTAKE).join("\n");
     assert!(
-        shown.contains("queued, and not sent while the votes of another key are being deleted"),
+        shown.contains("queued; the deletion of another key's votes comes first"),
         "{shown}"
     );
     assert!(!shown.contains("its key is not here"), "{shown}");
@@ -802,7 +806,7 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     d.put_message(2, &message(1, &[1]), 0, true);
     assert_eq!(
         key_trouble(&d.home(), INTAKE).unwrap(),
-        "arena votes: 1 queued, 1 acknowledged by the hub (no key here, so none of them is sent; what a lost key sent stays at the hub)"
+        "arena votes: 1 queued, 1 acknowledged by the hub (no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub)"
     );
     assert!(!key_here(&d.home()));
     let (t, posts) = tools(|_, _| panic!("nothing may be sent"));
@@ -837,12 +841,12 @@ fn a_key_of_another_intake_is_said() {
     let (t, posts) = tools(|_, _| no_answer());
     assert_eq!(Run::with(true, INTAKE, d.home(), t).sender(), None);
     assert!(posts.lock().unwrap().is_empty());
-    let why = format!("C3 is set to {INTAKE} now, so no vote is marked or sent with this key");
+    let why = format!("C3 is set to {INTAKE} now, and a run with that setting marks and sends no vote with this key");
     assert!(key_trouble(&d.home(), INTAKE).unwrap().contains(&why));
     let shown = sent(&d.home(), INTAKE).join("\n");
     assert!(shown.contains(&why), "{shown}");
     assert!(
-        shown.contains("queued, and not sent now: its key names another intake"),
+        shown.contains("queued; its key names another intake"),
         "{shown}"
     );
     assert_eq!(key_trouble(&d.home(), OTHER), None);
@@ -1120,6 +1124,26 @@ fn the_bound_is_the_whole_senders() {
     assert_eq!(posts.len(), 2);
     assert!(signer(&posts[1].1).1, "a forget");
     assert!(posts[1].2 + slow <= posts[0].2 + Duration::from_millis(1));
+}
+
+// K13 (F41-7): a wait for a lock does not sleep past its end.
+#[test]
+fn a_wait_for_a_lock_ends_when_it_should() {
+    use crate::telemetry::spool::lock_within;
+    let d = Scratch::new("lock-end");
+    let path = d.0.join("some.lock");
+    let _held = lock_within(&path, Duration::ZERO).unwrap().unwrap();
+    let least = (0..10)
+        .map(|_| {
+            let t0 = Instant::now();
+            assert!(lock_within(&path, Duration::from_millis(5))
+                .unwrap()
+                .is_none());
+            t0.elapsed()
+        })
+        .min()
+        .unwrap();
+    assert!(least < Duration::from_millis(20), "{least:?}");
 }
 
 // K13 (F39-6): after a `410` the waits for the key files' lock count, too: the forget gets what is left
@@ -1819,10 +1843,7 @@ fn looking_creates_nothing() {
     for line in [
         format!("{} - queued, due 2027-01-15 08:00 UTC", a.to_hex()),
         format!("{} - acknowledged by the hub", b.to_hex()),
-        format!(
-            "{} - queued, and not sent any more: its key is not here",
-            c.to_hex()
-        ),
+        format!("{} - queued; its key is not here", c.to_hex()),
     ] {
         assert!(shown.contains(&line), "{line}\n{shown}");
     }
@@ -1851,8 +1872,8 @@ fn the_notice_names_the_votes_once() {
     let claims = [
         "a signed message goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names",
         "which were refuted, who reported such a problem as a lesser one",
-        "goes out with its fingerprints and no model names",
-        "one that is too large goes out as its own fingerprint",
+        "Some messages hold the fingerprints and no model names",
+        "a case that is too large goes out as its own fingerprint",
         "model names and numbers",
         "fingerprints of the case's records that only this machine's key can make",
         "signed with a key made on this machine",
@@ -1934,21 +1955,21 @@ fn what_is_shown_is_true_in_every_state() {
     let shown = || sent(&d.home(), INTAKE).join("\n");
     let text = shown();
     assert!(
-        text.contains("are being deleted, so no run that starts now sends a vote"),
+        text.contains("the key here is kept only to delete the votes sent with it to"),
         "{text}"
     );
     assert!(text.contains(&format!(
-        "{name} - queued, and sent by no run that starts now: the votes of its key"
+        "{name} - queued; its key is kept only to delete the votes sent with it"
     )));
     std::fs::write(d.0.join("arena.key.retiring"), "x").unwrap();
     let text = shown();
     assert!(
-        text.contains("holds no key, or cannot be read now, so nothing is sent"),
+        text.contains(
+            "holds no key, or cannot be read now, and a run that finds it so sends nothing"
+        ),
         "{text}"
     );
-    assert!(text.contains(&format!(
-        "{name} - queued, and not sent while the key cannot be read"
-    )));
+    assert!(text.contains(&format!("{name} - queued; no key can be read here now")));
     // the one message cannot be read: not "There is none."
     std::fs::remove_file(d.folder(1).join(&name)).unwrap();
     std::fs::create_dir(d.folder(1).join(&name)).unwrap();

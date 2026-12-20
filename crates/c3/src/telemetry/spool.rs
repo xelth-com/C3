@@ -122,6 +122,14 @@ pub(crate) struct FileLock {
     _file: File,
 }
 
+/// The pause between two attempts at a busy lock, never past the end of the wait (F41-7); whether there is
+/// time for another attempt.
+fn wait_a_little(started: Instant, wait: Duration) -> bool {
+    let left = wait.saturating_sub(started.elapsed());
+    thread::sleep(left.min(Duration::from_millis(25)));
+    started.elapsed() < wait
+}
+
 /// Take the exclusive lock on `path` (created when absent, never truncated), waiting at most
 /// `wait`; `Ok(None)` when it stayed busy.
 pub(crate) fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<FileLock>> {
@@ -139,10 +147,9 @@ pub(crate) fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option
         match file.try_lock() {
             Ok(()) => return Ok(Some(FileLock { _file: file })),
             Err(std::fs::TryLockError::WouldBlock) => {
-                if started.elapsed() >= wait {
+                if !wait_a_little(started, wait) {
                     return Ok(None);
                 }
-                thread::sleep(Duration::from_millis(25));
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(e),
         }
@@ -183,10 +190,9 @@ pub(crate) fn lock_within_checked(
         match file.try_lock() {
             Ok(()) => return Ok(LockWait::Got(FileLock { _file: file })),
             Err(std::fs::TryLockError::WouldBlock) => {
-                if started.elapsed() >= wait {
+                if !wait_a_little(started, wait) {
                     return Ok(LockWait::Busy);
                 }
-                thread::sleep(Duration::from_millis(25));
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(e),
         }
