@@ -9,6 +9,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-12-20
+
 ### Added
 
 - **Arena votes.** When several reviewers answered one brief and you decided on their findings, C3 sends the case to
@@ -53,6 +55,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Fixed
 
+- `CODEX_CONSULT_TELEMETRY` set to something that is no text counted as "not set", so telemetry was on; it is off
+  now. An intake address that is no text sends nothing, where it meant the default intake.
+- `c3 forget-me` stopped at a stored complaint reference that is malformed; such a line counts as none now. Its yes to
+  finish an earlier deletion holds for that deletion alone. When the intake does not confirm a deletion, it no longer
+  says that nothing was deleted there.
+- One `c3_status` call of the MCP server may wait up to 7000 s (it was 3600, less than a default run may take).
 - `c3 consult --detach` ran its background with telemetry switched off, whatever `CODEX_CONSULT_TELEMETRY` or
   `--telemetry` said, so a background run or panel never sent its event. It follows the switch of the run that started
   it now, for the events and for the arena votes.

@@ -56,6 +56,8 @@ struct Hub {
     url: String,
     mem: Arc<Mutex<MemHub>>,
     log: Arc<Mutex<Vec<String>>>,
+    /// Its arena answers are followed by more than a client reads: a whole answer, blanks, an `x`.
+    runs_on: Arc<Mutex<bool>>,
 }
 
 impl Hub {
@@ -65,6 +67,7 @@ impl Hub {
             url: format!("http://{}/T", listener.local_addr().unwrap()),
             mem: Arc::default(),
             log: Arc::default(),
+            runs_on: Arc::default(),
         };
         let h = hub.clone();
         thread::spawn(move || {
@@ -87,7 +90,11 @@ impl Hub {
                 let what: Vec<&str> = first.split_whitespace().take(2).collect();
                 h.log.lock().unwrap().push(what.join(" "));
                 let (status, body, after) = if what.get(1) == Some(&"/T/v2/arena") {
-                    let a = h.mem.lock().unwrap().answer(&body);
+                    let mut a = h.mem.lock().unwrap().answer(&body);
+                    if *h.runs_on.lock().unwrap() {
+                        a.body.resize(a.body.len() + (1 << 16), b' ');
+                        a.body.push(b'x');
+                    }
                     (a.status, a.body, a.retry_after)
                 } else {
                     (200, br#"{"ok":true,"deleted":3}"#.to_vec(), None)
@@ -553,6 +560,39 @@ fn a_410_from_the_hub_retires_the_key() {
     assert!(e.messages().is_empty());
     hub.bodies_are_votes(&SEED);
     e.seed_is_nowhere(&SEED);
+}
+
+// K16, R40: an answer that begins like a confirmation and runs on past what is read confirms nothing: no
+// deletion is reported, the retiring key stays, a message stays queued; a whole answer finishes both.
+#[test]
+fn an_answer_that_runs_on_confirms_nothing() {
+    let hub = Hub::start();
+    let e = Env::seeded("runs-on", &hub.url);
+    ok(&e.decide("on", "F02-1"));
+    let queued = e.messages();
+    assert!(!queued.is_empty());
+    e.make_due();
+    *hub.runs_on.lock().unwrap() = true;
+    ok(&e.c3("on", &["arena"]));
+    assert!(hub.asked() > 0, "it was sent");
+    assert!(
+        e.messages().keys().all(|f| !f.ends_with(".ok")),
+        "{:?}",
+        e.messages().keys()
+    );
+    let o = e.c3("on", &["arena", "--forget"]);
+    let out = text(&o);
+    assert_ne!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("is NOT confirmed"), "{out}");
+    assert!(
+        !out.contains("deleted at ") && !out.contains(BACKUPS),
+        "{out}"
+    );
+    assert!(e.tel().join("arena.key.retiring").exists(), "{out}");
+    *hub.runs_on.lock().unwrap() = false;
+    let out = ok(&e.c3("on", &["arena", "--forget"]));
+    assert!(out.contains("deleted at "), "{out}");
+    assert!(!e.tel().join("arena.key.retiring").exists(), "{out}");
 }
 
 // K7, K23: what is not an allowed run changes nothing of the votes and sends nothing: telemetry off, a
