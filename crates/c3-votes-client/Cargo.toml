@@ -1,0 +1,28 @@
+[package]
+name = "c3-votes-client"
+description = "Arena votes, variant B: the client's pure functions (key words, canonical text, cases, rows) under the frozen contract. No file, clock, network or randomness inside."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[features]
+# The functions that read records (`canon`, `cases`): stage 1's order and replay are shared with
+# `c3-core` (ruling R21), the two record files come in as `serde_json::Value`. Without it the crate
+# is `words` and `rows`, which the model's `ClientRows` adapter steps (ruling R11).
+records = ["dep:c3-core", "dep:serde_json"]
+
+[dependencies]
+c3-votes.workspace = true
+sha2.workspace = true
+# ed25519-dalek: the key's public half and its signatures (strict verification of a queued file).
+ed25519-dalek.workspace = true
+c3-core = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+# the accepted corpus of `crates/c3-votes` (base, ledger, answers) as text
+c3-votes = { workspace = true, features = ["vectors"] }
+serde_json.workspace = true

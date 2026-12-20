@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/c3-core", "crates/c3", "crates/c3-cli", "crates/c3-votes"]
+members = ["crates/c3-core", "crates/c3", "crates/c3-cli", "crates/c3-votes", "crates/c3-votes-client"]
 
 [workspace.package]
 version = "0.2.24"
@@ -18,7 +18,10 @@ c3 = { path = "crates/c3", default-features = false }
 # c3-votes: the pure layer under the frozen "arena votes, variant B" contract
 # (`.collab/arena/votes-b.md`, sections 6-8) that the hub and C3 both use.
 c3-votes = { path = "crates/c3-votes" }
-serde = { version = "1", features = ["derive"] }
+# c3-votes-client: the client's pure functions of the same contract (ruling R11): key words,
+# canonical text, cases (feature `records`) and rows; the edge in `crates/c3` does the I/O.
+c3-votes-client = { path = "crates/c3-votes-client" }
+serde ={ version = "1", features = ["derive"] }
 # preserve_order: `serde_json::Value` keeps object keys in parse/insertion order, so the
 # polymorphic ledger fields (reviewer.provider_config, panel.limits, ...) round-trip in the
 # exact on-disk order the PowerShell bridge wrote them. Required by `ps_json`.

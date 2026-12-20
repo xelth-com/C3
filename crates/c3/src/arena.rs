@@ -245,7 +245,14 @@ pub fn read_records(collab_root: &Path, task: &str) -> Result<Records, String> {
     };
     for t in &out.tasks {
         let replies: Vec<ReplyRecord> = t.consults.iter().map(ReplyRecord::from_value).collect();
-        let tc = arena::task_cases(&t.name, &replies, &t.findings, &LocalIdentity);
+        // links that builds before 0.2.24 stored without an event (ruling R38; this table only)
+        let findings: Vec<_> = t
+            .findings
+            .iter()
+            .cloned()
+            .map(c3_core::findings::Finding::with_unrecorded_link)
+            .collect();
+        let tc = arena::task_cases(&t.name, &replies, &findings, &LocalIdentity);
         out.cases.extend(tc.cases);
         out.older += tc.older;
         out.waiting

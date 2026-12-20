@@ -177,3 +177,157 @@ and "the hub must atomically persist voter, case and code-index changes before a
 supply nondecreasing clock samples; R10 does not promise a durable clock maximum across restarts.
 
 Next object: the hub (xelth.com). Then the client.
+
+## 2026-12-20 - the hub is accepted and deployed; the client starts
+
+The hub (xelth.com, task `arena-hub-b` there): two HOLDs of the acceptor with only true findings, none against the
+step logic, the fence or the records - they hit what had been wrapped around it. A council (GLM, Muse, Mistral,
+MiniMax; unanimous) and four rulings, which hold for the client as well:
+
+- **H1** the acceptance object is the BEHAVIOUR; tests, fixtures, CI and "what has been shown" are instruments: a
+  defect there is fixed or its claim retracted, it is a note and never a HOLD on the object.
+- **H2** a gate has no memory (no cache of "already proved").
+- **H3** a witness comes from the system under test, not from timers of the caller; a "shown" line says what was
+  measured and no more.
+- **H4** a fix round changes code or deletes or narrows words and adds no promise; only a counterexample through the
+  object's behaviour holds; everything else is a note; a HOLD names its falsifier.
+
+Then: ACCEPT, no counterexample (her third pass, 4 minutes). Deployed 2026-12-20; `POST /T/v2/arena` answers.
+The server's forum has NO GitHub sign-in configured, so `/F/arena` says "not available": no account can be confirmed
+there yet.
+
+## 2026-12-20 - the client: rulings on what the text leaves open (page `docs/votes-client.md`, its O1..O15)
+
+The page is a draft by a worker from the frozen text: obligations K1.., each with its source and its falsifier, the
+shape, the instruments apart. Its list "Open, for a ruling" is ruled here. As before: a ruling becomes a vector or a
+test, never a sentence of the text; the acceptor is asked to class any of them as D if she disagrees. Those that
+touch consent, storage or deletion are marked **(D - reported to the operator, his to change)**.
+
+- **R11 - below the files (O1).** The votes' files lie in `telemetry_dir()`; `notice-shown` stays where it is today
+  (the text's row says "as today"). A key file is owner-only (`0600`, folder `0700` on Unix; the profile's ACL on
+  Windows). A file is written beside, synced and renamed; `make` and `retire` check under the lock and then rename.
+  The lock is the spool's `FileLock` with a 2 s wait. Randomness from the OS source. Test mode keeps "loopback
+  intakes only". The pure functions of the client live in a NEW small crate (`crates/c3-votes-client`: no I/O,
+  no clock, no randomness - values come in as arguments; it depends on `c3-votes`, `sha2` and the signature crate,
+  and - behind a feature, for the functions that read records - on `c3-core` (stage 1's order and replay are shared,
+  R21) and `serde_json`; never on `crates/c3`). `crates/c3-votes/src` stays byte for byte as accepted - only its
+  `tests/` and its dev-dependencies may gain the adapter through which the explorer steps the client's rows (the
+  adapter needs the rows without the records feature).
+- **R12 - a key file that holds no key, or cannot be read now (O2).** A failed step for every row; C4 ends nonzero and
+  names the file; the user removes it. No fourth way to change a key file (section 4 allows three). **(D)**
+- **R13 - the sender (O3, O4).** IN the process, at the end of the allowed run, after the run's own output - the text
+  says "of its run" and "in one line, at once", which a detached process cannot keep. No detached sender, so no switch
+  to hand over; `allowed` is the one read at the run's start. Bounds: connect 3 s, 8 s a request, 10 s for the whole
+  sender; it stops at the first no-answer, `503` or `429`; a try-lock, so two senders do not send one folder at once.
+  What it did not reach stays queued - to the hub a sender that stopped looks like one that died (model search 1,
+  "Not promised" 10). **(D: consent - nothing is sent by a process the run did not show)**
+- **R14 - the due time (O5).** Uniform in [now, now + 24 h) from the OS source; a due time more than two days ahead
+  of now (a clock that was set back) counts as due.
+- **R15 - children, reviewer worktrees, the plugin's spelling (O6).** Not allowed there: no key, mark, snapshot or
+  sender in a child run (`C3_CHILD`), in a reviewer's worktree or under the plugin's own spelling. **(D)**
+- **R16 - no switch for the votes alone (O7).** The telemetry switch is the switch (the operator, 2026-12-15:
+  telemetry off = no collected ratings either; on by default, never opt-in). **(D)**
+- **R17 - panels (O8).** C1/C1e per member; C2 and the sender once, at the end of the panel's `c3 consult`.
+- **R18 - the notice (O9).** Level 2, with a NEW text - as the text's row says ("level 2: the notice named the
+  votes"). No released build ever wrote `2`: 0.2.24 writes `1` while the votes are off and `switched_on()` was
+  `cfg!(test)`. The text names the mark in ledger files that may be committed (P4), what the hub learns (P3,
+  "Not promised" 6) and the deletion (P5). **(D)**
+- **R19 - the rules number (O10).** `RULES = 1`. A test pins a digest of the build's closed lists and of stage 1's
+  counting to `RULES`; a change fails until `RULES` and the hub's accepted list move. (An instrument.)
+- **R20 - an unexpected JSON type in the canonical text (O11).** A string: trimmed; a non-negative integer: its
+  decimal; anything else (a negative, a fraction, a boolean, null, an array, an object): empty. Vectors.
+- **R21 - what a replay is (O12).** What C3's own finding mutators do - status, `--severity` (`none` takes a judgment
+  back), a rejection that drops the judged severity, `same_as` set and cut - as ONE function that stage 1 and the
+  votes share. Vectors: stored members against the history, a link cut later.
+- **R22 - a player's name (O13).** `player_key(token)`; two players of one case whose names coincide make the
+  outcome empty. Vector.
+- **R23 - GitHub (C6) is out of the first client (O14).** The two flags are absent; row C6, note g and "Not
+  promised" 12 have no code. The council named it the first cut, and the server cannot show it (no sign-in). The
+  votes are then all "without GitHub" until a later release. **(D: scope - reported)**
+- **R24 - the sentences (O15).** Written from the tables after this page is read; the server's nightly export keeps
+  what a deletion removed for up to 14 days - said in `c3 forget-me`'s result, `c3 arena --forget`'s result and
+  the README, unless the operator takes the arena out of the export. **(D)**
+
+Order from here (as for the crate): the page aligned with R11..R24 and read by two cheap readers; vectors for
+R20..R22 and the key-file bytes from the generator, by a worker who does not read the client's code; the pure crate
+by another who does not read the generator; their first meeting; then the edge in `crates/c3`, the old module
+deleted; the explorer steps the client's rows; one decision pass and one closure pass of the acceptor, the object
+and its instruments named in the FIRST brief.
+
+## 2026-12-20 - the vectors' author asked; rulings R25..R33 and three made exact
+
+The author of the client's vectors (`crates/c3-votes-client/vectors/`: `ledger2.json` 44, `keyfile.json` 26,
+`rows.json` 438; script `.collab/votes-b/tools/vectors_client.py`) left out fifteen expectations the text and
+R11..R24 do not determine, and named five places where a ruling rubs against the text. Ruled, by KIND where one
+rule serves several:
+
+- **R12, made exact.** "Not promised" 2 holds for a file that holds no key: what its key sent stays at the hub.
+  C4 ends nonzero because a key file is left (note b) and names it. With `arena.key.retiring` holding k and
+  `arena.key` holding no key the read is `Retiring(k)` (section 4 reads retiring first) and `drop(k)` acts as
+  usual; the read after it meets the file that holds no key.
+- **R15, made exact.** No fourth condition is added to section 1's `allowed`: in a child run, a reviewer's
+  worktree and under the plugin's spelling "this build has the votes on" - its first condition - is false.
+- **R20, made exact.** An integer is a JSON number spelled with digits only whose value is at most 2^64-1: its
+  decimal. `3.0`, `1e2`, `-0`, a larger one, a negative, a fraction: empty (section 8's "decimal without sign or
+  leading zeros" says how an integer is written and gives no text to the others). A parent that should be an
+  object and is not: its members are absent, each empty. A slot that should be a list and is not: the empty list.
+- **R25 - two readings, one rule.** Which records belong together - whether a reply is eligible, the grouping into
+  cases, the order (`n` as stage 1 holds it, then `consult_id`), which reply a finding id names, the links - is as
+  STAGE 1 reads the records. The text that is digested is section 8's text of the RAW value, by R20. Where the two
+  read one member differently, each keeps its own reading.
+- **R26 - due.** A message is due when its due time is at most now.
+- **R27 - the sender's removals follow C0.** The folders of other voters are removed only by a sender whose read is
+  none, or active and usable. With a retiring key, or an active key that is not usable, it removes nothing (C0's
+  "nothing"; section 4's "whichever sender sees it" is such a sender).
+- **R28 - after a `410`.** The sender does C7 for the signing key (retire, then C5) and sends no further case
+  message in that run (G6).
+- **R29 - C4's end.** At most eight rounds of read-and-act; after the last action one more read: no key file -
+  zero; anything else - nonzero.
+- **R30 - C2 without a snapshot** changes no file. A queued `<name>` beside `<name>.ok` is the sender's to remove
+  (E10).
+- **R31 - reading a key file.** The file is UTF-8 text or it holds no key. One byte-order mark is removed, only at
+  the very start of the file; then white space at both ends of each of the two lines; then `usable` judges the
+  intake as it then stands. White space before the mark, a second mark, a second line that is not UTF-8: no key.
+- **R32 - the notice level.** A marker that says 2 or more is "on record"; anything else, or unreadable, is not.
+- **R33 - what a message file is.** The due time is decimal digits without sign or leading zeros (R4's spelling);
+  the body's payload is a case-form or an `over`-form message; anything else "does not read so" and a sender
+  removes it. A signature is not checked locally: a file with a bad one is the hub's to refuse (`401`, due in a
+  day).
+
+Left as they are, known to rub and to be named to the acceptor: R13 against C0's "C3 for every due message" (a
+sender that stopped is one that died, "Not promised" 10), R23 against row C6's "refused, with the reason" (the
+flags do not exist in this client).
+
+## 2026-12-20 - the first meeting of the client's code and its vectors; rulings R34..R37
+
+The pure crate (`crates/c3-votes-client`, by a worker who did not read the vectors or their script until his code
+passed the accepted corpus) met the new vectors: `keyfile.json` 29, `rows.json` 463, `ledger2.json` 68. Three
+misreadings in the code, each against a sentence, corrected there (a key file that cannot be read is `NoKey(file)`,
+R12; the reason of C4's last read is kept, R12; a player's name reads only the entry's `reviewer`, E9). Two
+vectors were wrong and are corrected there (stage 1's display name drops the reasoning level; it is never sent).
+One place was left open in the code and five in the vectors:
+
+- **R34 - one key, one digest (replaces R25 for the case key).** The case digest is `content_digest` of the key by
+  which STAGE 1 grouped the case - section 8 names that very function ("the function `content_digest` of today").
+  So one case has one digest and two cases have two, whatever type a member has. R20's reading of raw values is
+  for the replies', findings' and events' texts only. (C3 writes strings there; this concerns records written by
+  hand or by another build.)
+- **R35 - a mark on the second line.** "Only the first line of a key file drops one" (section 8): a byte-order mark
+  on line 2 is part of the intake, and the file holds a key. `usable` then finds another intake.
+- **R36 - records stage 1 cannot read.** When stage 1 cannot read a task's `findings.json` the task has no cases: C2
+  makes no snapshot of it in that run and says so once. Replies tied on `n` and `consult_id`, both as stage 1
+  reads them, stand in the file's order.
+- **R37 - comparing intakes.** Both sides alike: white space at both ends first, then slashes at the end.
+- **R38 - a link no event names (the local table only).** Measured 2026-12-20 over this machine's own records (278
+  tasks, 11,421 findings): status and judged severity replay to the stored members everywhere; 76 findings (38 without
+  the copies in worktrees) store a `same_as` that no event names - builds before 0.2.24 wrote links without an
+  event; 15 contested groups of C3's own records use one. No two replies of a task share an `n`. The votes read the
+  history alone, as section 1 says (only what is in a token may move an outcome; such a case is older than any mark,
+  so it is never sent). The local table of `c3 arena` keeps counting such a link as before: before stage 1 reads
+  them, its loader gives a finding whose history names no link at all its stored one as a last event, in memory.
+  The ONE replay of R21 stays as it is.
+
+**The first meeting is closed (2026-12-20).** Code and vectors agree: 14 accepted and 73 own cases, 31 key files, 467
+rows. Of the disagreements three were misreadings in the code, two slips in the vectors and one a defect of the test;
+R34-R37 ruled what the text left open, R38 came from this machine's own records. Next: two cheap readings (brief 31), the model's
+comparison with the client's rows, the edge.

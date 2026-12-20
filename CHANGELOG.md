@@ -16,6 +16,17 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   functions - with its vectors (`crates/c3-votes/vectors/`) and the exhaustive model
   (`crates/c3-votes/tests/votes_model.rs`, moved from `c3-core`). `c3` does not use it yet; the votes
   stay switched off.
+- A crate `c3-votes-client`: the decisions of the votes' client as pure functions (keys and marks, the
+  canonical texts, the snapshot of a case, the rows of the client) with its own vectors, written from
+  the text by someone who did not read the code. `c3` does not use it yet. What the client owes is
+  `docs/votes-client.md`.
+
+### Changed
+
+- `c3 arena` reads a finding's status, confirmed severity and link from its history, the one record of
+  them that is never overwritten, and puts replies with the same number in the order of their
+  consultation ids. A link stored by a build before 0.2.24, which wrote no event for it, still counts in
+  this table.
 
 ## [0.2.24] - 2026-12-19
 

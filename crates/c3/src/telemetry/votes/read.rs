@@ -266,6 +266,20 @@ mod tests {
         );
     }
 
+    /// A link with its event: stage 1 reads links from the history.
+    fn link(f: &mut Finding, to: &str) {
+        f.link(
+            Some(to.into()),
+            "",
+            "coordinator",
+            Judged {
+                when: "2026-12-16T10:00:00Z".into(),
+                by_model: "deepseek-v4".into(),
+                ..Default::default()
+            },
+        );
+    }
+
     fn reject(f: &mut Finding) {
         f.set_status(
             FindingStatus::Rejected,
@@ -300,9 +314,9 @@ mod tests {
         ];
         judge(&mut fs[0], "major");
         judge(&mut fs[1], "blocker");
-        fs[2].same_as = Some("F01-1".into());
+        link(&mut fs[2], "F01-1");
         reject(&mut fs[3]);
-        fs[4].same_as = Some("F02-2".into());
+        link(&mut fs[4], "F02-2");
         fs
     }
 

@@ -386,6 +386,120 @@ impl Finding {
         self.rejections()
             .find(|e| !e.evidence.trim().is_empty() && e.by_model.is_some())
     }
+
+    /// (arena, ruling R21) What the history says of this finding: the status, the judged severity
+    /// and the link, replayed event by event as this module's mutators make them - the ONE replay
+    /// stage 1 and the votes share. Where the stored members (`status`, `judged`, `same_as`) say
+    /// otherwise, the history wins (`.collab/arena/votes-b.md` section 1, "stage-1 result"):
+    /// only the history is in the tokens of a case, so equal tokens give equal results.
+    ///
+    /// Event by event, from a finding that is `proposed`, judged by nobody and linked to nothing
+    /// (an empty history leaves it so, whatever the stored members say):
+    /// - an event with `severity` ([`Finding::judge_severity`], [`Finding::take_over_judged`]):
+    ///   the judged severity is that one, with the event's evidence, time and `by_model`;
+    ///   `none` ([`Finding::take_back_judged`], [`Finding::hand_over_judged`]) takes it back;
+    /// - an event with `same_as` ([`Finding::link`]): the link is that finding; `none` cuts it;
+    /// - any other event ([`Finding::set_status`]): the status is the event's; a rejection takes
+    ///   the judged severity off.
+    pub fn replay(&self) -> Replay {
+        let mut out = Replay {
+            status: FindingStatus::Proposed,
+            judged: None,
+            same_as: None,
+        };
+        for e in &self.history {
+            if let Some(s) = &e.severity {
+                out.judged = if is_none_word(s) {
+                    None
+                } else {
+                    Some(Judged {
+                        severity: s.clone(),
+                        evidence: e.evidence.clone(),
+                        when: e.when.clone(),
+                        by_model: e.by_model.clone().unwrap_or_default(),
+                        base_commit: e.base_commit.clone(),
+                        tree_sha256: e.tree_sha256.clone(),
+                        extra: Map::new(),
+                    })
+                };
+            }
+            if let Some(to) = &e.same_as {
+                out.same_as = link_target(to).map(str::to_string);
+            }
+            if !e.keeps_status() {
+                out.status = e.status.clone();
+                if out.status == FindingStatus::Rejected {
+                    out.judged = None;
+                }
+            }
+        }
+        out
+    }
+
+    /// This finding with its status, judged severity and link as the history says
+    /// ([`Finding::replay`]); every other member as stored.
+    pub fn replayed(&self) -> Finding {
+        let r = self.replay();
+        let mut f = self.clone();
+        f.status = r.status;
+        f.judged = r.judged;
+        f.same_as = r.same_as;
+        f
+    }
+
+    /// (arena, ruling R38) This finding with its stored link as a last history event when no event
+    /// names a link at all: builds before 0.2.24 stored `same_as` without one. For the LOCAL table
+    /// only, whose older cases would otherwise lose the link; the votes read the history alone. The
+    /// event has no time and no judge, so it moves neither the case's time nor its judges.
+    pub fn with_unrecorded_link(mut self) -> Finding {
+        let stored = self.same_as.as_deref().and_then(link_target);
+        if let (Some(to), true) = (stored, self.history.iter().all(|e| e.same_as.is_none())) {
+            let to = to.to_string();
+            self.history.push(HistoryEvent {
+                when: String::new(),
+                status: self.status.clone(),
+                by: String::new(),
+                note: format!("same problem as {to}"),
+                evidence: String::new(),
+                base_commit: String::new(),
+                tree_sha256: String::new(),
+                by_model: None,
+                severity: None,
+                same_as: Some(to),
+                extra: Map::new(),
+            });
+        }
+        self
+    }
+
+    /// (arena) Every finding an event of this finding ever linked it to, in history order - also a
+    /// link that a later event cut (section 1, "evidence": "uses" follows every link that any event
+    /// ever named). A cut (`none`) names no finding.
+    pub fn links_named(&self) -> impl Iterator<Item = &str> {
+        self.history
+            .iter()
+            .filter_map(|e| e.same_as.as_deref().and_then(link_target))
+    }
+}
+
+/// The word `none` (white space at both ends, any case): a judgment taken back, a link cut.
+fn is_none_word(s: &str) -> bool {
+    s.trim().eq_ignore_ascii_case("none")
+}
+
+/// The finding a link event names: its `same_as` trimmed; `None` for a cut (`none`) or a blank one.
+fn link_target(to: &str) -> Option<&str> {
+    let t = to.trim();
+    (!t.is_empty() && !is_none_word(t)).then_some(t)
+}
+
+/// What [`Finding::replay`] gives: a finding's status, judged severity and link as its history
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replay {
+    pub status: FindingStatus,
+    pub judged: Option<Judged>,
+    pub same_as: Option<String>,
 }
 
 /// The note that starts every severity judgment event (`severity judged: major`), for readers;
@@ -1059,6 +1173,111 @@ mod tests {
             assert_eq!(canonical_of(&list, id).unwrap().id, "F09-1", "{id}");
         }
         assert!(canonical_of(&list, "F07-1").is_none());
+    }
+
+    fn by(model: &str) -> Judged {
+        Judged {
+            when: "t".into(),
+            by_model: model.into(),
+            ..Default::default()
+        }
+    }
+
+    // (R21, votes-b.md section 1 "stage-1 result") The replay is what the mutators do: every
+    // mutator's effect on status, judged severity and link comes back from the history alone.
+    #[test]
+    fn the_replay_is_what_the_mutators_did() {
+        let mut f = Finding {
+            id: "F02-1".into(),
+            severity: "minor".into(),
+            ..Default::default()
+        };
+        let check = |f: &Finding| {
+            let r = f.replay();
+            assert_eq!(&r.status, f.status(), "{:?}", f.history);
+            assert_eq!(r.judged, f.judged, "{:?}", f.history);
+            assert_eq!(r.same_as, f.same_as, "{:?}", f.history);
+        };
+        check(&f);
+        f.set_status(Proposed, "", "", "t", "codex-consult")
+            .unwrap();
+        check(&f);
+        f.judge_severity(judged("major"), "", "coordinator");
+        check(&f);
+        f.link(Some("F01-1".into()), "", "coordinator", by("m"));
+        check(&f);
+        f.set_status(Verified, "", "ran it", "t", "coordinator")
+            .unwrap();
+        check(&f);
+        f.take_back_judged("wrong", "coordinator", by("m"));
+        check(&f);
+        f.judge_severity(judged("blocker"), "", "coordinator");
+        reject(&mut f, "ran it");
+        check(&f);
+        assert!(f.judged.is_none());
+        f.link(None, "", "coordinator", by("m"));
+        check(&f);
+        f.set_status(Proposed, "open again", "", "t", "coordinator")
+            .unwrap();
+        f.judge_severity(judged("major"), "", "coordinator");
+        let j = f
+            .hand_over_judged("F09-1", true, "t", "coordinator", Some("m".into()))
+            .unwrap();
+        check(&f);
+        f.take_over_judged(j, "F09-1", "t", "coordinator");
+        check(&f);
+        // the link cut later is still named: the evidence follows it
+        assert_eq!(f.links_named().collect::<Vec<_>>(), ["F01-1"]);
+    }
+
+    // (R21) Where the stored members say otherwise, the history wins: a status, a judgment and a
+    // link without their events count for nothing, and an empty history is a proposed finding.
+    #[test]
+    fn the_history_wins_over_the_stored_members() {
+        let f: Finding = serde_json::from_value(serde_json::json!({
+            "id": "F02-1", "status": "verified", "severity": "major", "same_as": "F01-1",
+            "judged": {"severity": "major", "evidence": "x", "when": "t", "by_model": "m"},
+            "history": [{"when": "t", "status": "proposed", "by": "codex-consult", "by_model": ""}]
+        }))
+        .unwrap();
+        let r = f.replay();
+        assert_eq!(r.status, Proposed);
+        assert_eq!((r.judged, r.same_as), (None, None));
+        assert_eq!(f.links_named().count(), 0);
+        let g = f.replayed();
+        assert_eq!(g.status(), &Proposed);
+        assert!(g.judged.is_none() && g.same_as.is_none());
+        assert_eq!(g.severity, "major");
+        let empty = Finding {
+            status: Rejected,
+            same_as: Some("F01-1".into()),
+            judged: Some(judged("major")),
+            ..Default::default()
+        };
+        assert_eq!(
+            empty.replay(),
+            Replay {
+                status: Proposed,
+                judged: None,
+                same_as: None
+            }
+        );
+        // a cut spelled otherwise, a blank link: no link; the word `none` takes a judgment back
+        let h: Finding = serde_json::from_value(serde_json::json!({
+            "id": "F03-1",
+            "history": [
+                {"when": "t", "status": "proposed", "by": "coordinator", "same_as": "F01-1"},
+                {"when": "t", "status": "proposed", "by": "coordinator", "severity": "major"},
+                {"when": "t", "status": "proposed", "by": "coordinator", "same_as": " NONE "},
+                {"when": "t", "status": "proposed", "by": "coordinator", "same_as": "F02-2"},
+                {"when": "t", "status": "proposed", "by": "coordinator", "same_as": "  "},
+                {"when": "t", "status": "proposed", "by": "coordinator", "severity": "None"}
+            ]
+        }))
+        .unwrap();
+        let r = h.replay();
+        assert_eq!((r.same_as, r.judged), (None, None));
+        assert_eq!(h.links_named().collect::<Vec<_>>(), ["F01-1", "F02-2"]);
     }
 
     #[test]

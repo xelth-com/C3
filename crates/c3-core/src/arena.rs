@@ -41,10 +41,15 @@ pub const MIN_CASES: usize = 10;
 /// A model stays provisional while its range is wider than this.
 pub const MAX_RANGE: i64 = 200;
 
+/// The content key of a case within its task: purpose, brief, tree, base commit, diff.
+pub type CaseKey = (String, String, String, String, String);
+
 /// One consultation as the arena reads it from the ledger (`sessions.json` -> `codex.consults[]`).
 #[derive(Debug, Clone, Default)]
 pub struct ReplyRecord {
     pub n: i64,
+    /// The consultation's id (`consult_id`): with `n` the order of a case's replies (E2).
+    pub consult_id: String,
     pub purpose: String,
     pub provider: String,
     pub model: String,
@@ -67,7 +72,9 @@ pub struct ReplyRecord {
 
 impl ReplyRecord {
     /// Read one ledger entry. A member that is missing or of another type reads as empty. The
-    /// model is the one that ran ([`reply_model`]).
+    /// model is the one that ran ([`reply_model`]). (Ruling R25: this is stage 1's reading; the
+    /// votes digest section 8's text of the raw values, and where the two read one member
+    /// differently each keeps its own.)
     pub fn from_value(v: &Value) -> ReplyRecord {
         let s = |v: Option<&Value>| match v {
             Some(Value::String(s)) => s.trim().to_string(),
@@ -85,6 +92,7 @@ impl ReplyRecord {
             .unwrap_or_default();
         ReplyRecord {
             n: v.get("n").and_then(Value::as_i64).unwrap_or(0),
+            consult_id: s(v.get("consult_id")),
             purpose: s(v.get("purpose")),
             provider: s(reviewer.and_then(|r| r.get("provider"))),
             model,
@@ -128,7 +136,7 @@ impl ReplyRecord {
     }
 
     /// The case this reply belongs to within its task: purpose, brief, tree, base commit, diff.
-    pub fn case_key(&self) -> (String, String, String, String, String) {
+    pub fn case_key(&self) -> CaseKey {
         (
             self.purpose.clone(),
             self.brief_sha256.clone(),
@@ -183,7 +191,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 /// The content key of a case as one digest (lowercase hex SHA-256): the task and the case key
 /// (purpose, brief, tree, base commit, diff), each with its length before it. It names the content,
 /// not a folder: two worktrees of one project give one digest.
-pub fn content_digest(task: &str, key: &(String, String, String, String, String)) -> String {
+pub fn content_digest(task: &str, key: &CaseKey) -> String {
     let mut h = Sha256::new();
     h.update(b"c3-arena-case-v1\n");
     for f in [task, &key.0, &key.1, &key.2, &key.3, &key.4] {
@@ -268,17 +276,36 @@ fn newest<'a>(times: impl Iterator<Item = &'a str>) -> String {
         .unwrap_or_default()
 }
 
-/// The findings a group of replies names, each with every finding its links lead to.
+/// The findings a group of replies uses (section 1, "evidence"), as indexes into `findings`,
+/// ascending: every finding a reply names ([`find`]), and every finding that any history event of
+/// a used finding ever linked it to ([`Finding::links_named`]) - also a link that was cut later.
+/// The stored `same_as` member takes no part: the history wins.
+pub fn used_finding_indexes(group: &[&ReplyRecord], findings: &[Finding]) -> Vec<usize> {
+    let mut used: BTreeSet<usize> = BTreeSet::new();
+    let mut next: Vec<usize> = group
+        .iter()
+        .flat_map(|r| r.finding_ids.iter())
+        .filter_map(|fid| find_index(findings, fid))
+        .collect();
+    while let Some(i) = next.pop() {
+        if !used.insert(i) {
+            continue; // a known one: its links were followed (or go round)
+        }
+        if let Some(f) = findings.get(i) {
+            next.extend(f.links_named().filter_map(|id| find_index(findings, id)));
+        }
+    }
+    used.into_iter().collect()
+}
+
+/// The findings a group of replies uses ([`used_finding_indexes`]), sorted by id.
 fn used_findings<'a>(group: &[&ReplyRecord], findings: &'a [Finding]) -> Vec<&'a Finding> {
     let mut out: BTreeMap<&str, &Finding> = BTreeMap::new();
-    for fid in group.iter().flat_map(|r| r.finding_ids.iter()) {
-        let mut cur = find(findings, fid);
-        while let Some(f) = cur {
-            if out.insert(f.id.as_str(), f).is_some() {
-                break; // a known one: its links were followed (or go round)
-            }
-            cur = f.same_as.as_deref().and_then(|id| find(findings, id));
-        }
+    for f in used_finding_indexes(group, findings)
+        .into_iter()
+        .filter_map(|i| findings.get(i))
+    {
+        out.entry(f.id.as_str()).or_insert(f);
     }
     out.into_values().collect()
 }
@@ -302,6 +329,17 @@ fn decided_of(group: &[&ReplyRecord], findings: &[Finding]) -> String {
             .map(|e| e.when.as_str())
             .chain(f.judged.iter().map(|j| j.when.as_str()))
     }))
+}
+
+/// The player key of a model: [`crate::host::model_key`] (case, `[1m]` and one effort word
+/// dropped) of its last `/` segment, with `.` and `_` read as `-`, so `deepseek-v4.1-flash` on one
+/// plan and `deepseek-v4-1-flash` on another are one player. The same function as the `c3`
+/// crate's `arena::player_key` (which its `LocalIdentity` answers with); the votes count a case's
+/// players by it ((E8)) and name a player by it (ruling R22).
+pub fn player_key(model: &str) -> String {
+    let m = model.trim();
+    let last = m.rsplit_once('/').map_or(m, |(_, l)| l);
+    crate::host::model_key(last).replace(['.', '_'], "-")
 }
 
 /// The identity of models, answered by the caller (the `c3` crate knows the labs and families).
@@ -331,6 +369,10 @@ pub struct CasePlayer {
     pub key: String,
     /// The reply number that counts for it.
     pub n: i64,
+    /// The reply that counts for it: its index in the replies [`task_cases`] was given (two
+    /// replies may share an `n`, E2).
+    #[serde(skip)]
+    pub reply: usize,
     /// Proven problems it named.
     pub proven: BTreeSet<String>,
     /// Refuted blocker/major claims it made.
@@ -397,10 +439,36 @@ pub struct TaskCases {
 
 /// The finding `id` names: exact, else any case.
 fn find<'a>(findings: &'a [Finding], id: &str) -> Option<&'a Finding> {
+    find_index(findings, id).and_then(|i| findings.get(i))
+}
+
+/// The index of the finding `id` names: exact, else any case (the first such finding).
+fn find_index(findings: &[Finding], id: &str) -> Option<usize> {
     findings
         .iter()
-        .find(|f| f.id == id)
-        .or_else(|| findings.iter().find(|f| f.id.eq_ignore_ascii_case(id)))
+        .position(|f| f.id == id)
+        .or_else(|| findings.iter().position(|f| f.id.eq_ignore_ascii_case(id)))
+}
+
+/// The groups of eligible replies of one task (section 1, "case"): replies with equal purpose,
+/// brief, tree, base commit and diff, by their content key; each group's replies as indexes into
+/// `replies`, in the order (`n`, `consult_id`) - (E2): two replies with one `n` (copies that were
+/// joined) stand in one order in every copy. Replies equal in both keep the file's order.
+pub fn case_groups(replies: &[ReplyRecord]) -> Vec<(CaseKey, Vec<usize>)> {
+    let mut groups: BTreeMap<CaseKey, Vec<usize>> = BTreeMap::new();
+    for (i, r) in replies.iter().enumerate().filter(|(_, r)| r.eligible()) {
+        groups.entry(r.case_key()).or_default().push(i);
+    }
+    groups
+        .into_iter()
+        .map(|(key, mut group)| {
+            group.sort_by(|&a, &b| {
+                let (a, b) = (&replies[a], &replies[b]);
+                a.n.cmp(&b.n).then_with(|| a.consult_id.cmp(&b.consult_id))
+            });
+            (key, group)
+        })
+        .collect()
 }
 
 /// A proven problem: the canonical finding is judged blocker or major and not rejected
@@ -415,23 +483,25 @@ fn refuted(c: &Finding) -> bool {
     c.refutation().is_some()
 }
 
-/// The cases of one task: replies grouped by purpose, brief, tree, base commit and diff; players
-/// are distinct models (the first reply of a model counts), the coordinator's and the judge's
-/// models left out; fewer than two players make no case.
+/// The cases of one task: replies grouped by purpose, brief, tree, base commit and diff
+/// ([`case_groups`], taken in the order (`n`, `consult_id`)); players are distinct models (the
+/// first reply of a model counts), the coordinator's and the judge's models left out; fewer than
+/// two players make no case. Every finding is read as its history says ([`Finding::replayed`]:
+/// status, judged severity and link replayed from the events, the history winning over the
+/// stored members), and a case uses every finding any event of a used finding ever linked to
+/// ([`used_finding_indexes`]).
 pub fn task_cases(
     task: &str,
     replies: &[ReplyRecord],
     findings: &[Finding],
     id: &dyn Identity,
 ) -> TaskCases {
-    let mut groups: BTreeMap<_, Vec<&ReplyRecord>> = BTreeMap::new();
-    for r in replies.iter().filter(|r| r.eligible()) {
-        groups.entry(r.case_key()).or_default().push(r);
-    }
+    let replayed: Vec<Finding> = findings.iter().map(Finding::replayed).collect();
+    let findings = replayed.as_slice();
     let mut out = TaskCases::default();
     let mut waiting: BTreeSet<String> = BTreeSet::new();
-    for (key, mut group) in groups {
-        group.sort_by_key(|r| r.n);
+    for (key, indexes) in case_groups(replies) {
+        let group: Vec<&ReplyRecord> = indexes.iter().map(|&i| &replies[i]).collect();
         let seen = GroupSeen {
             digest: content_digest(task, &key),
             decided: decided_of(&group, findings),
@@ -470,7 +540,7 @@ pub fn task_cases(
         let mut players: Vec<CasePlayer> = Vec::new();
         let mut left_out: BTreeSet<String> = BTreeSet::new();
         let mut used: Vec<&ReplyRecord> = Vec::new();
-        for r in &group {
+        for (&index, r) in indexes.iter().zip(&group) {
             let (pkey, name) = id.player(&r.provider, &r.model);
             if pkey.is_empty() || !seen_keys.insert(pkey.clone()) {
                 continue;
@@ -483,6 +553,7 @@ pub fn task_cases(
                 model: name,
                 key: pkey,
                 n: r.n,
+                reply: index,
                 ..Default::default()
             };
             for own in r.finding_ids.iter().filter_map(|fid| find(findings, fid)) {
@@ -644,6 +715,8 @@ pub fn case_duels(case: &Case) -> Vec<Duel> {
 pub struct VotePlayer {
     /// The reply number that counts for it ([`CasePlayer::n`]).
     pub n: i64,
+    /// The reply that counts for it ([`CasePlayer::reply`]).
+    pub reply: usize,
     /// How it is shown ([`CasePlayer::model`]).
     pub model: String,
     pub proven: Vec<u32>,
@@ -692,6 +765,7 @@ pub fn case_vote(case: &Case) -> Option<CaseVote> {
             .iter()
             .map(|p| VotePlayer {
                 n: p.n,
+                reply: p.reply,
                 model: p.model.clone(),
                 proven: numbers(&p.proven),
                 lost: numbers(&p.refuted),
@@ -953,6 +1027,21 @@ mod tests {
         f.history.last_mut().unwrap().by_model = by_model.map(str::to_string);
     }
 
+    /// Link `f` to `to` as `c3 findings` does: by an event (the stored `same_as` alone counts for
+    /// nothing, R21 - the history wins).
+    fn link_to(f: &mut Finding, to: &str) {
+        f.link(
+            Some(to.into()),
+            "",
+            "coordinator",
+            Judged {
+                when: "t".into(),
+                by_model: "claude-fable-5-2".into(),
+                ..Default::default()
+            },
+        );
+    }
+
     fn reply(n: i64, model: &str, ids: &[&str], verdict: &str) -> ReplyRecord {
         ReplyRecord {
             n,
@@ -982,6 +1071,7 @@ mod tests {
             model: model.into(),
             key: String::new(),
             n: 1,
+            reply: 0,
             proven: proven.iter().map(|s| s.to_string()).collect(),
             refuted: refuted.iter().map(|s| s.to_string()).collect(),
             named_lower: BTreeSet::new(),
@@ -1046,7 +1136,7 @@ mod tests {
         for f in fs.iter_mut().take(3) {
             judge(f, "major");
         }
-        fs[3].same_as = Some("F02-2".into());
+        link_to(&mut fs[3], "F02-2");
         let replies = [
             reply(1, "a-model", &["F02-1", "F02-2", "F02-3"], "HOLD"),
             reply(2, "b-model", &["F03-1"], "HOLD"),
@@ -1086,7 +1176,7 @@ mod tests {
         ];
         judge(&mut fs[0], "blocker");
         judge(&mut fs[1], "major");
-        fs[2].same_as = Some("F01-1".into());
+        link_to(&mut fs[2], "F01-1");
         reject(&mut fs[3], "ran it", Some("claude-fable-5-2"));
         let replies = [
             reply(1, "a", &["F01-1", "F01-2"], "HOLD"),
@@ -1162,7 +1252,7 @@ mod tests {
         assert_eq!(d.score_a, 0.0);
 
         // both claimed it major, it was refuted: nothing
-        fs[2].same_as = Some("F02-1".into());
+        link_to(&mut fs[2], "F02-1");
         let replies = [
             reply(1, "a-model", &["F02-1"], "HOLD"),
             reply(2, "b-model", &["F03-2"], "HOLD"),
@@ -1244,11 +1334,44 @@ mod tests {
     }
 
     // F02-3: two players who named the two ends of a stored cycle named one problem.
+    /// Ruling R38: stage 1 reads the history; the local table's loader gives an older finding its
+    /// stored link back first, which moves neither the case's time nor its judges.
+    #[test]
+    fn a_link_no_event_names_counts_for_the_local_table_only() {
+        let mut fs = vec![finding("F02-1", "major"), finding("F03-1", "major")];
+        judge(&mut fs[0], "major");
+        fs[1].same_as = Some(" F02-1 ".into());
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "HOLD"),
+        ];
+        let shared = |fs: &[Finding]| {
+            let t = task_cases("t", &replies, fs, &Plain);
+            let c = &t.cases[0];
+            (case_duels(c)[0].counts.shared, c.decided.clone())
+        };
+        let (strict, when) = shared(&fs);
+        assert_eq!(strict, 0);
+        let local: Vec<Finding> = fs
+            .iter()
+            .cloned()
+            .map(Finding::with_unrecorded_link)
+            .collect();
+        assert_eq!(shared(&local), (1, when));
+        // a finding whose history speaks of links keeps what it says, a cut one too
+        let mut cut = finding("F04-1", "major");
+        link_to(&mut cut, "F02-1");
+        cut.link(None, "", "coordinator", Judged::default());
+        cut.same_as = Some("F02-1".into());
+        let n = cut.history.len();
+        assert_eq!(cut.with_unrecorded_link().history.len(), n);
+    }
+
     #[test]
     fn a_stored_cycle_is_one_problem() {
         let mut fs = vec![finding("F06-1", "major"), finding("F06-2", "major")];
-        fs[0].same_as = Some("F06-2".into());
-        fs[1].same_as = Some("F06-1".into());
+        link_to(&mut fs[0], "F06-2");
+        link_to(&mut fs[1], "F06-1");
         judge(&mut fs[0], "major");
         let replies = [
             reply(1, "a-model", &["F06-1"], "HOLD"),
@@ -1370,7 +1493,7 @@ mod tests {
             finding("F04-1", "note"),
         ];
         reject(&mut fs[0], "ran it: no crash", Some("m"));
-        fs[1].same_as = Some("F02-1".into());
+        link_to(&mut fs[1], "F02-1");
         let replies = [
             reply(1, "a-model", &["F02-1"], "HOLD"),
             reply(2, "b-model", &["F03-1"], "ACCEPT"),
@@ -1612,7 +1735,7 @@ mod tests {
         let t = task_cases("t", &replies, &fs, &Plain);
         assert_eq!(t.cases[0].decided, "2026-12-03T11:30:00.000Z");
         // a later decision on the canonical finding of a linked one counts too
-        fs[1].same_as = Some("F02-1".into());
+        link_to(&mut fs[1], "F02-1");
         fs[0]
             .set_status(
                 FindingStatus::Verified,
@@ -1694,9 +1817,9 @@ mod tests {
         ];
         judge(&mut fs[0], "major");
         judge(&mut fs[1], "blocker");
-        fs[2].same_as = Some("F02-1".into());
+        link_to(&mut fs[2], "F02-1");
         reject(&mut fs[3], "ran it: no crash", Some("m"));
-        fs[4].same_as = Some("F03-2".into());
+        link_to(&mut fs[4], "F03-2");
         reject(&mut fs[5], "not real", Some("m"));
         let replies = [
             reply(1, "astra", &["F02-1", "F02-2"], "HOLD"),
@@ -1810,5 +1933,108 @@ mod tests {
         assert_eq!(event_id(&e), id);
         e.note = "a note".into();
         assert_ne!(event_id(&e), id);
+    }
+
+    // (E2) "every copy takes the replies of a case in one order: by `n`, then by `consult_id`":
+    // the first reply of a model in that order counts for it, whatever order the file had.
+    #[test]
+    fn replies_with_one_n_stand_in_the_order_of_their_consult_id() {
+        let mut fs = vec![finding("F01-1", "major"), finding("F02-1", "major")];
+        judge(&mut fs[0], "major");
+        judge(&mut fs[1], "major");
+        let with = |n: i64, id: &str, model: &str, ids: &[&str]| ReplyRecord {
+            consult_id: id.into(),
+            ..reply(n, model, ids, "HOLD")
+        };
+        let a = with(2, "bbbb", "m", &["F01-1"]);
+        let b = with(2, "aaaa", "m", &["F02-1"]);
+        let c = with(1, "zzzz", "x", &[]);
+        for replies in [
+            vec![a.clone(), b.clone(), c.clone()],
+            vec![c.clone(), b.clone(), a.clone()],
+        ] {
+            let groups = case_groups(&replies);
+            assert_eq!(groups.len(), 1);
+            let order: Vec<&str> = groups[0]
+                .1
+                .iter()
+                .map(|&i| replies[i].consult_id.as_str())
+                .collect();
+            assert_eq!(order, ["zzzz", "aaaa", "bbbb"]);
+            let t = task_cases("t", &replies, &fs, &Plain);
+            let m = t.cases[0].players.iter().find(|p| p.model == "m").unwrap();
+            assert_eq!(replies[m.reply].consult_id, "aaaa");
+            assert_eq!(m.proven.iter().collect::<Vec<_>>(), ["F02-1"]);
+        }
+    }
+
+    // (R21, section 1 "stage-1 result") The history wins over the stored members: a stored link,
+    // judgment or status without its event counts for nothing; one written by an event counts.
+    #[test]
+    fn stage_one_reads_the_history_not_the_stored_members() {
+        let mut fs = vec![finding("F01-1", "major"), finding("F02-1", "major")];
+        judge(&mut fs[0], "major");
+        // stored only: F02-1 "is" F01-1 and "is judged" major
+        fs[1].same_as = Some("F01-1".into());
+        fs[1].judged = fs[0].judged.clone();
+        let replies = [
+            reply(1, "a", &["F01-1"], "HOLD"),
+            reply(2, "b", &["F02-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let b = t.cases[0].players.iter().find(|p| p.model == "b").unwrap();
+        assert!(b.proven.is_empty(), "{b:?}");
+        assert_eq!(t.waiting, ["F02-1"]);
+        // the same link by its event: one problem, both named it
+        let mut fs2 = vec![fs[0].clone(), finding("F02-1", "major")];
+        link_to(&mut fs2[1], "F01-1");
+        let t = task_cases("t", &replies, &fs2, &Plain);
+        let b = t.cases[0].players.iter().find(|p| p.model == "b").unwrap();
+        assert_eq!(b.proven.iter().collect::<Vec<_>>(), ["F01-1"]);
+        assert!(t.waiting.is_empty());
+    }
+
+    // (section 1, "evidence") "uses" follows every link any event ever named, also one cut later;
+    // a stored link without its event is not followed.
+    #[test]
+    fn the_evidence_follows_every_link_an_event_named() {
+        let mut fs = vec![
+            finding("F01-1", "major"),
+            finding("F02-1", "major"),
+            finding("F03-1", "major"),
+            finding("F04-1", "major"),
+        ];
+        link_to(&mut fs[0], "F02-1");
+        fs[0].link(None, "", "coordinator", Judged::default());
+        link_to(&mut fs[1], "f03-1");
+        fs[3].same_as = Some("F01-1".into());
+        let r = reply(1, "a", &["F01-1"], "HOLD");
+        assert_eq!(used_finding_indexes(&[&r], &fs), [0, 1, 2]);
+        let r = reply(1, "a", &["F04-1", "nothing"], "HOLD");
+        assert_eq!(used_finding_indexes(&[&r], &fs), [3]);
+    }
+
+    // (E2) Stage 1 holds each reply's `consult_id`, read as its other members are (R25: stage 1's
+    // own reading; the votes digest section 8's text of the raw value).
+    #[test]
+    fn a_reply_holds_its_consult_id() {
+        let r = ReplyRecord::from_value(&json!({"n": 3, "consult_id": " c-1 "}));
+        assert_eq!((r.n, r.consult_id.as_str()), (3, "c-1"));
+        let r = ReplyRecord::from_value(&json!({"consult_id": 12}));
+        assert_eq!(r.consult_id, "12");
+        let r = ReplyRecord::from_value(&json!({"consult_id": ["x"]}));
+        assert_eq!(r.consult_id, "");
+    }
+
+    // (E8, R22) The player key: one key per model whatever plan spelled it.
+    #[test]
+    fn the_player_key_of_a_model() {
+        assert_eq!(
+            player_key("deepseek/DeepSeek-V4.1_Flash"),
+            "deepseek-v4-1-flash"
+        );
+        assert_eq!(player_key(" GLM-5.4 "), "glm-5-4");
+        assert_eq!(player_key("glm-5-4"), "glm-5-4");
+        assert_eq!(player_key(""), "");
     }
 }

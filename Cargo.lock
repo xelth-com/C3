@@ -533,6 +533,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "c3-votes-client"
+version = "0.2.24"
+dependencies = [
+ "c3-core",
+ "c3-votes",
+ "ed25519-dalek",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "cap-fs-ext"
 version = "4.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
