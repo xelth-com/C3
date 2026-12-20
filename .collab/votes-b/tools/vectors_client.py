@@ -127,6 +127,11 @@ SOURCES.update({
     'R36': ('state', '**R36 - records stage 1 cannot read.** When stage 1 cannot read a task\'s `findings.json` the task has no cases'),
     'R36 order': ('state', 'Replies tied on `n` and `consult_id`, both as stage 1 reads them, stand in the file\'s order.'),
     'R37': ('state', '**R37 - comparing intakes.** Both sides alike: white space at both ends first, then slashes at the end.'),
+    'R44': ('state', '**R44 - nothing unread is taken for absent or for whole.** A decision on a message file reads one of four slots from its content in the'),
+    'R44 pair': ('state', 'an `.ok` that cannot be read vetoes, while it cannot be read, sending the queued copy and every removal or rewrite of either'),
+    'R44 no message': ('state', 'an `.ok` that is no message has no authority'),
+    'R44 c2': ('state', 'C2 may replace a queued file that is no message unless a message or an unreadable `.ok` stands beside it.'),
+    'R44 prune': ('state', '`prune` never removes an `.ok` while a'),
     # stage 1's own coercions (R25, R34, R36), as committed at b66f5354cee0 (git show) - not the working copy
     'stage 1 n': ('arena@b66f5354cee0', 'n: v.get("n").and_then(Value::as_i64).unwrap_or(0),'),
     'stage 1 strings': ('arena@b66f5354cee0', 'Some(Value::String(s)) => s.trim().to_string(), Some(Value::Number(n)) => n.to_string(), _ => String::new(),'),
@@ -1269,6 +1274,17 @@ def build_rows():
          NOTHING, C0 + ['R14'], 'exactly two days ahead is not more than two days: not due'),
         ('ok-only-not-sent', {'listing': [{'folder': 'k1', 'files': [{'file': 'm1.ok', 'message': True}]}]},
          NOTHING, C0 + ['C3', '§4 ok row'], 'an acknowledged file is never sent'),
+        ('ok-unreadable-withholds', {'listing': [{'folder': 'k1', 'files': [
+            {'file': 'm1', 'message': True, 'due': NOW - 10}, {'file': 'm1.ok', 'unreadable': True},
+            {'file': 'm2', 'message': False}, {'file': 'm2.ok', 'unreadable': True},
+            {'file': 'm3', 'unreadable': True}]}]},
+         NOTHING, C0 + ['R44', 'R44 pair', 'E10', '§4 no message'],
+         'an .ok that cannot be read withholds the file of its name - a due message, and one that is none - from sending '
+         'and from removal; a file that cannot be read is neither sent nor removed'),
+        ('ok-no-message-no-authority', {'listing': [{'folder': 'k1', 'files': [
+            {'file': 'm1', 'message': True, 'due': NOW - 10}, {'file': 'm1.ok', 'message': False}]}]},
+         plan([], ['k1/m1.ok'], ['k1/m1']), C0 + ['R44', 'R44 no message', '§4 no message'],
+         'an .ok that is no message goes as no message; its queued copy is handled as if alone: due, sent'),
     ]:
         row('c0', name, src, dict(base, **over), exp, why)
 
@@ -1319,18 +1335,31 @@ def build_rows():
 
     # c2_write
     C2 = ['C2', 'G5']
+    A, U, N, M = 'absent', 'unreadable', 'no-message', 'message'
+    R44C = ['R44', 'R44 c2']
     for name, view, us, case, q, ok, exp, src in [
-        ('write', {'Active': 'k1'}, 'Usable', 'snapshot', False, False, 'Write', C2),
-        ('queued-there', {'Active': 'k1'}, 'Usable', 'snapshot', True, False, 'Skip', C2),
-        ('ok-there', {'Active': 'k1'}, 'Usable', 'snapshot', False, True, 'Skip', C2),
-        ('both-there', {'Active': 'k1'}, 'Usable', 'snapshot', True, True, 'RemoveQueued', C2 + ['E10']),
-        ('no-snapshot', {'Active': 'k1'}, 'Usable', 'no-snapshot', False, False, 'Nothing', C2 + ['G1']),
-        ('no-snapshot-both-there', {'Active': 'k1'}, 'Usable', 'no-snapshot', True, True, 'Nothing', C2 + ['R30', 'E10']),
-        ('not-usable', {'Active': 'k1'}, 'NotUsable', 'snapshot', False, False, 'Nothing', C2),
-        ('none', 'None', 'NotUsable', 'snapshot', False, False, 'Nothing', C2),
-        ('retiring', {'Retiring': 'k1'}, 'NotUsable', 'snapshot', False, False, 'Nothing', C2),
-        ('failed-read', 'Failed', 'NotUsable', 'snapshot', False, False, 'Failed', C2 + ['E1']),
-        ('no-key', {'NoKey': 'arena.key'}, 'NotUsable', 'snapshot', False, False, 'Failed', C2 + ['R12']),
+        ('write', {'Active': 'k1'}, 'Usable', 'snapshot', A, A, 'Write', C2),
+        ('queued-there', {'Active': 'k1'}, 'Usable', 'snapshot', M, A, 'Skip', C2),
+        ('ok-there', {'Active': 'k1'}, 'Usable', 'snapshot', A, M, 'Skip', C2),
+        ('both-there', {'Active': 'k1'}, 'Usable', 'snapshot', M, M, 'RemoveQueued', C2 + ['E10']),
+        ('no-snapshot', {'Active': 'k1'}, 'Usable', 'no-snapshot', A, A, 'Nothing', C2 + ['G1']),
+        ('no-snapshot-both-there', {'Active': 'k1'}, 'Usable', 'no-snapshot', M, M, 'Nothing', C2 + ['R30', 'E10']),
+        ('not-usable', {'Active': 'k1'}, 'NotUsable', 'snapshot', A, A, 'Nothing', C2),
+        ('none', 'None', 'NotUsable', 'snapshot', A, A, 'Nothing', C2),
+        ('retiring', {'Retiring': 'k1'}, 'NotUsable', 'snapshot', A, A, 'Nothing', C2),
+        ('failed-read', 'Failed', 'NotUsable', 'snapshot', A, A, 'Failed', C2 + ['E1']),
+        ('no-key', {'NoKey': 'arena.key'}, 'NotUsable', 'snapshot', A, A, 'Failed', C2 + ['R12']),
+        # R44: a queued file that is no message is replaced unless a message or an unreadable `.ok` stands beside it;
+        # an `.ok` that is no message has no authority
+        ('queued-no-message', {'Active': 'k1'}, 'Usable', 'snapshot', N, A, 'Write', C2 + R44C),
+        ('ok-no-message', {'Active': 'k1'}, 'Usable', 'snapshot', A, N, 'Write', C2 + R44C + ['R44 no message']),
+        ('both-no-message', {'Active': 'k1'}, 'Usable', 'snapshot', N, N, 'Write', C2 + R44C + ['R44 no message']),
+        ('queued-no-message-ok-there', {'Active': 'k1'}, 'Usable', 'snapshot', N, M, 'Skip', C2 + R44C),
+        ('queued-no-message-ok-unreadable', {'Active': 'k1'}, 'Usable', 'snapshot', N, U, 'Skip', C2 + R44C + ['R44 pair']),
+        ('ok-unreadable', {'Active': 'k1'}, 'Usable', 'snapshot', A, U, 'Skip', C2 + R44C + ['R44 pair']),
+        ('queued-ok-unreadable', {'Active': 'k1'}, 'Usable', 'snapshot', M, U, 'Skip', C2 + R44C + ['R44 pair']),
+        ('queued-unreadable', {'Active': 'k1'}, 'Usable', 'snapshot', U, A, 'Skip', C2 + ['R44']),
+        ('queued-ok-no-message', {'Active': 'k1'}, 'Usable', 'snapshot', M, N, 'Skip', C2 + ['R44', 'R44 no message']),
     ]:
         row('c2_write', name, src, {'view': view, 'usable': us, 'case': case, 'queued': q, 'ok': ok}, exp)
 
@@ -1356,6 +1385,17 @@ def build_rows():
         row('prune', name, PR, {'new': new, 'folder': fl}, {'MayRemove': exp})
     row('prune', 'new-over', PR, {'new': {'form': 'over', 'case': 'c1'}, 'folder': [folder[0], folder[7]]}, {'MayRemove': []},
         'only a snapshot of the case form prunes')
+    # R44, E10 before K6: never while a file named <name> is listed, in any state; an `.ok` that holds no message is none
+    PRP = PR + ['R44', 'R44 prune', 'E10']
+    for name, companion in [('companion-queued', f_('a', 'case', 'c1', ['t1', 't2'])),
+                            ('companion-no-message', {'file': 'a', 'form': 'no-message'}),
+                            ('companion-unreadable', {'file': 'a', 'form': 'unreadable'})]:
+        row('prune', name, PRP, {'new': new, 'folder': [folder[0], companion, folder[7]]}, {'MayRemove': ['h.ok']},
+            'a.ok stays while a file named a is listed; h.ok goes')
+    row('prune', 'ok-no-message', PR + ['R44'], {'new': new, 'folder': [{'file': 'a.ok', 'form': 'no-message'}]},
+        {'MayRemove': []}, 'an .ok that is no message is not a snapshot of the case')
+    row('prune', 'ok-unreadable', PR + ['R44'], {'new': new, 'folder': [{'file': 'a.ok', 'form': 'unreadable'}]},
+        {'MayRemove': []}, 'an .ok that cannot be read is nothing prune may decide on')
 
     # on_answer: every vector of answers.json in the case column and in the forget column
     ans = json.loads((ROOT / 'crates' / 'c3-votes' / 'vectors' / 'answers.json').read_text(encoding='utf-8'))
@@ -1363,7 +1403,9 @@ def build_rows():
 
     def case_col(cls, delay, file, signer='k1'):
         key = {'C7': signer} if cls == '410' else None
-        if file in ('gone', 'ok'):
+        # R44: the queued file is acted on only while it is a message; an `.ok` that cannot be read vetoes,
+        # one that is no message has no authority
+        if file in ('gone', 'ok', 'ok-unreadable', 'queued-no-message', 'queued-unreadable'):
             return {'file': 'Keep', 'key': key, 'exit': None}
         if file == 'both':
             return {'file': 'RemoveQueued', 'key': key, 'exit': None}
@@ -1406,12 +1448,14 @@ def build_rows():
             inp['delay'] = v['expect']['delay']
         row('on_answer', 'forget-by-sender-' + cls, OA + ['C5', '§7 exit', 'C0'], inp, forget_col(cls, 'sender'))
         vc = reps[('case', cls)]
-        for file in ('gone', 'ok', 'both'):
+        for file in ('gone', 'ok', 'both', 'ok-unreadable', 'ok-no-message', 'queued-no-message', 'queued-unreadable'):
             inp = {'kind': 'case', 'answer': vc['name'], 'class': cls, 'now': NOW, 'signed_by': 'k1', 'file': file}
             if vc['expect'].get('delay') is not None:
                 inp['delay'] = vc['expect']['delay']
-            row('on_answer', 'case-file-%s-%s' % (file, cls), OA + ['E10', 'C3'] + (['C7'] if cls == '410' else []), inp,
-                case_col(cls, vc['expect'].get('delay'), file))
+            r44 = {'ok-unreadable': ['R44', 'R44 pair'], 'ok-no-message': ['R44', 'R44 no message'],
+                   'queued-no-message': ['R44'], 'queued-unreadable': ['R44']}.get(file, [])
+            row('on_answer', 'case-file-%s-%s' % (file, cls), OA + ['E10', 'C3'] + (['C7'] if cls == '410' else []) + r44,
+                inp, case_col(cls, vc['expect'].get('delay'), file))
 
     # c7
     for name, view, exp, extra in [
@@ -1607,12 +1651,12 @@ every vector that needs one. Each vector has `fn` (the function), `input` and `e
 | `retire` | `k`, `lock`, `arena.key`, `arena.key.retiring` | `"Rename"`, `"NoChange"`, `"Failed"` |
 | `drop` | `k`, `lock`, `arena.key`, `arena.key.retiring` | `"RemoveFolderThenFile"`, `"NoChange"`, `"Failed"` |
 | `c1e` | `remembered` (a key label or `null`), `view` (the end-read) | `{"Mark": k}`, `"NoMark"` |
-| `c0` | `allowed`, `try_lock` (the sender's try-lock was got), `view`, `usable`, `now`, `listing`: folders under `arena-msg/` - `folder` (a voter: the voter of a key label, or `v9`) and its `files`: `file` (a name label; `.ok` as in the folder), `message` (whether `message_file` reads it as a message), `due` (queued files) | a plan: `remove_folders` (folder labels), `remove_files` (`<folder>/<file>`), `send` (`<folder>/<file>`, the C3 requests), `c5` (the key label C5 is tried for, or `null`). All lists are sets, sorted. The plan with every list empty and `c5` null is "nothing". Due: a due time at most `now` (R26), or more than two days after it (R14) |
+| `c0` | `allowed`, `try_lock` (the sender's try-lock was got), `view`, `usable`, `now`, `listing`: folders under `arena-msg/` - `folder` (a voter: the voter of a key label, or `v9`) and its `files`: `file` (a name label; `.ok` as in the folder), `message` (whether `message_file` reads it as a message), `due` (queued files), `unreadable` (`true`: it is listed and cannot be read now; then `message` is absent) | a plan: `remove_folders` (folder labels), `remove_files` (`<folder>/<file>`), `send` (`<folder>/<file>`, the C3 requests), `c5` (the key label C5 is tried for, or `null`). All lists are sets, sorted. The plan with every list empty and `c5` null is "nothing". Due: a due time at most `now` (R26), or more than two days after it (R14) |
 | `stops` | `status` (`null`: no answer) and `confirmed` of one answer within a sender | `"Stop"`, `"GoOn"` (R13; R28 for `410`: no further case message in that run) |
 | `message_file` | `folder` (the voter id of the folder), `file` (the file name), `text` (the file's bytes, UTF-8) | `{"Message": {"name", "ok", "due"}}`, `"NoMessage"` (R33: the due time in R4's spelling, a case-form or over-form payload; the signature is not checked) |
-| `c2_write` | `view`, `usable`, `case` (`snapshot`: mine, contested and decided, so C2 makes a snapshot; `no-snapshot`), `queued` / `ok` (whether `<name>` / `<name>.ok` is there) | `"Write"`, `"Skip"`, `"RemoveQueued"`, `"Nothing"`, `"Failed"` |
-| `prune` | `new` (`form` `case` or `over`, `case` label, `seen` token labels) and `folder` (files: `file`, `form`, `case`, `seen`; no `.ok` = queued) | `{"MayRemove": [file]}`: the files C2 MAY remove (a set) |
-| `on_answer` | `kind` (`case` - row C3, `forget` - row C5), `answer` (a vector of `crates/c3-votes/vectors/answers.json`) and `class` (its `expect.row`) with `delay` (its `expect.delay`, for `429`), `now`, `signed_by`, and `file` (case: `queued` - only `<name>`, `gone` - neither, `ok` - only `<name>.ok`, `both`) or `by` (forget: `c4` or `sender`) | `{"file", "key", "exit"}`: `file` - `"RenameOk"`, `{"DueAt": t}`, `"Keep"` (no message file changes), `"RemoveQueued"`, or `null` (forget: no message file); `key` - `{"C7": j}`, `{"Drop": k}` or `null`; `exit` - `"Nonzero"` (the command C4's exit code) or `null` (unchanged) |
+| `c2_write` | `view`, `usable`, `case` (`snapshot`: mine, contested and decided, so C2 makes a snapshot; `no-snapshot`), `queued` / `ok` (what `<name>` / `<name>.ok` holds, read from its content, R44: `absent`, `unreadable`, `no-message`, `message`) | `"Write"`, `"Skip"`, `"RemoveQueued"`, `"Nothing"`, `"Failed"` |
+| `prune` | `new` (`form` `case` or `over`, `case` label, `seen` token labels) and `folder` (every listed file: `file`, `form` - `case`, `over`, or `no-message` / `unreadable` (it holds no message, or cannot be read now; no `case`) -, `case`, `seen`; no `.ok` = queued) | `{"MayRemove": [file]}`: the files C2 MAY remove (a set) |
+| `on_answer` | `kind` (`case` - row C3, `forget` - row C5), `answer` (a vector of `crates/c3-votes/vectors/answers.json`) and `class` (its `expect.row`) with `delay` (its `expect.delay`, for `429`), `now`, `signed_by`, and `file` (case: `queued` - only `<name>`, `gone` - neither, `ok` - only `<name>.ok`, `both`; R44: `ok-unreadable` - `<name>` beside an `.ok` that cannot be read, `ok-no-message` - beside an `.ok` that is no message, `queued-no-message` / `queued-unreadable` - `<name>` is no message / cannot be read, no `.ok`; a file named is a message unless so said) or `by` (forget: `c4` or `sender`) | `{"file", "key", "exit"}`: `file` - `"RenameOk"`, `{"DueAt": t}`, `"Keep"` (no message file changes), `"RemoveQueued"`, or `null` (forget: no message file); `key` - `{"C7": j}`, `{"Drop": k}` or `null`; `exit` - `"Nonzero"` (the command C4's exit code) or `null` (unchanged) |
 | `c7` | `j` (the key that signed the request answered `410`), `view` | `{"RetireThenC5": k}`, `{"C5": k}`, `"Nothing"`, `"Failed"` |
 | `c4` | `round` (1..8: a round's read; 9: the one read after the eighth round's action, R29), `allowed`, `view` | `"EndZero"`, `{"Retire": k}`, `{"C5": k}`, `{"Nonzero": "read"}` (a failed read, E1), `{"Nonzero": <file name>}` (R12), `{"Nonzero": "rounds"}` (round 9 finds a key, R29) |
 | `c4_after` | `step` (`retire`, `forget`, `drop`), `result` (that step's result; `forget`: `Confirmed` or `NotConfirmed`), `k` | `"ReadAgain"`, `{"Drop": k}` (then `drop`), `{"Nonzero": "step"}` |

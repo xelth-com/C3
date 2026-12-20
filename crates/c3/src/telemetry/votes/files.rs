@@ -4,8 +4,9 @@
 //!
 //! The lock `arena.key.lock` is held for one read of the key files, or for one read and the change
 //! it allows, also where a message is queued or its file changed after an answer, and never across a
-//! request. A file that is there and cannot be read now, or a key file that is too long, is
-//! [`FileRead::Unreadable`], never "not there".
+//! request (R43: a decision and its act share one hold). A file that is there and cannot be read now,
+//! or a key file that is too long, is [`FileRead::Unreadable`], never "not there"; what a message
+//! file holds is read from its content ([`Slot`], R44).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -18,7 +19,7 @@ use c3_votes::{CaseMessage, Name, VoterId};
 use c3_votes_client::rows::{
     self, decode_key_file, decode_message_file, encode_key_file, encode_message_file, key_view,
     message_file_name, with_due, DropOp, FileNow, FileRead, Folder, KeyFile, KeyFileName, KeyRef,
-    KeyView, Listed, Make, PruneEntry, RetireOp, LOCK_FILE, MESSAGE_DIR,
+    KeyView, Listed, Make, PruneEntry, RetireOp, Slot, LOCK_FILE, MESSAGE_DIR,
 };
 
 use crate::telemetry::spool::{lock_within, FileLock};
@@ -100,15 +101,6 @@ fn read_key_file(path: &Path) -> FileRead {
     match read_file(path) {
         FileRead::Bytes(b) if b.len() as u64 > READ_MAX => FileRead::Unreadable,
         read => read,
-    }
-}
-
-/// Whether something is at `path`; `Err` when that cannot be told now.
-fn there(path: &Path) -> io::Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
     }
 }
 
@@ -246,10 +238,14 @@ impl Home {
 
     /// One key-state read under the lock; without it a failed one (E1).
     pub fn read_keys(&self) -> KeyRead {
-        match self.lock() {
-            Ok(_lock) => self.look(true),
-            Err(_) => self.look(false),
-        }
+        let held = self.lock();
+        self.read_in(&held)
+    }
+
+    /// One key-state read in a hold the caller took with [`Home::lock`] - a failed one (E1) when it
+    /// did not get the lock. What the read allows is done in that same hold (R43).
+    pub(crate) fn read_in(&self, held: &Result<FileLock, String>) -> KeyRead {
+        self.look(held.is_ok())
     }
 
     /// The key state for a command that only shows it: no lock is taken and nothing is created. A
@@ -441,7 +437,9 @@ impl Home {
         Ok(out)
     }
 
-    /// The messages of one voter's folder, as read, by name.
+    /// The messages of one voter's folder, as read, by name. No decision is taken on it (R44: a file
+    /// that cannot be read is not dropped from a decision).
+    #[cfg(test)]
     pub fn messages_of(&self, voter: &VoterId) -> io::Result<Vec<rows::MessageFile>> {
         let folder = voter.to_hex();
         Ok(self
@@ -478,12 +476,18 @@ impl Home {
         }
     }
 
-    /// What is there of a message: the queued file, the acknowledged one.
-    pub fn file_now(&self, voter: &VoterId, name: &Name) -> io::Result<FileNow> {
-        Ok(FileNow {
-            queued: there(&self.message(voter, name, false))?,
-            ok: there(&self.message(voter, name, true))?,
-        })
+    /// What is there of a message, read from the content of the queued file and the acknowledged
+    /// one (R44): the caller holds the lock it acts under.
+    pub fn file_now(&self, voter: &VoterId, name: &Name) -> FileNow {
+        let folder = voter.to_hex();
+        let slot = |ok: bool| {
+            let path = self.message(voter, name, ok);
+            Slot::of(&message_file_name(name, ok), &folder, &read_file(&path))
+        };
+        FileNow {
+            queued: slot(false),
+            ok: slot(true),
+        }
     }
 
     /// Queue a message: written beside, synced, renamed (C2).
@@ -535,18 +539,24 @@ impl Home {
         gone_is_done(self.disk.remove_folder(&self.message_dir().join(folder)))
     }
 
-    /// After `new` was queued: remove the acknowledged snapshots it stands for ([`rows::prune`]).
-    /// Nothing depends on it, so a file that cannot be removed simply stays.
+    /// After `new` was queued, in the same hold: remove the acknowledged snapshots it stands for
+    /// ([`rows::prune`]), decided over every file the folder lists, whatever it holds (R44). Nothing
+    /// depends on it, so a file that cannot be removed simply stays.
     pub fn prune(&self, voter: &VoterId, new: &CaseMessage) {
-        let Ok(messages) = self.messages_of(voter) else {
+        let folder = voter.to_hex();
+        let Ok(files) = self.files_of(&self.folder(voter)) else {
             return;
         };
-        let entries: Vec<PruneEntry> = messages
+        let entries: Vec<PruneEntry> = files
             .into_iter()
-            .map(|m| PruneEntry {
-                file: m.file_name(),
-                ok: m.ok,
-                message: m.message,
+            .map(|(file, read)| {
+                let message = match &read {
+                    FileRead::Bytes(b) => decode_message_file(&file, &folder, b)
+                        .ok()
+                        .map(|m| m.message),
+                    _ => None,
+                };
+                PruneEntry { file, message }
             })
             .collect();
         let remove: BTreeSet<String> = rows::prune(new, &entries);

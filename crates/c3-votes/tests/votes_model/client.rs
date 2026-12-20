@@ -19,14 +19,15 @@ use super::{
     gname, key_view, kv_active, kv_gen, kv_retiring, Cfg, Home, Interner, State, Step, CAP, CLIENT,
     MAX_GENS, OK, PC5_POST, PC_WAIT,
 };
-use c3_votes::{AnswerClass, CaseAnswer, Confirmed, Name, VoterId};
+use c3_votes::{AnswerClass, CaseAnswer, CaseContent, CaseMessage, Confirmed, Name, VoterId};
 use c3_votes_client::rows::{
     self, By, C1e, C2Write, C4After, C4Step, DropOp, Exit, FileNow, FileRead, FileStep, Folder,
-    KeyStep, Listed, Make, Reaction, RetireOp, SenderPlan, Sent, C1, C2, C4, C7, MAX_ROUNDS,
+    KeyStep, Listed, Make, PruneEntry, Reaction, RetireOp, SenderPlan, Sent, Slot, C1, C2, C4, C7,
+    MAX_ROUNDS,
 };
 use c3_votes_client::{Key, KeyRef, KeyView};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 // ------------------------------------------------------------------ the crate's functions
@@ -43,7 +44,8 @@ pub struct ClientRows {
     pub retire: fn(&KeyRef, &KeyView) -> RetireOp,
     pub drop: fn(&KeyRef, &KeyView) -> DropOp,
     pub c2: fn(&KeyView, &str) -> C2,
-    pub c2_write: fn(&KeyView, &str, bool, bool, bool) -> C2Write,
+    pub c2_write: fn(&KeyView, &str, bool, FileNow) -> C2Write,
+    pub prune: fn(&CaseMessage, &[PruneEntry]) -> BTreeSet<String>,
     pub c0: C0Fn,
     pub on_answer: fn(&Sent, &AnswerClass, u64, FileNow) -> Reaction,
     pub c7: fn(&KeyView, &KeyRef) -> C7,
@@ -63,6 +65,7 @@ pub const CLIENT_ROWS: ClientRows = ClientRows {
     drop: rows::drop,
     c2: rows::c2,
     c2_write: rows::c2_write,
+    prune: rows::prune,
     c0: rows::c0,
     on_answer: rows::on_answer,
     c7: rows::c7,
@@ -120,13 +123,18 @@ pub enum Cell {
     AfterReadAgain,
     AfterDrop,
     AfterNonzero,
+    WriteSlots,
+    C0Slots,
+    CaseSlots,
+    Prune,
+    FailedRead,
 }
 
 /// Every cell, its name ("row: the model's result") and the searches that compare it at least
 /// once: 1 to 9 as in the header of `votes_model.rs`, 10 the GitHub rows, 11 one attempt that
 /// sends `link` twice. Each search asserts that it reached exactly the cells that name it, so a
 /// row no search reaches cannot look like a pass (`every_client_cell_is_compared_somewhere`).
-pub const CELLS: [(Cell, &str, &[u8]); 44] = [
+pub const CELLS: [(Cell, &str, &[u8]); 49] = [
     (
         Cell::ViewNone,
         "key_view: None",
@@ -298,6 +306,31 @@ pub const CELLS: [(Cell, &str, &[u8]); 44] = [
         Cell::AfterNonzero,
         "C4 after a step: Nonzero",
         &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    ),
+    (
+        Cell::WriteSlots,
+        "C2's write: R44 and E10 files",
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9],
+    ),
+    (
+        Cell::C0Slots,
+        "C0: R44 and E10 files",
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9],
+    ),
+    (
+        Cell::CaseSlots,
+        "answer to a case message: R44 and E10 files",
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9],
+    ),
+    (
+        Cell::Prune,
+        "C2's prune: what may go (K6, R44)",
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9],
+    ),
+    (
+        Cell::FailedRead,
+        "a failed key read: C0, C2 and its write do nothing (E1, R12)",
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9],
     ),
 ];
 
@@ -707,7 +740,7 @@ pub fn c2(rows: &ClientRows, f: Files, run: u8, key: Option<u8>) -> bool {
         Cell::C2Nothing
     };
     let at = f.bits() | u128::from(run) << 8 | code(key) << 9;
-    differs(cell, at, || {
+    let base = differs(cell, at, || {
         let krate = match (rows.c2)(&f.view(rows), INTAKES[usize::from(run)]) {
             C2::Snapshots(k) => with_key("Snapshots", &k, f.kintake),
             C2::Nothing => Ok("Nothing".to_string()),
@@ -715,7 +748,52 @@ pub fn c2(rows: &ClientRows, f: Files, run: u8, key: Option<u8>) -> bool {
         };
         let input = format!("{}, run of intake {}", f.words(), intake_name(run));
         (input, krate, word("Snapshots", key, "Nothing"))
+    });
+    let run_intake = INTAKES[usize::from(run)];
+    base | failed_reads(rows, f, ("C2", 0, at), "Failed", |view| {
+        format!("{:?}", (rows.c2)(view, run_intake))
     })
+}
+
+/// A row of a step on a key read that failed in place of the model's read - the lock not got (E1),
+/// `arena.key` holding no key, `arena.key.retiring` that cannot be read (R12): the step does
+/// nothing (`expect`). `at`: the step's own key in the memo.
+fn failed_reads(
+    rows: &ClientRows,
+    f: Files,
+    (row, n, at): (&str, u8, u128),
+    expect: &str,
+    krate: impl Fn(&KeyView) -> String,
+) -> bool {
+    let (ret, act) = (Files::file(f.ret, f.kintake), Files::file(f.act, f.kintake));
+    let no_key = FileRead::Bytes(b"no key\n".to_vec());
+    // the file read first holds no key (R12)
+    let no_key = if f.ret != 0 {
+        let view = (rows.key_view)(true, &no_key, &act);
+        ("arena.key.retiring holds no key", view)
+    } else {
+        (
+            "arena.key holds no key",
+            (rows.key_view)(true, &ret, &no_key),
+        )
+    };
+    let views = [
+        ("the lock not got", (rows.key_view)(false, &ret, &act)),
+        no_key,
+        (
+            "arena.key.retiring cannot be read",
+            (rows.key_view)(true, &FileRead::Unreadable, &act),
+        ),
+    ];
+    let mut d = false;
+    for (kind, (what, view)) in views.into_iter().enumerate() {
+        let key = at | u128::from(n) << 120 | (kind as u128) << 124;
+        d |= differs(Cell::FailedRead, key, || {
+            let input = format!("{row}, {}, {what}", f.words());
+            (input, Ok(krate(&view)), expect.to_string())
+        });
+    }
+    d
 }
 
 /// C2 for the case: the files as the run read them (the model writes in a later step), whether
@@ -737,19 +815,218 @@ pub fn c2_write(
     let at = f.bits()
         | u128::from(run) << 8
         | u128::from(snapshot) << 9
-        | u128::from(file.queued) << 10
-        | u128::from(file.ok) << 11
-        | n << 12;
-    differs(cell, at, || {
+        | slot_code(file.queued) << 10
+        | slot_code(file.ok) << 12
+        | n << 14;
+    let base = differs(cell, at, || {
         let run_intake = INTAKES[usize::from(run)];
-        let krate = (rows.c2_write)(&f.view(rows), run_intake, snapshot, file.queued, file.ok);
+        let krate = (rows.c2_write)(&f.view(rows), run_intake, snapshot, file);
         let input = format!(
             "{}, run of intake {}, snapshot {snapshot}, {file:?}",
             f.words(),
             intake_name(run)
         );
         (input, Ok(format!("{krate:?}")), model.to_string())
-    })
+    });
+    let run_intake = INTAKES[usize::from(run)];
+    let failed = failed_reads(rows, f, ("C2's write", 1, at), "Failed", |view| {
+        format!("{:?}", (rows.c2_write)(view, run_intake, snapshot, file))
+    });
+    base | failed | written.is_some_and(|w| write_slots(rows, f, run, snapshot, file, w))
+}
+
+/// A file of the model as the crate reads it (R44): a message, or nothing.
+pub fn file_now(queued: bool, ok: bool) -> FileNow {
+    let slot = |there: bool| if there { Slot::Message } else { Slot::Absent };
+    FileNow {
+        queued: slot(queued),
+        ok: slot(ok),
+    }
+}
+
+fn slot_code(s: Slot) -> u128 {
+    match s {
+        Slot::Absent => 0,
+        Slot::Unreadable => 1,
+        Slot::NoMessage => 2,
+        Slot::Message => 3,
+    }
+}
+
+/// C2's write where the model writes (or finds its file), on the files R44 and E10 put beside the
+/// model's: an `.ok` or a queued file that cannot be read - Skip, nothing unread is taken for
+/// absent; the pair of E10 - the queued copy goes; a file that holds no message where the model
+/// has none - the model's own result (it has no authority, and it is replaced).
+fn write_slots(
+    rows: &ClientRows,
+    f: Files,
+    run: u8,
+    snapshot: bool,
+    file: FileNow,
+    written: bool,
+) -> bool {
+    let model = if written { "Write" } else { "Skip" };
+    let mut variants = vec![
+        (file.queued, Slot::Unreadable, "Skip"),
+        (Slot::Unreadable, file.ok, "Skip"),
+        (Slot::Message, Slot::Message, "RemoveQueued"),
+    ];
+    if file.queued == Slot::Absent {
+        variants.push((Slot::NoMessage, file.ok, model));
+    }
+    if file.ok == Slot::Absent {
+        variants.push((file.queued, Slot::NoMessage, model));
+    }
+    let mut d = false;
+    for (queued, ok, expect) in variants {
+        let now = FileNow { queued, ok };
+        let at = f.bits()
+            | u128::from(run) << 8
+            | u128::from(snapshot) << 9
+            | slot_code(queued) << 10
+            | slot_code(ok) << 12
+            | u128::from(written) << 14;
+        d |= differs(Cell::WriteSlots, at, || {
+            let run_intake = INTAKES[usize::from(run)];
+            let krate = (rows.c2_write)(&f.view(rows), run_intake, snapshot, now);
+            let input = format!(
+                "{}, run of intake {}, snapshot {snapshot}, {now:?}",
+                f.words(),
+                intake_name(run)
+            );
+            (input, Ok(format!("{krate:?}")), expect.to_string())
+        });
+    }
+    d
+}
+
+/// A name no message of the model has (theirs repeat one byte).
+fn synthetic_name() -> Name {
+    let mut b = [0xee; 32];
+    b[0] = 0;
+    Name(b)
+}
+
+/// The tokens of a case-form snapshot.
+fn tokens(m: &CaseMessage) -> Option<&BTreeSet<c3_votes::Token>> {
+    match m.content() {
+        CaseContent::Seen { seen, .. } => Some(seen),
+        CaseContent::Over => None,
+    }
+}
+
+/// C2's prune when the model queues `new_pl` for generation g: the files of g's folder as the
+/// model has them after that write, each read as its message, and beside them an acknowledged
+/// snapshot of the new one's tokens but its last - alone (K6: it may go), with a file of its name
+/// listed (R44: it stays), and as a file that holds no message (it stays). The model's own rule is
+/// the damage step "any one `.ok` may go"; what may go is read here from K6 and R44.
+pub fn prune(cfg: &Cfg, it: &Interner, folder: &[u16; CAP], g: u8, new_pl: u16) -> bool {
+    let rows = &cfg.client_rows;
+    let new = super::case_message(cfg, new_pl);
+    let own: Vec<u16> = folder
+        .iter()
+        .copied()
+        .filter(|&e| e != 0 && it.get(e & 0xff).0 == g)
+        .collect();
+    let entries: Vec<PruneEntry> = own
+        .iter()
+        .map(|&e| PruneEntry {
+            file: file_name(e),
+            message: Some(super::case_message(cfg, it.get(e & 0xff).1)),
+        })
+        .collect();
+    // K6 with R44: an acknowledged snapshot of the case whose tokens are a strict subset of the
+    // new one's, while no file of its name is listed
+    let may_go = |entries: &[PruneEntry]| -> BTreeSet<String> {
+        let Some(new_seen) = tokens(&new) else {
+            return BTreeSet::new();
+        };
+        let listed: BTreeSet<&str> = entries.iter().map(|f| f.file.as_str()).collect();
+        entries
+            .iter()
+            .filter(|f| {
+                f.file
+                    .strip_suffix(rows::OK_SUFFIX)
+                    .is_some_and(|stem| !listed.contains(stem))
+            })
+            .filter(|f| {
+                f.message
+                    .as_ref()
+                    .and_then(tokens)
+                    .is_some_and(|seen| seen.len() < new_seen.len() && seen.is_subset(new_seen))
+            })
+            .map(|f| f.file.clone())
+            .collect()
+    };
+    let older = tokens(&new).filter(|t| t.len() >= 2).map(|t| {
+        let mut fewer = t.clone();
+        fewer.pop_last();
+        let CaseContent::Seen { outcome, .. } = new.content() else {
+            unreachable!("tokens of the case form")
+        };
+        CaseMessage::seen(
+            new.case(),
+            new.rules(),
+            fewer,
+            outcome.clone(),
+            &super::adapter::limits(cfg.over_bound),
+        )
+        .expect("fewer tokens of a snapshot the crate built")
+    });
+    let synthetic = synthetic_name().to_hex();
+    let mut variants: Vec<(u8, Vec<PruneEntry>)> = vec![(0, entries.clone())];
+    if let Some(older) = older {
+        let ok = PruneEntry {
+            file: format!("{synthetic}{}", rows::OK_SUFFIX),
+            message: Some(older),
+        };
+        let mut alone = entries.clone();
+        alone.push(ok.clone());
+        let mut beside = alone.clone();
+        beside.push(PruneEntry {
+            file: synthetic.clone(),
+            message: None,
+        });
+        let mut unread = entries.clone();
+        unread.push(PruneEntry {
+            message: None,
+            ..ok
+        });
+        variants.extend([(1, alone), (2, beside), (3, unread)]);
+    }
+    let mut d = false;
+    for (kind, entries) in variants {
+        let at = own.iter().fold(0u128, |acc, &e| acc << 9 | u128::from(e))
+            | u128::from(new_pl) << 54
+            | u128::from(g) << 70
+            | u128::from(kind) << 73;
+        d |= differs(Cell::Prune, at, || {
+            let name_of = |f: &str| match own.iter().find(|&&e| file_name(e) == f) {
+                Some(&e) => entry_words(it, e),
+                None if f.ends_with(rows::OK_SUFFIX) => "the older .ok".to_string(),
+                None => "the queued file of its name".to_string(),
+            };
+            let words = |set: BTreeSet<String>| {
+                let v: Vec<String> = set.iter().map(|f| name_of(f)).collect();
+                format!("[{}]", v.join(" "))
+            };
+            let listed: Vec<String> = entries
+                .iter()
+                .map(|f| match &f.message {
+                    Some(_) => name_of(&f.file),
+                    None => format!("{} (no message)", name_of(&f.file)),
+                })
+                .collect();
+            let input = format!(
+                "the new snapshot of {} beside [{}]",
+                gname(g),
+                listed.join(" ")
+            );
+            let krate = words((rows.prune)(&new, &entries));
+            (input, Ok(krate), words(may_go(&entries)))
+        });
+    }
+    d
 }
 
 /// What a sender does: which of the folder's entries stay and which are POSTed (a bit per slot),
@@ -936,31 +1213,179 @@ pub fn c0(
         | u128::from(model.kept) << 8
         | u128::from(model.sent) << 2
         | code(model.c5);
-    read | differs(cell, at, || {
-        let run_intake = INTAKES[usize::from(run)];
-        let plan = (rows.c0)(
-            true,
-            true,
-            &f.view(rows),
-            run_intake,
-            &listing(it, folder),
-            NOW,
-        );
-        let krate = SenderDoes::of_plan(&plan, it, folder, s.kintake);
-        let held: Vec<String> = folder
-            .iter()
-            .filter(|&&e| e != 0)
-            .map(|&e| entry_words(it, e))
-            .collect();
-        let input = format!(
-            "{}, run of intake {}, arena-msg/: [{}]",
-            f.words(),
-            intake_name(run),
-            held.join(" ")
-        );
-        let words = |d: SenderDoes| d.words(it, folder);
-        (input, krate.map(words), words(model))
-    })
+    let base = read
+        | differs(cell, at, || {
+            let run_intake = INTAKES[usize::from(run)];
+            let plan = (rows.c0)(
+                true,
+                true,
+                &f.view(rows),
+                run_intake,
+                &listing(it, folder),
+                NOW,
+            );
+            let krate = SenderDoes::of_plan(&plan, it, folder, s.kintake);
+            let held: Vec<String> = folder
+                .iter()
+                .filter(|&&e| e != 0)
+                .map(|&e| entry_words(it, e))
+                .collect();
+            let input = format!(
+                "{}, run of intake {}, arena-msg/: [{}]",
+                f.words(),
+                intake_name(run),
+                held.join(" ")
+            );
+            let words = |d: SenderDoes| d.words(it, folder);
+            (input, krate.map(words), words(model))
+        });
+    let listed = listing(it, folder);
+    let run_intake = INTAKES[usize::from(run)];
+    let failed = failed_reads(rows, f, ("C0", 2, at), "a failed plan: nothing", |view| {
+        let plan = (rows.c0)(true, true, view, run_intake, &listed, NOW);
+        let nothing = SenderPlan {
+            failed: true,
+            ..SenderPlan::default()
+        };
+        if plan == nothing {
+            "a failed plan: nothing".to_string()
+        } else {
+            format!("{plan:?}")
+        }
+    });
+    match (cell, kv_active(view)) {
+        (Cell::C0Usable, Some(g)) => {
+            let at_run = (rows, it, f, run);
+            base | failed | c0_slots(at_run, folder, g, model, at)
+        }
+        _ => base | failed,
+    }
+}
+
+/// What C0 does to one listed file: it is gone (removed, or its folder), it is sent.
+type Fate = (bool, bool);
+
+/// C0 under a usable key on the files R44 and E10 put beside the model's, one own entry at a time:
+/// it cannot be read (neither sent nor removed); it holds no message (removed, K5); its pair is
+/// there (E10: the queued copy goes, unsent); its `.ok` cannot be read (the queued copy is neither
+/// sent nor removed); its `.ok` holds no message (that `.ok` goes, the queued copy as the model
+/// has it). Every other entry: as the model has it.
+fn c0_slots(
+    (rows, it, f, run): (&ClientRows, &Interner, Files, u8),
+    folder: &[u16; CAP],
+    g: u8,
+    model: SenderDoes,
+    at: u128,
+) -> bool {
+    let fate_of = |j: usize| -> Fate { (model.kept >> j & 1 == 0, model.sent >> j & 1 == 1) };
+    let message = |e: u16| Listed::Message {
+        name: name(e),
+        ok: e & OK != 0,
+        due: NOW,
+    };
+    let mut d = false;
+    for (i, &e) in folder.iter().enumerate() {
+        if e == 0 || it.get(e & 0xff).0 != g {
+            continue;
+        }
+        let pair = e ^ OK;
+        // what entry i is listed as and its fate, and the entry put beside it with its fate
+        type Kind = (u8, Listed, Fate, Option<(Listed, Fate)>);
+        let mut kinds: Vec<Kind> = vec![
+            (0, Listed::Unreadable, (false, false), None),
+            (1, Listed::NoMessage, (true, false), None),
+        ];
+        if e & OK == 0 {
+            kinds.push((
+                2,
+                message(e),
+                (true, false),
+                Some((message(pair), (false, false))),
+            ));
+            let unread = Some((Listed::Unreadable, (false, false)));
+            kinds.push((3, message(e), (false, false), unread));
+            let none = Some((Listed::NoMessage, (true, false)));
+            kinds.push((4, message(e), fate_of(i), none));
+        } else {
+            kinds.push((
+                2,
+                message(e),
+                fate_of(i),
+                Some((message(pair), (true, false))),
+            ));
+        }
+        for (kind, listed_as, fate_i, beside) in kinds {
+            let key = at | (i as u128) << 80 | u128::from(kind) << 84;
+            d |= differs(Cell::C0Slots, key, || {
+                let own = folder_name(it, e);
+                let mut listing = listing(it, folder);
+                let files = &mut listing
+                    .iter_mut()
+                    .find(|x| x.name == own)
+                    .expect("the folder of a listed entry")
+                    .files;
+                let mine = file_name(e);
+                files
+                    .iter_mut()
+                    .find(|(n, _)| *n == mine)
+                    .expect("a listed entry")
+                    .1 = listed_as.clone();
+                // (the entry, its folder and file, the fate the model and R44 give it)
+                let mut expected: Vec<(u16, String, String, Fate)> = Vec::new();
+                for (j, &x) in folder.iter().enumerate().filter(|&(_, &x)| x != 0) {
+                    let fate = if j == i { fate_i } else { fate_of(j) };
+                    expected.push((x, folder_name(it, x), file_name(x), fate));
+                }
+                let mut said = vec![format!("{}: {listed_as:?}", entry_words(it, e))];
+                if let Some((l, fate)) = &beside {
+                    files.push((file_name(pair), l.clone()));
+                    expected.push((pair, own.clone(), file_name(pair), *fate));
+                    said.push(format!("beside it {}: {l:?}", entry_words(it, pair)));
+                }
+                let plan = (rows.c0)(
+                    true,
+                    true,
+                    &f.view(rows),
+                    INTAKES[usize::from(run)],
+                    &listing,
+                    NOW,
+                );
+                let words = |of: &dyn Fn(&str, &str, Fate) -> Fate| {
+                    let v: Vec<String> = expected
+                        .iter()
+                        .map(|(x, dir, file, fate)| {
+                            let (gone, sent) = of(dir, file, *fate);
+                            format!(
+                                "{}: {}{}",
+                                entry_words(it, *x),
+                                if gone { "gone" } else { "kept" },
+                                if sent { ", sent" } else { "" }
+                            )
+                        })
+                        .collect();
+                    format!("[{}]", v.join("; "))
+                };
+                let krate = if plan.failed || plan.c5.is_some() {
+                    Err(format!("{plan:?}"))
+                } else {
+                    Ok(words(&|dir, file, _| {
+                        let at = (dir.to_string(), file.to_string());
+                        let gone =
+                            plan.remove_files.contains(&at) || plan.remove_folders.contains(dir);
+                        (gone, plan.send.contains(&at))
+                    }))
+                };
+                let input = format!(
+                    "{}, run of intake {}, {}",
+                    f.words(),
+                    intake_name(run),
+                    said.join(", ")
+                );
+                (input, krate, words(&|_, _, fate| fate))
+            });
+        }
+    }
+    d
 }
 
 /// The answer a run holds, as section 7's table sorts it.
@@ -990,11 +1415,11 @@ pub fn answer_case(
     let at = u128::from(k)
         | u128::from(kintake) << 2
         | (heard as u128) << 5
-        | u128::from(file.queued) << 7
-        | u128::from(file.ok) << 8
-        | u128::from(renamed) << 9
-        | u128::from(c7) << 10;
-    differs(cell, at, || {
+        | slot_code(file.queued) << 7
+        | slot_code(file.ok) << 9
+        | u128::from(renamed) << 11
+        | u128::from(c7) << 12;
+    let base = differs(cell, at, || {
         let class = match heard {
             Heard::Confirmed => AnswerClass::Confirmed(Confirmed::Case(CaseAnswer::Counts)),
             Heard::Gone => AnswerClass::Gone,
@@ -1012,7 +1437,63 @@ pub fn answer_case(
             krate,
             model,
         )
-    })
+    });
+    base | case_slots(rows, (k, kintake), heard, file, (renamed, c7))
+}
+
+/// Section 7's case column on the files R44 and E10 put beside the model's: an `.ok` or a queued
+/// file that cannot be read - no file changes; the pair of E10 - the queued copy goes; a file that
+/// holds no message where the model has none - the model's own result. The keys: as the model has
+/// them, whatever became of the file.
+fn case_slots(
+    rows: &ClientRows,
+    (k, kintake): (u8, u8),
+    heard: Heard,
+    file: FileNow,
+    (renamed, c7): (bool, bool),
+) -> bool {
+    let model_file = if renamed { "RenameOk" } else { "Keep" };
+    let mut variants = vec![
+        (file.queued, Slot::Unreadable, "Keep"),
+        (Slot::Unreadable, file.ok, "Keep"),
+        (Slot::Message, Slot::Message, "RemoveQueued"),
+    ];
+    if file.ok == Slot::Absent {
+        variants.push((file.queued, Slot::NoMessage, model_file));
+    }
+    if file.queued == Slot::Absent {
+        variants.push((Slot::NoMessage, file.ok, model_file));
+    }
+    let mut d = false;
+    for (queued, ok, expect) in variants {
+        let now = FileNow { queued, ok };
+        let at = u128::from(k)
+            | u128::from(kintake) << 2
+            | (heard as u128) << 5
+            | slot_code(queued) << 7
+            | slot_code(ok) << 9
+            | u128::from(renamed) << 11
+            | u128::from(c7) << 12;
+        d |= differs(Cell::CaseSlots, at, || {
+            let class = match heard {
+                Heard::Confirmed => AnswerClass::Confirmed(Confirmed::Case(CaseAnswer::Counts)),
+                Heard::Gone => AnswerClass::Gone,
+                Heard::Other => AnswerClass::Other,
+            };
+            let sent = Sent::Case(key_ref(k, kintake));
+            let krate = reaction_words(&(rows.on_answer)(&sent, &class, NOW, now), kintake);
+            let model = format!(
+                "[file {expect}, key {}, exit unchanged]",
+                word("C7", c7.then_some(k), "unchanged")
+            );
+            (
+                format!("signed with {}, {heard:?}, {now:?}", gname(k)),
+                krate,
+                model,
+            )
+        });
+    }
+    d
 }
 
 /// Section 7's table, the column of a `forget` signed with generation k, sent by C4 or by a
@@ -1064,6 +1545,8 @@ fn reaction_words(r: &Reaction, kintake: u8) -> Result<String, String> {
         None => "no message file".to_string(),
         Some(FileStep::RenameOk) => "file RenameOk".to_string(),
         Some(FileStep::Keep) => "file Keep".to_string(),
+        // E10, which the adapter puts beside the model's files
+        Some(FileStep::RemoveQueued) => "file RemoveQueued".to_string(),
         Some(f) => return Err(format!("{f:?}")),
     };
     let key = match &r.key {
@@ -1348,10 +1831,180 @@ mod spoiled {
         view: &KeyView,
         run_intake: &str,
         snapshot: bool,
-        queued: bool,
-        _ok: bool,
+        file: FileNow,
     ) -> C2Write {
-        rows::c2_write(view, run_intake, snapshot, queued, false)
+        let ok = Slot::Absent;
+        rows::c2_write(view, run_intake, snapshot, FileNow { ok, ..file })
+    }
+
+    /// C0 on a key read that failed removes the folders, as with no key (E1).
+    pub fn c0_failed_read_as_none(
+        allowed: bool,
+        try_lock: bool,
+        view: &KeyView,
+        run_intake: &str,
+        listing: &[Folder],
+        now: u64,
+    ) -> SenderPlan {
+        let view = match view {
+            KeyView::Failed | KeyView::NoKey(_) => &KeyView::None,
+            v => v,
+        };
+        rows::c0(allowed, try_lock, view, run_intake, listing, now)
+    }
+
+    /// C2 on a key read that failed does nothing and says nothing (E1).
+    pub fn c2_failed_read_is_nothing(view: &KeyView, run_intake: &str) -> C2 {
+        match rows::c2(view, run_intake) {
+            C2::Failed => C2::Nothing,
+            c => c,
+        }
+    }
+
+    /// C2 takes an `.ok` that cannot be read for absent (R44).
+    pub fn c2_write_unread_ok_is_absent(
+        view: &KeyView,
+        run_intake: &str,
+        snapshot: bool,
+        file: FileNow,
+    ) -> C2Write {
+        let ok = match file.ok {
+            Slot::Unreadable => Slot::Absent,
+            ok => ok,
+        };
+        rows::c2_write(view, run_intake, snapshot, FileNow { ok, ..file })
+    }
+
+    /// C2 leaves both files of the pair (E10).
+    pub fn c2_write_keeps_pair(
+        view: &KeyView,
+        run_intake: &str,
+        snapshot: bool,
+        file: FileNow,
+    ) -> C2Write {
+        match rows::c2_write(view, run_intake, snapshot, file) {
+            C2Write::RemoveQueued => C2Write::Skip,
+            w => w,
+        }
+    }
+
+    /// `prune` removes an `.ok` whose queued copy is listed (R44).
+    pub fn prune_beside_listed(new: &CaseMessage, folder: &[PruneEntry]) -> BTreeSet<String> {
+        let oks: Vec<PruneEntry> = folder
+            .iter()
+            .filter(|f| f.file.ends_with(rows::OK_SUFFIX))
+            .cloned()
+            .collect();
+        rows::prune(new, &oks)
+    }
+
+    /// `prune` removes an `.ok` it cannot read (R44).
+    pub fn prune_unread(new: &CaseMessage, folder: &[PruneEntry]) -> BTreeSet<String> {
+        let mut out = rows::prune(new, folder);
+        out.extend(
+            folder
+                .iter()
+                .filter(|f| f.message.is_none() && f.file.ends_with(rows::OK_SUFFIX))
+                .map(|f| f.file.clone()),
+        );
+        out
+    }
+
+    /// The listing with each file passed through `keep`.
+    fn filtered(
+        listing: &[Folder],
+        keep: impl Fn(&Folder, &(String, Listed)) -> bool,
+    ) -> Vec<Folder> {
+        listing
+            .iter()
+            .map(|f| Folder {
+                name: f.name.clone(),
+                files: f.files.iter().filter(|x| keep(f, x)).cloned().collect(),
+            })
+            .collect()
+    }
+
+    /// C0 does not see an `.ok` that cannot be read: the queued copy is sent (R44).
+    pub fn c0_unread_ok_unseen(
+        allowed: bool,
+        try_lock: bool,
+        view: &KeyView,
+        run_intake: &str,
+        listing: &[Folder],
+        now: u64,
+    ) -> SenderPlan {
+        let listing = filtered(listing, |_, (n, l)| {
+            !(n.ends_with(rows::OK_SUFFIX) && *l == Listed::Unreadable)
+        });
+        rows::c0(allowed, try_lock, view, run_intake, &listing, now)
+    }
+
+    /// C0 sends the queued copy of a pair (E10).
+    pub fn c0_sends_pair(
+        allowed: bool,
+        try_lock: bool,
+        view: &KeyView,
+        run_intake: &str,
+        listing: &[Folder],
+        now: u64,
+    ) -> SenderPlan {
+        let listing = filtered(listing, |f, (n, _)| {
+            n.strip_suffix(rows::OK_SUFFIX)
+                .is_none_or(|stem| !f.files.iter().any(|(x, _)| x == stem))
+        });
+        rows::c0(allowed, try_lock, view, run_intake, &listing, now)
+    }
+
+    /// C0 removes a file it cannot read, as one that holds no message (R44).
+    pub fn c0_removes_unread(
+        allowed: bool,
+        try_lock: bool,
+        view: &KeyView,
+        run_intake: &str,
+        listing: &[Folder],
+        now: u64,
+    ) -> SenderPlan {
+        let listing: Vec<Folder> = listing
+            .iter()
+            .map(|f| Folder {
+                name: f.name.clone(),
+                files: (f.files.iter())
+                    .map(|(n, l)| match l {
+                        Listed::Unreadable => (n.clone(), Listed::NoMessage),
+                        l => (n.clone(), l.clone()),
+                    })
+                    .collect(),
+            })
+            .collect();
+        rows::c0(allowed, try_lock, view, run_intake, &listing, now)
+    }
+
+    /// A confirmed answer renames the file beside an `.ok` that cannot be read (R44).
+    pub fn answer_renames_beside_unread_ok(
+        sent: &Sent,
+        class: &AnswerClass,
+        now: u64,
+        file: FileNow,
+    ) -> Reaction {
+        let ok = match file.ok {
+            Slot::Unreadable => Slot::Absent,
+            ok => ok,
+        };
+        rows::on_answer(sent, class, now, FileNow { ok, ..file })
+    }
+
+    /// An answer leaves both files of the pair (E10).
+    pub fn answer_keeps_pair(
+        sent: &Sent,
+        class: &AnswerClass,
+        now: u64,
+        file: FileNow,
+    ) -> Reaction {
+        let mut r = rows::on_answer(sent, class, now, file);
+        if r.file == Some(FileStep::RemoveQueued) {
+            r.file = Some(FileStep::Keep);
+        }
+        r
     }
 
     /// C0 sends with an active key that is not usable.
@@ -1605,8 +2258,9 @@ mod tests {
                 key_view: spoiled::key_view_active_first,
                 ..CLIENT_ROWS
             },
-            "key_view",
-            // Both files are there only after a put-back.
+            // Both files are there only after a put-back; before it, the spoil reads an active key
+            // where `arena.key.retiring` cannot be read - a failed read taken for none (E1).
+            "a failed key read",
             Cfg {
                 reads: 0,
                 damage: 2,
@@ -1690,6 +2344,149 @@ mod tests {
                 ..CLIENT_ROWS
             },
             "C2's write",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c0_failed_read_as_none_is_found() {
+        planted_client(
+            "C0 on a failed key read removes the folders",
+            ClientRows {
+                c0: spoiled::c0_failed_read_as_none,
+                ..CLIENT_ROWS
+            },
+            "a failed key read",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c2_failed_read_is_nothing_is_found() {
+        planted_client(
+            "C2 on a failed key read does nothing",
+            ClientRows {
+                c2: spoiled::c2_failed_read_is_nothing,
+                ..CLIENT_ROWS
+            },
+            "a failed key read",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c2_write_unread_ok_is_absent_is_found() {
+        planted_client(
+            "C2 takes an .ok that cannot be read for absent",
+            ClientRows {
+                c2_write: spoiled::c2_write_unread_ok_is_absent,
+                ..CLIENT_ROWS
+            },
+            "C2's write: R44",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c2_write_keeps_pair_is_found() {
+        planted_client(
+            "C2 leaves both files of the pair",
+            ClientRows {
+                c2_write: spoiled::c2_write_keeps_pair,
+                ..CLIENT_ROWS
+            },
+            "C2's write: R44",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_prune_beside_listed_is_found() {
+        planted_client(
+            "prune removes an .ok whose queued copy is listed",
+            ClientRows {
+                prune: spoiled::prune_beside_listed,
+                ..CLIENT_ROWS
+            },
+            "C2's prune",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_prune_unread_is_found() {
+        planted_client(
+            "prune removes an .ok it cannot read",
+            ClientRows {
+                prune: spoiled::prune_unread,
+                ..CLIENT_ROWS
+            },
+            "C2's prune",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c0_unread_ok_unseen_is_found() {
+        planted_client(
+            "C0 sends beside an .ok that cannot be read",
+            ClientRows {
+                c0: spoiled::c0_unread_ok_unseen,
+                ..CLIENT_ROWS
+            },
+            "C0: R44",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c0_sends_pair_is_found() {
+        planted_client(
+            "C0 sends the queued copy of a pair",
+            ClientRows {
+                c0: spoiled::c0_sends_pair,
+                ..CLIENT_ROWS
+            },
+            "C0: R44",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_c0_removes_unread_is_found() {
+        planted_client(
+            "C0 removes a file it cannot read",
+            ClientRows {
+                c0: spoiled::c0_removes_unread,
+                ..CLIENT_ROWS
+            },
+            "C0: R44",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_answer_renames_beside_unread_ok_is_found() {
+        planted_client(
+            "a confirmed answer renames beside an .ok that cannot be read",
+            ClientRows {
+                on_answer: spoiled::answer_renames_beside_unread_ok,
+                ..CLIENT_ROWS
+            },
+            "answer to a case message: R44",
+            small(),
+        );
+    }
+
+    #[test]
+    fn planted_client_answer_keeps_pair_is_found() {
+        planted_client(
+            "an answer leaves both files of the pair",
+            ClientRows {
+                on_answer: spoiled::answer_keeps_pair,
+                ..CLIENT_ROWS
+            },
+            "answer to a case message: R44",
             small(),
         );
     }

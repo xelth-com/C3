@@ -173,19 +173,18 @@ fn forget_me_question(
     }
 }
 
-/// `c3 forget-me`: the C3 one-step forget. First the arena votes ([`telemetry::votes::forget`]; their
-/// key proves them, no reference is needed), then, whatever that ended with, the intake's DELETE
+/// `c3 forget-me`: the C3 one-step forget. What the user approves of the events and complaints is
+/// read first ([`telemetry::approve`]: one read of the deletion record, never taking one that cannot be
+/// read for none), named in the question and carried across C4 to [`telemetry::forget_approved`],
+/// which does exactly that or refuses it (R43). First the arena votes ([`telemetry::votes::forget`];
+/// their key proves them, no reference is needed), then, whatever that ended with, the intake's DELETE
 /// (proved by `--public-ref`, else a pending deletion's reference, else the newest stored one) and,
 /// once the intake CONFIRMED it, the local files. A DELETE that is not confirmed deletes nothing and
 /// records the pending deletion for the retry (F02-3). Without any reference: `--local` removes the
 /// local data only. The exit is nonzero when either part did not go through.
 pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
-    use telemetry::votes;
+    use telemetry::{votes, Approved};
     let dir = telemetry::telemetry_dir();
-    // (F09-3) a deletion the intake confirmed whose local cleanup did not finish: of the events and
-    // complaints only that is left, and nothing is asked of the intake
-    let earlier = telemetry::pending_deletion_in(&dir).filter(|p| p.cleanup_due());
-    let resume = earlier.is_some();
     let explicit = args.public_ref.as_deref().map(str::trim);
     // (F20-11, R41) a typed reference that is no public_ref is refused before anything is asked or deleted;
     // a stored one that is none is no reference, and stops nothing (F39-2)
@@ -193,21 +192,13 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!("c3 forget-me: '{typed}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
         return 1;
     }
-    // a file that cannot be read may hold the reference: without it nothing is asked of the intake, and
-    // --local would remove the proof
-    let mut unread = None;
-    let reference = if resume {
-        None
-    } else if let Some(typed) = explicit {
-        Some(typed.to_string())
-    } else {
-        telemetry::stored_reference(&dir).unwrap_or_else(|e| {
-            unread = Some(format!("a stored reference cannot be read ({e}), so the events and complaints are touched neither at the intake nor here; run the command again once it can be read"));
-            None
-        })
+    // a record or file that cannot be read may hold the reference: without it nothing is asked of the
+    // intake, and --local would remove the proof (R44)
+    let (approved, unread) = match telemetry::approve(&dir, explicit, args.local) {
+        Ok(a) => (a, None),
+        Err(why) => (None, Some(format!("{why}, so the events and complaints are touched neither at the intake nor here; nothing was written over it - run the command again once it can be read"))),
     };
-    let rest = resume || reference.is_some() || (args.local && unread.is_none());
-    if !rest && !votes::key_here(&votes::home()) {
+    if approved.is_none() && !votes::key_here(&votes::home()) {
         if let Some(why) = unread {
             println!("c3 forget-me: {why}.");
             return 1;
@@ -215,27 +206,26 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything, and there is no arena key here; nothing was sent and nothing removed. --public-ref <ref> names a reference; --local removes the LOCAL data of events and complaints only (the intake keeps what was sent), and asks the hub to delete the arena votes if there is a key by then.");
         return 1;
     }
+    let resume = matches!(approved, Some(Approved::Finish(_)));
     let ask = !args.yes && (!resume || votes::key_here(&votes::home()));
     if ask {
-        let question = if rest {
-            let id = telemetry::pending_deletion_in(&dir)
-                .map(|p| p.instance_id)
-                .or_else(telemetry::instance_id_if_exists)
-                .unwrap_or_else(|| "(none)".into());
-            forget_me_question(
-                &telemetry::hub().base,
-                &id,
-                &dir,
-                reference.is_some(),
-                resume,
-            )
-        } else {
-            "This asks the hub that the arena key here names to delete the votes sent with it, and then - once the hub confirmed it - removes the key and its messages here (what a lost key sent stays at the hub).".to_string()
+        let question = match &approved {
+            Some(a) => {
+                let id = Some(a.instance()).filter(|i| !i.is_empty()).unwrap_or("(none)");
+                forget_me_question(
+                    &telemetry::hub().base,
+                    id,
+                    &dir,
+                    matches!(a, Approved::Remote { .. }),
+                    resume,
+                )
+            }
+            None => "This asks the hub that the arena key here names to delete the votes sent with it, and then - once the hub confirmed it - removes the key and its messages here (what a lost key sent stays at the hub).".to_string(),
         };
         println!("{question}");
         if !prompt_yes_no("Delete now? [y/N] ") {
             println!("Cancelled. Nothing was deleted.");
-            return i32::from(reference.is_none() && args.local);
+            return i32::from(matches!(approved, Some(Approved::LocalOnly { .. })));
         }
     }
     let first = votes::forget(&votes::home(), &votes::Tools::real());
@@ -243,20 +233,11 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!("{l}");
     }
     let mut deleted = first.deleted;
-    let code = if rest {
+    let code = if let Some(approved) = &approved {
         println!("c3 forget-me: now the events and complaints:");
-        let out = match &earlier {
-            // the yes was for this deletion, not for one of what came after it
-            Some(earlier) => telemetry::finish_forget(&dir, earlier),
-            None => telemetry::forget(
-                &telemetry::ForgetRequest {
-                    public_ref: reference,
-                    local: true,
-                    yes: true,
-                },
-                prompt_yes_no,
-            ),
-        };
+        // the yes was for this deletion, not for one of what came after it (R43)
+        let remove = |p: &std::path::Path| std::fs::remove_file(p);
+        let out = telemetry::forget_approved(&telemetry::hub(), &dir, approved, &remove);
         for l in &out.lines {
             println!("{l}");
         }
@@ -544,11 +525,11 @@ fn print_status() {
     if let Some(line) = telemetry::sender_status(&dir) {
         println!("sender     : {line}");
     }
-    match telemetry::pending_deletion_in(&dir) {
-        Some(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; the next flush or c3 forget-me finishes it", p.instance_id, p.phase, p.since),
-        Some(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s), the last: {}) - nothing is spooled or sent until it is confirmed; {}", p.instance_id, p.since, p.attempts, p.last_error, telemetry::retry_words(&dir)),
-        None if dir.join("forget-pending.json").exists() => println!("forgetting : the deletion record {} cannot be read - nothing is spooled or sent while it is there", dir.join("forget-pending.json").display()),
-        None => {}
+    match telemetry::deletion_record(&dir) {
+        Ok(Some(p)) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; the next flush or c3 forget-me finishes it", p.instance_id, p.phase, p.since),
+        Ok(Some(p)) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s), the last: {}) - nothing is spooled or sent until it is confirmed; {}", p.instance_id, p.since, p.attempts, p.last_error, telemetry::retry_words(&dir)),
+        Err(why) => println!("forgetting : {why} - nothing is spooled or sent while it is there"),
+        Ok(None) => {}
     }
     let last = std::fs::read_to_string(&paths.last)
         .ok()

@@ -391,14 +391,18 @@ pub fn c2(view: &KeyView, run_intake: &str) -> C2 {
     }
 }
 
-/// What C2 does about one case's file `<name>` (row C2, (E10), ruling R30).
+/// What C2 does about one case's file `<name>` (row C2, (E10), rulings R30, R44).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum C2Write {
-    /// Neither `<name>` nor `<name>.ok` is there: write `<name>` (beside, then renamed).
+    /// No message is at `<name>` and none can be: write `<name>` (beside, then renamed) - over a
+    /// file there that is no message, too, unless an `.ok` that is a message or cannot be read
+    /// stands beside it (R44).
     Write,
-    /// A file of that name is there: it is left as it is.
+    /// A message is at `<name>`, or one cannot be read there, or an `.ok` that is a message or
+    /// cannot be read stands: nothing is written or removed.
     Skip,
-    /// Both are there: the `.ok` stands, C2 removes the queued one, unsent (E10).
+    /// A message at `<name>` beside an `.ok` that is one: the `.ok` stands, C2 removes the queued
+    /// one, unsent (E10).
     RemoveQueued,
     /// No usable key, or no snapshot of the case: no file changes (R30).
     Nothing,
@@ -406,52 +410,55 @@ pub enum C2Write {
     Failed,
 }
 
-/// C2 for one case on one read: `snapshot` - the case is mine, contested and decided, so C2 makes
-/// its snapshot named `<name>`; `queued` / `ok` - `<name>` / `<name>.ok` is there.
-pub fn c2_write(
-    view: &KeyView,
-    run_intake: &str,
-    snapshot: bool,
-    queued: bool,
-    ok: bool,
-) -> C2Write {
+/// C2 for one case on one read taken in the hold it writes under (R43): `snapshot` - the case is
+/// mine, contested and decided, so C2 makes its snapshot named `<name>`; `file` - what `<name>` and
+/// `<name>.ok` hold, read in that hold (R44).
+pub fn c2_write(view: &KeyView, run_intake: &str, snapshot: bool, file: FileNow) -> C2Write {
     match c2(view, run_intake) {
         C2::Failed => C2Write::Failed,
         C2::Nothing => C2Write::Nothing,
         C2::Snapshots(_) if !snapshot => C2Write::Nothing,
-        C2::Snapshots(_) => match (queued, ok) {
-            (false, false) => C2Write::Write,
-            (true, true) => C2Write::RemoveQueued,
-            _ => C2Write::Skip,
+        C2::Snapshots(_) => match (file.queued, file.ok) {
+            (Slot::Message, Slot::Message) => C2Write::RemoveQueued,
+            (_, Slot::Message | Slot::Unreadable) => C2Write::Skip,
+            (Slot::Absent | Slot::NoMessage, Slot::Absent | Slot::NoMessage) => C2Write::Write,
+            (Slot::Message | Slot::Unreadable, _) => C2Write::Skip,
         },
     }
 }
 
-/// A file of the key's folder as [`prune`] sees it.
+/// A file of the key's folder as [`prune`] sees it: every listed file, whatever it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PruneEntry {
     /// The file's name.
     pub file: String,
-    /// `<name>.ok`: acknowledged.
-    pub ok: bool,
-    /// The case message it holds.
-    pub message: CaseMessage,
+    /// The case message it holds; `None`: it holds none, or it cannot be read now.
+    pub message: Option<CaseMessage>,
 }
 
-/// The files C2 MAY remove when it writes the snapshot `new` (section 4, K6): `.ok` files -
-/// acknowledged ones only - of case-form snapshots of the same case whose tokens are a strict
-/// subset of the new one's. Never a queued file, never an `over` file; an `over` snapshot is not
-/// of the case form and removes nothing.
+/// The files C2 MAY remove when it writes the snapshot `new` (section 4, K6): `.ok` files that are
+/// messages - acknowledged ones only - of case-form snapshots of the same case whose tokens are a
+/// strict subset of the new one's, and only while no file named `<name>` is listed, in any state
+/// (E10 before K6, R44). Never a queued file, never an `over` file; an `over` snapshot is not of
+/// the case form and removes nothing.
 pub fn prune(new: &CaseMessage, folder: &[PruneEntry]) -> BTreeSet<String> {
     let CaseContent::Seen { seen: new_seen, .. } = new.content() else {
         return BTreeSet::new();
     };
+    let listed: BTreeSet<&str> = folder.iter().map(|f| f.file.as_str()).collect();
     folder
         .iter()
-        .filter(|f| f.ok && f.message.case() == new.case())
         .filter(|f| {
-            matches!(f.message.content(), CaseContent::Seen { seen, .. }
-                if seen.len() < new_seen.len() && seen.is_subset(new_seen))
+            f.file
+                .strip_suffix(OK_SUFFIX)
+                .is_some_and(|stem| !listed.contains(stem))
+        })
+        .filter(|f| {
+            f.message.as_ref().is_some_and(|m| {
+                m.case() == new.case()
+                    && matches!(m.content(), CaseContent::Seen { seen, .. }
+                        if seen.len() < new_seen.len() && seen.is_subset(new_seen))
+            })
         })
         .map(|f| f.file.clone())
         .collect()
@@ -674,8 +681,11 @@ impl SenderPlan {
 /// - one key-state read; `run_intake`; `listing` - the folders under `arena-msg/`; `now`.
 ///
 /// none - remove every folder; active and usable - remove the folders of other voters, the files of
-/// its own that are no message (K5) and a queued `<name>` beside its `.ok` (E10), then C3 for every
-/// due message; active, not usable - nothing (R27); retiring - C5, nothing else (R27).
+/// its own that are no message (K5) and a queued `<name>` beside an `.ok` that is a message (E10),
+/// then C3 for every due message; active, not usable - nothing (R27); retiring - C5, nothing else
+/// (R27). The pair is resolved by name (R44): an `.ok` that cannot be read withholds the file named
+/// `<name>` - whatever it holds - from sending and from removal; an `.ok` that is no message has no
+/// authority (it goes as no message, and its queued copy is handled as if alone).
 pub fn c0(
     allowed: bool,
     try_lock: bool,
@@ -703,24 +713,29 @@ pub fn c0(
                     continue;
                 }
                 let at = |file: &str| (folder.name.clone(), file.to_string());
-                let acknowledged: BTreeSet<Name> = folder
-                    .files
-                    .iter()
-                    .filter_map(|(_, l)| match l {
-                        Listed::Message { name, ok: true, .. } => Some(*name),
-                        _ => None,
-                    })
-                    .collect();
+                // the `.ok` of a name, as listed: one that is a message acknowledges, one that
+                // cannot be read withholds (R44)
+                let ok_of = |file: &str| {
+                    let ok = format!("{file}{OK_SUFFIX}");
+                    folder.files.iter().find(|(f, _)| *f == ok).map(|(_, l)| l)
+                };
                 for (file, l) in &folder.files {
-                    match l {
-                        Listed::NoMessage => {
+                    let pair = if file.ends_with(OK_SUFFIX) {
+                        None
+                    } else {
+                        ok_of(file)
+                    };
+                    match (l, pair) {
+                        (_, Some(Listed::Unreadable)) => {}
+                        (Listed::NoMessage, _) => {
                             plan.remove_files.insert(at(file));
                         }
-                        Listed::Unreadable | Listed::Message { ok: true, .. } => {}
-                        Listed::Message { name, due, .. } => {
-                            if acknowledged.contains(name) {
-                                plan.remove_files.insert(at(file));
-                            } else if is_due(*due, now) {
+                        (Listed::Unreadable | Listed::Message { ok: true, .. }, _) => {}
+                        (Listed::Message { .. }, Some(Listed::Message { ok: true, .. })) => {
+                            plan.remove_files.insert(at(file));
+                        }
+                        (Listed::Message { due, .. }, _) => {
+                            if is_due(*due, now) {
                                 plan.send.insert(at(file));
                             }
                         }
@@ -773,13 +788,42 @@ pub enum Sent {
     Forget(KeyRef, By),
 }
 
-/// What is there of a case message's file when its answer comes.
+/// What one message file holds, read from its content in the hold a decision is taken in (R44).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Slot {
+    /// Nothing is there.
+    #[default]
+    Absent,
+    /// Something is there that cannot be read now: neither sent, nor removed, nor rewritten.
+    Unreadable,
+    /// Its bytes are no message of that name and folder ([`decode_message_file`]).
+    NoMessage,
+    /// A message.
+    Message,
+}
+
+impl Slot {
+    /// The slot of the file `file_name` of `arena-msg/<folder_voter>/`, as read.
+    pub fn of(file_name: &str, folder_voter: &str, read: &FileRead) -> Slot {
+        match read {
+            FileRead::Absent => Slot::Absent,
+            FileRead::Unreadable => Slot::Unreadable,
+            FileRead::Bytes(b) => match decode_message_file(file_name, folder_voter, b) {
+                Ok(_) => Slot::Message,
+                Err(_) => Slot::NoMessage,
+            },
+        }
+    }
+}
+
+/// What is there of a case message's file when C2 writes it or its answer comes: the slots of
+/// `<name>` and `<name>.ok`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FileNow {
-    /// The queued `<name>` is there.
-    pub queued: bool,
-    /// `<name>.ok` is there.
-    pub ok: bool,
+    /// The queued `<name>`.
+    pub queued: Slot,
+    /// `<name>.ok`.
+    pub ok: Slot,
 }
 
 /// What happens to the message file.
@@ -825,8 +869,10 @@ pub struct Reaction {
 /// Section 7's table: what C3 does with `class`, the answer to `sent`, at `now`; `file` - what is
 /// there of a case message's file (section 4: an answer for a file that is gone, or whose `.ok` is
 /// there, changes no message file except that a leftover queued one is removed; a new due time is
-/// written only into a queued file still there; a `410` goes to C7 whatever became of the file). A
-/// confirmed answer of another kind of request is "anything else".
+/// written only into a queued file still there; a `410` goes to C7 whatever became of the file). By
+/// R44 the queued file is acted on only while it is a message: beside an `.ok` that is a message it
+/// goes (E10); beside an `.ok` that cannot be read it stays as it is; an `.ok` that is no message
+/// has no authority. A confirmed answer of another kind of request is "anything else".
 pub fn on_answer(sent: &Sent, class: &AnswerClass, now: u64, file: FileNow) -> Reaction {
     match sent {
         Sent::Forget(k, by) => match class {
@@ -855,9 +901,9 @@ pub fn on_answer(sent: &Sent, class: &AnswerClass, now: u64, file: FileNow) -> R
                 _ => (FileStep::Keep, None),
             };
             let file = match (file.queued, file.ok) {
-                (true, true) => FileStep::RemoveQueued,
-                (true, false) => wanted,
-                (false, _) => FileStep::Keep,
+                (Slot::Message, Slot::Message) => FileStep::RemoveQueued,
+                (Slot::Message, Slot::Absent | Slot::NoMessage) => wanted,
+                _ => FileStep::Keep,
             };
             Reaction {
                 file: Some(file),

@@ -304,24 +304,69 @@ fn c2_and_its_write() {
         c2(&KeyView::NoKey(KeyFileName::Retiring), INTAKE),
         C2::Failed
     );
-    assert_eq!(c2_write(&act, INTAKE, true, false, false), C2Write::Write);
-    assert_eq!(c2_write(&act, INTAKE, true, true, false), C2Write::Skip);
-    assert_eq!(c2_write(&act, INTAKE, true, false, true), C2Write::Skip);
-    assert_eq!(
-        c2_write(&act, INTAKE, true, true, true),
-        C2Write::RemoveQueued
-    );
-    for (q, o) in [(false, false), (true, true), (true, false)] {
-        assert_eq!(c2_write(&act, INTAKE, false, q, o), C2Write::Nothing);
-        assert_eq!(
-            c2_write(&act, "https://x.example", true, q, o),
-            C2Write::Nothing
-        );
-        assert_eq!(
-            c2_write(&KeyView::Failed, INTAKE, true, q, o),
-            C2Write::Failed
-        );
+    // R44: the four slots of `<name>` against the four of `<name>.ok`
+    use Slot::{Absent, Message, NoMessage, Unreadable};
+    let slots = [Absent, Unreadable, NoMessage, Message];
+    for queued in slots {
+        for ok in slots {
+            let file = FileNow { queued, ok };
+            let want = match (queued, ok) {
+                // E10: an `.ok` that is a message acknowledges; the queued copy goes, unsent
+                (Message, Message) => C2Write::RemoveQueued,
+                // a message `.ok` stands, an unreadable one vetoes
+                (_, Message | Unreadable) => C2Write::Skip,
+                // a queued message, or one that cannot be read, is left as it is
+                (Message | Unreadable, _) => C2Write::Skip,
+                // nothing there, or no message at either name: written (F49-2, F07-1)
+                (Absent | NoMessage, Absent | NoMessage) => C2Write::Write,
+            };
+            assert_eq!(c2_write(&act, INTAKE, true, file), want, "{file:?}");
+            assert_eq!(c2_write(&act, INTAKE, false, file), C2Write::Nothing);
+            assert_eq!(
+                c2_write(&act, "https://x.example", true, file),
+                C2Write::Nothing
+            );
+            assert_eq!(
+                c2_write(&KeyView::Failed, INTAKE, true, file),
+                C2Write::Failed
+            );
+        }
     }
+}
+
+// R44: a slot is read from the content - a file there that does not decode as the message of its name
+// and folder is no message; one that cannot be read is unreadable, never absent.
+#[test]
+fn r44_a_slot_is_read_from_the_content() {
+    let k = Key::from_seed(seed_a());
+    let own = k.voter().to_hex();
+    let (_, body, name) = message(&k, 1, &[1]);
+    let bytes = encode_message_file(NOW, &body);
+    let q = message_file_name(&name, false);
+    let ok = message_file_name(&name, true);
+    assert_eq!(Slot::of(&q, &own, &FileRead::Absent), Slot::Absent);
+    assert_eq!(Slot::of(&q, &own, &FileRead::Unreadable), Slot::Unreadable);
+    assert_eq!(
+        Slot::of(&q, &own, &FileRead::Bytes(bytes.clone())),
+        Slot::Message
+    );
+    assert_eq!(
+        Slot::of(&ok, &own, &FileRead::Bytes(bytes.clone())),
+        Slot::Message
+    );
+    for no in [
+        Vec::new(),
+        b"garbage".to_vec(),
+        bytes[..bytes.len() - 1].to_vec(),
+    ] {
+        assert_eq!(Slot::of(&ok, &own, &FileRead::Bytes(no)), Slot::NoMessage);
+    }
+    let other = Key::from_seed(seed_b()).voter().to_hex();
+    assert_eq!(
+        Slot::of(&q, &other, &FileRead::Bytes(bytes)),
+        Slot::NoMessage,
+        "another voter's folder"
+    );
 }
 
 // Section 4 (K6): C2 "may remove, in the same folder, .ok files - acknowledged ones only - of
@@ -329,10 +374,9 @@ fn c2_and_its_write() {
 // queued file is never removed that way, and an over file takes no part in it."
 #[test]
 fn k6_prune() {
-    let entry = |file: &str, ok: bool, case: u8, tokens: Option<&[u8]>| PruneEntry {
+    let entry = |file: &str, case: u8, tokens: Option<&[u8]>| PruneEntry {
         file: file.into(),
-        ok,
-        message: match tokens {
+        message: Some(match tokens {
             Some(t) => CaseMessage::snapshot(
                 CaseId([case; 16]),
                 1,
@@ -342,18 +386,18 @@ fn k6_prune() {
             )
             .unwrap(),
             None => CaseMessage::over(CaseId([case; 16]), 1).unwrap(),
-        },
+        }),
     };
-    let folder = vec![
-        entry("subset1.ok", true, 1, Some(&[1])),
-        entry("subset2.ok", true, 1, Some(&[1, 2])),
-        entry("same.ok", true, 1, Some(&[1, 2, 3])),
-        entry("other-tokens.ok", true, 1, Some(&[1, 4])),
-        entry("queued", false, 1, Some(&[2])),
-        entry("other-case.ok", true, 2, Some(&[1])),
-        entry("over.ok", true, 1, None),
+    let mut folder = vec![
+        entry("subset1.ok", 1, Some(&[1])),
+        entry("subset2.ok", 1, Some(&[1, 2])),
+        entry("same.ok", 1, Some(&[1, 2, 3])),
+        entry("other-tokens.ok", 1, Some(&[1, 4])),
+        entry("queued", 1, Some(&[2])),
+        entry("other-case.ok", 2, Some(&[1])),
+        entry("over.ok", 1, None),
     ];
-    let new = entry("new", false, 1, Some(&[1, 2, 3])).message;
+    let new = entry("new", 1, Some(&[1, 2, 3])).message.unwrap();
     let removed = prune(&new, &folder);
     assert_eq!(
         removed,
@@ -364,6 +408,25 @@ fn k6_prune() {
     );
     let new_over = CaseMessage::over(CaseId([1; 16]), 1).unwrap();
     assert!(prune(&new_over, &folder).is_empty());
+    // R44, E10 before K6 (F47-4, F02-2): an `.ok` stays while a file named `<name>` is listed, in any
+    // state - a message, no message, one that cannot be read; an `.ok` that holds no message is
+    // not pruned either
+    for state in [Some(entry("x", 1, Some(&[1])).message.unwrap()), None] {
+        let mut f = folder.clone();
+        f.push(PruneEntry {
+            file: "subset1".into(),
+            message: state,
+        });
+        assert_eq!(
+            prune(&new, &f),
+            ["subset2.ok".to_string()].into_iter().collect()
+        );
+    }
+    folder.push(PruneEntry {
+        file: "unread.ok".into(),
+        message: None,
+    });
+    assert_eq!(prune(&new, &folder).len(), 2);
 }
 
 // ----------------------------------------------------------------------- message files (K5)
@@ -530,6 +593,8 @@ fn c0_the_sender_plan() {
     let (_, ahead_body, ahead_name) = message(&k, 3, &[1]);
     let (_, pair_body, pair_name) = message(&k, 4, &[1]);
     let (_, foreign_body, foreign_name) = message(&kb, 5, &[1]);
+    let (_, held_body, held_name) = message(&k, 6, &[1]);
+    let (_, alone_body, alone_name) = message(&k, 7, &[1]);
     let q = |n: &c3_votes::Name| message_file_name(n, false);
     let ok = |n: &c3_votes::Name| message_file_name(n, true);
     let files = vec![
@@ -561,6 +626,15 @@ fn c0_the_sender_plan() {
         ),
         ("junk".into(), Listed::NoMessage),
         ("locked".into(), Listed::Unreadable),
+        // R44 (F47-5): an `.ok` that cannot be read withholds its queued copy - a message, due, and
+        // one that is none - from sending and from removal
+        listed(&q(&held_name), &own, encode_message_file(NOW, &held_body)),
+        (ok(&held_name), Listed::Unreadable),
+        ("junk2".into(), Listed::NoMessage),
+        ("junk2.ok".into(), Listed::Unreadable),
+        // R44 (F49-2): an `.ok` that is no message has no authority: it goes, the queued copy is sent
+        listed(&q(&alone_name), &own, encode_message_file(NOW, &alone_body)),
+        (ok(&alone_name), Listed::NoMessage),
     ];
     assert_eq!(
         files[5].1,
@@ -596,16 +670,21 @@ fn c0_the_sender_plan() {
         [
             at(&own, &q(&pair_name)),
             at(&own, &q(&foreign_name)),
-            at(&own, "junk")
+            at(&own, "junk"),
+            at(&own, &ok(&alone_name)),
         ]
         .into_iter()
         .collect()
     );
     assert_eq!(
         plan.send,
-        [at(&own, &q(&due_name)), at(&own, &q(&ahead_name))]
-            .into_iter()
-            .collect()
+        [
+            at(&own, &q(&due_name)),
+            at(&own, &q(&ahead_name)),
+            at(&own, &q(&alone_name))
+        ]
+        .into_iter()
+        .collect()
     );
     assert_eq!((plan.c5.as_ref(), plan.failed), (None, false));
 
@@ -820,8 +899,8 @@ fn c7_rows() {
 fn c3_c5_the_answer_table() {
     use c3_votes::{AnswerClass as A, CaseAnswer, Confirmed};
     let queued = FileNow {
-        queued: true,
-        ok: false,
+        queued: Slot::Message,
+        ok: Slot::Absent,
     };
     let case = |c: &A| on_answer(&Sent::Case(a()), c, NOW, queued);
     let forget = |c: &A, by| on_answer(&Sent::Forget(a(), by), c, NOW, queued);

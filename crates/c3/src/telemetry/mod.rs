@@ -34,9 +34,9 @@ pub use classes::{
 };
 pub(crate) use complaint::is_public_ref;
 pub use complaint::{
-    complain, complain_to, finish_forget, forget, forget_at, forget_with, pending_deletion_in,
-    retry_words, stored_reference, ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING,
-    PHASE_CONFIRMED, PHASE_PENDING,
+    approve, complain, complain_to, deletion_record, finish_forget, forget, forget_approved,
+    forget_at, forget_with, pending_deletion_in, retry_words, stored_reference, Approved,
+    ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING, PHASE_CONFIRMED, PHASE_PENDING,
 };
 pub(crate) use event::topic_slug;
 pub use event::{Details, Event, RatingDetails, RatingEvent, RatingInput};

@@ -615,57 +615,147 @@ pub fn forget_with(
     confirm: impl Fn(&str) -> bool,
     remove: &dyn Fn(&Path) -> std::io::Result<()>,
 ) -> ForgetOutcome {
-    forget_inner(hub, dir, req, confirm, remove, None)
+    forget_inner(hub, dir, req, confirm, remove)
 }
 
 /// Finish the local cleanup of `earlier`, the deletion the user was asked about, and nothing else: when
-/// it is done by now, or another one stands there, nothing is removed.
+/// it is done by now, or another one stands there, nothing is removed and the exit is nonzero.
 pub fn finish_forget(dir: &Path, earlier: &PendingDeletion) -> ForgetOutcome {
-    let req = ForgetRequest {
-        public_ref: None,
-        local: true,
-        yes: true,
-    };
-    let hub = crate::telemetry::hub();
     let remove = |p: &Path| fs::remove_file(p);
-    forget_inner(&hub, dir, &req, |_| false, &remove, Some(earlier))
+    forget_approved(
+        &crate::telemetry::hub(),
+        dir,
+        &Approved::Finish(earlier.clone()),
+        &remove,
+    )
 }
 
-fn forget_inner(
+/// What the user approved for the telemetry deletion (R43): read before the question (or, for
+/// `c3 telemetry --forget`, before the locks), it travels to the locked part that acts on it - in
+/// `c3 forget-me` across C4. Under the locks it is done exactly, or refused with none of its own
+/// files changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Approved {
+    /// Ask the intake to delete `instance` with `reference`; `since`: the pending deletion that stood
+    /// when it was approved (`None`: none stood); `local`: then remove the local files.
+    Remote {
+        instance: String,
+        reference: String,
+        since: Option<String>,
+        local: bool,
+    },
+    /// Remove the local files of `instance` alone - the intake is asked nothing; `since`: the
+    /// pending deletion that stood (its record is kept).
+    LocalOnly {
+        instance: String,
+        since: Option<String>,
+    },
+    /// Finish the local cleanup of this recorded deletion.
+    Finish(PendingDeletion),
+}
+
+impl Approved {
+    /// The instance it is about (empty: none - no salt).
+    pub fn instance(&self) -> &str {
+        match self {
+            Approved::Remote { instance, .. } | Approved::LocalOnly { instance, .. } => instance,
+            Approved::Finish(p) => &p.instance_id,
+        }
+    }
+}
+
+/// The deletion record of `dir`, three-valued (R44): `Ok(None)` when there is none, `Err` with a line's
+/// words when one is there that cannot be read or parsed - never taken for absent.
+pub fn deletion_record(dir: &Path) -> std::result::Result<Option<PendingDeletion>, String> {
+    read_record(dir).map_err(|e| {
+        format!(
+            "the deletion record {} cannot be read ({})",
+            dir.join(FORGET_PENDING).display(),
+            c3_core::one_line(&e.to_string())
+        )
+    })
+}
+
+/// The instance the salt names, for an approval: empty without one; `Err` for a salt that cannot be
+/// read (F19-2: an unknown instance is not "none").
+fn salt_instance(dir: &Path) -> std::result::Result<String, String> {
+    match salt_identity_in(dir) {
+        SaltIdentity::Id(id) => Ok(id),
+        SaltIdentity::Missing | SaltIdentity::Blank => Ok(String::new()),
+        SaltIdentity::Unreadable(why) => Err(format!(
+            "the salt {} exists but cannot be read ({why}): the instance to delete cannot be named; try again when it can be read",
+            dir.join("salt").display()
+        )),
+    }
+}
+
+/// What `c3 forget-me` asks the user to approve, read before its question (R43, R44): a recorded
+/// deletion whose cleanup is due is finished - unless `typed`, a reference the user typed, meets a
+/// local-only one: then the intake is asked first (the operator's decision); else the intake is asked
+/// with `typed`, the pending deletion's reference or the newest stored one, then the local files go;
+/// else with `local` the local files alone go. `Ok(None)`: nothing of the events and complaints.
+/// `Err`: the record, a stored reference or the salt cannot be read, so nothing can be approved.
+pub fn approve(
+    dir: &Path,
+    typed: Option<&str>,
+    local: bool,
+) -> std::result::Result<Option<Approved>, String> {
+    let record = deletion_record(dir)?;
+    if let Some(p) = record.as_ref().filter(|r| r.cleanup_due()) {
+        return Ok(Some(match typed {
+            Some(r) if p.public_ref.is_empty() => Approved::Remote {
+                instance: p.instance_id.clone(),
+                reference: r.to_string(),
+                since: Some(p.since.clone()),
+                local: true,
+            },
+            _ => Approved::Finish(p.clone()),
+        }));
+    }
+    let reference = match typed {
+        Some(r) => Some(r.to_string()),
+        None => stored_reference(dir).map_err(|e| {
+            format!(
+                "a stored reference cannot be read ({})",
+                c3_core::one_line(&e.to_string())
+            )
+        })?,
+    };
+    if reference.is_none() && !local {
+        return Ok(None);
+    }
+    let instance = match &record {
+        Some(r) => r.instance_id.clone(),
+        None => salt_instance(dir)?,
+    };
+    let since = record.map(|r| r.since);
+    Ok(Some(match reference {
+        Some(r) => Approved::Remote {
+            instance,
+            reference: r,
+            since,
+            local: true,
+        },
+        None => Approved::LocalOnly { instance, since },
+    }))
+}
+
+/// Do what was approved ([`approve`]) under the deletion's locks, exactly, or refuse it with none of
+/// its own files changed (R43). `remove` removes one file (tests inject a failure).
+pub fn forget_approved(
     hub: &crate::telemetry::Hub,
     dir: &Path,
-    req: &ForgetRequest,
-    confirm: impl Fn(&str) -> bool,
+    approved: &Approved,
     remove: &dyn Fn(&Path) -> std::io::Result<()>,
-    earlier: Option<&PendingDeletion>,
 ) -> ForgetOutcome {
     const P: &str = "codex-telemetry";
     let mut out = ForgetOutcome::default();
-    // read without the locks for the request's checks and the question; decided again under them
-    let seen = pending_deletion_in(dir);
-    let resume = earlier.is_some() || seen.as_ref().is_some_and(|p| p.cleanup_due());
-    let explicit = req.public_ref.as_deref().map(|r| r.trim().to_string());
-    let pending_ref = |p: &Option<PendingDeletion>| {
-        p.as_ref()
-            .filter(|p| p.phase == PHASE_PENDING && is_public_ref(&p.public_ref))
-            .map(|p| p.public_ref.clone())
-    };
-    let reference = explicit.clone().or_else(|| pending_ref(&seen));
-    let nothing = if req.local {
-        "no deletion of events or complaints was asked for and none of their files removed"
-    } else {
-        "no deletion of events or complaints was asked for"
-    };
-    if !resume {
-        if reference.is_none() && !req.local {
-            out.exit = 1;
-            out.lines.push(format!("{P}: -Forget needs -PublicRef <ref> (delete the data of this instance at the intake), -Local (remove the local spool and the salt), or both."));
-            return out;
-        }
-        if let Some(r) = &reference {
-            if !is_public_ref(r) {
+    match approved {
+        Approved::Remote { reference, .. } => {
+            let nothing = "no deletion of events or complaints was asked for";
+            if !is_public_ref(reference) {
                 out.exit = 1;
-                out.lines.push(format!("{P}: -PublicRef '{r}' is not a public_ref (letters, digits, dot, dash, underscore); {nothing}."));
+                out.lines.push(format!("{P}: -PublicRef '{reference}' is not a public_ref (letters, digits, dot, dash, underscore); {nothing}."));
                 return out;
             }
             if !hub.error.is_empty() {
@@ -673,26 +763,138 @@ fn forget_inner(
                 out.lines.push(format!("{P}: {}; {nothing}.", hub.error));
                 return out;
             }
+        }
+        Approved::LocalOnly { instance, .. } => out.lines.push(local_only_words(instance)),
+        Approved::Finish(_) => {}
+    }
+    forget_locked(hub, dir, approved, remove, out)
+}
+
+/// The line of a local-only deletion (F44-4; R46: it says what this command asks, nothing of what the
+/// intake holds).
+fn local_only_words(instance: &str) -> String {
+    format!(
+        "codex-telemetry: -Local removes the LOCAL data only and asks the intake nothing{}; to ask the intake to delete what this machine sent, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
+        if instance.is_empty() {
+            String::new()
         } else {
-            // (F44-4) -Local alone: the intake keeps what was sent - said, then confirmed
-            let id = seen
+            format!(" (instance {instance})")
+        }
+    )
+}
+
+/// `c3 telemetry --forget`: what its request approves, read without the locks (R43) - the record's
+/// cleanup, unless a typed reference meets a local-only one (the operator's decision: the intake is
+/// asked first); the reference typed or the pending deletion's; else, with `-Local`, the local files
+/// alone after the question.
+fn forget_inner(
+    hub: &crate::telemetry::Hub,
+    dir: &Path,
+    req: &ForgetRequest,
+    confirm: impl Fn(&str) -> bool,
+    remove: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> ForgetOutcome {
+    const P: &str = "codex-telemetry";
+    let mut out = ForgetOutcome::default();
+    let nothing = if req.local {
+        "no deletion of events or complaints was asked for and none of their files removed"
+    } else {
+        "no deletion of events or complaints was asked for"
+    };
+    let refused = |mut out: ForgetOutcome, line: String| {
+        out.exit = 1;
+        out.lines.push(line);
+        out
+    };
+    // R44: one three-valued read; a record that cannot be read refuses the deletion
+    let seen = match deletion_record(dir) {
+        Ok(r) => r,
+        Err(why) => {
+            return refused(
+                out,
+                format!("{P}: {why}: {nothing}; nothing was written over it."),
+            )
+        }
+    };
+    let explicit = req.public_ref.as_deref().map(|r| r.trim().to_string());
+    let approved = match seen.as_ref().filter(|p| p.cleanup_due()) {
+        // the operator's decision (F02-10): a reference typed for an interrupted local-only cleanup
+        Some(p) if p.public_ref.is_empty() && explicit.is_some() => Approved::Remote {
+            instance: p.instance_id.clone(),
+            reference: explicit.clone().unwrap_or_default(),
+            since: Some(p.since.clone()),
+            local: req.local,
+        },
+        Some(p) => Approved::Finish(p.clone()),
+        None => {
+            let pending_ref = seen
                 .as_ref()
-                .map(|p| p.instance_id.clone())
-                .or_else(|| crate::telemetry::instance_id_if_exists_in(dir))
-                .unwrap_or_default();
-            out.lines.push(format!(
-                "{P}: -Local removes the LOCAL data only - the intake still holds what this machine sent{}; to remove it there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
-                if id.is_empty() { String::new() } else { format!(" (instance {id})") }
-            ));
-            if !req.yes && !confirm("remove locally? [y/N] ") {
-                out.exit = 1;
-                out.lines.push(format!(
-                    "{P}: nothing removed (no confirmation; -Yes removes without asking)."
-                ));
-                return out;
+                .filter(|p| p.phase == PHASE_PENDING && is_public_ref(&p.public_ref))
+                .map(|p| p.public_ref.clone());
+            let reference = explicit.clone().or(pending_ref);
+            if reference.is_none() && !req.local {
+                return refused(out, format!("{P}: -Forget needs -PublicRef <ref> (delete the data of this instance at the intake), -Local (remove the local spool and the salt), or both."));
+            }
+            let instance = match &seen {
+                Some(p) => p.instance_id.clone(),
+                None => match salt_instance(dir) {
+                    Ok(id) => id,
+                    Err(why) => return refused(out, format!("{P}: {nothing} - {why}.")),
+                },
+            };
+            let since = seen.as_ref().map(|p| p.since.clone());
+            match reference {
+                Some(reference) => Approved::Remote {
+                    instance,
+                    reference,
+                    since,
+                    local: req.local,
+                },
+                None => Approved::LocalOnly { instance, since },
             }
         }
+    };
+    match &approved {
+        Approved::Remote { reference, .. } => {
+            if !is_public_ref(reference) {
+                return refused(out, format!("{P}: -PublicRef '{reference}' is not a public_ref (letters, digits, dot, dash, underscore); {nothing}."));
+            }
+            if !hub.error.is_empty() {
+                return refused(out, format!("{P}: {}; {nothing}.", hub.error));
+            }
+        }
+        Approved::LocalOnly { instance, .. } => {
+            // (F44-4) -Local alone: said, then confirmed
+            out.lines.push(local_only_words(instance));
+            if !req.yes && !confirm("remove locally? [y/N] ") {
+                return refused(
+                    out,
+                    format!("{P}: nothing removed (no confirmation; -Yes removes without asking)."),
+                );
+            }
+        }
+        Approved::Finish(_) => {}
     }
+    forget_locked(hub, dir, &approved, remove, out)
+}
+
+/// The locked part of a forget: the sender lock and the spool lock for all of it (F09-2), the record
+/// read again under them, and what was approved done exactly - or refused, nonzero, with none of
+/// its own files (record, salt, spool, references) changed (R43).
+fn forget_locked(
+    hub: &crate::telemetry::Hub,
+    dir: &Path,
+    approved: &Approved,
+    remove: &dyn Fn(&Path) -> std::io::Result<()>,
+    mut out: ForgetOutcome,
+) -> ForgetOutcome {
+    const P: &str = "codex-telemetry";
+    let local = !matches!(approved, Approved::Remote { local: false, .. });
+    let nothing = if local {
+        "no deletion of events or complaints was asked for and none of their files removed"
+    } else {
+        "no deletion of events or complaints was asked for"
+    };
     out.confirmed = true;
     // (F09-2) the sender lock and the spool lock for the whole forget: no sender passes its
     // deletion check and no producer appends while the transaction is written, the intake asked
@@ -711,31 +913,34 @@ fn forget_inner(
         ));
         return out;
     };
-    // the transaction as it is NOW
-    let current = match read_record(dir) {
+    // the transaction as it is NOW (R44: a record that cannot be read refuses it)
+    let current = match deletion_record(dir) {
         Ok(current) => current,
-        // a file that is no record: a new deletion is written over it
-        Err(e) if !resume && e.kind() == ErrorKind::InvalidData => None,
-        Err(e) => {
+        Err(why) => {
             out.exit = 1;
-            let unknown = if resume {
-                "whether that local deletion is finished is not known"
-            } else {
-                nothing
-            };
             out.lines.push(format!(
-                "{P}: the deletion record {} cannot be read ({}): {unknown}; run the command again.",
-                dir.join(FORGET_PENDING).display(),
-                c3_core::one_line(&e.to_string())
+                "{P}: {why}: {nothing}; nothing was written over it."
             ));
             return out;
         }
+    };
+    let refuse = |mut out: ForgetOutcome, why: String| {
+        out.exit = 1;
+        out.lines.push(format!("{P}: {nothing} - {why}."));
+        out
+    };
+    let changed = || match &current {
+        Some(_) => format!(
+            "another deletion stands there now and was not touched: {}",
+            retry_words(dir)
+        ),
+        None => "the deletion it was approved for is no longer on record here".to_string(),
     };
     // (wave 3b, E3) a forget that may delete local data holds the forgetting marker `{pid,
     // start_time, start_ticks, since}` from here to its end (dropped - removed - on every path): a
     // producer that meets it while its owner lives drops its event at once; one a killed forget
     // left (its owner gone) is removed by the next producer or sender
-    let _marker = if req.local || resume || current.as_ref().is_some_and(|t| t.cleanup_due()) {
+    let _marker = if local || current.as_ref().is_some_and(|t| t.cleanup_due()) {
         let marker = notspooled::local_paths(dir).marker;
         match ForgettingMarker::write(&marker) {
             Ok(m) => Some(m),
@@ -752,129 +957,168 @@ fn forget_inner(
     } else {
         None
     };
-    let asked_for = |t: &PendingDeletion| {
-        earlier.is_none_or(|e| e.instance_id == t.instance_id && e.since == t.since)
-    };
-    if let Some(txn) = current.as_ref().filter(|t| t.cleanup_due() && asked_for(t)) {
-        // (F09-3) a confirmed deletion whose local cleanup did not finish: only that is left
-        out.instance_id = txn.instance_id.clone();
-        out.public_ref = Some(txn.public_ref.clone()).filter(|r| !r.is_empty());
-        out.lines.push(format!(
-            "{P}: finishing the local deletion of {} ({}) - nothing more is asked of the intake.",
-            instance_label(&txn.instance_id),
-            if txn.public_ref.is_empty() {
-                "a local-only deletion that did not finish".to_string()
-            } else {
-                format!("the intake confirmed its deletion; the local cleanup did not finish (phase {})", txn.phase)
-            }
-        ));
-        finish_cleanup(&mut out, dir, txn, true, remove);
-        return out;
-    }
-    if resume {
-        // another process finished it
-        out.exit = 0;
-        let rest = if current.is_some() {
-            format!(
-                "another deletion stands there now and was not touched: {}",
-                retry_words(dir)
-            )
-        } else {
-            "nothing left to do".to_string()
-        };
-        out.lines.push(format!(
-            "{P}: that local deletion is no longer on record here; {rest}."
-        ));
-        return out;
-    }
-    // the identity: the pending deletion's (the one already asked for), else this salt's
-    let reference = explicit.or_else(|| pending_ref(&current));
-    // (wave 2g, F19-2) a salt that exists but cannot be read names an UNKNOWN instance - not "no
-    // instance" (a local-only deletion would record an empty identity and later keep that salt as
-    // another instance), and nothing the intake can be asked about: refused, nothing written
-    let instance_id = match current.as_ref() {
-        Some(p) => p.instance_id.clone(),
-        None => match salt_identity_in(dir) {
-            SaltIdentity::Id(id) => id,
-            SaltIdentity::Missing | SaltIdentity::Blank => String::new(),
-            SaltIdentity::Unreadable(why) => {
-                out.exit = 1;
-                out.lines.push(format!(
-                    "{P}: {nothing} - the salt {} exists but cannot be read ({why}): the instance to delete cannot be named; try again when it can be read.",
-                    dir.join("salt").display()
-                ));
-                return out;
-            }
-        },
-    };
-    out.instance_id = instance_id.clone();
-    out.public_ref = reference.clone();
-    let Some(r) = reference else {
-        // -Local alone: a pending deletion keeps its record (the retry's identity); otherwise the
-        // cleanup is its own local-only transaction
-        match current {
-            Some(p) => {
-                finish_cleanup(&mut out, dir, &p, false, remove);
-                if dir.join(FORGET_PENDING).exists() {
-                    out.pending = true;
-                    out.lines.push(format!("{P}: the pending deletion of instance {} at the intake is kept ({}): {}; until the intake confirms, nothing is spooled or sent.", p.instance_id, dir.join(FORGET_PENDING).display(), retry_words(dir)));
+    let (instance, reference, since, local) = match approved {
+        Approved::Finish(earlier) => {
+            return match &current {
+                Some(txn)
+                    if txn.cleanup_due()
+                        && txn.instance_id == earlier.instance_id
+                        && txn.since == earlier.since =>
+                {
+                    // (F09-3) a confirmed deletion whose local cleanup did not finish: only that
+                    // is left
+                    out.instance_id = txn.instance_id.clone();
+                    out.public_ref = Some(txn.public_ref.clone()).filter(|r| !r.is_empty());
+                    out.lines.push(format!(
+                        "{P}: finishing the local deletion of {} ({}) - nothing more is asked of the intake.",
+                        instance_label(&txn.instance_id),
+                        if txn.public_ref.is_empty() {
+                            "a local-only deletion that did not finish".to_string()
+                        } else {
+                            format!("the intake confirmed its deletion; the local cleanup did not finish (phase {})", txn.phase)
+                        }
+                    ));
+                    finish_cleanup(&mut out, dir, txn, true, remove);
+                    out
                 }
-            }
-            None => {
-                // (F14-1) the local-only transaction is RECORDED, `cleaning`, before the first
-                // removal: an interruption leaves the record that blocks spooling and sending and
-                // that the next flush or forget resumes with this identity
-                let txn = PendingDeletion {
-                    instance_id,
-                    public_ref: String::new(),
-                    since: now_rfc3339(),
-                    attempts: 0,
-                    last_error: String::new(),
-                    phase: PHASE_CLEANING.to_string(),
-                };
-                if let Err(e) = write_transaction(dir, &txn) {
+                None => {
                     out.exit = 1;
                     out.lines.push(format!(
-                        "{P}: {nothing} - the local deletion could not be recorded before its cleanup ({e})."
+                        "{P}: the local deletion of {} is no longer on record here, so this run finished nothing of it.",
+                        instance_label(&earlier.instance_id)
                     ));
-                    return out;
+                    out
                 }
-                finish_cleanup(&mut out, dir, &txn, true, remove);
-            }
+                Some(_) => refuse(out, changed()),
+            };
         }
-        return out;
-    };
-    if instance_id.is_empty() {
-        out.exit = 1;
-        if dir.join(FORGET_PENDING).exists() {
-            out.lines.push(format!(
-                "{P}: the instance to delete cannot be named: the deletion record {} cannot be read or names none; {nothing}.",
-                dir.join(FORGET_PENDING).display()
-            ));
+        Approved::LocalOnly { instance, since } => {
+            out.instance_id = instance.clone();
+            match (&current, since) {
+                (None, None) => {
+                    if let Err(why) = salt_names(dir, instance) {
+                        return refuse(out, why);
+                    }
+                    // (F14-1) the local-only transaction is RECORDED, `cleaning`, before the
+                    // first removal: an interruption leaves the record that blocks spooling and
+                    // sending and that the next flush or forget resumes with this identity
+                    let txn = PendingDeletion {
+                        instance_id: instance.clone(),
+                        public_ref: String::new(),
+                        since: now_rfc3339(),
+                        attempts: 0,
+                        last_error: String::new(),
+                        phase: PHASE_CLEANING.to_string(),
+                    };
+                    if let Err(e) = write_transaction(dir, &txn) {
+                        out.exit = 1;
+                        out.lines.push(format!(
+                            "{P}: {nothing} - the local deletion could not be recorded before its cleanup ({e})."
+                        ));
+                        return out;
+                    }
+                    finish_cleanup(&mut out, dir, &txn, true, remove);
+                }
+                (Some(p), Some(s))
+                    if p.since == *s && p.instance_id == *instance && !p.cleanup_due() =>
+                {
+                    // -Local alone: a pending deletion keeps its record (the retry's identity)
+                    finish_cleanup(&mut out, dir, p, false, remove);
+                    if dir.join(FORGET_PENDING).exists() {
+                        out.pending = true;
+                        out.lines.push(format!("{P}: the pending deletion of instance {} at the intake is kept ({}): {}; until the intake confirms, nothing is spooled or sent.", p.instance_id, dir.join(FORGET_PENDING).display(), retry_words(dir)));
+                    }
+                }
+                _ => return refuse(out, changed()),
+            }
             return out;
         }
+        Approved::Remote {
+            instance,
+            reference,
+            since,
+            local,
+        } => (instance, reference, since, *local),
+    };
+    out.instance_id = instance.clone();
+    out.public_ref = Some(reference.clone());
+    // the transaction BEFORE the remote call (F09-3): a process that dies during or after the
+    // DELETE leaves a pending deletion that blocks spooling and sending until a retry is confirmed
+    if instance.is_empty() {
+        // no instance to name in a DELETE: what was read under the locks is said, nothing of the intake
+        out.exit = 1;
+        let why = match (&current, salt_identity_in(dir)) {
+            (Some(_), _) => format!(
+                "the instance to delete cannot be named: the deletion record {} names none",
+                dir.join(FORGET_PENDING).display()
+            ),
+            (None, SaltIdentity::Missing) => format!(
+                "this machine has no instance id (no salt {})",
+                dir.join("salt").display()
+            ),
+            (None, _) => format!(
+                "the instance to delete cannot be named: the salt {} names none",
+                dir.join("salt").display()
+            ),
+        };
         out.lines.push(format!(
-            "{P}: this machine has no instance id (no salt {}): the intake holds no event or complaint of it; {nothing}{}.",
-            dir.join("salt").display(),
-            if req.local { " (-Forget -Local alone removes the local files)" } else { "" }
+            "{P}: {why}, so no DELETE was sent; {nothing}{}.",
+            if local {
+                " (-Forget -Local alone removes the local files)"
+            } else {
+                ""
+            }
         ));
         return out;
     }
-    // (F09-3) the transaction BEFORE the remote call: a process that dies during or after the DELETE
-    // leaves a pending deletion that blocks spooling and sending until a retry is confirmed
-    let mut txn = PendingDeletion {
-        instance_id: instance_id.clone(),
-        public_ref: r.clone(),
-        since: current
-            .as_ref()
-            .map(|p| p.since.clone())
-            .unwrap_or_else(now_rfc3339),
-        attempts: current.as_ref().map(|p| p.attempts).unwrap_or(0) + 1,
-        last_error: current
-            .as_ref()
-            .map(|p| p.last_error.clone())
-            .unwrap_or_default(),
-        phase: PHASE_PENDING.to_string(),
+    let (mut txn, cleanup_after) = match (&current, since) {
+        (None, None) => {
+            if let Err(why) = salt_names(dir, instance) {
+                return refuse(out, why);
+            }
+            let txn = PendingDeletion {
+                instance_id: instance.clone(),
+                public_ref: reference.clone(),
+                since: now_rfc3339(),
+                attempts: 1,
+                last_error: String::new(),
+                phase: PHASE_PENDING.to_string(),
+            };
+            (txn, local)
+        }
+        (Some(p), Some(s))
+            if p.phase == PHASE_PENDING && p.since == *s && p.instance_id == *instance =>
+        {
+            let txn = PendingDeletion {
+                public_ref: reference.clone(),
+                attempts: p.attempts + 1,
+                phase: PHASE_PENDING.to_string(),
+                ..p.clone()
+            };
+            (txn, local)
+        }
+        // the operator's decision (F02-10): an interrupted local-only cleanup of the approved
+        // instance - the intake is asked first; until it confirms, the record is the pending
+        // deletion, and its cleanup is finished once it did
+        (Some(p), _)
+            if p.phase == PHASE_CLEANING
+                && p.public_ref.is_empty()
+                && p.instance_id == *instance
+                && since.as_ref().is_none_or(|s| *s == p.since) =>
+        {
+            out.lines.push(format!(
+                "{P}: an interrupted local-only deletion of {} is on record: the intake is asked first, and its cleanup is finished once the intake confirmed.",
+                instance_label(instance)
+            ));
+            let txn = PendingDeletion {
+                public_ref: reference.clone(),
+                attempts: p.attempts + 1,
+                phase: PHASE_PENDING.to_string(),
+                ..p.clone()
+            };
+            (txn, true)
+        }
+        _ => return refuse(out, changed()),
     };
     if let Err(e) = write_transaction(dir, &txn) {
         out.exit = 1;
@@ -883,17 +1127,18 @@ fn forget_inner(
         ));
         return out;
     }
+    let r = reference;
     out.pending = true;
     out.server_requested = true;
     out.lines.push(format!(
-        "{P}: DELETE {}/v2/instances/{instance_id}?public_ref={r}",
+        "{P}: DELETE {}/v2/instances/{instance}?public_ref={r}",
         hub.base
     ));
-    match delete_instance(&hub.base, &instance_id, &r) {
+    match delete_instance(&hub.base, instance, r) {
         Ok(()) => {
             out.server_deleted = true;
             out.lines.push(format!(
-                "{P}: the intake deleted the data of instance {instance_id}."
+                "{P}: the intake deleted the data of instance {instance}."
             ));
         }
         Err(why) => {
@@ -908,15 +1153,15 @@ fn forget_inner(
                 Err(e) => format!("the pending deletion is recorded in {} (its last error could not be added: {e}) - c3 forget-me retries it; until the intake confirms, nothing is spooled or sent", dir.join(FORGET_PENDING).display()),
             };
             out.exit = 3;
-            if req.local {
-                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether the events and complaints there are deleted is not known; NOTHING of them was deleted here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
+            if cleanup_after {
+                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether the events and complaints there are deleted is not known; NOTHING of them was deleted here: the salt (instance {instance}), the spool and the references are kept; {kept}."));
             } else {
                 out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether anything is deleted there is not known - try again later (with the right -PublicRef); {kept}."));
             }
             return out;
         }
     }
-    if !req.local {
+    if !cleanup_after {
         // the intake's part was all that was asked: the transaction is complete
         match fs::remove_file(dir.join(FORGET_PENDING)) {
             Ok(()) => out.pending = false,
@@ -943,6 +1188,23 @@ fn forget_inner(
     }
     finish_cleanup(&mut out, dir, &txn, true, remove);
     out
+}
+
+/// Whether the salt, read under the locks, names the approved `instance` (empty: no salt, or one
+/// that names none); else why not (R43: another instance is refused).
+fn salt_names(dir: &Path, instance: &str) -> std::result::Result<(), String> {
+    match (salt_instance(dir)?, instance) {
+        (id, approved) if id == approved => Ok(()),
+        (id, "") => Err(format!(
+            "the salt names instance {id}, and the deletion was approved for none"
+        )),
+        (id, approved) if id.is_empty() => Err(format!(
+            "the salt of instance {approved}, which the deletion was approved for, is gone"
+        )),
+        (id, approved) => Err(format!(
+            "the salt names instance {id}, not instance {approved}, which the deletion was approved for"
+        )),
+    }
 }
 
 /// Run [`run_local_cleanup`] for a forget and report it in `out` (exit 0 when it finished, else 1
@@ -1031,9 +1293,10 @@ pub fn stored_reference(dir: &Path) -> std::io::Result<Option<String>> {
         let why = c3_core::one_line(&e.to_string());
         std::io::Error::new(e.kind(), format!("{}: {why}", dir.join(file).display()))
     };
+    // R44: a record that cannot be read or parsed may hold it - never "none"
     match read_record(dir) {
         Ok(Some(p)) if is_public_ref(&p.public_ref) => return Ok(Some(p.public_ref)),
-        Err(e) if e.kind() != ErrorKind::InvalidData => return Err(named(FORGET_PENDING, e)),
+        Err(e) => return Err(named(FORGET_PENDING, e)),
         _ => {}
     }
     match fs::read(refs_path(dir)) {

@@ -49,25 +49,37 @@
 //!
 //! `client::CELLS` lists every named result and the searches that compare it at least once; each
 //! search asserts its part of that table, so a row no search reaches cannot look like a pass. The
-//! comparison adds no state and no transition. What it does not cover, because the model does not
-//! have it, and the vectors of `crates/c3-votes-client/vectors/rows.json` that do:
-//! - a key-state read that fails ((E1), no lock) or meets a file that holds no key or cannot be
-//!   read (R12): `rows-*-no-lock*`, `rows-*-failed*`, `rows-*-no-key*`, `rows-*-unreadable`. The
+//! comparison adds no state and no transition. Beside the model's own files the adapter puts what
+//! the model does not have (R44, F05-7), on the same step, each with a planted spoil the search
+//! finds - the expected result is the model's, with the rule for the file put beside it:
+//! - a key read that failed in place of the model's at every C0, C2 and C2 write: the lock not
+//!   got (E1), the file read first holding no key, `arena.key.retiring` that cannot be read (R12) -
+//!   the step does nothing;
+//! - at C0 under a usable key, at C2's write and at every answer to a case message, the model's
+//!   file read as one that cannot be read, as one that holds no message, beside its pair (E10),
+//!   beside an `.ok` that cannot be read or holds no message;
+//! - at every queued write, `prune` over the folder as the model has it after the write, and an
+//!   acknowledged snapshot of the new one's tokens but its last - alone (K6), beside a file of its
+//!   name (R44), unread.
+//!
+//! What it does not cover, because the model does not have it, and the vectors of
+//! `crates/c3-votes-client/vectors/rows.json` that do:
+//! - the other rows on a key-state read that fails or meets a file that holds no key or cannot be
+//!   read: `rows-*-no-lock*`, `rows-*-failed*`, `rows-*-no-key*`, `rows-*-unreadable`. The
 //!   model's reads see the files whoever holds the lock - also between the two halves of a
 //!   `drop` - so the adapter hands them over as reads that got it; only `make`, `retire` and
 //!   `drop` meet a held lock. (What a failed read then does, the model has under other names: a
 //!   sender or a C2 that never started, a C4 or a C7 that died, C1x's reply without a mark);
-//! - (E10), `<name>` beside `<name>.ok`: the model puts a folder back whole, so the pair never
-//!   is there (`rows-c2-write-both-there`, `rows-c0-active-usable`, the `both` files of
-//!   `rows-on-answer-*`); a file that is no message (`rows-message-file-*`,
-//!   `rows-c0-active-usable`); one that cannot be read now (the client's own `tests/rows.rs`);
+//! - sequences through the files put beside the model's: the model puts a folder back whole, so
+//!   the pair of E10 never is there, and its files are all messages that can be read (the
+//!   client's own `tests/rows.rs` and the edge's tests have such sequences);
 //! - due times (the model's queued messages are all due): `rows-c0-due-*`; the sender's try-lock
 //!   and a run that is not allowed (`rows-c0-try-lock-held`, `rows-c0-not-allowed`,
 //!   `rows-allowed-*` - the model's runs start allowed or not);
 //! - a refusal for good, `409`, `404`, `429`: `rows-on-answer-*`; the sender's `stops`:
 //!   `rows-stops-*`. C4's read after its eighth round (R29; the model counts no rounds):
 //!   `rows-c4-round-9-*`. How two addresses compare (two fixed ones here): `rows-usable-*`;
-//! - `prune`: here any one `.ok` file may go, as a damage step (`rows-prune-*`);
+//! - `prune` as a step of the model: here any one `.ok` file may go, as a damage step;
 //! - C6, which the client does not have (R23); what the run does between C7's `retire(j)` and its
 //!   `forget`, which no row decides (the model reads the retiring file again, as C5 says); and the
 //!   closing sequence of the fair end, which is no transition of a search.
@@ -140,7 +152,6 @@ use std::time::Instant;
 
 #[path = "votes_model/client.rs"]
 mod client;
-use c3_votes_client::rows::FileNow;
 use client::{ClientRows, Files, CLIENT_ROWS};
 
 // ------------------------------------------------------------------ bounds and encodings
@@ -2618,7 +2629,7 @@ fn start_steps(
                 let (run, key) = (run_intake(ib), usable(s, v, ib));
                 differs |= client::c2(rows, files, run, key);
                 if key.is_none() {
-                    let file = FileNow::default();
+                    let file = client::file_now(false, false);
                     differs |= client::c2_write(rows, files, run, true, file, None);
                 }
             }
@@ -2632,7 +2643,7 @@ fn start_steps(
                 for rules in 1..=cfg.rules {
                     let snap = evidence_outcome(cfg, s.copy[m], rules, g, &s.marks, c2_out(cfg));
                     let Some(pl) = snap else {
-                        let (run, file) = (key_intake(s, g), FileNow::default());
+                        let (run, file) = (key_intake(s, g), client::file_now(false, false));
                         differs |= client::c2_write(rows, files, run, false, file, None);
                         continue;
                     };
@@ -2986,15 +2997,15 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
             let written = !h.folder.contains(&id) && !h.folder.contains(&(id | OK));
             // The row acts on the read of the run's start, which the run keeps in `key`; what is
             // there of the file is what this step finds.
-            let file = FileNow {
-                queued: h.folder.contains(&id),
-                ok: h.folder.contains(&(id | OK)),
-            };
+            let file = client::file_now(h.folder.contains(&id), h.folder.contains(&(id | OK)));
             let read = Files::of_view(pr.key, s.kintake);
             let run = key_intake(s, it.get(id).0);
             let mut v = client::bit(client::c2_write(rows, read, run, true, file, Some(written)));
             if written {
                 folder_insert(&mut t.home[m].folder, id);
+                // K6, R44: what C2 may remove beside the file it queued
+                let (g, pl) = it.get(id);
+                v |= client::bit(client::prune(cfg, it, &t.home[m].folder, g, pl));
                 v |= i6_bits(pr.flags);
                 if pr.flags & F_ALLOWED == 0 {
                     v |= 1 << I4;
@@ -3017,10 +3028,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
             let req = pr.req;
             let c4 = pr.flags & F_C4 != 0;
             let signer = (kv_gen(pr.key).expect("a request names its key"), s.kintake);
-            let file = FileNow {
-                queued: h.folder.contains(&req),
-                ok: h.folder.contains(&(req | OK)),
-            };
+            let file = client::file_now(h.folder.contains(&req), h.folder.contains(&(req | OK)));
             // Anything else (no answer, a lost one, a `200` that is not confirmed): the file and
             // the keys stay, the run ends - a C4 nonzero.
             let other = client::bit(if pr.pc == PC_WAIT {

@@ -7,7 +7,7 @@ mod common;
 
 use c3_votes::{classify, AnswerClass, Limits, Name, RequestKind, VoterId};
 use c3_votes_client::rows::{
-    on_answer, stops, By, Exit, FileNow, FileStep, KeyRef, KeyStep, Next, Reaction, Sent,
+    on_answer, stops, By, Exit, FileNow, FileStep, KeyRef, KeyStep, Next, Reaction, Sent, Slot,
 };
 use common::{corpus, s, unhex};
 use serde_json::Value;
@@ -119,8 +119,8 @@ fn every_answer_in_its_column() {
             assert_eq!(Some(d), delay, "{name}");
         }
         let queued = FileNow {
-            queued: true,
-            ok: false,
+            queued: Slot::Message,
+            ok: Slot::Absent,
         };
         match k {
             RequestKind::Case => {
@@ -167,8 +167,8 @@ fn an_answer_for_a_file_that_is_gone_or_acknowledged() {
             c,
             NOW,
             FileNow {
-                queued: true,
-                ok: true,
+                queued: Slot::Message,
+                ok: Slot::Message,
             },
         );
         assert_eq!(pair.file, Some(FileStep::RemoveQueued), "{c:?}");
@@ -177,8 +177,8 @@ fn an_answer_for_a_file_that_is_gone_or_acknowledged() {
             c,
             NOW,
             FileNow {
-                queued: false,
-                ok: true,
+                queued: Slot::Absent,
+                ok: Slot::Message,
             },
         );
         assert_eq!(only_ok.file, Some(FileStep::Keep), "{c:?}");
@@ -189,6 +189,47 @@ fn an_answer_for_a_file_that_is_gone_or_acknowledged() {
                 "{c:?}"
             );
             assert_eq!(r.exit, None, "a sender never changes its run's exit code");
+        }
+    }
+}
+
+// R44 (F07-1, F47-5, F49-2): the queued file is acted on only while it is a message - beside an `.ok`
+// that is a message it goes (E10), beside one that cannot be read it stays as it is, and an `.ok`
+// that is no message has no authority; a `410` goes to C7 whatever the slots are.
+#[test]
+fn r44_an_answer_on_the_four_slots() {
+    use Slot::{Absent, Message, NoMessage, Unreadable};
+    let classes = [
+        AnswerClass::Confirmed(c3_votes::Confirmed::Case(c3_votes::CaseAnswer::Counts)),
+        AnswerClass::Gone,
+        AnswerClass::RefusedForGood(403),
+        AnswerClass::TooMany { delay: 5 },
+        AnswerClass::Other,
+        AnswerClass::Conflict,
+        AnswerClass::NotFound,
+    ];
+    let slots = [Absent, Unreadable, NoMessage, Message];
+    for c in &classes {
+        let wanted = on_answer(
+            &Sent::Case(key()),
+            c,
+            NOW,
+            FileNow {
+                queued: Message,
+                ok: Absent,
+            },
+        );
+        for queued in slots {
+            for ok in slots {
+                let got = on_answer(&Sent::Case(key()), c, NOW, FileNow { queued, ok });
+                let file = match (queued, ok) {
+                    (Message, Message) => Some(FileStep::RemoveQueued),
+                    (Message, Absent | NoMessage) => wanted.file,
+                    _ => Some(FileStep::Keep),
+                };
+                assert_eq!(got.file, file, "{c:?} {queued:?} {ok:?}");
+                assert_eq!(got.key, wanted.key, "{c:?} {queued:?} {ok:?}");
+            }
         }
     }
 }

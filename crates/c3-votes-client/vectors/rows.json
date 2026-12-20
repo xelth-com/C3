@@ -2109,6 +2109,107 @@
    "why": "an acknowledged file is never sent"
   },
   {
+   "name": "rows-c0-ok-unreadable-withholds",
+   "fn": "c0",
+   "source": [
+    "C0",
+    "R44",
+    "R44 pair",
+    "E10",
+    "§4 no message"
+   ],
+   "input": {
+    "allowed": true,
+    "try_lock": true,
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "now": 1766145600,
+    "listing": [
+     {
+      "folder": "k1",
+      "files": [
+       {
+        "file": "m1",
+        "message": true,
+        "due": 1766145590
+       },
+       {
+        "file": "m1.ok",
+        "unreadable": true
+       },
+       {
+        "file": "m2",
+        "message": false
+       },
+       {
+        "file": "m2.ok",
+        "unreadable": true
+       },
+       {
+        "file": "m3",
+        "unreadable": true
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "remove_folders": [],
+    "remove_files": [],
+    "send": [],
+    "c5": null
+   },
+   "why": "an .ok that cannot be read withholds the file of its name - a due message, and one that is none - from sending and from removal; a file that cannot be read is neither sent nor removed"
+  },
+  {
+   "name": "rows-c0-ok-no-message-no-authority",
+   "fn": "c0",
+   "source": [
+    "C0",
+    "R44",
+    "R44 no message",
+    "§4 no message"
+   ],
+   "input": {
+    "allowed": true,
+    "try_lock": true,
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "now": 1766145600,
+    "listing": [
+     {
+      "folder": "k1",
+      "files": [
+       {
+        "file": "m1",
+        "message": true,
+        "due": 1766145590
+       },
+       {
+        "file": "m1.ok",
+        "message": false
+       }
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "remove_folders": [],
+    "remove_files": [
+     "k1/m1.ok"
+    ],
+    "send": [
+     "k1/m1"
+    ],
+    "c5": null
+   },
+   "why": "an .ok that is no message goes as no message; its queued copy is handled as if alone: due, sent"
+  },
+  {
    "name": "rows-stops-no-answer",
    "fn": "stops",
    "source": [
@@ -2632,8 +2733,8 @@
     },
     "usable": "Usable",
     "case": "snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Write"
   },
@@ -2650,8 +2751,8 @@
     },
     "usable": "Usable",
     "case": "snapshot",
-    "queued": true,
-    "ok": false
+    "queued": "message",
+    "ok": "absent"
    },
    "expect": "Skip"
   },
@@ -2668,8 +2769,8 @@
     },
     "usable": "Usable",
     "case": "snapshot",
-    "queued": false,
-    "ok": true
+    "queued": "absent",
+    "ok": "message"
    },
    "expect": "Skip"
   },
@@ -2687,8 +2788,8 @@
     },
     "usable": "Usable",
     "case": "snapshot",
-    "queued": true,
-    "ok": true
+    "queued": "message",
+    "ok": "message"
    },
    "expect": "RemoveQueued"
   },
@@ -2706,8 +2807,8 @@
     },
     "usable": "Usable",
     "case": "no-snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Nothing"
   },
@@ -2726,8 +2827,8 @@
     },
     "usable": "Usable",
     "case": "no-snapshot",
-    "queued": true,
-    "ok": true
+    "queued": "message",
+    "ok": "message"
    },
    "expect": "Nothing"
   },
@@ -2744,8 +2845,8 @@
     },
     "usable": "NotUsable",
     "case": "snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Nothing"
   },
@@ -2760,8 +2861,8 @@
     "view": "None",
     "usable": "NotUsable",
     "case": "snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Nothing"
   },
@@ -2778,8 +2879,8 @@
     },
     "usable": "NotUsable",
     "case": "snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Nothing"
   },
@@ -2795,8 +2896,8 @@
     "view": "Failed",
     "usable": "NotUsable",
     "case": "snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Failed"
   },
@@ -2814,10 +2915,194 @@
     },
     "usable": "NotUsable",
     "case": "snapshot",
-    "queued": false,
-    "ok": false
+    "queued": "absent",
+    "ok": "absent"
    },
    "expect": "Failed"
+  },
+  {
+   "name": "rows-c2-write-queued-no-message",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "no-message",
+    "ok": "absent"
+   },
+   "expect": "Write"
+  },
+  {
+   "name": "rows-c2-write-ok-no-message",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2",
+    "R44 no message"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "absent",
+    "ok": "no-message"
+   },
+   "expect": "Write"
+  },
+  {
+   "name": "rows-c2-write-both-no-message",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2",
+    "R44 no message"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "no-message",
+    "ok": "no-message"
+   },
+   "expect": "Write"
+  },
+  {
+   "name": "rows-c2-write-queued-no-message-ok-there",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "no-message",
+    "ok": "message"
+   },
+   "expect": "Skip"
+  },
+  {
+   "name": "rows-c2-write-queued-no-message-ok-unreadable",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2",
+    "R44 pair"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "no-message",
+    "ok": "unreadable"
+   },
+   "expect": "Skip"
+  },
+  {
+   "name": "rows-c2-write-ok-unreadable",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2",
+    "R44 pair"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "absent",
+    "ok": "unreadable"
+   },
+   "expect": "Skip"
+  },
+  {
+   "name": "rows-c2-write-queued-ok-unreadable",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 c2",
+    "R44 pair"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "message",
+    "ok": "unreadable"
+   },
+   "expect": "Skip"
+  },
+  {
+   "name": "rows-c2-write-queued-unreadable",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "unreadable",
+    "ok": "absent"
+   },
+   "expect": "Skip"
+  },
+  {
+   "name": "rows-c2-write-queued-ok-no-message",
+   "fn": "c2_write",
+   "source": [
+    "C2",
+    "G5",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "view": {
+     "Active": "k1"
+    },
+    "usable": "Usable",
+    "case": "snapshot",
+    "queued": "message",
+    "ok": "no-message"
+   },
+   "expect": "Skip"
   },
   {
    "name": "rows-prune-mixed",
@@ -3181,6 +3466,224 @@
     "MayRemove": []
    },
    "why": "only a snapshot of the case form prunes"
+  },
+  {
+   "name": "rows-prune-companion-queued",
+   "fn": "prune",
+   "source": [
+    "§4 prune",
+    "§4 prune not",
+    "R44",
+    "R44 prune",
+    "E10"
+   ],
+   "input": {
+    "new": {
+     "form": "case",
+     "case": "c1",
+     "seen": [
+      "t1",
+      "t2",
+      "t3"
+     ]
+    },
+    "folder": [
+     {
+      "file": "a.ok",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t1",
+       "t2"
+      ]
+     },
+     {
+      "file": "a",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t1",
+       "t2"
+      ]
+     },
+     {
+      "file": "h.ok",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t3"
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "MayRemove": [
+     "h.ok"
+    ]
+   },
+   "why": "a.ok stays while a file named a is listed; h.ok goes"
+  },
+  {
+   "name": "rows-prune-companion-no-message",
+   "fn": "prune",
+   "source": [
+    "§4 prune",
+    "§4 prune not",
+    "R44",
+    "R44 prune",
+    "E10"
+   ],
+   "input": {
+    "new": {
+     "form": "case",
+     "case": "c1",
+     "seen": [
+      "t1",
+      "t2",
+      "t3"
+     ]
+    },
+    "folder": [
+     {
+      "file": "a.ok",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t1",
+       "t2"
+      ]
+     },
+     {
+      "file": "a",
+      "form": "no-message"
+     },
+     {
+      "file": "h.ok",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t3"
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "MayRemove": [
+     "h.ok"
+    ]
+   },
+   "why": "a.ok stays while a file named a is listed; h.ok goes"
+  },
+  {
+   "name": "rows-prune-companion-unreadable",
+   "fn": "prune",
+   "source": [
+    "§4 prune",
+    "§4 prune not",
+    "R44",
+    "R44 prune",
+    "E10"
+   ],
+   "input": {
+    "new": {
+     "form": "case",
+     "case": "c1",
+     "seen": [
+      "t1",
+      "t2",
+      "t3"
+     ]
+    },
+    "folder": [
+     {
+      "file": "a.ok",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t1",
+       "t2"
+      ]
+     },
+     {
+      "file": "a",
+      "form": "unreadable"
+     },
+     {
+      "file": "h.ok",
+      "form": "case",
+      "case": "c1",
+      "seen": [
+       "t3"
+      ]
+     }
+    ]
+   },
+   "expect": {
+    "MayRemove": [
+     "h.ok"
+    ]
+   },
+   "why": "a.ok stays while a file named a is listed; h.ok goes"
+  },
+  {
+   "name": "rows-prune-ok-no-message",
+   "fn": "prune",
+   "source": [
+    "§4 prune",
+    "§4 prune not",
+    "R44"
+   ],
+   "input": {
+    "new": {
+     "form": "case",
+     "case": "c1",
+     "seen": [
+      "t1",
+      "t2",
+      "t3"
+     ]
+    },
+    "folder": [
+     {
+      "file": "a.ok",
+      "form": "no-message"
+     }
+    ]
+   },
+   "expect": {
+    "MayRemove": []
+   },
+   "why": "an .ok that is no message is not a snapshot of the case"
+  },
+  {
+   "name": "rows-prune-ok-unreadable",
+   "fn": "prune",
+   "source": [
+    "§4 prune",
+    "§4 prune not",
+    "R44"
+   ],
+   "input": {
+    "new": {
+     "form": "case",
+     "case": "c1",
+     "seen": [
+      "t1",
+      "t2",
+      "t3"
+     ]
+    },
+    "folder": [
+     {
+      "file": "a.ok",
+      "form": "unreadable"
+     }
+    ]
+   },
+   "expect": {
+    "MayRemove": []
+   },
+   "why": "an .ok that cannot be read is nothing prune may decide on"
   },
   {
    "name": "rows-on-answer-case-ans-case-counts",
@@ -9020,6 +9523,100 @@
    }
   },
   {
+   "name": "rows-on-answer-case-file-ok-unreadable-confirmed",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-counts",
+    "class": "confirmed",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-confirmed",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-counts",
+    "class": "confirmed",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message"
+   },
+   "expect": {
+    "file": "RenameOk",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-confirmed",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-counts",
+    "class": "confirmed",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-confirmed",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-counts",
+    "class": "confirmed",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
    "name": "rows-on-answer-forget-by-sender-410",
    "fn": "on_answer",
    "source": [
@@ -9118,6 +9715,112 @@
    }
   },
   {
+   "name": "rows-on-answer-case-file-ok-unreadable-410",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "C7",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-410",
+    "class": "410",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": {
+     "C7": "k1"
+    },
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-410",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "C7",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-410",
+    "class": "410",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": {
+     "C7": "k1"
+    },
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-410",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "C7",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-410",
+    "class": "410",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": {
+     "C7": "k1"
+    },
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-410",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "C7",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-410",
+    "class": "410",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": {
+     "C7": "k1"
+    },
+    "exit": null
+   }
+  },
+  {
    "name": "rows-on-answer-forget-by-sender-refused-for-good",
    "fn": "on_answer",
    "source": [
@@ -9202,6 +9905,102 @@
    },
    "expect": {
     "file": "RemoveQueued",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-unreadable-refused-for-good",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-400",
+    "class": "refused-for-good",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-refused-for-good",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-400",
+    "class": "refused-for-good",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message"
+   },
+   "expect": {
+    "file": {
+     "DueAt": 1766232000
+    },
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-refused-for-good",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-400",
+    "class": "refused-for-good",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-refused-for-good",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-400",
+    "class": "refused-for-good",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
     "key": null,
     "exit": null
    }
@@ -9296,6 +10095,100 @@
    }
   },
   {
+   "name": "rows-on-answer-case-file-ok-unreadable-409",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-409",
+    "class": "409",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-409",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-409",
+    "class": "409",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-409",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-409",
+    "class": "409",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-409",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-409",
+    "class": "409",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
    "name": "rows-on-answer-forget-by-sender-404",
    "fn": "on_answer",
    "source": [
@@ -9380,6 +10273,100 @@
    },
    "expect": {
     "file": "RemoveQueued",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-unreadable-404",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-404",
+    "class": "404",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-404",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-404",
+    "class": "404",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-404",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-404",
+    "class": "404",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-404",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-status-404",
+    "class": "404",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
     "key": null,
     "exit": null
    }
@@ -9478,6 +10465,106 @@
    }
   },
   {
+   "name": "rows-on-answer-case-file-ok-unreadable-429",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-429-retry-after-120",
+    "class": "429",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable",
+    "delay": 120
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-429",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-429-retry-after-120",
+    "class": "429",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message",
+    "delay": 120
+   },
+   "expect": {
+    "file": {
+     "DueAt": 1766145720
+    },
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-429",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-429-retry-after-120",
+    "class": "429",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message",
+    "delay": 120
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-429",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-429-retry-after-120",
+    "class": "429",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable",
+    "delay": 120
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
    "name": "rows-on-answer-forget-by-sender-anything-else",
    "fn": "on_answer",
    "source": [
@@ -9562,6 +10649,100 @@
    },
    "expect": {
     "file": "RemoveQueued",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-unreadable-anything-else",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 pair"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-ok-false",
+    "class": "anything-else",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-ok-no-message-anything-else",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44",
+    "R44 no message"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-ok-false",
+    "class": "anything-else",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "ok-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-no-message-anything-else",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-ok-false",
+    "class": "anything-else",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-no-message"
+   },
+   "expect": {
+    "file": "Keep",
+    "key": null,
+    "exit": null
+   }
+  },
+  {
+   "name": "rows-on-answer-case-file-queued-unreadable-anything-else",
+   "fn": "on_answer",
+   "source": [
+    "§7 answers",
+    "E10",
+    "C3",
+    "R44"
+   ],
+   "input": {
+    "kind": "case",
+    "answer": "ans-case-ok-false",
+    "class": "anything-else",
+    "now": 1766145600,
+    "signed_by": "k1",
+    "file": "queued-unreadable"
+   },
+   "expect": {
+    "file": "Keep",
     "key": null,
     "exit": null
    }

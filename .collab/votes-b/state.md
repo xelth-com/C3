@@ -455,3 +455,10 @@ R43-R47 below are FROZEN. The closure pass reads the code against them and reads
 - **The operator's decision (2026-12-20, consent; F02-10):** an approved remote deletion that meets an interrupted local-only cleanup of the
   same instance sends the DELETE with the approved reference first, then finishes the cleanup once the intake confirmed it (until then the
   record is the pending deletion). If the cleanup names another instance than the one approved, the deletion is refused (R43).
+
+**The code of R43-R47 (2026-12-21).** Every instance of brief 48 has a test that failed on b57d70b and passes now (one, F04-6, passed
+before). A pure slot of four values and the pair by name in `c3-votes-client`; C0 in one hold; C2 on a read in its hold; a clause per
+answer; an approved deletion carried as a value across C4 and checked under the locks; narrowed words. The model's adapter checks failed
+key reads, the R44 and E10 file states and prune on every step (single-step checks, not sequences); eleven new planted spoils are found.
+Known limit: the vectors' generator was extended by the same hand that wrote the code, so for R44 the vectors are not independent; the
+model's adapter is the independent witness there.

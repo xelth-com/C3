@@ -375,7 +375,13 @@ fn a_life_from_the_first_key_to_the_forget() {
     assert_eq!(d.files(), before);
 
     let said = run.sender().unwrap();
-    assert_eq!(said, format!("arena votes: 1 sent to {INTAKE}"));
+    assert_eq!(
+        said,
+        format!(
+            "arena votes: {}: the hub answered 200, confirmed; its file was renamed to .ok",
+            queued[0].name.to_hex()
+        )
+    );
     let acknowledged = d.home().messages_of(&k.voter).unwrap();
     assert_eq!(acknowledged.len(), 1);
     assert!(acknowledged[0].ok);
@@ -394,10 +400,16 @@ fn a_life_from_the_first_key_to_the_forget() {
     // a further decision: a new snapshot with more tokens; the older `.ok` goes (prune, K6)
     write_task(&records.0, "t", 1, true, &["again"]);
     let said = run.end(&records.0, &tasks(&["t"]));
-    assert_eq!(said, [format!("arena votes: 1 sent to {INTAKE}")]);
     let now = d.home().messages_of(&k.voter).unwrap();
     assert_eq!(now.len(), 1, "{:?}", d.files());
     assert_ne!(now[0].name, acknowledged[0].name);
+    assert_eq!(
+        said,
+        [format!(
+            "arena votes: {}: the hub answered 200, confirmed; its file was renamed to .ok",
+            now[0].name.to_hex()
+        )]
+    );
 
     let shown = sent(&d.home(), INTAKE).join("\n");
     assert!(
@@ -708,7 +720,8 @@ fn a_message_file_that_is_too_long_goes() {
     assert!(d.folder(1).join(&other).exists());
 }
 
-// K13: a refusal whose new due time could not be written is not said to wait a day.
+// K13, R46: a refusal whose new due time could not be written is not said to wait a day: what was
+// done to its file is said.
 #[test]
 fn a_refusal_that_was_not_noted_is_not_put_off() {
     use crate::telemetry::spool::lock_within;
@@ -729,9 +742,9 @@ fn a_refusal_that_was_not_noted_is_not_put_off() {
         });
         t.bound = Duration::from_secs(1);
         let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-        assert_eq!(said.contains("may be sent again"), held, "{said}");
-        assert_eq!(said.contains("tried again in a day"), !held, "{said}");
-        assert_eq!(said.contains("1 kept for a later run"), held, "{said}");
+        assert!(said.contains("the hub answered 413"), "{said}");
+        assert_eq!(said.contains("its file was not read"), held, "{said}");
+        assert_eq!(said.contains("its due time was set to"), !held, "{said}");
         let due = d.home().messages_of(&k.voter).unwrap()[0].due;
         assert_eq!(due == 0, held, "{due} {said}");
         std::thread::sleep(Duration::from_millis(if held { 1200 } else { 0 }));
@@ -756,16 +769,22 @@ fn a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off() {
     let said = Run::with(true, INTAKE, d.home(), t).sender();
     assert_eq!(posts.lock().unwrap().len(), 3);
     let said = said.expect("what the hub answered is said");
-    let line =
-        "3 not confirmed, and no longer queued here (the hub answered 413; the hub answered 403)";
-    assert!(said.contains(line), "{said}");
+    // R45: one clause per answer
+    assert_eq!(
+        said.matches("; no file of it was there").count(),
+        3,
+        "{said}"
+    );
+    assert_eq!(said.matches("the hub answered 413").count(), 2, "{said}");
+    assert!(said.contains("the hub answered 403"), "{said}");
     assert!(
-        !said.contains("in a day") && !said.contains("kept"),
+        !said.contains("in a day") && !said.contains("kept") && !said.contains("due time"),
         "{said}"
     );
 }
 
-// K19: what a `410` did is said once, not as the reason why an earlier message waits.
+// K19, R45 (F06-6): what a `410` did is said in its own clause, not as the reason why an earlier
+// message waits; the refusal keeps its clause.
 #[test]
 fn a_410_is_no_reason_of_an_earlier_refusal() {
     let d = Scratch::new("refusal-then-410");
@@ -776,13 +795,16 @@ fn a_410_is_no_reason_of_an_earlier_refusal() {
     let answers = std::sync::Mutex::new(vec![410, 413]);
     let (t, _) = tools(move |_, _| status(answers.lock().unwrap().pop().unwrap_or(500)));
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-    assert!(
-        said.contains("1 refused, tried again in a day (the hub answered 413); the hub has deleted this voter"),
-        "{said}"
-    );
+    let refused = said
+        .find("the hub answered 413; its due time was set to ")
+        .expect(&said);
+    let gone = said.find("the hub answered 410; ").expect(&said);
+    let deleted = said.find("the hub has deleted this voter").expect(&said);
+    assert!(refused < gone && gone < deleted, "{said}");
+    assert!(!said.contains("tried again"), "{said}");
 }
 
-// K20 (F19-4 of votes-b-delta): each count names its own reason.
+// K20 (F19-4 of votes-b-delta), R45: each answer has its own clause.
 #[test]
 fn a_refused_and_a_kept_message_have_their_own_reasons() {
     let d = Scratch::new("two-reasons");
@@ -793,8 +815,14 @@ fn a_refused_and_a_kept_message_have_their_own_reasons() {
     let answers = std::sync::Mutex::new(vec![503, 413]);
     let (t, _) = tools(move |_, _| status(answers.lock().unwrap().pop().unwrap()));
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-    let line = "1 refused, tried again in a day (the hub answered 413); 1 kept for a later run (the hub answered 503)";
-    assert!(said.contains(line), "{said}");
+    assert!(
+        said.contains("the hub answered 413; its due time was set to "),
+        "{said}"
+    );
+    assert!(
+        said.contains("the hub answered 503; its file was left as it was"),
+        "{said}"
+    );
 }
 
 // K13: a queued file beside its `.ok` that cannot be removed after the answer is still here.
@@ -866,7 +894,11 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     assert!(!key_here(&d.home()));
     let (t, posts) = tools(|_, _| panic!("nothing may be sent"));
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-    assert!(said.contains("what it sent stays at the hub"), "{said}");
+    assert!(
+        said.contains("the messages of a lost key were removed"),
+        "{said}"
+    );
+    assert!(!said.contains("stays at the hub"), "{said}");
     assert!(d.kept().iter().all(|f| f == "arena-msg/"), "{:?}", d.kept());
     assert!(posts.lock().unwrap().is_empty());
     assert_eq!(key_trouble(&d.home(), INTAKE), None);
@@ -881,7 +913,7 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     let out = forget(&d.home(), &t);
     assert!(out.done && !out.deleted, "{out:?}");
     assert!(
-        out.lines[1].contains("1 message file(s) of a lost key are still under"),
+        out.lines[1].contains("1 message file(s) of a lost key were under"),
         "{out:?}"
     );
 }
@@ -1166,7 +1198,7 @@ fn the_bound_is_the_whole_senders() {
         if let [a, b] = &posts[..] {
             assert!(b.2 + slow <= a.2 + Duration::from_millis(1), "{:?}", b.2);
         }
-        assert!(said.contains("kept for a later run"), "{said}");
+        assert!(said.contains("more due message(s) were not sent"), "{said}");
     }
     // the forget after a 410 has what is left then, not what was left before the answer
     let (mut t, posts) = tools(move |_, _| {
@@ -1418,9 +1450,16 @@ fn every_forget_is_signed_with_the_key_of_the_read_before_it() {
         .unwrap();
         status(410)
     });
-    Run::with(true, INTAKE, d.home(), t).sender();
+    let said = Run::with(true, INTAKE, d.home(), t).sender();
     assert_eq!(posts.lock().unwrap().len(), 1);
     assert!(d.0.join("arena.key").exists());
+    // R45 (F06-6): a `410` whose C7 does nothing still has its clause
+    let said = said.expect("the 410 is said");
+    assert!(said.contains("the hub answered 410; "), "{said}");
+    assert!(
+        !said.contains("retired") && !said.contains("deletion"),
+        "{said}"
+    );
 }
 
 /// After the rename of `retire`, the retiring file holds these bytes.
@@ -1455,7 +1494,7 @@ fn a_forget_that_is_not_confirmed_stays_to_be_repeated() {
         let (t, _) = tools(move |_, _| reply.clone());
         let out = forget(&d.home(), &t);
         assert!(!out.done && !out.deleted, "{out:?}");
-        assert!(out.lines[0].contains("is NOT confirmed: "), "{out:?}");
+        assert!(out.lines[0].contains("was NOT confirmed: "), "{out:?}");
         assert!(out.lines[0].contains("arena.key.retiring"), "{out:?}");
         assert_eq!(d.home().read_keys().view, KeyView::Retiring(k.clone()));
     }
@@ -2129,4 +2168,513 @@ fn the_snapshot_is_made_of_the_raw_files() {
     let made = d.home().messages_of(&k.voter).unwrap();
     assert_eq!(made.len(), 1);
     assert_eq!(made[0].message, raw);
+}
+
+// ------------------------------------------------------------- R43-R46 (handoffs 47-49)
+
+/// A file that cannot be read while this value lives (Windows: no sharing; elsewhere: no permission).
+struct DenyRead {
+    #[cfg(windows)]
+    _file: std::fs::File,
+    #[cfg(not(windows))]
+    path: PathBuf,
+}
+
+#[cfg(not(windows))]
+impl Drop for DenyRead {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+    }
+}
+
+/// `None` where reading cannot be denied (a user who reads everything).
+fn deny_reading(path: &Path) -> Option<DenyRead> {
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        DenyRead {
+            _file: std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(path)
+                .unwrap(),
+        }
+    };
+    #[cfg(not(windows))]
+    let held = {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        DenyRead {
+            path: path.to_path_buf(),
+        }
+    };
+    std::fs::read(path).is_err().then_some(held)
+}
+
+/// The case message bodies that were posted (no `forget`).
+fn case_bodies(posts: &Posts) -> Vec<Vec<u8>> {
+    (posts.lock().unwrap().iter())
+        .filter(|p| !signer(&p.1).1)
+        .map(|p| p.1.clone())
+        .collect()
+}
+
+/// The only file of the key of `n`'s folder that is no `.ok`.
+fn queued_file(d: &Scratch, n: u8) -> PathBuf {
+    let mut q: Vec<PathBuf> = std::fs::read_dir(d.folder(n))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_none_or(|e| e != "ok"))
+        .collect();
+    assert_eq!(q.len(), 1, "{:?}", d.kept());
+    q.pop().unwrap()
+}
+
+// R43 (a) (F07-3, F04-2): the sender's local phase - key read, listing, removals, the due payloads read
+// - is one hold of `arena.key.lock`, so no removal is made while the lock is free.
+#[test]
+fn r43_the_senders_removals_are_made_under_the_lock() {
+    for active in [true, false] {
+        let d = Scratch::new("c0-hold");
+        d.put_message(2, &message(1, &[1]), 0, false);
+        if active {
+            d.put_key(KeyFileName::Active, 1, INTAKE);
+            d.put_message(1, &message(2, &[2]), 0, false);
+            std::fs::write(d.folder(1).join("junk"), b"no message").unwrap();
+        }
+        let without: Arc<Mutex<Vec<String>>> = Arc::default();
+        let disk = UnderLock {
+            lock: d.0.join("arena.key.lock"),
+            without: without.clone(),
+        };
+        let (t, _, _) = hub();
+        Run::with(true, INTAKE, Home::with_disk(&d.0, Box::new(disk)), t).sender();
+        assert_eq!(
+            *without.lock().unwrap(),
+            Vec::<String>::new(),
+            "active {active}"
+        );
+        assert!(!d.folder(2).exists(), "{:?}", d.kept());
+        assert!(!d.folder(1).join("junk").exists(), "{:?}", d.kept());
+    }
+}
+
+/// After the first message file is renamed into its place, a second actor retires the key (between
+/// two holds of C2).
+struct RetireAfterQueue(AtomicUsize);
+
+impl Disk for RetireAfterQueue {
+    fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealDisk.write_new(path, bytes)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealDisk.rename(from, to)?;
+        let home = to.parent().and_then(Path::parent).and_then(Path::parent);
+        if let Some(home) = home.filter(|h| h.join("arena-msg").is_dir()) {
+            if to.starts_with(home.join("arena-msg")) && self.0.fetch_add(1, Ordering::SeqCst) == 0
+            {
+                std::fs::rename(home.join("arena.key"), home.join("arena.key.retiring"))?;
+            }
+        }
+        Ok(())
+    }
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        RealDisk.remove_file(path)
+    }
+    fn remove_folder(&self, path: &Path) -> io::Result<()> {
+        RealDisk.remove_folder(path)
+    }
+}
+
+// R43 (b) (F02-6): C2 decides each file on a key read taken in the hold it writes under; a key retired
+// between two of its holds gets no message.
+#[test]
+fn r43_c2_decides_each_file_on_a_read_in_its_hold() {
+    let records = Scratch::new("c2-hold-records");
+    write_task(&records.0, "t1", 1, true, &[]);
+    write_task(&records.0, "t2", 1, true, &[]);
+    let d = Scratch::new("c2-hold");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (t, _) = tools(|_, _| status(503));
+    let home = Home::with_disk(&d.0, Box::new(RetireAfterQueue(AtomicUsize::new(0))));
+    let run = Run::with(true, INTAKE, home, t);
+    run.after_records(&records.0, &tasks(&["t1", "t2"]));
+    assert!(d.0.join("arena.key.retiring").exists());
+    let files: Vec<String> = (d.kept().into_iter())
+        .filter(|f| f.starts_with("arena-msg/"))
+        .collect();
+    assert_eq!(
+        files.len(),
+        1,
+        "a message queued after its key was retired: {files:?}"
+    );
+}
+
+// R43 (d) (F04-6): the time a request may take is read after the step that blocked before it.
+#[test]
+fn r43_the_time_left_is_read_after_a_blocking_step() {
+    let d = Scratch::new("left-after-block");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    d.put_message(1, &message(1, &[1]), 0, false);
+    let (mut t, posts, _) = hub();
+    t.bound = Duration::from_secs(3);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    t.now = Box::new(move || {
+        if c.fetch_add(1, Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        NOW
+    });
+    Run::with(true, INTAKE, d.home(), t).sender();
+    let left = posts.lock().unwrap()[0].2;
+    assert!(left <= Duration::from_millis(2300), "{left:?}");
+}
+
+// R44 (F07-1, F49-2): what is there of a message is read from its content - an `.ok` that is no message
+// acknowledges nothing: a confirmed answer renames the queued file over it, and any other answer
+// keeps the queued file.
+#[test]
+fn r44_an_ok_that_is_no_message_acknowledges_nothing() {
+    for answer in [200u16, 503] {
+        let d = Scratch::new("ok-no-message");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        let name = d.put_message(1, &message(1, &[1]), 0, false).to_hex();
+        let (queued, ok) = (
+            d.folder(1).join(&name),
+            d.folder(1).join(format!("{name}.ok")),
+        );
+        let bytes = std::fs::read(&queued).unwrap();
+        let (mut t, posts, hub) = hub();
+        let at = ok.clone();
+        t.post = Box::new(move |intake, body, left| {
+            posts
+                .lock()
+                .unwrap()
+                .push((intake.into(), body.to_vec(), left));
+            std::fs::write(&at, b"a stranger's bytes").unwrap();
+            match answer {
+                200 => from_hub(&hub.lock().unwrap().answer(body)),
+                s => status(s),
+            }
+        });
+        Run::with(true, INTAKE, d.home(), t).sender();
+        if answer == 200 {
+            assert_eq!(std::fs::read(&ok).unwrap(), bytes, "{answer}");
+            assert!(!queued.exists(), "{answer}");
+        } else {
+            assert_eq!(std::fs::read(&queued).unwrap(), bytes, "{answer}: lost");
+        }
+    }
+}
+
+// R44 (F02-2, F49-2): C2 replaces a queued file that is no message, and writes beside an `.ok` that is
+// none.
+#[test]
+fn r44_c2_replaces_what_is_no_message() {
+    let records = Scratch::new("c2-no-message-records");
+    write_task(&records.0, "t", 1, true, &[]);
+    let d = Scratch::new("c2-no-message");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (t, _) = tools(|_, _| status(503));
+    let run = Run::with(true, INTAKE, d.home(), t);
+    assert_eq!(run.after_records(&records.0, &tasks(&["t"])), None);
+    let queued = queued_file(&d, 1);
+    let ok = queued.with_extension("ok");
+    let bytes = std::fs::read(&queued).unwrap();
+    for at_ok in [false, true] {
+        if at_ok {
+            std::fs::remove_file(&queued).unwrap();
+            std::fs::write(&ok, b"no message").unwrap();
+        } else {
+            std::fs::write(&queued, b"no message").unwrap();
+        }
+        assert_eq!(run.after_records(&records.0, &tasks(&["t"])), None);
+        assert_eq!(
+            std::fs::read(&queued).ok(),
+            Some(bytes.clone()),
+            "at_ok {at_ok}"
+        );
+        let _ = std::fs::remove_file(&ok);
+    }
+}
+
+// R44, E10 (F47-5): an `.ok` that cannot be read withholds its queued copy from sending and from
+// removal; once it can be read, the queued copy goes, unsent.
+#[test]
+fn r44_an_ok_that_cannot_be_read_withholds_its_queued_copy() {
+    let d = Scratch::new("ok-unreadable");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let m = message(1, &[1]);
+    let name = d.put_message(1, &m, 0, false).to_hex();
+    d.put_message(1, &m, 0, true);
+    let (queued, ok) = (
+        d.folder(1).join(&name),
+        d.folder(1).join(format!("{name}.ok")),
+    );
+    let Some(held) = deny_reading(&ok) else {
+        return;
+    };
+    let before = d.kept();
+    let (t, posts, _) = hub();
+    Run::with(true, INTAKE, d.home(), t).sender();
+    assert!(
+        case_bodies(&posts).is_empty(),
+        "sent beside an `.ok` that cannot be read"
+    );
+    assert_eq!(d.kept(), before);
+    drop(held);
+    let (t, posts, _) = hub();
+    Run::with(true, INTAKE, d.home(), t).sender();
+    assert!(case_bodies(&posts).is_empty());
+    assert!(!queued.exists() && ok.exists(), "{:?}", d.kept());
+}
+
+// R44, E10 before K6 (F47-4, F02-2): prune never removes an `.ok` while a file named `<name>` is listed -
+// readable or not; the sender then removes the queued copy, unsent.
+#[test]
+fn r44_prune_leaves_an_ok_whose_queued_copy_is_listed() {
+    for unreadable in [false, true] {
+        let records = Scratch::new("prune-pair-records");
+        write_task(&records.0, "t", 1, true, &[]);
+        let d = Scratch::new("prune-pair");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        let (t, posts, _) = hub();
+        let run = Run::with(true, INTAKE, d.home(), t);
+        assert_eq!(run.after_records(&records.0, &tasks(&["t"])), None);
+        let a = queued_file(&d, 1);
+        let a_bytes = std::fs::read(&a).unwrap();
+        run.sender().unwrap();
+        let a_ok = a.with_extension("ok");
+        assert!(a_ok.exists() && !a.exists(), "{:?}", d.kept());
+        // a backup puts the queued copy back beside its `.ok`
+        std::fs::write(&a, &a_bytes).unwrap();
+        let held = if unreadable {
+            match deny_reading(&a) {
+                Some(h) => Some(h),
+                None => continue,
+            }
+        } else {
+            None
+        };
+        write_task(&records.0, "t", 1, true, &["more"]);
+        assert_eq!(run.after_records(&records.0, &tasks(&["t"])), None);
+        assert!(
+            a_ok.exists(),
+            "unreadable {unreadable}: pruned while its queued copy is listed"
+        );
+        drop(held);
+        posts.lock().unwrap().clear();
+        run.sender().unwrap();
+        let body =
+            &a_bytes[a_bytes.iter().position(|&b| b == b'\n').unwrap() + 1..a_bytes.len() - 1];
+        assert!(
+            !case_bodies(&posts).iter().any(|b| b == body),
+            "unreadable {unreadable}: an acknowledged message was sent again"
+        );
+        assert!(a_ok.exists() && !a.exists(), "{:?}", d.kept());
+    }
+}
+
+// R45 (F47-2): a `410` whose C7 finds another key has its clause.
+#[test]
+fn r45_a_410_whose_c7_does_nothing_has_its_clause() {
+    let d = Scratch::new("410-nothing");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let name = d.put_message(1, &message(1, &[1]), 0, false).to_hex();
+    let path = d.0.clone();
+    let (t, posts) = tools(move |_, _| {
+        std::fs::write(
+            path.join("arena.key"),
+            encode_key_file(&seed(2), INTAKE).unwrap(),
+        )
+        .unwrap();
+        status(410)
+    });
+    let said = Run::with(true, INTAKE, d.home(), t).sender();
+    assert_eq!(posts.lock().unwrap().len(), 1);
+    let said = said.expect("no line for the hub's 410");
+    assert!(said.contains("the hub answered 410"), "{said}");
+    assert!(said.contains(&name), "{said}");
+}
+
+// R45 (F47-3): a refusal whose due time could not be rewritten keeps its clause beside a later `410`.
+#[test]
+fn r45_a_refusal_keeps_its_clause_beside_a_later_410() {
+    let d = Scratch::new("403-then-410");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    d.put_message(1, &message(1, &[1]), 1, false);
+    d.put_message(1, &message(2, &[1]), 2, false);
+    let (home, _) = failing(&d, Op::Write, When::Before);
+    let n = AtomicUsize::new(0);
+    let (t, _) = tools(move |_, body| {
+        if signer(body).1 {
+            no_answer()
+        } else if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            status(403)
+        } else {
+            status(410)
+        }
+    });
+    let said = Run::with(true, INTAKE, home, t).sender().unwrap();
+    assert!(said.contains("the hub answered 403"), "{said}");
+    assert!(said.contains("the hub answered 410"), "{said}");
+}
+
+// R45 (F04-7, F47-2, F47-3): the run's one line holds one clause per answer - for every answer of
+// section 7's table, after it a confirmed one, with and without a failure planted in the file step.
+#[test]
+fn r45_every_answer_has_its_clause() {
+    let answers: Vec<(&str, Option<Reply>)> = vec![
+        ("confirmed", None),
+        ("400", Some(status(400))),
+        ("401", Some(status(401))),
+        ("403", Some(status(403))),
+        ("413", Some(status(413))),
+        ("409", Some(status(409))),
+        ("404", Some(status(404))),
+        (
+            "429",
+            Some(Reply {
+                status: Some(429),
+                retry_after: Some(b"60".to_vec()),
+                ..Default::default()
+            }),
+        ),
+        ("500", Some(status(500))),
+        ("503", Some(status(503))),
+        ("200 not confirmed", Some(status(200))),
+        ("no answer", Some(no_answer())),
+        ("410", Some(status(410))),
+    ];
+    let planted = [
+        None,
+        Some(Op::Write),
+        Some(Op::Rename),
+        Some(Op::RemoveFile),
+    ];
+    for (what, first) in &answers {
+        for op in planted {
+            let d = Scratch::new("clauses");
+            d.put_key(KeyFileName::Active, 1, INTAKE);
+            let (m1, m2) = (message(1, &[1]), message(2, &[1]));
+            d.put_message(1, &m1, 1, false);
+            d.put_message(1, &m2, 2, false);
+            let names: Vec<(Vec<u8>, String)> = [m1, m2]
+                .into_iter()
+                .map(|m| {
+                    let s = key(1).sign(&Payload::Case(m));
+                    (s.body, s.name.to_hex())
+                })
+                .collect();
+            let home = match op {
+                Some(op) => failing(&d, op, When::Before).0,
+                None => d.home(),
+            };
+            let (mut t, posts, hub) = hub();
+            let (answer, log) = (first.clone(), posts.clone());
+            let n = AtomicUsize::new(0);
+            t.post = Box::new(move |intake, body, left| {
+                log.lock()
+                    .unwrap()
+                    .push((intake.into(), body.to_vec(), left));
+                match (&answer, n.fetch_add(1, Ordering::SeqCst)) {
+                    (Some(r), 0) => r.clone(),
+                    _ => from_hub(&hub.lock().unwrap().answer(body)),
+                }
+            });
+            let said = Run::with(true, INTAKE, home, t)
+                .sender()
+                .unwrap_or_default();
+            let sent = case_bodies(&posts);
+            let at = format!("{what}, {op:?}: {said}");
+            assert!(!sent.is_empty(), "{at}");
+            for body in &sent {
+                let name = &names.iter().find(|(b, _)| b == body).unwrap().1;
+                assert_eq!(said.matches(name.as_str()).count(), 1, "{at}");
+            }
+            let clauses = names
+                .iter()
+                .filter(|(_, n)| said.contains(n.as_str()))
+                .count();
+            assert_eq!(clauses, sent.len(), "{at}");
+            match first {
+                Some(r) => assert!(said.contains(&r.words()), "{at}"),
+                None => assert!(said.contains("the hub answered 200"), "{at}"),
+            }
+        }
+    }
+}
+
+// R46 (F47-9): a refusal before a `410` says what was received and done, nothing of a retry.
+#[test]
+fn r46_a_refusal_before_a_410_promises_no_retry() {
+    let d = Scratch::new("refusal-410-forget");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    d.put_message(1, &message(1, &[1]), 1, false);
+    d.put_message(1, &message(2, &[1]), 2, false);
+    let (mut t, _, hub) = hub();
+    let n = AtomicUsize::new(0);
+    t.post = Box::new(move |_, body, _| {
+        if signer(body).1 {
+            return from_hub(&hub.lock().unwrap().answer(body));
+        }
+        status(if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            413
+        } else {
+            410
+        })
+    });
+    let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    assert!(said.contains("the hub answered 413"), "{said}");
+    assert!(!said.contains("tried again"), "{said}");
+    assert!(!d.folder(1).exists(), "{:?}", d.kept());
+}
+
+// R46 (F02-5 (a), (c)): a sender's words are of what it received, did and read.
+#[test]
+fn r46_the_senders_words_are_of_what_it_received_and_did() {
+    let d = Scratch::new("words-retiring");
+    d.put_key(KeyFileName::Retiring, 1, INTAKE);
+    let (t, _) = tools(|_, _| no_answer());
+    let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    assert!(
+        !said.contains("tries again") && !said.contains("later run"),
+        "{said}"
+    );
+    assert!(said.contains("no answer (a test)"), "{said}");
+
+    let d = Scratch::new("words-lost");
+    d.put_message(2, &message(1, &[1]), 0, false);
+    let (t, _) = tools(|_, _| no_answer());
+    let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    assert!(!said.contains("stays at the hub"), "{said}");
+    assert!(!d.folder(2).exists());
+}
+
+// R46 (F47-7, F02-9): C4's words are of what it received, did and read under its lock.
+#[test]
+fn r46_c4_says_what_it_received_did_and_read() {
+    let d = Scratch::new("c4-words");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (t, _) = tools(|_, _| no_answer());
+    let out = forget(&d.home(), &t);
+    let said = out.lines.join("\n");
+    assert!(!out.done, "{said}");
+    assert!(
+        !said.contains("later c3 consult") && !said.contains("no run that starts now"),
+        "{said}"
+    );
+    assert!(said.contains("was NOT confirmed"), "{said}");
+
+    let d = Scratch::new("c4-lost");
+    d.put_message(2, &message(1, &[1]), 0, false);
+    let (t, _) = tools(|_, _| no_answer());
+    let out = forget(&d.home(), &t);
+    let said = out.lines.join("\n");
+    assert!(out.done, "{said}");
+    assert!(!said.contains("later c3 consult"), "{said}");
+    assert!(said.contains("1 message file(s)"), "{said}");
 }

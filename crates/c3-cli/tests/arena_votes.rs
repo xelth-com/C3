@@ -499,8 +499,12 @@ fn a_decision_is_queued_sent_shown_and_deleted() {
     ok(&o);
     let _: Value = serde_json::from_slice(&o.stdout).expect("JSON alone on the standard output");
     let said = String::from_utf8_lossy(&o.stderr).to_string();
+    // R45: one clause per answer, named
     assert!(
-        said.contains(&format!("arena votes: 1 sent to {}", hub.url)),
+        said.contains(&format!(
+            "arena votes: {}: the hub answered 200, confirmed; its file was renamed to .ok",
+            signed.name.to_hex()
+        )),
         "{said}"
     );
     assert_eq!(hub.asked(), 1);
@@ -599,7 +603,7 @@ fn an_answer_spoiled_by(tag: &str) {
     let o = e.c3("on", &["arena", "--forget"]);
     let out = text(&o);
     assert_ne!(o.status.code(), Some(0), "{out}");
-    assert!(out.contains("is NOT confirmed"), "{out}");
+    assert!(out.contains("was NOT confirmed"), "{out}");
     assert!(
         !out.contains("deleted at ") && !out.contains(BACKUPS),
         "{out}"
@@ -692,7 +696,12 @@ fn a_hub_that_does_not_answer_costs_at_most_the_bound() {
     let t0 = Instant::now();
     let out = ok(&e.c3("on", &["arena"]));
     let cost = t0.elapsed().saturating_sub(without);
-    assert!(out.contains("3 kept for a later run (no answer"), "{out}");
+    assert!(
+        out.contains(
+            "; its file was left as it was; 2 more due message(s) were not sent (no answer"
+        ),
+        "{out}"
+    );
     assert!(cost < Duration::from_secs(12), "{cost:?}");
     assert_eq!(open.lock().unwrap().len(), 1, "it stops at the first");
     assert_eq!(e.messages(), before);
@@ -700,7 +709,7 @@ fn a_hub_that_does_not_answer_costs_at_most_the_bound() {
     let o = e.c3("on", &["arena", "--forget"]);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
-    let said = format!("the deletion at {url} is NOT confirmed: no answer");
+    let said = format!("the deletion at {url} was NOT confirmed: no answer");
     assert!(out.contains(&said), "{out}");
     assert!(!out.contains(BACKUPS), "{out}");
     assert!(e.tel().join("arena.key.retiring").exists());
@@ -875,7 +884,11 @@ fn a_key_file_that_holds_no_key_is_said() {
     );
     assert_eq!(e.messages(), before);
     let out = ok(&e.c3("on", &["arena"]));
-    assert!(out.contains("what it sent stays at the hub"), "{out}");
+    assert!(
+        out.contains("the messages of a lost key were removed"),
+        "{out}"
+    );
+    assert!(!out.contains("stays at the hub"), "{out}");
     assert!(e.messages().is_empty());
     assert_eq!(hub.asked(), 0);
 }
@@ -1051,8 +1064,8 @@ exit 0
         let out = ok(&consult(&e, &panel));
         assert_eq!(hub.asked(), 1, "once per panel: {out}");
         assert_eq!(out.matches("arena votes: ").count(), 1, "{out}");
-        let said = format!("arena votes: 1 sent to {}", hub.url);
-        assert!(out.contains(&said), "{out}");
+        let said = "the hub answered 200, confirmed; its file was renamed to .ok";
+        assert!(out.contains(said), "{out}");
         e.hub_has(&hub, &key, &snapshots);
         let all = entries(&e);
         assert_eq!(all.len(), 4);

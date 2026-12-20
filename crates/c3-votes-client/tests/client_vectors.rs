@@ -196,6 +196,17 @@ fn message_of(m: &Value) -> CaseMessage {
     }
 }
 
+/// A slot of `rows.json` (R44).
+fn slot(word: &str) -> Slot {
+    match word {
+        "absent" => Slot::Absent,
+        "unreadable" => Slot::Unreadable,
+        "no-message" => Slot::NoMessage,
+        "message" => Slot::Message,
+        w => panic!("slot {w}"),
+    }
+}
+
 /// `answers.json`'s vector `name`, classified.
 fn answer_class(answers: &BTreeMap<String, Value>, name: &str) -> AnswerClass {
     let v = &answers[name];
@@ -339,7 +350,9 @@ fn row(v: &Value, answers: &BTreeMap<String, Value>) -> Result<(), String> {
                         .iter()
                         .map(|x| {
                             let file = s(x, "file");
-                            let listed = if x["message"].as_bool().unwrap() {
+                            let listed = if x["unreadable"].as_bool() == Some(true) {
+                                Listed::Unreadable
+                            } else if x["message"].as_bool().unwrap() {
                                 let (stem, ok) = match file.strip_suffix(OK_SUFFIX) {
                                     Some(stem) => (stem, true),
                                     None => (file, false),
@@ -407,8 +420,10 @@ fn row(v: &Value, answers: &BTreeMap<String, Value>) -> Result<(), String> {
                 &view_in(&i["view"], INTAKE),
                 run_intake(&i["usable"]),
                 s(i, "case") == "snapshot",
-                i["queued"].as_bool().unwrap(),
-                i["ok"].as_bool().unwrap(),
+                FileNow {
+                    queued: slot(s(i, "queued")),
+                    ok: slot(s(i, "ok")),
+                },
             )),
             e,
         ),
@@ -419,8 +434,10 @@ fn row(v: &Value, answers: &BTreeMap<String, Value>) -> Result<(), String> {
                 .iter()
                 .map(|f| PruneEntry {
                     file: s(f, "file").into(),
-                    ok: s(f, "file").ends_with(OK_SUFFIX),
-                    message: message_of(f),
+                    message: match s(f, "form") {
+                        "no-message" | "unreadable" => None,
+                        _ => Some(message_of(f)),
+                    },
                 })
                 .collect();
             same(
@@ -451,22 +468,18 @@ fn row(v: &Value, answers: &BTreeMap<String, Value>) -> Result<(), String> {
                 ),
                 x => panic!("kind {x}"),
             };
-            let file = match i["file"].as_str() {
-                Some("queued") | None => FileNow {
-                    queued: true,
-                    ok: false,
-                },
-                Some("gone") => FileNow::default(),
-                Some("ok") => FileNow {
-                    queued: false,
-                    ok: true,
-                },
-                Some("both") => FileNow {
-                    queued: true,
-                    ok: true,
-                },
+            let (queued, ok) = match i["file"].as_str() {
+                Some("queued") | None => (Slot::Message, Slot::Absent),
+                Some("gone") => (Slot::Absent, Slot::Absent),
+                Some("ok") => (Slot::Absent, Slot::Message),
+                Some("both") => (Slot::Message, Slot::Message),
+                Some("ok-unreadable") => (Slot::Message, Slot::Unreadable),
+                Some("ok-no-message") => (Slot::Message, Slot::NoMessage),
+                Some("queued-no-message") => (Slot::NoMessage, Slot::Absent),
+                Some("queued-unreadable") => (Slot::Unreadable, Slot::Absent),
                 Some(f) => panic!("file {f}"),
             };
+            let file = FileNow { queued, ok };
             same(
                 reaction_json(&on_answer(&sent, &class, i["now"].as_u64().unwrap(), file)),
                 e,

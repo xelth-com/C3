@@ -23,7 +23,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   here signed, and so does `c3 forget-me` as its first step. The hub's nightly backups keep what was deleted for up to
   14 days, so the notice no longer promises to erase everything. This replaces the design that 0.2.24 held and did not
   switch on, with `c3 arena --confirm-github` and `--forget-github`; a ledger entry no longer says `"telemetry"`, which
-  only that design read.
+  only that design read. A run that sent votes says in one line, for every answer it received, the message, the hub's
+  answer and what it did to the message's file - no counts and no promise of a later try. A message file is judged by
+  what it holds: one that cannot be read is neither sent nor removed, and neither is a queued message whose
+  acknowledged copy cannot be read; an acknowledged copy that holds no message acknowledges nothing.
 - Telemetry and the arena votes name Mistral's `mistral-5-flash` and `mistral-5-nano` (2026-12-17) and Google's
   `gemini-helium` at its four levels (2026-12-18) instead of "other".
 - A crate `c3-votes`: the pure layer of the arena votes as they are being redone (the hub keeps the
@@ -71,6 +74,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   leaves the rest alone. Its yes to
   finish an earlier deletion holds for that deletion alone. When the intake does not confirm a deletion, it no longer
   says that nothing was deleted there.
+- `c3 forget-me` and `c3 telemetry --forget` do what was approved, or nothing: when the deletion record or the salt
+  shows something else by the time the files are locked - another instance, a deletion that came or went meanwhile -
+  the command changes none of its files and ends nonzero; what the arena step did before stands and is said. A
+  reference typed for an interrupted local-only deletion asks the intake first and finishes the cleanup once the intake
+  confirmed. A deletion record that cannot be read refuses the deletion; a new one used to go past it and remove it.
+  `-Local` and a deletion without a salt no longer say what the intake holds.
 - One `c3_status` call of the MCP server may wait up to 7000 s (it was 3600, less than a default run may take).
 - `c3 consult --detach` ran its background with telemetry switched off, whatever `CODEX_CONSULT_TELEMETRY` or
   `--telemetry` said, so a background run or panel never sent its event. It follows the switch of the run that started
