@@ -425,3 +425,33 @@ stopped before MiMo. Unanimous: no lock over a whole command (§4, K3, K12, K13,
 F47-7 is D, B and E are one class) and twelve more instances found, three by Carbon alone. The decision - R43 one hold for a
 decision and its act, R44 nothing unread taken for absent, R45 a clause for every answer, R46 words of what was received, done
 and read, R47 the scope - is `handoffs/48-claude-council-decision.md`, for the acceptor's decision pass before any code.
+
+## 2026-12-20 - the decision pass on the council's rules (brief 48, handoff 49): HOLD on four words; the erratum
+
+Astra (effort max) found four faults in the rules' words, all true (F49-1..4): too wide a lock sentence, an `.ok` that is no message given
+authority, "nothing is changed" read command-wide, and the scope cut through `forget-me`. This erratum is the one the stopping rule allows;
+R43-R47 below are FROZEN. The closure pass reads the code against them and reads nothing else of the rules again.
+
+- **R43 - a decision and its act share one hold.** Every act on a message or key file, and every removal of a telemetry file, is decided
+  from reads taken in the same hold of the lock it acts under. `arena.key.lock` is never held across a request or a prompt (§4);
+  `arena-send.lock` is held for the whole sender, its requests included (R13, K13); the telemetry deletion keeps holding its flush and spool
+  locks across its DELETE (F09-2); no lock is held across a prompt. A read taken before a hold, a request or a prompt shapes a question or a
+  line, never an act. What the user approved - the operation (asking the intake with a reference; local only; finishing a recorded
+  cleanup), the instance, the reference, the record's `since` - travels to every locked part that acts on it, across C4. When what is read
+  there does not allow exactly that, the refused operation changes none of its own files (deletion record, salt, spool, references) and
+  the command ends nonzero; what C4 did before stands and is said (K16). Code shape (a)-(d) of brief 48.
+- **R44 - nothing unread is taken for absent or for whole.** A decision on a message file reads one of four slots from its content in the
+  hold: absent, unreadable, no message, message. The pair, by name: an `.ok` that is a message acknowledges (E10: the queued copy goes,
+  unsent); an `.ok` that cannot be read vetoes, while it cannot be read, sending the queued copy and every removal or rewrite of either
+  file; an `.ok` that is no message has no authority - it is removed as no message (K5) and the queued copy is handled as if alone. C2 may
+  replace a queued file that is no message unless a message or an unreadable `.ok` stands beside it. `prune` never removes an `.ok` while a
+  file named `<name>` is listed in any state. A deletion record that cannot be read or parsed is unreadable, never absent: the deletion is
+  refused, nothing is written over it and nothing removed.
+- **R45 - every answer has its clause** (as in brief 48).
+- **R46 - a line says what this run received, did and read** (as in brief 48).
+- **R47 - scope.** The object is K1-K23 and what `forget-me` owes by brief 38: its question, the operation it approved, what it says.
+  A counterexample reached through `forget-me` counts (F47-1, F47-6, F02-4, F02-8 and F07-2 there). Only the standalone
+  `c3 telemetry --forget` (F47-8) is outside the count; it shares the fix and its tests.
+- **The operator's decision (2026-12-20, consent; F02-10):** an approved remote deletion that meets an interrupted local-only cleanup of the
+  same instance sends the DELETE with the approved reference first, then finishes the cleanup once the intake confirmed it (until then the
+  record is the pending deletion). If the cleanup names another instance than the one approved, the deletion is refused (R43).

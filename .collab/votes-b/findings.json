@@ -17453,6 +17453,447 @@
                                         "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
                                         "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
                                     }
+                     },
+                     {
+                         "id":  "F49-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  13
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  22
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/state.md",
+                                               "line":  221
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  65
+                                           }
+                                       ],
+                         "claim":  "The blanket prohibition on holding any lock across a request contradicts the sender exclusion required by R13. The key lock and the sender\u0027s own try-lock have different purposes.",
+                         "trigger":  "Sender A starts a POST for a due message and releases every lock. Before its response arrives, sender B starts against the same home and finds the unchanged due message.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "sed -n \u00273,41p\u0027 .collab/votes-b/handoffs/48-claude-council-decision.md",
+                                              "observation":  "Line 13 prohibits any lock across a request. R43(a) separately specifies releasing arena.key.lock before the request."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/state.md:218-223 and docs/votes-client.md:17-19,65-69",
+                                              "observation":  "R13 expressly requires a try-lock so two senders do not send one folder at once. K1 names arena-send.lock separately, and K13 requires a competing sender to do nothing."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/arena/votes-b.md:190-191",
+                                              "observation":  "The frozen prohibition across requests specifically names arena.key.lock."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Two senders before the first acknowledgement",
+                                              "observation":  "Releasing the sender guard for network I/O permits both processes to POST the same still-due file concurrently. G7\u0027s duplicate tolerance does not discharge R13\u0027s exclusion requirement."
+                                          }
+                                      ],
+                         "verification":  "Hold sender A\u0027s loopback POST response, start sender B on the same home, and start an arena forget. Observe B skip sending while the forget can acquire the key lock before A\u0027s response is released.",
+                         "remedy":  "Restrict the prohibition to arena.key.lock and the locks protecting local mutation decisions. Retain arena-send.lock for the sender\u0027s lifetime, including requests. Preserve the prohibition on holding mutation locks across prompts.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  30,
+                                        "reply":  "handoffs/49-codex-council-decision.md",
+                                        "thread":  "01a2957e-ece8-7f53-ac8e-dc0c47e418a0",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T23:14:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: R43\u0027s sentence was too wide; only arena.key.lock is never held across a request, arena-send.lock is held for the sender\u0027s life (R13, K13); the erratum says so",
+                                             "evidence":  "handoff 48 line 13; state.md R13; docs K1, K13; votes-b.md 190-191",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "handoff 48 line 13; state.md R13; docs K1, K13; votes-b.md 190-191",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "handoff 48 line 13; state.md R13; docs K1, K13; votes-b.md 190-191",
+                                        "when":  "2026-12-20T23:29:00+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    }
+                     },
+                     {
+                         "id":  "F49-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  33
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  36
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  184
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  215
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  29
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  45
+                                           }
+                                       ],
+                         "claim":  "R44 gives every non-absent .ok precedence over the pair, including a readable file classified as NoMessage. This can discard a genuine queued message without an acknowledgement, retaining the defect identified in F07-1.",
+                         "trigger":  "A valid queued A is beside a truncated, zero-byte or wrong-payload A.ok. C2 encounters the pair, or an unconfirmed answer arrives for A, followed by C0\u0027s invalid-file cleanup.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/handoffs/48-claude-council-decision.md:32-38",
+                                              "observation":  "The rule distinguishes unreadable from NoMessage but grants precedence to every non-absent .ok. Its final acknowledgement qualification does not explicitly withdraw that precedence for NoMessage."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/arena/votes-b.md:183-186,215-220 and .collab/votes-b/state.md:292-295,367-369",
+                                              "observation":  "Malformed, mismatched and oversized message files are no message and are removed by the sender. E10 governs the valid acknowledgement pair."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b-council/handoffs/07-agy-council-gemini.md:31,54",
+                                              "observation":  "F07-1 gives this sequence and explicitly requires that NoMessage at .ok never itself cause RemoveQueued or Skip."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "R44 applied to a valid queue and invalid acknowledgement",
+                                              "observation":  "Applying pair precedence first can remove A unsent. Removing the invalid A.ok afterwards leaves neither a message nor an acknowledgement."
+                                          }
+                                      ],
+                         "verification":  "Exercise the four-by-four slot table with a valid queued A and NoMessage A.ok through C2, C0 and on_answer for 503. Require the valid queued message to survive or be sent normally, with no acknowledgement inferred from the invalid file.",
+                         "remedy":  "Give Message at .ok acknowledgement precedence, Unreadable a temporary veto on sending and destructive changes, and NoMessage no acknowledgement authority. Apply K5 to invalid bytes, wrong names and wrong voters. Permit C2 to replace an invalid queued file when no valid or unreadable acknowledgement prevents it. Keep the listed-companion protection for prune.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  30,
+                                        "reply":  "handoffs/49-codex-council-decision.md",
+                                        "thread":  "01a2957e-ece8-7f53-ac8e-dc0c47e418a0",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T23:14:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: an .ok that is no message has no authority; only an unreadable one vetoes for a while; the erratum says so",
+                                             "evidence":  "handoff 48 R44; council 07 F07-1; votes-b.md 183-186, 215",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "handoff 48 R44; council 07 F07-1; votes-b.md 183-186, 215",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "handoff 48 R44; council 07 F07-1; votes-b.md 183-186, 215",
+                                        "when":  "2026-12-20T23:29:01+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    }
+                     },
+                     {
+                         "id":  "F49-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  21
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  36
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  63
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  80
+                                           },
+                                           {
+                                               "path":  ".collab/arena/votes-b.md",
+                                               "line":  239
+                                           }
+                                       ],
+                         "claim":  "The unqualified no-change language in R43, R44 and R47 is unsafe as a command-wide invariant. An authorized arena deletion must proceed independently of a later rejected telemetry operation, and its effects may already be irreversible.",
+                         "trigger":  "An authorized forget-me starts with an active arena key and a valid reference. During C4 another process leaves an incompatible local-only cleanup transaction, or the pending telemetry record becomes unreadable. C4 receives a complete confirmation before the telemetry phase refuses.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/handoffs/48-claude-council-decision.md:17-25,36-39,59-63",
+                                              "observation":  "The proposed rules require nothing changed or removed when approval or a record fails validation, including a conflict discovered across C4."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/arena/votes-b.md:234-246 and docs/votes-client.md:80-84",
+                                              "observation":  "C4 is the first step, has no reference precondition before retire, and the other forget-me steps proceed independently of its result."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/handoffs/39-codex-client-acceptance.md:25,64 and .collab/votes-b/handoffs/47-codex-client-closure-3.md:73",
+                                              "observation":  "F39-2 established the consequence of gating retirement on a stored reference. F47-1 supplies an ordinary interleaving in which a conflicting transaction appears during C4."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Confirmed C4 followed by rejected telemetry cleanup",
+                                              "observation":  "The arena key and voter folder may already have been removed before the conflict is discovered. A command-wide no-change promise cannot hold."
+                                          }
+                                      ],
+                         "verification":  "Use the F47-1 interleaving with a confirmed arena answer and an interrupted local-only transaction. Require completed C4, nonzero combined exit, no instance DELETE under the interim refusal, and unchanged telemetry proof from the point of refusal.",
+                         "remedy":  "Define no-change relative to the refused operation and its protected files. Preserve C4 ordering, independent failure reporting and note (b)\u0027s reread after a competing process completed a key step. Keep R41\u0027s typed usage-error exception.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  30,
+                                        "reply":  "handoffs/49-codex-council-decision.md",
+                                        "thread":  "01a2957e-ece8-7f53-ac8e-dc0c47e418a0",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T23:14:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: no change is relative to the refused operation; C4 goes first and on its own (K16)",
+                                             "evidence":  "handoff 48 R43, R44, R47; docs K16; votes-b.md 234-246",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "handoff 48 R43, R44, R47; docs K16; votes-b.md 234-246",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "handoff 48 R43, R44, R47; docs K16; votes-b.md 234-246",
+                                        "when":  "2026-12-20T23:29:01+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    }
+                     },
+                     {
+                         "id":  "F49-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  59
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/48-claude-council-decision.md",
+                                               "line":  61
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/38-claude-client-acceptance.md",
+                                               "line":  57
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/handoffs/45-claude-client-third-closure.md",
+                                               "line":  13
+                                           }
+                                       ],
+                         "claim":  "R47 applies the forget-me acceptance boundary inconsistently. It retains F47-1 because the command reaches the shared deletion path but excludes other failures of the same command\u0027s approval and user-facing statements.",
+                         "trigger":  "After an ordinary local-only cleanup, forget-me with a saved reference falsely asserts that the intake holds nothing. Alternatively, approve deletion of instance X and allow the salt to change during C4 so that the command attempts deletion for Y.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/handoffs/38-claude-client-acceptance.md:8-16,55-63",
+                                              "observation":  "The acceptance brief includes the telemetry hooks, lost and falsely reported deletions, and statements made by forget-me."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/handoffs/45-claude-client-third-closure.md:3-5,12-18",
+                                              "observation":  "The third pass retains the earlier acceptance object and asks about changed statements and lost or falsely reported deletions anywhere in the client."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/handoffs/47-codex-client-closure-3.md:73,78,80",
+                                              "observation":  "F47-1 and F47-6 both reproduce through forget-me. F47-8 explicitly concerns the standalone telemetry command."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b-council/handoffs/02-zcode-council-zai.md:67 and .collab/votes-b-council/handoffs/07-agy-council-gemini.md:39,55,63",
+                                              "observation":  "F02-4 changes the target selected by forget-me\u0027s prompt. Carbon also identifies the unreadable-record path through forget-me and distinguishes it from standalone telemetry."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  ".collab/votes-b/state.md:187-193",
+                                              "observation":  "H1 distinguishes behaviour from instruments. H4 requires a behavioural counterexample and gives no exemption based on which module implements the behaviour."
+                                          }
+                                      ],
+                         "verification":  "Apply the acceptance questions from brief 38 lines 57-62 separately to F47-1, F47-6, F47-8 and F02-4. Record the command, approved target, observable result and violated statement for each.",
+                         "remedy":  "Keep K1-K23 and the previously accepted forget-me consent and reporting obligations. Count F47-6 and F02-4 when reached through that interface, and apply the same criterion to F02-8/F07-2. Keep standalone telemetry-only counterexamples outside the votes count while retaining their shared fixes and tests. Attribute the wording fixes to R46 as well.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  30,
+                                        "reply":  "handoffs/49-codex-council-decision.md",
+                                        "thread":  "01a2957e-ece8-7f53-ac8e-dc0c47e418a0",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T23:14:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: what forget-me reaches and says is in the object; only the standalone telemetry command is outside the count",
+                                             "evidence":  "handoff 38 lines 55-63; handoff 45 lines 3-18",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T23:29:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "handoff 38 lines 55-63; handoff 45 lines 3-18",
+                                             "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                             "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "handoff 38 lines 55-63; handoff 45 lines 3-18",
+                                        "when":  "2026-12-20T23:29:02+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
+                                        "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -18030,6 +18471,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797801667
+                    },
+                    {
+                        "n":  30,
+                        "consult_id":  "a7b10908-be72-44d5-809a-82203e48d2e8",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T23:07:31+01:00",
+                        "useful":  "yes",
+                        "note":  "decision pass: four true faults in the rules\u0027 words",
+                        "when":  "2026-12-20T23:29:02+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797805742
                     }
                 ]
 }
