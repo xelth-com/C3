@@ -7,8 +7,8 @@
 //! (the coordinator's and the judge's, by family as the coordinator-lab rule compares them).
 //! Workers have their own arena (`c3 work --arena`).
 //!
-//! (stage 2) What it read also becomes the installation's votes for the hub
-//! ([`crate::telemetry::votes`]); the one line about them follows the table.
+//! The tasks it read also become the installation's votes for the hub, which reads their files itself
+//! ([`crate::telemetry::votes`]); what it has to say of them follows the table.
 
 use std::path::{Path, PathBuf};
 
@@ -125,7 +125,7 @@ pub struct Records {
     /// `by_model`.
     pub older: usize,
     pub notes: Vec<String>,
-    /// The task folders as read (the votes are planned from them).
+    /// The task folders as read.
     pub tasks: Vec<TaskRecords>,
 }
 
@@ -135,9 +135,6 @@ pub struct TaskRecords {
     pub name: String,
     pub consults: Vec<Value>,
     pub findings: Vec<Finding>,
-    /// Whether there is a findings file at all. Without one the local table has nothing to count;
-    /// a vote already made is no reason to take back (the file may be missing only for now).
-    pub findings_file: bool,
 }
 
 /// A file of a task folder: `Ok(None)` when it is not there; one that cannot be read or does not
@@ -207,9 +204,7 @@ pub fn read_tasks(
             Some(Value::Array(a)) => a.clone(),
             _ => continue,
         };
-        let read = read_json(&dir.join("findings.json"), notes);
-        let findings_file = matches!(read, Ok(Some(_)));
-        let findings = match read {
+        let findings = match read_json(&dir.join("findings.json"), notes) {
             Err(()) => continue,
             Ok(Some(v)) => match serde_json::from_value::<FindingsFile>(v) {
                 Ok(f) => f.findings,
@@ -228,7 +223,6 @@ pub fn read_tasks(
             name,
             consults,
             findings,
-            findings_file,
         });
     }
     Ok(out)
@@ -300,6 +294,32 @@ fn is_zero(n: &usize) -> bool {
 }
 
 fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Result<i32, String> {
+    let votes = crate::telemetry::votes::Run::read(None);
+    let (collab_root, tasks) = show(collab_dir, task, json, show_cases)?;
+    // after the command's own output: what was read becomes votes, and what is due goes out. It never
+    // fails this command; with --json its lines stay off the standard output
+    let mut lines = votes.end(&collab_root, &tasks);
+    if lines.is_empty() {
+        let home = crate::telemetry::votes::home();
+        lines.extend(crate::telemetry::votes::key_trouble(&home));
+    }
+    for l in lines {
+        if json {
+            eprintln!("{l}");
+        } else {
+            println!("{l}");
+        }
+    }
+    Ok(0)
+}
+
+/// Read the records and print them; the folder read and the tasks in it.
+fn show(
+    collab_dir: &str,
+    task: &str,
+    json: bool,
+    show_cases: bool,
+) -> Result<(PathBuf, Vec<String>), String> {
     if !task.is_empty() && !task_slug::is_slug(task) {
         return Err("--task must be a slug (letters, digits, dot, dash, underscore).".to_string());
     }
@@ -307,8 +327,7 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     let repo_root = resolve_repo_root(&cwd);
     let collab_root = resolve_collab_root(&repo_root, collab_dir);
     let records = read_records(&collab_root, task)?;
-    // (stage 2) what was read becomes votes; never fails this command
-    let votes = crate::telemetry::votes::after_arena(&records.tasks);
+    let read: Vec<String> = records.tasks.iter().map(|t| t.name.clone()).collect();
     let table = arena::standings(&records.cases, arena::SEED);
     let duels: Vec<Vec<Duel>> = records.cases.iter().map(arena::case_duels).collect();
     let counted = duels.iter().filter(|d| !d.is_empty()).count();
@@ -344,7 +363,7 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
             "{}",
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?
         );
-        return Ok(0);
+        return Ok((collab_root, read));
     }
 
     for n in &records.notes {
@@ -359,15 +378,12 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     if let Some(line) = older_line(records.older) {
         println!("{line}");
     }
-    if let Some(line) = votes {
-        println!("{line}");
-    }
     if show_cases {
         for (c, d) in records.cases.iter().zip(&duels) {
             println!("{}", case_line(c, d));
         }
     }
-    Ok(0)
+    Ok((collab_root, read))
 }
 
 /// The table: model, rating, range, cases, found alone, missed, shared, refuted, provisional.

@@ -39,6 +39,7 @@ use c3_core::verdict::{verdict_pre_credential, verdict_with_credential};
 use crate::engines::codex::{CodexEngine, TurnFiles};
 use crate::providers;
 use crate::telemetry;
+use crate::telemetry::votes::Run as Votes;
 
 use super::args::{self, Options, Resolved};
 use super::ingest;
@@ -1176,6 +1177,10 @@ pub(crate) struct Context {
     pub(crate) peak_label: String,
     /// Whether telemetry is enabled for this run (`--telemetry`/env switch).
     pub(crate) telemetry_enabled: bool,
+    /// What this run may do with the arena votes (set by [`dispatch`]).
+    pub(crate) votes: Option<Votes>,
+    /// (arena votes, C1) The key this consultation remembered when it started.
+    pub(crate) votes_key: Option<c3_votes_client::KeyRef>,
     /// The dry-run `pending :` recovery lines (a dry run reports, never refuses).
     pub(crate) recovery_dry_lines: Vec<String>,
     /// The recovered/cleared lines of consumed records (set under the lock in `run_live`),
@@ -1365,17 +1370,22 @@ pub fn run(o: Options) -> i32 {
     } else {
         None
     };
-    if real {
+    // The arena votes read what this run may do BEFORE the notice is shown: the run that shows it
+    // makes none yet.
+    let votes = Votes::read(o.telemetry);
+    // a panel member and a detached background print to a pipe or a log: the notice is their starter's,
+    // which showed it to the user (or has telemetry off)
+    if real && o.panel_spec.is_empty() && o.detach_id.is_empty() {
         telemetry::show_first_run_notice(&mut std::io::stdout());
     }
-    let code = run_inner(o);
+    let code = run_inner(o, votes);
     if let Some(bg) = bg {
         bg.join_with_cap(Duration::from_secs(3));
     }
     code
 }
 
-fn run_inner(o: Options) -> i32 {
+fn run_inner(o: Options, votes: Votes) -> i32 {
     // (Test harness) Share the fate of the PowerShell shim that launched this run: if the harness
     // kills the shim, this process exits too, rather than orphaning a run that keeps the task lock
     // and finishes a commit the test means to interrupt. No effect in production (the var is unset);
@@ -1408,12 +1418,16 @@ fn run_inner(o: Options) -> i32 {
         return refuse("-Id and -Prune go with -Status (-Id and -WaitTimeoutSec with -Wait).");
     }
     if !o.detach_id.is_empty() {
-        return super::detach::background(o, run_normal);
+        // the options of the run come from its status file, its telemetry switch among them
+        return super::detach::background(o, |o, by_starter| {
+            let votes = Votes::read(o.telemetry).and(by_starter);
+            run_normal(o, votes)
+        });
     }
     if o.detach {
-        return detach_foreground(o, home.as_deref());
+        return detach_foreground(o, home.as_deref(), votes.allowed());
     }
-    run_normal(o)
+    run_normal(o, votes)
 }
 
 /// (wave 9, D1) A panel starts NEW threads for every member unless `--mode fork` is given (a panel
@@ -1427,7 +1441,7 @@ fn apply_panel_default_mode(o: &mut Options) {
 }
 
 /// The normal run flow (a single run or a panel), reused by the detached background.
-fn run_normal(mut o: Options) -> i32 {
+fn run_normal(mut o: Options, votes: Votes) -> i32 {
     let home = std::env::var("HOME")
         .ok()
         .filter(|s| !s.is_empty())
@@ -1437,16 +1451,30 @@ fn run_normal(mut o: Options) -> i32 {
         Err(msg) => return refuse(&msg),
     };
     r.apply_companions(&mut o);
-    if o.panel || o.panel_all {
+    let (dry_run, task, collab_dir) = (o.dry_run, o.task.clone(), o.collab_dir.clone());
+    let code = if o.panel || o.panel_all {
         apply_panel_default_mode(&mut o);
-        return crate::panel::run::run(o, r, home.as_deref());
+        crate::panel::run::run(o, r, home.as_deref(), votes.allowed())
+    } else {
+        dispatch(build_context(o, r, None), &votes)
+    };
+    // The end of the run - of a panel once, after all its members: its task becomes votes and what is
+    // due goes out, after the run's own output and with no lock of the task held. The exit code stays.
+    if !dry_run && votes.allowed() {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let repo_root = providers::resolve_repo_root(&cwd);
+        let collab_root = providers::resolve_collab_root(&repo_root, &collab_dir);
+        for line in votes.end(&collab_root, &[task]) {
+            println!("{line}");
+        }
     }
-    dispatch(build_context(o, r, None))
+    code
 }
 
 /// The foreground of `-Detach` (D2, D8): make every check a real run makes before its lock, then
-/// spawn the background — or refuse with nothing left behind.
-fn detach_foreground(mut o: Options, home: Option<&str>) -> i32 {
+/// spawn the background — or refuse with nothing left behind. `votes`: this run was allowed to make
+/// arena votes when it started, which the background takes over.
+fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
     if !o.panel_spec.is_empty() {
         return refuse("-Detach does not go with -PanelSpec (internal to -Panel).");
     }
@@ -1462,7 +1490,7 @@ fn detach_foreground(mut o: Options, home: Option<&str>) -> i32 {
     r.apply_companions(&mut o);
     if o.panel || o.panel_all {
         apply_panel_default_mode(&mut o);
-        return crate::panel::run::detach_foreground(o, r, home);
+        return crate::panel::run::detach_foreground(o, r, home, votes);
     }
     // A single detached run: build the context (the identity/preflight/launcher/brief refusals a
     // real run makes), then the pre-lock refusals (launcher missing, preflight, active record).
@@ -1543,13 +1571,23 @@ fn detach_foreground(mut o: Options, home: Option<&str>) -> i32 {
             warnings.push(w.clone());
         }
     }
-    super::detach::start_detached_run(&o, "run", &members, budget, &plan, &brief_full, &warnings)
+    super::detach::start_detached_run(
+        &o,
+        "run",
+        &members,
+        budget,
+        &plan,
+        &brief_full,
+        &warnings,
+        votes,
+    )
 }
 
 /// The shared build-context → run dispatch (single run and panel member).
-fn dispatch(built: Result<Context, (String, i32)>) -> i32 {
+fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
     match built {
-        Ok(ctx) => {
+        Ok(mut ctx) => {
+            ctx.votes = Some(votes.clone());
             // The http engine sends one OpenAI-compatible request built from a reviewer pack; it
             // has no CLI launcher, so it takes its own dry-run render and live run path and is
             // exempt from the launcher-not-found refusal below (`consult::http`, M7b-b).
@@ -3711,6 +3749,8 @@ fn build_context(
         telemetry_enabled: telemetry::is_enabled(&telemetry::Config {
             telemetry: o_telemetry,
         }),
+        votes: None,
+        votes_key: None,
         recovery_dry_lines,
         recovery_lines: Vec::new(),
         panel_member: member.cloned(),
@@ -4342,6 +4382,14 @@ fn read_open_findings(store: &FilesStore, task: &TaskSlug) -> (Vec<OpenFinding>,
 // ------------------------------------------------------------------------------- live run
 
 fn run_live(mut ctx: Context) -> i32 {
+    // (arena votes, C1) the consultation starts: its key, remembered for the mark at its end
+    if let Some(votes) = &ctx.votes {
+        let (remembered, line) = votes.start();
+        ctx.votes_key = remembered;
+        if let Some(line) = line {
+            println!("{line}");
+        }
+    }
     // (0.2.5, S2 F36-6) Under the legacy folder `.eck/` a single run creates its records (the
     // handoffs directory, the task lock, the recovery record) under the folder's move lock, so it
     // cannot begin between a mover's live-run check and its rename; a panel member runs under the
@@ -6837,20 +6885,25 @@ fn finish(args: Finish) -> i32 {
         entry.validation_error = semantics.validation_error();
     }
 
-    // (arena, stage 2) the entry says whether the run had telemetry on: only a reply that says so
-    // enters a vote (F02-1 of release-0.2.24: an older entry says nothing, whatever its switch was)
-    if !c3_core::spelling::plugin() {
-        let switch = if ctx.telemetry_enabled { "on" } else { "off" };
-        entry
-            .extra
-            .insert("telemetry".into(), serde_json::Value::String(switch.into()));
-    }
     // Keep a copy for telemetry (the entry is moved into the commit below).
     let entry_for_telemetry = if ctx.telemetry_enabled {
         Some(entry.clone())
     } else {
         None
     };
+    // (arena votes, C1e) the mark that lets this installation know its own reply again; never in the
+    // telemetry event, whose copy of the entry is taken above
+    if let Some(votes) = &ctx.votes {
+        let (mark, line) = votes.mark_for_entry(ctx.votes_key.as_ref(), &entry.consult_id);
+        if let Some(mark) = mark {
+            entry
+                .extra
+                .insert("arena".into(), serde_json::Value::String(mark));
+        }
+        if let Some(line) = line {
+            println!("{line}");
+        }
+    }
 
     // Commit under the write lock: the handoff `.md` (and the salvaged `.partial.md`). The raw
     // `.reply.json` was already written above, before the lock (crash-safety), so it is not in

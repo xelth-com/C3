@@ -275,6 +275,10 @@ pub mod tables {
             &[
                 "mistral-large-4",
                 "mistral-large-4-0",
+                "mistral-5-flash",
+                "mistral-5-0-flash",
+                "mistral-5-nano",
+                "mistral-5-0-nano",
                 "mistral-medium",
                 "mistral-medium-3.5",
                 "mistral-medium-latest",

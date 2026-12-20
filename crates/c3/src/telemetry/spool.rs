@@ -1494,16 +1494,11 @@ pub(crate) fn replace_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Run the default spool's sender once, synchronously (`c3 telemetry --flush` - and so the
 /// detached sender a run starts after its commit, [`super::sender`]), recording the result for
-/// `--status`; then the arena votes that are due ([`super::votes::send_due`]), with their own report.
-pub fn flush_now() -> (Result<FlushReport>, super::votes::SendReport) {
-    let started = Instant::now();
+/// `--status`. It sends events and nothing else: the arena votes go out at the end of a run alone
+/// ([`super::votes`]).
+pub fn flush_now() -> Result<FlushReport> {
     // (wave 3b) the record and the fold of the not-spooled files, under the sender lock
-    let r = Spool::new(telemetry_dir(), default_hub()).flush_recorded();
-    // (arena, stage 2) then the due votes, each its own request, inside what is left of the
-    // flush's time (they never hold up the events)
-    let budget = hook_duration("CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS", FLUSH_BUDGET);
-    let votes = super::votes::send_due(budget.saturating_sub(started.elapsed()));
-    (r, votes)
+    Spool::new(telemetry_dir(), default_hub()).flush_recorded()
 }
 
 #[cfg(test)]

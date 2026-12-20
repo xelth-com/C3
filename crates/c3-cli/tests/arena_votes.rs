@@ -1,18 +1,31 @@
-//! The arena, stage 2, end to end through the real `c3` binary against a small loopback hub
-//! inside the test: a judged decision plans a vote, `c3 arena` says so in one line and - once the
-//! vote is due - starts the detached sender, which sends it (one signed request to `/T/v2/arena`),
-//! `c3 arena --sent` shows it word for word, and
-//! `c3 forget-me` deletes it at the hub (no public reference needed) before the key goes. With
-//! telemetry off nothing is recorded. Nothing reaches a provider.
+//! The arena votes end to end through the real `c3` binary, against a loopback hub in this process
+//! that runs the accepted crate's `check_request` and `hub_step`: a mark in the ledger, a decision
+//! queues the snapshot, the next command's sender delivers it, `c3 arena --sent` and `--forget`,
+//! `c3 forget-me`, and what must change nothing. Every run has a scratch home and a loopback intake;
+//! nothing reaches a provider. The steps and their failures one by one are in
+//! `crates/c3/src/telemetry/votes/tests.rs`.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
+use c3_votes::{CaseMessage, Limits, Payload, Voter};
+use c3_votes_client::cases::{read_task, snapshot, Snapshot};
+use c3_votes_client::rows::encode_key_file;
+use c3_votes_client::{Key, RULES};
 use serde_json::{json, Value};
+
+#[path = "../../c3/src/telemetry/votes/test_hub.rs"]
+mod test_hub;
+use test_hub::{asked, MemHub};
+
+/// The seed of the key the seeded homes have.
+const SEED: [u8; 32] = [0xa7; 32];
 
 fn scratch(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -37,61 +50,91 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(st.success(), "git {args:?}");
 }
 
-/// Every request the hub got: its path and its body.
-type Log = Arc<Mutex<Vec<(String, Value)>>>;
-
-/// The loopback hub: every request's path and body is kept; a case is stored, a forget deletes.
-fn spawn_hub() -> (String, Log) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let log2 = log.clone();
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut first = String::new();
-            let _ = reader.read_line(&mut first);
-            let path = first.split_whitespace().nth(1).unwrap_or("").to_string();
-            let mut content_length = 0usize;
-            let mut line = String::new();
-            loop {
-                line.clear();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                    break;
-                }
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    content_length = v.trim().parse().unwrap_or(0);
-                }
-            }
-            let mut buf = vec![0u8; content_length];
-            let _ = reader.read_exact(&mut buf);
-            let body: Value = serde_json::from_slice(&buf).unwrap_or(Value::Null);
-            let payload: Value = body["payload"]
-                .as_str()
-                .and_then(|p| serde_json::from_str(p).ok())
-                .unwrap_or(Value::Null);
-            let answer = match payload["kind"].as_str() {
-                Some("case") => json!({"ok": true, "state": "stored", "rev": payload["rev"]}),
-                Some("forget") => json!({"ok": true, "deleted": {"cases": 1}}),
-                _ => json!({"ok": false, "error": "unknown kind"}),
-            }
-            .to_string();
-            log2.lock().unwrap().push((path, body));
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-    (format!("http://{addr}/T"), log)
+/// The hub: its state, and the method and path of every request, the arena's and the others'.
+#[derive(Clone)]
+struct Hub {
+    url: String,
+    mem: Arc<Mutex<MemHub>>,
+    log: Arc<Mutex<Vec<String>>>,
 }
 
+impl Hub {
+    fn start() -> Hub {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let hub = Hub {
+            url: format!("http://{}/T", listener.local_addr().unwrap()),
+            mem: Arc::default(),
+            log: Arc::default(),
+        };
+        let h = hub.clone();
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                let _ = reader.read_line(&mut first);
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0u8; length];
+                let _ = reader.read_exact(&mut body);
+                let what: Vec<&str> = first.split_whitespace().take(2).collect();
+                h.log.lock().unwrap().push(what.join(" "));
+                let (status, body, after) = if what.get(1) == Some(&"/T/v2/arena") {
+                    let a = h.mem.lock().unwrap().answer(&body);
+                    (a.status, a.body, a.retry_after)
+                } else {
+                    (200, br#"{"ok":true,"deleted":3}"#.to_vec(), None)
+                };
+                let after = after.map_or(String::new(), |s| format!("retry-after: {s}\r\n"));
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{after}content-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&[head.as_bytes(), &body[..]].concat());
+            }
+        });
+        hub
+    }
+
+    /// How many requests of the arena it got.
+    fn asked(&self) -> usize {
+        self.mem.lock().unwrap().bodies.len()
+    }
+
+    /// Every body is one of the three forms, signed, and holds no seed (K14, K21, K22).
+    fn bodies_are_votes(&self, seed: &[u8; 32]) {
+        for b in &self.mem.lock().unwrap().bodies {
+            let (_, payload) = asked(b).expect("a body the hub's checks take");
+            assert!(
+                matches!(payload, Payload::Case(_) | Payload::Forget),
+                "{payload:?}"
+            );
+            no_seed(b, seed, "a body");
+        }
+    }
+}
+
+/// The seed's hex, in either case, is not in `bytes` (K21).
+fn no_seed(bytes: &[u8], seed: &[u8; 32], what: &str) {
+    let hex = c3_votes::hex::encode(seed);
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    assert!(!text.contains(&hex), "the seed is in {what}");
+}
+
+/// A ledger entry with the mark of the seeded key.
 fn reply(n: i64, engine: &str, model: &str, verdict: &str, ids: &[&str]) -> Value {
+    let consult = format!("c-{n}");
     json!({
         "n": n,
+        "consult_id": consult,
+        "arena": Key::from_seed(SEED).mark(&consult),
         "purpose": "acceptance",
         "reviewer": { "provider": engine, "model": model, "engine": engine },
         "coordinator": {
@@ -101,7 +144,6 @@ fn reply(n: i64, engine: &str, model: &str, verdict: &str, ids: &[&str]) -> Valu
         "brief_sha256": "b1",
         "tree_sha256": "t1",
         "base_commit": "c1",
-        "telemetry": "on",
         "structured": true,
         "verdict": verdict,
         "finding_ids": ids,
@@ -129,10 +171,13 @@ struct Env {
     repo: PathBuf,
     home: PathBuf,
     hub: String,
+    /// Everything the runs printed, for the search for the seed.
+    said: Mutex<Vec<u8>>,
 }
 
 impl Env {
-    fn new(tag: &str, hub: &str) -> Env {
+    /// A repository without records and a home whose notice named the votes; no key.
+    fn bare(tag: &str, hub: &str) -> Env {
         let work = scratch(tag);
         let repo = work.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -142,9 +187,24 @@ impl Env {
         std::fs::write(repo.join("app.txt"), "one\n").unwrap();
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-q", "-m", "init"]);
-        // Grok holds with a blocker, MiniMax accepts with a note
-        let task = repo.join(".collab").join("t");
-        std::fs::create_dir_all(&task).unwrap();
+        let home = work.join("home");
+        let e = Env {
+            work,
+            repo,
+            home,
+            hub: hub.to_string(),
+            said: Mutex::default(),
+        };
+        std::fs::create_dir_all(e.tel()).unwrap();
+        std::fs::write(e.tel().join("notice-shown"), "2").unwrap();
+        e
+    }
+
+    /// [`Env::bare`] with the key of [`SEED`] and a task both of whose replies it marked: Grok holds
+    /// with a blocker, MiniMax accepts with a note; nothing is decided yet.
+    fn seeded(tag: &str, hub: &str) -> Env {
+        let e = Env::bare(tag, hub);
+        std::fs::create_dir_all(e.task()).unwrap();
         let sessions = json!({
             "task_id": "t", "cwd": "",
             "codex": { "tool": "codex-consult", "consults": [
@@ -156,19 +216,18 @@ impl Env {
             "task_id": "t",
             "findings": [finding("F02-1", 1, "blocker"), finding("F03-1", 2, "note")]
         });
-        std::fs::write(task.join("sessions.json"), sessions.to_string()).unwrap();
-        std::fs::write(task.join("findings.json"), findings.to_string()).unwrap();
-        let home = work.join("home");
-        // the notice that names the votes was shown (the marker lives in the real home)
-        let tel = home.join(".codex").join("c3").join("telemetry");
-        std::fs::create_dir_all(&tel).unwrap();
-        std::fs::write(tel.join("notice-shown"), "2").unwrap();
-        Env {
-            work,
-            repo,
-            home,
-            hub: hub.to_string(),
-        }
+        std::fs::write(e.task().join("sessions.json"), sessions.to_string()).unwrap();
+        std::fs::write(e.task().join("findings.json"), findings.to_string()).unwrap();
+        std::fs::write(
+            e.tel().join("arena.key"),
+            encode_key_file(&SEED, hub).unwrap(),
+        )
+        .unwrap();
+        e
+    }
+
+    fn task(&self) -> PathBuf {
+        self.repo.join(".collab").join("t")
     }
 
     fn tel(&self) -> PathBuf {
@@ -181,9 +240,11 @@ impl Env {
 
     /// [`Env::c3`] with more variables set.
     fn c3_with(&self, telemetry: &str, args: &[&str], more: &[(&str, &str)]) -> Output {
-        self.command(telemetry, args, more)
+        let o = self
+            .command(telemetry, args, more)
             .output()
-            .expect("run c3")
+            .expect("run c3");
+        self.keep(o)
     }
 
     /// [`Env::c3`] with `input` on stdin (an answer to a question).
@@ -201,7 +262,14 @@ impl Env {
             .unwrap()
             .write_all(input.as_bytes())
             .unwrap();
-        child.wait_with_output().expect("run c3")
+        self.keep(child.wait_with_output().expect("run c3"))
+    }
+
+    fn keep(&self, o: Output) -> Output {
+        let mut said = self.said.lock().unwrap();
+        said.extend_from_slice(&o.stdout);
+        said.extend_from_slice(&o.stderr);
+        o
     }
 
     fn command(&self, telemetry: &str, args: &[&str], more: &[(&str, &str)]) -> Command {
@@ -210,6 +278,7 @@ impl Env {
             if k.starts_with("CODEX_CONSULT_")
                 || k.starts_with("C3_")
                 || k.starts_with("CLAUDE")
+                || k.starts_with("FAKE_")
                 || c3_core::host::is_host_marker(&k)
             {
                 cmd.env_remove(&k);
@@ -233,23 +302,118 @@ impl Env {
         cmd
     }
 
-    fn state(&self) -> Value {
-        serde_json::from_slice(&std::fs::read(self.tel().join("arena-votes.json")).unwrap())
-            .unwrap()
+    /// The judge's decision on a finding: a blocker, proved.
+    fn decide(&self, telemetry: &str, id: &str) -> Output {
+        let args = [
+            "findings",
+            "--task",
+            "t",
+            "--id",
+            id,
+            "--severity",
+            "blocker",
+            "--evidence",
+            "ran the repro",
+        ];
+        self.c3(telemetry, &args)
     }
 
-    /// Every vote due now. Saved through the records' own save: they read only with their sum.
+    /// Every message file: its path below `arena-msg/`, its bytes.
+    fn messages(&self) -> BTreeMap<String, Vec<u8>> {
+        files(&self.tel())
+            .into_iter()
+            .filter_map(|(p, b)| Some((p.strip_prefix("arena-msg/")?.to_string(), b)))
+            .collect()
+    }
+
+    /// The files of the votes in the telemetry home.
+    fn votes_files(&self) -> BTreeMap<String, Vec<u8>> {
+        files(&self.tel())
+            .into_iter()
+            .filter(|(p, _)| p.contains("arena"))
+            .collect()
+    }
+
+    /// Every queued message due now.
     fn make_due(&self) {
-        use c3::telemetry::votes::state;
-        let mut s = self.state();
-        for c in s["cases"].as_object_mut().unwrap().values_mut() {
-            for v in c["votes"].as_array_mut().unwrap() {
-                v["due"] = json!("2000-01-01T00:00:00Z");
+        for (p, bytes) in self.messages() {
+            let at = bytes.iter().position(|b| *b == b'\n').unwrap();
+            let due = [b"0", &bytes[at..]].concat();
+            std::fs::write(self.tel().join("arena-msg").join(p), due).unwrap();
+        }
+    }
+
+    /// The pure crate's snapshots of the task's two files as they are, under `key`.
+    fn snapshots(&self, key: &Key) -> Vec<CaseMessage> {
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(self.task().join(name)).unwrap()).unwrap()
+        };
+        read_task(
+            "t",
+            &read("sessions.json"),
+            &read("findings.json"),
+            key,
+            RULES,
+            &c3::telemetry::votes::tables(),
+            &c3::arena::LocalIdentity,
+        )
+        .unwrap()
+        .iter()
+        .filter_map(|c| match snapshot(c) {
+            Snapshot::Message(m) => Some(m),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// The hub stores exactly these snapshots for `key`, each as the first message of its case.
+    fn hub_has(&self, hub: &Hub, key: &Key, snapshots: &[CaseMessage]) {
+        let mem = hub.mem.lock().unwrap();
+        let voter = key.voter();
+        let stored: Vec<_> = mem.cases_of(&voter).map(|c| c.state.clone()).collect();
+        let want: Vec<_> = snapshots
+            .iter()
+            .map(|m| c3_votes::merge_message(None, m, &Limits::V2))
+            .collect();
+        assert_eq!(stored, want);
+    }
+
+    /// The seed is in nothing the runs printed and in no file but the key files (K21).
+    fn seed_is_nowhere(&self, seed: &[u8; 32]) {
+        no_seed(&self.said.lock().unwrap(), seed, "an output");
+        for root in [&self.home, &self.repo] {
+            for (p, bytes) in files(root) {
+                if !p.ends_with("/arena.key") && !p.ends_with("/arena.key.retiring") {
+                    no_seed(&bytes, seed, &p);
+                }
             }
         }
-        let s: state::State = serde_json::from_value(s).unwrap();
-        state::save(&self.tel(), &s).unwrap();
     }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.work);
+    }
+}
+
+/// Every file below `root` with its bytes, by its path with `/`.
+fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, d: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else {
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy();
+                let bytes = std::fs::read(&p).unwrap_or_default();
+                out.insert(rel.replace('\\', "/"), bytes);
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
 }
 
 fn text(o: &Output) -> String {
@@ -261,336 +425,384 @@ fn text(o: &Output) -> String {
     .replace("\r\n", "\n")
 }
 
+/// What a run that ended zero said.
+fn ok(o: &Output) -> String {
+    assert_eq!(o.status.code(), Some(0), "{}", text(o));
+    text(o)
+}
+
+const BACKUPS: &str = "The hub's nightly backups keep what was deleted there for up to 14 days.";
+
+// K1, K9, K10, K12, K14, K15, K16, K20, K21, K22: a decision queues the snapshot and sends nothing yet;
+// neither the flush, the status nor `--sent` sends; the next `c3 arena` sends it once, the file becomes
+// `.ok` and the hub holds the pure crate's snapshot of the two files; `--forget` deletes it there.
 #[test]
-#[ignore = "arena votes are not switched on in 0.2.24"]
-fn a_decision_becomes_a_signed_vote_and_forget_me_deletes_it() {
-    let (hub, log) = spawn_hub();
-    let e = Env::new("vote", &hub);
+fn a_decision_is_queued_sent_shown_and_deleted() {
+    let hub = Hub::start();
+    let e = Env::seeded("life", &hub.url);
+    let key = Key::from_seed(SEED);
+    let voter = key.voter().to_hex();
 
-    // telemetry off: the decision is written, nothing of the votes
-    let judge = [
-        "findings",
-        "--task",
-        "t",
-        "--id",
-        "F02-1",
-        "--severity",
-        "blocker",
-        "--evidence",
-        "ran the repro",
-    ];
-    let o = e.c3("off", &judge);
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
-    let out = text(&e.c3("off", &["arena"]));
-    assert!(
-        out.contains("votes: off (CODEX_CONSULT_TELEMETRY) - nothing is recorded or sent"),
-        "{out}"
-    );
-    assert!(!e.tel().join("arena-votes.json").exists());
-    assert!(!e.tel().join("arena.key").exists());
+    ok(&e.c3("on", &["arena"]));
+    assert!(e.messages().is_empty(), "nothing is decided yet");
+    ok(&e.decide("on", "F02-1"));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let queued = e.messages();
+    let snapshots = e.snapshots(&key);
+    assert_eq!((queued.len(), snapshots.len()), (1, 1));
+    let (path, bytes) = queued.first_key_value().unwrap();
+    let signed = key.sign(&Payload::Case(snapshots[0].clone()));
+    assert_eq!(path, &format!("{voter}/{}", signed.name.to_hex()));
+    let mut lines = bytes.splitn(2, |b| *b == b'\n');
+    let due: u64 = std::str::from_utf8(lines.next().unwrap())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((now - 120..=now + 86_400).contains(&due), "{due} at {now}");
+    assert_eq!(lines.next().unwrap(), [&signed.body[..], b"\n"].concat());
+    assert_eq!(hub.asked(), 0, "it is not due yet");
 
-    // telemetry on: `c3 arena` plans it (due within a day), no key yet
-    let o = e.c3("on", &["arena"]);
-    let out = text(&o);
-    assert_eq!(o.status.code(), Some(0), "{out}");
-    assert!(out.contains("votes: 0 sent, 1 due (from "), "{out}");
-    assert!(!e.tel().join("arena.key").exists());
-    assert!(log.lock().unwrap().is_empty());
-
-    // due now: `c3 arena` starts the detached sender, which sends it - one signed request
     e.make_due();
-    let o = e.c3("on", &["arena"]);
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
-    let t0 = std::time::Instant::now();
-    // read loosely: the sender may be replacing the file at that moment
-    let sent_yet = || {
-        std::fs::read_to_string(e.tel().join("arena-votes.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .is_some_and(|v| v.to_string().contains(r#""state":"sent""#))
-    };
-    while !sent_yet() {
-        assert!(
-            t0.elapsed() < std::time::Duration::from_secs(60),
-            "the detached sender sent nothing: {}",
-            e.state()
-        );
-        thread::sleep(std::time::Duration::from_millis(200));
-    }
-    let sent = log.lock().unwrap().clone();
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    assert_eq!(sent[0].0, "/T/v2/arena");
-    let body = &sent[0].1;
-    assert_eq!(body.as_object().unwrap().len(), 3, "{body}");
-    assert_eq!(body["key"].as_str().unwrap().len(), 64);
-    assert_eq!(body["sig"].as_str().unwrap().len(), 128);
-    let payload = body["payload"].as_str().unwrap();
-    let p: Value = serde_json::from_str(payload).unwrap();
-    assert_eq!(p["kind"], "case");
-    assert_eq!(p["rev"], 1);
-    assert_eq!(p["units"], 1);
-    assert_eq!(
-        p["players"],
-        json!([
-            {"m": "grok-4-7", "proven": [1], "lost": [], "lower": []},
-            {"m": "minimax-m4", "proven": [], "lost": [], "lower": []}
-        ])
+    ok(&e.c3("on", &["telemetry", "--flush"]));
+    let status = ok(&e.c3("on", &["telemetry", "--status"]));
+    let line = format!(
+        "arena votes: 1 queued, 0 acknowledged by the hub (voter {voter} at {})",
+        hub.url
     );
-    // the key file never shows in a line
-    let seed = std::fs::read_to_string(e.tel().join("arena.key")).unwrap();
-    let o = e.c3("on", &["arena", "--sent"]);
-    let out = text(&o);
-    assert!(out.contains(payload), "{out}");
-    assert!(out.contains("rev 1 sent"), "{out}");
-    assert!(!out.contains(seed.trim()), "{out}");
-    let out = text(&e.c3("on", &["telemetry", "--status"]));
-    assert!(out.contains("arena key  : "), "{out}");
-    assert!(!out.contains(seed.trim()), "{out}");
-    let out = text(&e.c3("on", &["arena"]));
-    assert!(out.contains("votes: 1 sent, 0 due, 0 waiting"), "{out}");
+    assert!(status.contains(&line), "{status}");
+    let body = String::from_utf8(signed.body.clone()).unwrap();
+    let shown = ok(&e.c3("on", &["arena", "--sent"]));
+    assert!(shown.contains(&body), "word for word: {shown}");
+    assert!(shown.contains(" - queued, due "), "{shown}");
+    assert_eq!(hub.asked(), 0, "the flush, the status and --sent send none");
 
-    // forget-me without a public reference: the votes alone, then the key
-    let o = e.c3("on", &["forget-me", "--yes"]);
-    let out = text(&o);
-    assert_eq!(o.status.code(), Some(0), "{out}");
+    // once; with --json the line stays off the standard output
+    let o = e.c3("on", &["arena", "--json"]);
+    ok(&o);
+    let _: Value = serde_json::from_slice(&o.stdout).expect("JSON alone on the standard output");
+    let said = String::from_utf8_lossy(&o.stderr).to_string();
     assert!(
-        out.contains("the hub deleted this installation's arena votes (1 case(s))"),
-        "{out}"
+        said.contains(&format!("arena votes: 1 sent to {}", hub.url)),
+        "{said}"
     );
-    let sent = log.lock().unwrap().clone();
-    assert_eq!(sent.len(), 2);
-    assert_eq!(sent[1].1["payload"], r#"{"v":1,"kind":"forget"}"#);
-    assert_eq!(sent[1].1["key"], body["key"]);
+    assert_eq!(hub.asked(), 1);
+    assert_eq!(hub.mem.lock().unwrap().bodies[0], signed.body);
+    e.hub_has(&hub, &key, &snapshots);
+    let names: Vec<String> = e.messages().into_keys().collect();
+    assert_eq!(names, [format!("{path}.ok")]);
+    ok(&e.c3("on", &["arena"]));
+    assert_eq!(hub.asked(), 1, "a message is sent once");
+    let shown = ok(&e.c3("off", &["arena", "--sent"]));
+    assert!(shown.contains(&body), "{shown}");
+    assert!(shown.contains(" - acknowledged by the hub"), "{shown}");
+
+    // K1: the votes' files are these and no others
+    let mine: Vec<String> = e.votes_files().into_keys().collect();
+    assert_eq!(
+        mine,
+        [
+            format!("arena-msg/{path}.ok"),
+            "arena-send.lock".into(),
+            "arena.key".into(),
+            "arena.key.lock".into(),
+        ]
+    );
+
+    let out = ok(&e.c3("on", &["arena", "--forget"]));
+    let deleted = format!(
+        "arena votes: deleted at {} (1 case), and the key and its messages here are gone.",
+        hub.url
+    );
+    assert!(out.contains(&deleted), "{out}");
+    assert!(out.contains(BACKUPS), "{out}");
+    assert_eq!(hub.asked(), 2);
+    {
+        let mem = hub.mem.lock().unwrap();
+        assert!(mem.cases.is_empty());
+        assert_eq!(mem.voters.get(&key.voter()), Some(&Voter::Retired));
+    }
     assert!(!e.tel().join("arena.key").exists());
-    assert!(e.state()["cases"].as_object().unwrap().is_empty());
-
-    let _ = std::fs::remove_dir_all(&e.work);
+    assert!(!e.tel().join("arena.key.retiring").exists());
+    assert!(e.messages().is_empty());
+    let out = ok(&e.c3("on", &["arena", "--forget"]));
+    assert!(out.contains("there is no key here"), "{out}");
+    assert!(!out.contains(BACKUPS), "nothing was deleted: {out}");
+    assert_eq!(hub.asked(), 2);
+    hub.bodies_are_votes(&SEED);
+    e.seed_is_nowhere(&SEED);
 }
 
-// (F02-1 of release-0.2.24) An entry of an older C3 does not say whether its run had telemetry on: the
-// local arena counts it, no vote names it.
+// K19: the key was deleted at the hub before (a home put back from a backup): its `410` retires it,
+// and the run's exit code stays.
 #[test]
-#[ignore = "arena votes are not switched on in 0.2.24"]
-fn a_reply_of_an_older_c3_is_never_voted() {
-    let (hub, log) = spawn_hub();
-    let e = Env::new("older", &hub);
-    let sessions = e.repo.join(".collab").join("t").join("sessions.json");
-    let mut s: Value = serde_json::from_slice(&std::fs::read(&sessions).unwrap()).unwrap();
-    let older = s["codex"]["consults"][1].as_object_mut().unwrap();
-    assert_eq!(older.remove("telemetry"), Some(json!("on")));
-    std::fs::write(&sessions, s.to_string()).unwrap();
-    let judge = "findings --task t --id F02-1 --severity blocker --evidence ran";
-    let o = e.c3("on", &judge.split(' ').collect::<Vec<_>>());
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
-    let o = e.c3("on", &["arena", "--cases"]);
-    let out = text(&o);
-    assert!(out.contains("minimax-m4"), "{out}");
-    assert!(out.contains("votes: 0 sent, 0 due, 0 waiting"), "{out}");
-    assert!(!e.tel().join("arena-votes.json").exists());
-    assert!(log.lock().unwrap().is_empty());
-    let _ = std::fs::remove_dir_all(&e.work);
-}
-
-// In test mode votes go only to a loopback hub.
-#[test]
-#[ignore = "arena votes are not switched on in 0.2.24"]
-fn test_mode_sends_votes_only_to_a_loopback_hub() {
-    let (hub, log) = spawn_hub();
-    let named = hub.replace("127.0.0.1", "localhost");
-    let e = Env::new("loopback", &named);
-    let o = e.c3(
-        "on",
-        &[
-            "findings",
-            "--task",
-            "t",
-            "--id",
-            "F02-1",
-            "--severity",
-            "blocker",
-            "--evidence",
-            "ran the repro",
-        ],
-    );
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
-    assert!(e.tel().join("arena-votes.json").exists());
+fn a_410_from_the_hub_retires_the_key() {
+    let hub = Hub::start();
+    let e = Env::seeded("gone", &hub.url);
+    let voter = Key::from_seed(SEED).voter();
+    hub.mem.lock().unwrap().voters.insert(voter, Voter::Retired);
+    ok(&e.decide("on", "F02-1"));
     e.make_due();
-    let o = e.c3("on", &["telemetry", "--flush"]);
-    assert!(text(&o).contains("arena votes: skipped - "), "{}", text(&o));
-    assert!(log.lock().unwrap().is_empty());
+    let out = ok(&e.c3("on", &["arena"]));
+    assert!(out.contains("its key is retired"), "{out}");
+    assert_eq!(hub.asked(), 2, "the case message, then the forget");
     assert!(!e.tel().join("arena.key").exists());
-    let _ = std::fs::remove_dir_all(&e.work);
+    assert!(!e.tel().join("arena.key.retiring").exists());
+    assert!(e.messages().is_empty());
+    hub.bodies_are_votes(&SEED);
+    e.seed_is_nowhere(&SEED);
 }
 
-// (0.2.24) The arena votes are not switched on in this release: with telemetry on, a decision, the
-// arena, its three vote commands, a flush, the status and a local forget-me make no file of the votes,
-// ask nothing of the hub's arena, and say nothing of votes but that they are not switched on; the
-// first-run notice is the one without them, and its marker says 1 (so the release that switches the
-// votes on shows their paragraph to everyone).
+// K7, K23: what is not an allowed run changes nothing of the votes and sends nothing: telemetry off, a
+// child of C3, the plugin's spelling, a home whose notice did not name them. Only the deletion runs
+// whatever the switch says.
 #[test]
-fn votes_are_switched_off() {
-    let (hub, log) = spawn_hub();
-    let e = Env::new("switchedoff", &hub);
-    let marker = e.tel().join("notice-shown");
-    std::fs::remove_file(&marker).unwrap();
-    let mut said = String::new();
-    let mut run = |args: &[&str], more: &[(&str, &str)]| {
-        let o = e.c3_with("on", args, more);
-        let t = text(&o);
-        said.push_str(&t);
-        (o.status.code(), t)
-    };
-    // a consultation shows the notice first; its launcher is missing, so it ends there
-    let no_engine = e.work.join("no-such-codex.exe");
-    let no_engine = no_engine.to_string_lossy().to_string();
-    let quiet = [
-        ("CODEX_CONSULT_EXE", no_engine.as_str()),
-        ("C3_CONFIG", "none"),
-        ("C3_CI_CHECK", "off"),
-        ("C3_BRANCH_CHECK", "off"),
-        ("C3_UPDATE_CHECK", "off"),
-        ("C3_MAINTAIN", "off"),
-    ];
-    let (_, notice) = run(&["consult", "--task", "probe", "--prompt", "x"], &quiet);
-    assert!(notice.contains("C3 telemetry is on."), "{notice}");
-    assert_eq!(
-        std::fs::read_to_string(&marker).ok().as_deref(),
-        Some("1"),
-        "{notice}"
-    );
-    let decide = [
-        "findings",
-        "--task",
-        "t",
-        "--id",
-        "F02-1",
-        "--status",
-        "verified",
-        "--severity",
-        "blocker",
-        "--evidence",
-        "ran the repro",
-    ];
-    let (code, out) = run(&decide, &[]);
-    assert_eq!(code, Some(0), "{out}");
-    let (code, out) = run(&["arena"], &[]);
-    assert_eq!(code, Some(0), "{out}");
-    let off =
-        "c3 arena: arena votes are not switched on in this release; nothing is recorded or sent.";
-    for (args, exit) in [
-        (["arena", "--sent"], 0),
-        (["arena", "--confirm-github"], 1),
-        (["arena", "--forget-github"], 1),
-    ] {
-        let (code, out) = run(&args, &[]);
-        assert_eq!((code, out.trim()), (Some(exit), off), "{args:?}");
+fn a_run_that_is_not_allowed_makes_and_sends_nothing() {
+    let hub = Hub::start();
+    let e = Env::seeded("off", &hub.url);
+    ok(&e.decide("on", "F02-1"));
+    e.make_due();
+    let before = files(&e.tel());
+    ok(&e.decide("off", "F03-1"));
+    ok(&e.c3("off", &["arena"]));
+    ok(&e.c3("off", &["arena", "--sent"]));
+    ok(&e.c3("off", &["telemetry", "--status"]));
+    assert_eq!(files(&e.tel()), before, "telemetry off: the home stays");
+
+    let before = e.votes_files();
+    for child in [("C3_CHILD", "1"), ("C3_PLUGIN_COMPAT", "1")] {
+        ok(&e.c3_with("on", &["arena"], &[child]));
+        assert_eq!(e.votes_files(), before, "{child:?}");
     }
-    let (_, out) = run(&["telemetry", "--flush"], &[]);
-    assert!(!out.contains("arena"), "{out}");
-    let (code, out) = run(&["telemetry", "--status"], &[]);
-    assert_eq!(code, Some(0), "{out}");
-    assert!(
-        out.contains("arena votes: not switched on in this release (nothing is recorded or sent)"),
-        "{out}"
-    );
-    // (F30-2) the words that ship with the votes off, each checked; every miss is listed at once
-    let mut wrong: Vec<String> = Vec::new();
-    let has_vote = |t: &str| {
-        (t.replace("c3-arena-votes-", "c3-scratch-").lines())
-            .any(|l| l.to_lowercase().contains("vote"))
-    };
-    // the help names none of the votes' commands
-    for help in ["--help", "-h"] {
-        let (_, out) = run(&["arena", help], &[]);
-        for word in ["--sent", "--confirm-github", "--forget-github"] {
-            if out.contains(word) {
-                wrong.push(format!("c3 arena {help} names {word}:\n{out}"));
-            }
+    for args in [&["arena", "--forget"][..], &["forget-me", "--yes"]] {
+        let o = e.c3_with("on", args, &[("C3_CHILD", "1")]);
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+        assert_eq!(e.votes_files(), before, "{args:?}");
+    }
+    for level in [Some("1"), None] {
+        let marker = e.tel().join("notice-shown");
+        match level {
+            Some(l) => std::fs::write(&marker, l).unwrap(),
+            None => std::fs::remove_file(&marker).unwrap(),
         }
-        if has_vote(&out) {
-            wrong.push(format!("c3 arena {help} speaks of votes:\n{out}"));
+        ok(&e.c3("on", &["arena"]));
+        assert_eq!(e.votes_files(), before, "notice level {level:?}");
+    }
+    assert_eq!(hub.asked(), 0);
+
+    // `c3 arena --forget` needs no switch and no notice
+    let out = ok(&e.c3("off", &["arena", "--forget"]));
+    assert!(out.contains("(0 cases)"), "{out}");
+    assert_eq!(hub.asked(), 1);
+    assert!(!e.tel().join("arena.key").exists());
+}
+
+// K13, K15, R13: a hub that takes the connection and never answers: one request, then the sender
+// stops; the run costs at most the bound and its exit code stays; `--forget` ends nonzero and keeps the
+// key for the next try.
+#[test]
+fn a_hub_that_does_not_answer_costs_at_most_the_bound() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/T", listener.local_addr().unwrap());
+    let open = Arc::new(Mutex::new(Vec::new()));
+    let held = open.clone();
+    thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            held.lock().unwrap().push(s);
         }
+    });
+    let e = Env::seeded("silent", &url);
+    ok(&e.decide("on", "F02-1"));
+    // two more messages of the same key
+    let key = Key::from_seed(SEED);
+    for i in 1..=2 {
+        let m = CaseMessage::over(key.case_id(&format!("{i:064}")), RULES).unwrap();
+        let signed = key.sign(&Payload::Case(m));
+        let folder = e.tel().join("arena-msg").join(key.voter().to_hex());
+        std::fs::write(
+            folder.join(signed.name.to_hex()),
+            [b"0\n", &signed.body[..], b"\n"].concat(),
+        )
+        .unwrap();
     }
-    // no reference stored and no --local: the refusal of 0.2.23
-    let (code, out) = run(&["forget-me"], &[]);
-    let refusal = "c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).";
-    if (code, out.trim()) != (Some(1), refusal) {
-        wrong.push(format!("forget-me without a reference: {code:?}\n{out}"));
-    }
-    // a delivered complaint's reference stored, the question answered no: the question of 0.2.23,
-    // nothing asked of the intake
-    let refs = e.tel().join("refs.ndjson");
+    e.make_due();
+    let before = e.messages();
+    assert_eq!(before.len(), 3);
+    let t0 = Instant::now();
+    ok(&e.c3("off", &["arena"]));
+    let without = t0.elapsed();
+    let t0 = Instant::now();
+    let out = ok(&e.c3("on", &["arena"]));
+    let cost = t0.elapsed().saturating_sub(without);
+    assert!(out.contains("3 kept for a later run (no answer"), "{out}");
+    assert!(cost < Duration::from_secs(12), "{cost:?}");
+    assert_eq!(open.lock().unwrap().len(), 1, "it stops at the first");
+    assert_eq!(e.messages(), before);
+
+    let o = e.c3("on", &["arena", "--forget"]);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    let said = format!("the deletion at {url} is NOT confirmed: no answer");
+    assert!(out.contains(&said), "{out}");
+    assert!(!out.contains(BACKUPS), "{out}");
+    assert!(e.tel().join("arena.key.retiring").exists());
+    assert_eq!(e.messages(), before, "nothing goes before it is confirmed");
+}
+
+// K16: `c3 forget-me` deletes the votes first, after the yes, with and without `--local`; the rest goes
+// on whatever that ended with and touches none of the votes' files; nonzero when it did not finish.
+#[test]
+fn forget_me_deletes_the_votes_first() {
+    let hub = Hub::start();
+    let salt = |e: &Env| {
+        c3::telemetry::instance_id_in(&e.tel());
+        e.tel().join("salt")
+    };
+
+    // answered no: nothing changes; then yes, with a stored reference: the votes, then the intake
+    let e = Env::seeded("me", &hub.url);
+    ok(&e.decide("on", "F02-1"));
+    let salt_file = salt(&e);
     std::fs::write(
-        &refs,
+        e.tel().join("refs.ndjson"),
         "{\"public_ref\":\"CC-7Q\",\"when\":\"2026-12-18T10:00:00Z\"}\n",
     )
     .unwrap();
-    let id = c3::telemetry::instance_id_in(&e.tel());
-    let question = format!(
-        "This asks {hub} to erase every event and complaint of instance {id}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references under {}.",
-        e.tel().display()
+    let before = files(&e.tel());
+    let out = ok(&e.c3_answering("on", &["forget-me"], "n\n"));
+    assert!(
+        out.contains("This asks the hub that the arena key here names, if there is a key by then"),
+        "{out}"
     );
-    let mut answered_no = |what: &str, args: &[&str]| {
-        let o = e.c3_answering("on", args, "n\n");
-        let out = text(&o);
-        if !out.contains(&question)
-            || !out.contains("Cancelled. Nothing was deleted.")
-            || o.status.code() != Some(0)
-            || has_vote(&out)
-        {
-            wrong.push(format!(
-                "forget-me {what}, answered no: {:?}\n{out}\nexpected: {question}",
-                o.status.code()
-            ));
-        }
-    };
-    answered_no("with a reference", &["forget-me"]);
-    // (F33-3) a reference that is no public_ref is asked about as in 0.2.23 (the forget checks it
-    // once the answer is yes), and a stored one with spaces around it is not refused
-    answered_no(
-        "--public-ref bad/ref",
-        &["forget-me", "--public-ref", "bad/ref"],
-    );
-    std::fs::write(
-        &refs,
-        "{\"public_ref\":\" CC-7Q \",\"when\":\"2026-12-18T11:00:00Z\"}\n",
-    )
-    .unwrap();
-    answered_no("with the stored reference ' CC-7Q '", &["forget-me"]);
-    std::fs::remove_file(&refs).unwrap();
-    assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
-    let (code, out) = run(&["forget-me", "--local", "--yes"], &[]);
-    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("Cancelled. Nothing was deleted."), "{out}");
+    assert_eq!(files(&e.tel()), before);
+    assert!(hub.log.lock().unwrap().is_empty());
+    let out = ok(&e.c3_answering("on", &["forget-me"], "y\n"));
+    let log = hub.log.lock().unwrap().clone();
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert_eq!(log[0], "POST /T/v2/arena");
+    assert!(log[1].starts_with("DELETE /T/v2/instances/"), "{log:?}");
+    assert_eq!(out.matches(BACKUPS).count(), 1, "{out}");
+    assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
 
-    let arena: Vec<String> = std::fs::read_dir(e.tel())
-        .unwrap()
-        .flatten()
-        .map(|f| f.file_name().to_string_lossy().to_string())
-        .filter(|n| n.starts_with("arena"))
-        .collect();
-    assert!(arena.is_empty(), "{arena:?}");
-    let asked: Vec<String> = (log.lock().unwrap().iter())
-        .map(|(path, _)| path.clone())
-        .filter(|p| p.contains("arena") || p.contains("/v2/instances/"))
-        .collect();
-    assert!(asked.is_empty(), "{asked:?}");
-    // the scratch folder of this test is named after the file: not a word of the output
-    let said = said.replace("c3-arena-votes-", "c3-scratch-");
-    let votes: Vec<&str> = (said.lines())
-        .filter(|l| l.to_lowercase().contains("vote"))
-        .filter(|l| !l.contains("not switched on in this release"))
-        .collect();
-    assert!(votes.is_empty(), "{votes:#?}");
-    let _ = std::fs::remove_dir_all(&e.work);
+    // --local deletes them at the hub as well
+    let e = Env::seeded("me-local", &hub.url);
+    let salt_file = salt(&e);
+    let out = ok(&e.c3("on", &["forget-me", "--local", "--yes"]));
+    assert!(out.contains("arena votes: deleted at "), "{out}");
+    assert!(out.contains(BACKUPS), "{out}");
+    assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
+
+    // no reference: the votes alone; without a key, a refusal
+    let e = Env::seeded("me-votes", &hub.url);
+    let salt_file = salt(&e);
+    let out = ok(&e.c3("on", &["forget-me", "--yes"]));
+    assert!(out.contains("arena votes: deleted at "), "{out}");
+    assert!(out.contains("at the intake are not touched"), "{out}");
+    assert!(!e.tel().join("arena.key").exists() && salt_file.exists());
+    let o = e.c3("on", &["forget-me", "--yes"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(
+        text(&o).contains("there is no arena key here"),
+        "{}",
+        text(&o)
+    );
+
+    // the votes cannot be deleted - no hub, or a file that holds no key: the rest goes on, the votes'
+    // files stay, the exit is not zero
+    for bad_file in [false, true] {
+        let e = Env::seeded("me-bad", "http://127.0.0.1:9/T");
+        let salt_file = salt(&e);
+        let mut kept = "arena.key.retiring";
+        if bad_file {
+            std::fs::write(e.tel().join("arena.key"), "no key").unwrap();
+            kept = "arena.key";
+        }
+        let o = e.c3("on", &["forget-me", "--local", "--yes"]);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(3), "{out}");
+        assert!(out.contains("arena votes: "), "{out}");
+        assert!(out.contains(kept), "{out}");
+        assert!(!out.contains(BACKUPS), "{out}");
+        assert!(e.tel().join(kept).exists(), "{out}");
+        assert!(!salt_file.exists(), "the rest went on: {out}");
+    }
 }
 
-// (F33-2) With the votes off the notice is decided as in 0.2.23: a marker that cannot be looked up is
-// not there, so the notice is shown - again on the next consultation, since no marker can be written
-// either - while telemetry works from a separate writable CODEX_HOME.
+// K20: a key file that holds no key: `c3 arena` and `--sent` say it and name the file, also with
+// telemetry off; nothing is sent.
 #[test]
-fn the_notice_shows_when_its_marker_cannot_be_looked_up() {
-    let (hub, _log) = spawn_hub();
-    let e = Env::new("noticehome", &hub);
+fn a_key_file_that_holds_no_key_is_said() {
+    let hub = Hub::start();
+    let e = Env::seeded("nokey", &hub.url);
+    ok(&e.decide("on", "F02-1"));
+    e.make_due();
+    let file = e.tel().join("arena.key");
+    std::fs::write(&file, "garbage").unwrap();
+    let before = e.messages();
+    let said = format!("{} holds no key", file.display());
+    for (telemetry, args) in [
+        ("on", &["arena"][..]),
+        ("off", &["arena"]),
+        ("on", &["arena", "--sent"]),
+        ("on", &["telemetry", "--status"]),
+    ] {
+        let out = ok(&e.c3(telemetry, args));
+        assert_eq!(out.matches(&said).count(), 1, "{telemetry} {args:?}: {out}");
+    }
+    let o = e.c3("on", &["arena", "--forget"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o).contains(&said), "{}", text(&o));
+    assert_eq!(std::fs::read(&file).unwrap(), b"garbage");
+    // the key gone, its messages left: said as well, and the next allowed run removes them
+    std::fs::remove_file(&file).unwrap();
+    let out = ok(&e.c3("off", &["arena"]));
+    assert!(
+        out.contains("no key here, so none of them is sent"),
+        "{out}"
+    );
+    assert_eq!(e.messages(), before);
+    let out = ok(&e.c3("on", &["arena"]));
+    assert!(out.contains("what it sent stays at the hub"), "{out}");
+    assert!(e.messages().is_empty());
+    assert_eq!(hub.asked(), 0);
+}
+
+/// The variables of a consultation that asks no vendor and starts nothing beside itself.
+const QUIET: [(&str, &str); 5] = [
+    ("C3_CONFIG", "none"),
+    ("C3_CI_CHECK", "off"),
+    ("C3_BRANCH_CHECK", "off"),
+    ("C3_UPDATE_CHECK", "off"),
+    ("C3_MAINTAIN", "off"),
+];
+
+// K7, R18, R32: the notice names the votes to a home that has the older marker, once; the run that shows
+// it makes nothing. A marker that cannot be looked up is not there, so the whole notice is shown - on
+// every consultation, since no marker can be written either - and no vote is ever made.
+#[test]
+fn the_notice_comes_before_the_first_vote() {
+    let hub = Hub::start();
+    let e = Env::bare("notice", &hub.url);
+    std::fs::write(e.tel().join("notice-shown"), "1").unwrap();
+    let no_engine = e.work.join("no-such-codex.exe");
+    let no_engine = no_engine.to_string_lossy().to_string();
+    let mut quiet = QUIET.to_vec();
+    quiet.push(("CODEX_CONSULT_EXE", &no_engine));
+    let probe = ["consult", "--task", "probe", "--prompt", "x"];
+    let out = text(&e.c3_with("on", &probe, &quiet));
+    assert!(out.contains("C3 telemetry also sends arena votes"), "{out}");
+    assert!(!out.contains("C3 telemetry is on."), "{out}");
+    assert_eq!(
+        std::fs::read_to_string(e.tel().join("notice-shown")).unwrap(),
+        "2"
+    );
+    assert!(!e.tel().join("arena.key").exists(), "{out}");
+    let out = text(&e.c3_with("on", &probe, &quiet));
+    assert!(!out.contains("arena votes"), "once: {out}");
+
     // the real home's .codex is a regular file (Linux: NotADirectory below it)
     let file_home = e.work.join("filehome");
     std::fs::create_dir_all(&file_home).unwrap();
@@ -601,37 +813,212 @@ fn the_notice_shows_when_its_marker_cannot_be_looked_up() {
         homes.push(e.work.join("no|home").to_string_lossy().to_string());
     }
     let codex_home = e.home.join(".codex").to_string_lossy().to_string();
-    let no_engine = e.work.join("no-such-codex.exe");
-    let no_engine = no_engine.to_string_lossy().to_string();
-    let mut wrong: Vec<String> = Vec::new();
     for home in &homes {
         for round in 1..=2 {
-            let o = e.c3_with(
-                "on",
-                &["consult", "--task", "probe", "--prompt", "x"],
-                &[
-                    ("HOME", home.as_str()),
-                    ("USERPROFILE", home.as_str()),
-                    ("CODEX_HOME", codex_home.as_str()),
-                    ("CODEX_CONSULT_EXE", no_engine.as_str()),
-                    ("C3_CONFIG", "none"),
-                    ("C3_CI_CHECK", "off"),
-                    ("C3_BRANCH_CHECK", "off"),
-                    ("C3_UPDATE_CHECK", "off"),
-                    ("C3_MAINTAIN", "off"),
-                ],
-            );
+            let mut vars = quiet.clone();
+            vars.extend([
+                ("HOME", home.as_str()),
+                ("USERPROFILE", home.as_str()),
+                ("CODEX_HOME", codex_home.as_str()),
+            ]);
+            let o = e.c3_with("on", &probe, &vars);
             let out = String::from_utf8_lossy(&o.stdout);
-            if !out.contains("C3 telemetry is on.")
-                || !out
-                    .contains("Run `c3 forget-me` to erase everything this installation ever sent.")
-                || out.contains("arena votes")
-            {
-                wrong.push(format!("home {home}, consultation {round}:\n{}", text(&o)));
+            for part in [
+                "C3 telemetry is on.",
+                "C3 telemetry also sends arena votes",
+                "`c3 forget-me` asks the hub to delete",
+            ] {
+                assert!(
+                    out.contains(part),
+                    "home {home}, consultation {round}:\n{}",
+                    text(&o)
+                );
             }
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
+    assert!(!e.tel().join("arena.key").exists());
     assert!(file_home.join(".codex").is_file());
-    let _ = std::fs::remove_dir_all(&e.work);
+    assert_eq!(hub.asked(), 0);
+}
+
+/// Real consultations with a fake codex (`docs/port/fake-clis.md`): Windows only, as it is a `.cmd`.
+#[cfg(windows)]
+mod consultations {
+    use super::*;
+    use c3_votes_client::rows::decode_key_file;
+
+    const FAKE_CMD: &str = "@echo off\r\nset \"FAKE_CODEX_ARGS=%*\"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0fake-codex.ps1\"\r\nexit /b %ERRORLEVEL%\r\n";
+    const FAKE_PS1: &str = r#"$ErrorActionPreference = 'Stop'
+$raw = [string]$env:FAKE_CODEX_ARGS
+if ($raw -match '--version') { Write-Output 'codex-cli 0.155.1-fake'; exit 0 }
+if ($raw -match '^\s*login\s+status(\s|$)') { [Console]::Error.WriteLine('Logged in using ChatGPT'); exit 0 }
+$o = $null
+if ($raw -match '(?:^| )-o (?:"([^"]+)"|(\S+))') { $o = $(if ($Matches[1]) { $Matches[1] } else { $Matches[2] }) }
+$null = [Console]::In.ReadToEnd()
+$tid = [guid]::NewGuid().ToString()
+[Console]::Out.Write("{""type"":""thread.started"",""thread_id"":""$tid""}`n")
+[Console]::Out.Write("{""type"":""turn.started""}`n")
+[Console]::Out.Flush()
+if ($o -and $env:FAKE_CODEX_REPLY) { [IO.File]::Copy($env:FAKE_CODEX_REPLY, $o, $true) }
+[Console]::Out.Write("{""type"":""turn.completed"",""usage"":{""input_tokens"":1000,""cached_input_tokens"":200,""cache_write_input_tokens"":0,""output_tokens"":300,""reasoning_output_tokens"":40}}`n")
+exit 0
+"#;
+    const HOLD: &str = r#"{"schema_version":"1","verdict":"HOLD","verdict_reason":"r","reply_markdown":"m","findings":[{"severity":"blocker","locations":[{"path":"app.txt","line":1}],"claim":"app.txt is wrong","trigger":"t","evidence":[{"kind":"read-code","reference":"app.txt:1","observation":"o"}],"verification":"v","remedy":"r","supersedes":[]}],"prior_findings":[],"unproven":[],"first_run_checklist":[]}"#;
+    const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"ZAI","model":"glm-5.3"},{"provider":"openai","model":"gpt-5.1"}]}"#;
+    const CODEX_TOML: &str = "model = \"gpt-5.1\"\n\n[model_providers.ZAI]\nbase_url = \"https://api.z.ai/api/v1\"\nenv_key = \"RT_ZAI_KEY\"\nwire_api = \"responses\"\n";
+
+    /// A consultation with the fake codex; no vendor key of this machine reaches it.
+    fn consult(e: &Env, args: &[&str]) -> Output {
+        let w = |name: &str, text: &str| {
+            let p = e.work.join(name);
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        std::fs::write(e.home.join(".codex").join("config.toml"), CODEX_TOML).unwrap();
+        w("fake-codex.ps1", FAKE_PS1);
+        let fake = w("fake-codex.cmd", FAKE_CMD);
+        // a case is the replies to one brief: a run with `--prompt` alone makes none
+        std::fs::write(e.task().join("b.md"), "Is app.txt right?\n").unwrap();
+        let mut all = vec!["consult", "--task", "t", "--brief", ".collab/t/b.md"];
+        all.extend(args);
+        let mut cmd = e.command("on", &all, &QUIET);
+        for (k, _) in std::env::vars_os() {
+            let Some(name) = k.to_str() else { continue };
+            let upper = name.to_ascii_uppercase();
+            if c3::maintain::env::is_secret_env(name)
+                || upper == "GROK_HOME"
+                || upper == "AGY_ACCOUNT"
+            {
+                cmd.env_remove(&k);
+            }
+        }
+        cmd.env("RT_ZAI_KEY", "zai-test-key")
+            .env("CODEX_CONSULT_EXE", &fake)
+            .env("CODEX_CONSULT_ROSTER", w("roster.json", ROSTER))
+            .env("CODEX_CONSULT_HEALTH", "none")
+            .env("FAKE_CODEX_REPLY", w("reply.json", HOLD))
+            .arg("--codex-exe")
+            .arg(&fake);
+        e.keep(cmd.output().expect("run c3"))
+    }
+
+    fn entries(e: &Env) -> Vec<Value> {
+        let v: Value =
+            serde_json::from_slice(&std::fs::read(e.task().join("sessions.json")).unwrap())
+                .unwrap();
+        v["codex"]["consults"].as_array().unwrap().clone()
+    }
+
+    // K8, K12, R17: a panel makes one key; every member's entry carries that key's mark of its own
+    // consultation; a decision makes the snapshot; the next panel sends it once, after all its members.
+    #[test]
+    fn a_panel_marks_each_member_and_sends_once() {
+        let hub = Hub::start();
+        let e = Env::bare("panel", &hub.url);
+        std::fs::create_dir_all(e.task().join("handoffs")).unwrap();
+        let panel = ["--panel", "--purpose", "acceptance"];
+        ok(&consult(&e, &panel));
+        let file = decode_key_file(&std::fs::read(e.tel().join("arena.key")).unwrap()).unwrap();
+        assert_eq!(file.intake, hub.url);
+        let key = file.key();
+        let marks_are_right = |entries: &[Value]| {
+            for c in entries {
+                let id = c["consult_id"].as_str().unwrap();
+                assert_eq!(c["arena"], key.mark(id), "{id}");
+                assert!(c.get("telemetry").is_none());
+            }
+        };
+        let first = entries(&e);
+        assert_eq!(first.len(), 2, "{first:#?}");
+        marks_are_right(&first);
+        assert_eq!(hub.asked(), 0);
+
+        let id = first[0]["finding_ids"][0].as_str().unwrap().to_string();
+        ok(&e.decide("on", &id));
+        assert_eq!(e.messages().len(), 1);
+        let snapshots = e.snapshots(&key);
+        e.make_due();
+        let out = ok(&consult(&e, &panel));
+        assert_eq!(hub.asked(), 1, "once per panel: {out}");
+        assert_eq!(out.matches("arena votes: ").count(), 1, "{out}");
+        let said = format!("arena votes: 1 sent to {}", hub.url);
+        assert!(out.contains(&said), "{out}");
+        e.hub_has(&hub, &key, &snapshots);
+        let all = entries(&e);
+        assert_eq!(all.len(), 4);
+        marks_are_right(&all);
+        hub.bodies_are_votes(&file.seed);
+        e.seed_is_nowhere(&file.seed);
+    }
+
+    // K8, K23: a single consultation has its mark; `--telemetry off` for a run gives it none, makes no
+    // key and adds none later.
+    #[test]
+    fn a_consultation_with_telemetry_off_has_no_mark() {
+        let hub = Hub::start();
+        let e = Env::bare("single", &hub.url);
+        std::fs::create_dir_all(e.task().join("handoffs")).unwrap();
+        let one = ["--provider", "openai", "--model", "gpt-5.1"];
+        ok(&consult(&e, &[&one[..], &["--telemetry", "off"]].concat()));
+        assert!(entries(&e)[0].get("arena").is_none());
+        assert!(!e.tel().join("arena.key").exists());
+        ok(&consult(&e, &one));
+        let file = decode_key_file(&std::fs::read(e.tel().join("arena.key")).unwrap()).unwrap();
+        let all = entries(&e);
+        let id = all[1]["consult_id"].as_str().unwrap();
+        assert_eq!(all[1]["arena"], file.key().mark(id));
+        assert!(all[0].get("arena").is_none(), "a mark is never added later");
+        assert_eq!(hub.asked(), 0);
+        e.seed_is_nowhere(&file.seed);
+    }
+    /// Wait for the background run that `started` announced: the id is in the line that says how to
+    /// come back to it.
+    fn wait_for(e: &Env, started: &str) -> String {
+        let id = started
+            .split("--status --id ")
+            .nth(1)
+            .and_then(|r| r.split_whitespace().next())
+            .unwrap_or_else(|| panic!("no id in {started}"));
+        let wait = ["consult", "--task", "t", "--wait", "--id", id];
+        ok(&e.c3("on", &[&wait[..], &["--wait-timeout-sec", "90"]].concat()))
+    }
+
+    // K7, K8, K12: the background of `--detach` is the run its starter asked for - its entry has the
+    // mark, what is due goes out at its end - and one told to run without telemetry stays without.
+    #[test]
+    fn a_background_run_votes_as_its_starter_would() {
+        let hub = Hub::start();
+        let e = Env::bare("detach", &hub.url);
+        std::fs::create_dir_all(e.task().join("handoffs")).unwrap();
+        let one = ["--provider", "openai", "--model", "gpt-5.1", "--detach"];
+        wait_for(
+            &e,
+            &ok(&consult(&e, &[&one[..], &["--telemetry", "off"]].concat())),
+        );
+        assert!(entries(&e)[0].get("arena").is_none());
+        assert!(!e.tel().join("arena.key").exists());
+        wait_for(&e, &ok(&consult(&e, &one)));
+        let file = decode_key_file(&std::fs::read(e.tel().join("arena.key")).unwrap()).unwrap();
+        let all = entries(&e);
+        let id = all[1]["consult_id"].as_str().unwrap();
+        assert_eq!(all[1]["arena"], file.key().mark(id));
+        e.seed_is_nowhere(&file.seed);
+    }
+
+    // K7: the starter shows the notice, so its background makes no vote yet; the next run does.
+    #[test]
+    fn the_background_of_the_run_that_showed_the_notice_makes_no_vote() {
+        let hub = Hub::start();
+        let e = Env::bare("detach-notice", &hub.url);
+        std::fs::create_dir_all(e.task().join("handoffs")).unwrap();
+        let notice = e.tel().join("notice-shown");
+        std::fs::remove_file(&notice).unwrap();
+        let one = ["--provider", "openai", "--model", "gpt-5.1", "--detach"];
+        wait_for(&e, &ok(&consult(&e, &one)));
+        assert!(notice.exists(), "the starter showed it");
+        assert!(entries(&e)[0].get("arena").is_none());
+        assert!(!e.tel().join("arena.key").exists());
+        wait_for(&e, &ok(&consult(&e, &one)));
+        assert!(entries(&e)[1].get("arena").is_some());
+    }
 }

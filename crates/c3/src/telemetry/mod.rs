@@ -45,31 +45,27 @@ pub use spool::{flush_now, sender_status, FlushHooks, FlushReport, PostAnswer, S
 /// The default T-hub base URL.
 const HUB_DEFAULT: &str = "https://xelth.com/T";
 
-/// The condensed first-run notice (README "Telemetry"): what is sent, the switch, what the switch
-/// costs, how to erase.
+/// The condensed first-run notice (README "Telemetry") around [`VOTES_NOTICE`]: what is sent, the
+/// switch, what the switch costs, how to erase.
 const NOTICE: &str = "\
 C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
 Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
-It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.
-Your decisions on the reviewers' findings also go there as signed arena votes (which models' findings proved true, model names and numbers only; `c3 arena --sent` shows each word for word).
-Run `c3 forget-me` to erase everything this installation ever sent.";
+It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.";
 
-/// (0.2.24) The first-run notice while the arena votes are not switched on
-/// ([`votes::switched_on`]): the one of 0.2.23, without them.
-const NOTICE_WITHOUT_VOTES: &str = "\
-C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
-Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
-It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.
-Run `c3 forget-me` to erase everything this installation ever sent.";
-
-/// (arena, stage 2) What whoever saw the notice before the arena votes is shown once.
+/// What the notice says of the arena votes; whoever saw the notice before them is shown this alone.
 const VOTES_NOTICE: &str = "\
-C3 telemetry now also sends arena votes: when you decide on the reviewers' findings, which models' findings proved true goes to https://xelth.com/T/ as a signed vote - model names and numbers only, never your code, prompts, paths, or findings.
-`c3 arena --sent` shows each vote word for word; CODEX_CONSULT_TELEMETRY=off stops them with the rest, and `c3 forget-me` deletes them.";
+C3 telemetry also sends arena votes: when several reviewers answered one brief and you decided on their findings, a signed message goes to https://xelth.com/T/.
+It holds model names and numbers - which reviewers' findings proved true, and how many replies, findings and decisions the case has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no name of a project or a person, no time.
+It is signed with a key made on this machine: the hub can tell that votes come from the same installation, but nothing in them says whose it is.
+To know its own votes again, C3 writes a 32-digit mark into a consultation's ledger entry (sessions.json), which you may commit.
+CODEX_CONSULT_TELEMETRY=off stops the votes with the rest; they have no switch of their own. `c3 arena --sent` shows the messages here word for word, `c3 arena --forget` asks the hub to delete them, which takes the key they were signed with.";
+
+/// The last line of the first notice.
+const NOTICE_END: &str = "`c3 forget-me` asks the hub to delete what this installation sent: the arena votes with the key here, the events and complaints with the reference of a complaint you sent. The hub's nightly backups keep what was deleted for up to 14 days.";
 
 /// The notice marker's content once the notice that names the arena votes was shown; an older
-/// marker (`1`) gets [`VOTES_NOTICE`] once. No vote is sent before the marker says this.
-pub const NOTICE_LEVEL: u32 = 2;
+/// marker (`1`) gets [`VOTES_NOTICE`] once. No vote is made before the marker says this.
+pub const NOTICE_LEVEL: u32 = c3_votes_client::rows::NOTICE_LEVEL;
 
 /// What the environment switch costs, said by `c3 telemetry --status` and `c3 router priors status`.
 pub const COLLECTED_OFF: &str = "what all installations collect is neither fetched nor used";
@@ -227,57 +223,34 @@ pub fn notice_marker() -> PathBuf {
     real_home_telemetry_dir().join("notice-shown")
 }
 
-/// [`show_first_run_notice`] at an explicit directory. No marker: the whole notice; a marker written
-/// before the arena votes (`1`): the short paragraph about them, once; either way the marker then
-/// says [`NOTICE_LEVEL`]. A marker that cannot be read shows nothing. The marker is written only
-/// after the text went out: what could not be printed was not shown, and the votes wait for it
-/// (F02-9 of release-0.2.24). With the votes not switched on the decision is the one of 0.2.23: a
-/// marker that is there is enough, one that cannot be looked up is not there (F33-2).
+/// [`show_first_run_notice`] at an explicit directory. No marker, or one that cannot be looked up: the
+/// whole notice, rather twice than never; a marker written before the arena votes (`1`): the paragraph
+/// about them, once. Either way the marker then says [`NOTICE_LEVEL`] - written only after the text
+/// went out, since what could not be printed was not shown. A marker that is there and cannot be read
+/// shows nothing.
 pub fn show_first_run_notice_in(dir: &Path, out: &mut dyn std::io::Write) {
-    let votes = votes::switched_on();
     let marker = dir.join("notice-shown");
-    let text = if !votes {
-        // (0.2.24) the notice without the votes, rather twice than never; the marker says 1, so the
-        // release that switches them on shows their paragraph to everyone
-        if marker.exists() {
-            return;
-        }
-        NOTICE_WITHOUT_VOTES
-    } else {
-        match std::fs::read_to_string(&marker) {
-            Ok(t) if notice_level_of(&t) >= NOTICE_LEVEL => return,
-            Ok(_) => VOTES_NOTICE,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE,
-            Err(_) => return,
-        }
+    let text = match std::fs::read_to_string(&marker) {
+        Ok(t) if notice_level_of(&t) >= NOTICE_LEVEL => return,
+        Ok(_) => VOTES_NOTICE.to_string(),
+        Err(_) if marker.exists() => return,
+        Err(_) => format!("{NOTICE}\n{VOTES_NOTICE}\n{NOTICE_END}"),
     };
     if writeln!(out, "{text}").and_then(|()| out.flush()).is_err() {
         return;
     }
-    let level = if votes { NOTICE_LEVEL } else { 1 };
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(&marker, level.to_string());
+    let _ = std::fs::write(&marker, NOTICE_LEVEL.to_string());
 }
 
-/// The level a marker's content says (`1` for the first marker, anything unreadable 1).
+/// The level a marker's content says (`1` for the first marker, and for anything but a number).
 fn notice_level_of(text: &str) -> u32 {
     text.trim().parse::<u32>().unwrap_or(1)
 }
 
-/// Whether the notice that names the arena votes was shown (the marker in the real home says
-/// [`NOTICE_LEVEL`]): no vote is sent before.
+/// Whether the notice that names the arena votes is on record.
 pub fn votes_notice_shown() -> bool {
-    votes_notice_shown_in(&real_home_telemetry_dir())
-}
-
-/// [`votes_notice_shown`] at an explicit directory.
-pub fn votes_notice_shown_in(dir: &Path) -> bool {
-    if !votes::switched_on() {
-        return false;
-    }
-    std::fs::read_to_string(dir.join("notice-shown"))
-        .map(|t| notice_level_of(&t) >= NOTICE_LEVEL)
-        .unwrap_or(false)
+    std::fs::read_to_string(notice_marker()).is_ok_and(|t| notice_level_of(&t) >= NOTICE_LEVEL)
 }
 
 /// True when the environment switch alone (no run override) disables telemetry - any value that

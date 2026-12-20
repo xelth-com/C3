@@ -65,9 +65,6 @@ pub struct ReplyRecord {
     pub coordinator: Option<Coordinator>,
     /// When the consultation ended (`finished_at`, else `when`): the newest of its times.
     pub when: String,
-    /// The entry says that the run had telemetry on (`"telemetry": "on"`): only such a reply enters a
-    /// vote. One that says nothing (an older C3, the plugin) may have had it off.
-    pub telemetry_on: bool,
 }
 
 impl ReplyRecord {
@@ -118,7 +115,6 @@ impl ReplyRecord {
                 .filter(|c| c.is_object())
                 .and_then(|c| serde_json::from_value(c.clone()).ok()),
             when,
-            telemetry_on: v.get("telemetry").and_then(Value::as_str) == Some("on"),
         }
     }
 
@@ -1852,7 +1848,6 @@ mod tests {
                 ("minimax", &[][..], &[][..], &[3u32][..]),
             ]
         );
-        // these duels are the vectors' (stage2-vectors.json, duels_of_case)
         let d = case_duels(&t.cases[0]);
         let want = [
             ("astra", "grok", 0.5, 0.9444444444444444),
@@ -1873,9 +1868,9 @@ mod tests {
         assert!(case_vote(&task_cases("t", &replies, &fs, &Plain).cases[0]).is_none());
     }
 
-    // The model that ran is the one the engine's stream named; the switch of the run is read.
+    // The model that ran is the one the engine's stream named.
     #[test]
-    fn the_model_that_ran_and_the_switch() {
+    fn the_model_that_ran() {
         let mut v = json!({
             "n": 1, "reviewer": {"provider": "anthropic", "model": "opus", "engine": "claude"},
             "when": "2026-12-01T10:00:00+01:00", "finished_at": "2026-12-01T10:05:00+01:00"
@@ -1885,13 +1880,8 @@ mod tests {
         let r = ReplyRecord::from_value(&v);
         assert_eq!(r.model, "claude-opus-5-5");
         assert_eq!(r.when, "2026-12-01T09:05:00.000Z");
-        assert!(!r.telemetry_on);
         v["engine_run"] = json!({"model_resolved": null});
         assert_eq!(ReplyRecord::from_value(&v).model, "opus");
-        v["telemetry"] = json!("off");
-        assert!(!ReplyRecord::from_value(&v).telemetry_on);
-        v["telemetry"] = json!("on");
-        assert!(ReplyRecord::from_value(&v).telemetry_on);
     }
 
     // (K2) A mark is behind another when the other saw an event it did not: no time decides it. Two

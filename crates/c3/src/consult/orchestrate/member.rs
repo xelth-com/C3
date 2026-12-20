@@ -45,7 +45,11 @@ pub(super) fn run_member(o: Options, home: Option<&str>) -> i32 {
             return refuse(&msg);
         }
     }
-    dispatch(build_context(mo, r, Some(&spec)))
+    // a member marks its own entry when the panel's run was allowed AND it is itself (its own telemetry
+    // switch is the panel's); the panel's run makes the snapshots and sends, once, after all members
+    let by_panel = spec.args.get("arena").and_then(|v| v.as_bool()) == Some(true);
+    let votes = Votes::read(mo.telemetry).and(by_panel);
+    dispatch(build_context(mo, r, Some(&spec)), &votes)
 }
 
 /// The member's record rewrite + pause hook + parent-alive check, done before its preflight

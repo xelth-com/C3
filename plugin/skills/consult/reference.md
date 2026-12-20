@@ -98,8 +98,11 @@ per case. A case counts only when one of its findings was created with `by_model
 history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
 wait for the judge. Workers have their own statistics: `c3 work --arena`.
 
-Stage 2 - the counted cases as signed votes for a public table - is not switched on in this release:
-nothing is planned or sent, and `c3 arena --sent`, `--confirm-github` and `--forget-github` only say so.
+With telemetry on, a decided case also goes to the hub as a signed message - model names, numbers and
+fingerprints of the records, no text - at the end of a later `c3 consult`, `c3 findings` or `c3 arena`.
+`c3 arena --sent` shows the messages here word for word; `c3 arena --forget` deletes at the hub what the key
+here signed (refused in a child run; the hub's nightly backups keep it for up to 14 days). The `"arena"` mark in
+a ledger entry is how this installation knows its own replies again: leave it as it is.
 Judge with `--severity` as soon as the check is done, and link the same problem with `--same-as`: the
 local table needs both.
 

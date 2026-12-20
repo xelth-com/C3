@@ -179,6 +179,7 @@ const WRITING_FORMS: &[&[&str]] = &[
     &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
     &["complain", "x"],
     &["forget-me"],
+    &["arena", "--forget"],
     &["telemetry", "--backfill-ratings"],
     &["telemetry", "--backfill-ratings", "--dry-run"],
     &["telemetry", "--flush"],

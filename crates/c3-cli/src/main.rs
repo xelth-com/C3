@@ -52,7 +52,8 @@ enum Commands {
     Hook(c3::cli::hook::HookArgs),
     /// File a complaint to the maintainer's intake, with a public reference.
     Complain(c3::cli::telemetry::ComplainArgs),
-    /// Delete every event and complaint this installation ever sent.
+    /// Ask the hub to delete what this installation sent - arena votes with the key here, events and
+    /// complaints with a complaint's reference; its nightly backups keep it for up to 14 days.
     ForgetMe(c3::cli::telemetry::ForgetMeArgs),
     /// Telemetry on/off status and the instance id.
     Telemetry(c3::cli::telemetry::TelemetryArgs),
@@ -320,8 +321,7 @@ mod child_gate_tests {
         ),
         (&["complain", "x"], Refused("c3 complain")),
         (&["forget-me"], Refused("c3 forget-me")),
-        (&["arena", "--confirm-github"], Refused("c3 arena")),
-        (&["arena", "--forget-github"], Refused("c3 arena")),
+        (&["arena", "--forget"], Refused("c3 arena")),
         (
             &["telemetry", "--backfill-ratings"],
             Refused("codex-telemetry"),

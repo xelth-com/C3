@@ -4,7 +4,7 @@
 //! builds the exact payload, passes its pretty JSON to a `confirm` closure, and only
 //! sends on a `true`. Every public reference the hub returns is stored under
 //! `refs.ndjson` so [`forget`] can prove ownership of the instance when it asks the
-//! hub to erase everything this installation ever sent.
+//! hub to delete the events and complaints of this instance.
 //!
 //! (wave 2b, F02-3) A DELETE the intake does not confirm deletes NOTHING locally: the salt (the
 //! instance id), the spool and the references stay, and the pending deletion - the instance id and
@@ -38,7 +38,6 @@ use crate::telemetry::notspooled::{self, ForgettingMarker};
 use crate::telemetry::spool::{
     lock_within, replace_atomic, FLUSH_LOCK, FORGET_PENDING, LAST_FLUSH, SPOOL_FILE, SPOOL_LOCK,
 };
-use crate::telemetry::votes;
 use crate::telemetry::{
     default_hub, instance_id_in, salt_identity_in, telemetry_dir, Error, Result, SaltIdentity,
 };
@@ -245,15 +244,6 @@ pub struct ForgetOutcome {
     /// Whether a deletion transaction is recorded after this call - pending (the identity kept for
     /// a retry) or a cleanup that did not finish (it blocks spooling and sending until finished).
     pub pending: bool,
-    /// The arena votes are not settled although everything else is done (the hub did not confirm,
-    /// the arena key is gone, or the deletion is not finished here): exit 3 in place of 0.
-    pub votes_left: bool,
-}
-
-impl ForgetOutcome {
-    fn done(&mut self) {
-        self.exit = if self.votes_left { 3 } else { 0 };
-    }
 }
 
 /// A deletion transaction's phase (`forget-pending.json`, F09-3): asked for and not confirmed (the
@@ -621,9 +611,9 @@ pub fn forget_with(
     };
     let reference = explicit.clone().or_else(|| pending_ref(&seen));
     let nothing = if req.local {
-        "nothing was sent and nothing removed"
+        "no deletion of events or complaints was asked for and none of their files removed"
     } else {
-        "nothing was sent"
+        "no deletion of events or complaints was asked for"
     };
     if !resume {
         if reference.is_none() && !req.local {
@@ -638,12 +628,7 @@ pub fn forget_with(
                 return out;
             }
             if !hub.error.is_empty() {
-                // (R6) the deletion was asked for: the votes' part records it, so no vote goes out
-                // before it is repeated, and says that it did not go through
-                let said = out.lines.len();
-                votes_part(&mut out, hub, dir);
                 out.exit = 1;
-                let nothing = else_nothing(&out, said, nothing);
                 out.lines.push(format!("{P}: {}; {nothing}.", hub.error));
                 return out;
             }
@@ -654,59 +639,20 @@ pub fn forget_with(
                 .map(|p| p.instance_id.clone())
                 .or_else(|| crate::telemetry::instance_id_if_exists_in(dir))
                 .unwrap_or_default();
-            // (0.2.24) votes not switched on: the words and the question of 0.2.23
-            if !votes::switched_on() {
-                out.lines.push(format!(
-                    "{P}: -Local removes the LOCAL data only - the intake still holds what this machine sent{}; to remove it there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
-                    if id.is_empty() { String::new() } else { format!(" (instance {id})") }
-                ));
-                if !req.yes && !confirm("remove locally? [y/N] ") {
-                    out.exit = 1;
-                    out.lines.push(format!(
-                        "{P}: nothing removed (no confirmation; -Yes removes without asking)."
-                    ));
-                    return out;
-                }
-            } else {
-                // (F13-12) what stays at the intake is its events and complaints: the arena votes go too
-                out.lines.push(format!(
-                "{P}: -Local removes the local data - the intake still holds what this machine sent{}, its events and complaints; to remove them there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt. The arena votes of this installation, if it sent any, are deleted at the hub as well (the arena key proves them, no reference is needed).",
+            out.lines.push(format!(
+                "{P}: -Local removes the LOCAL data only - the intake still holds what this machine sent{}; to remove it there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
                 if id.is_empty() { String::new() } else { format!(" (instance {id})") }
             ));
-                // (arena, stage 2) the votes need no reference: they are deleted at the hub too, and the
-                // question says so (F02-14 of release-0.2.24); the key stays unless the hub confirmed,
-                // since without it they could no longer be deleted. (R7) It names them also when none
-                // are recorded now: one may be sent before the answer, and the yes covers it
-                let question = if votes::to_forget(dir) {
-                    format!("{P}: the arena votes this installation sent are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and the arena votes at the hub? [y/N] ", hub.base)
-                } else {
-                    format!("{P}: arena votes of this installation, if it sent any by then, are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and any arena votes at the hub? [y/N] ", hub.base)
-                };
-                if !req.yes && !confirm(&question) {
-                    out.exit = 1;
-                    out.lines.push(format!(
-                        "{P}: nothing removed (no confirmation; -Yes removes without asking)."
-                    ));
-                    return out;
-                }
+            if !req.yes && !confirm("remove locally? [y/N] ") {
+                out.exit = 1;
+                out.lines.push(format!(
+                    "{P}: nothing removed (no confirmation; -Yes removes without asking)."
+                ));
+                return out;
             }
         }
     }
     out.confirmed = true;
-    // (arena, stage 2; F15-1, F15-4) the votes first, before every lock and record of the events, for
-    // a new forget and a resumed one alike: from here on their deletion is settled or recorded, so no
-    // flush or sender lets a vote go after this yes, whatever stops the rest. A hub that does not
-    // confirm does not hold up the events and complaints: the key and the records stay, the exit code
-    // says that something is left. One that cannot even be recorded stops the forget here
-    let said = out.lines.len();
-    if !votes_part(&mut out, hub, dir) {
-        out.exit = 1;
-        out.lines.push(format!("{P}: nothing else was asked or removed - the forget goes on once the deletion of the arena votes can be recorded; run c3 forget-me again."));
-        return out;
-    }
-    // what the returns below say of the events and complaints: the votes' part may have acted
-    let votes_said = out.lines.len() > said;
-    let nothing = else_nothing(&out, said, nothing);
     // (F09-2) the sender lock and the spool lock for the whole forget: no sender passes its
     // deletion check and no producer appends while the transaction is written, the intake asked
     // and the local files removed
@@ -765,7 +711,7 @@ pub fn forget_with(
     }
     if resume {
         // finished by another process meanwhile
-        out.done();
+        out.exit = 0;
         out.lines.push(format!(
             "{P}: the local deletion was finished meanwhile (by a flush or another forget); nothing left to do."
         ));
@@ -831,7 +777,7 @@ pub fn forget_with(
     if instance_id.is_empty() {
         out.exit = 1;
         out.lines.push(format!(
-            "{P}: this machine has no instance id (no salt {}): the intake holds nothing of it; {nothing}{}.",
+            "{P}: this machine has no instance id (no salt {}): the intake holds no event or complaint of it; {nothing}{}.",
             dir.join("salt").display(),
             if req.local { " (-Forget -Local alone removes the local files)" } else { "" }
         ));
@@ -886,13 +832,7 @@ pub fn forget_with(
             };
             out.exit = 3;
             if req.local {
-                // (F19-5) the votes' part may have deleted them at the hub: this is about the rest
-                let what = if votes_said {
-                    "NOTHING of the events and complaints was deleted"
-                } else {
-                    "NOTHING was deleted"
-                };
-                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); {what} - not there and not here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
+                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); NOTHING of the events and complaints was deleted - not there and not here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
             } else {
                 out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); nothing is deleted there - try again later (with the right -PublicRef); {kept}."));
             }
@@ -914,7 +854,7 @@ pub fn forget_with(
                 return out;
             }
         }
-        out.done();
+        out.exit = 0;
         return out;
     }
     // confirmed: recorded so, then the local cleanup under the same locks
@@ -926,28 +866,6 @@ pub fn forget_with(
     }
     finish_cleanup(&mut out, dir, &txn, true, remove);
     out
-}
-
-/// `nothing` ("nothing was sent ...") of a forget's early return, once the votes' part ran: where it
-/// said something (a line after the first `said` ones), the rest is "nothing else".
-fn else_nothing(out: &ForgetOutcome, said: usize, nothing: &'static str) -> &'static str {
-    match (out.lines.len() > said, nothing) {
-        (false, _) => nothing,
-        (true, "nothing was sent") => "nothing else was sent",
-        (true, _) => "nothing else was sent and nothing else removed",
-    }
-}
-
-/// (arena, stage 2) The votes' part of a forget ([`votes::forget_in`]) at the forget's hub, said in
-/// `out`; what stays at the hub makes the exit code 3 ([`ForgetOutcome::done`]). Whether their
-/// deletion is settled or at least recorded (not: its request could not even be written).
-fn votes_part(out: &mut ForgetOutcome, hub: &crate::telemetry::Hub, dir: &Path) -> bool {
-    let r = votes::forget_in(dir, hub, &|b, t| votes::send::post(&hub.base, b, t));
-    let (line, left) = r.line();
-    out.lines
-        .extend(line.map(|l| format!("codex-telemetry: {l}")));
-    out.votes_left |= left;
-    !matches!(r, votes::ForgetVotes::NotBegun(_, false))
 }
 
 /// Run [`run_local_cleanup`] for a forget and report it in `out` (exit 0 when it finished, else 1
@@ -994,7 +912,7 @@ fn finish_cleanup(
         }
         return;
     }
-    out.done();
+    out.exit = 0;
     out.lines.push(format!(
         "{P}: removed locally - {}; the next event makes a new instance id.",
         if c.removed.is_empty() {

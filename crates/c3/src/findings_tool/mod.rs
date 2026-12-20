@@ -453,6 +453,8 @@ struct Ctx {
     sessions_path: PathBuf,
     store: FilesStore,
     slug: TaskSlug,
+    /// What this run may do with the arena votes, read when it started.
+    votes: crate::telemetry::votes::Run,
 }
 
 /// The derived, validated arguments (`-Status`/`-Useful` are lower-cased/trimmed here, as
@@ -634,6 +636,8 @@ fn validate_in(args: &FindingsArgs, plugin: bool) -> Result<Validated, String> {
 }
 
 fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
+    // (`--telemetry` goes only with a rating, which is no decision)
+    let votes = crate::telemetry::votes::Run::read(None);
     let Validated {
         status,
         useful,
@@ -667,6 +671,7 @@ fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
         sessions_path,
         store,
         slug,
+        votes,
     };
 
     if ctx.args.list {
@@ -1637,10 +1642,20 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
         println!("{hint}");
     }
     drop(task_guard);
-    // (arena, stage 2) a decision was written: the votes of this task are looked at, with no lock of
-    // the task held (silent; never fails the command - the MCP tool runs this command, so it is
-    // covered too)
-    crate::telemetry::votes::after_decision(&ctx.collab_root, &ctx.args.task, ctx.telemetry);
+    // a decision was written (a status, a severity, a link - a tag is none): the votes of this task,
+    // after the command's own output and with no lock of the task held. Never fails the command; the
+    // MCP tool runs this command, so it is covered too
+    if !ctx.status.is_empty()
+        || !ctx.args.severity.is_empty()
+        || !ctx.args.same_as.trim().is_empty()
+    {
+        for line in ctx
+            .votes
+            .end(&ctx.collab_root, std::slice::from_ref(&ctx.args.task))
+        {
+            println!("{line}");
+        }
+    }
     Ok(0)
 }
 

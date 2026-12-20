@@ -474,6 +474,8 @@ version = "0.2.24"
 dependencies = [
  "base64 0.22.1",
  "c3-core",
+ "c3-votes",
+ "c3-votes-client",
  "cap-fs-ext",
  "cap-std",
  "chrono",
@@ -503,6 +505,8 @@ version = "0.2.24"
 dependencies = [
  "c3",
  "c3-core",
+ "c3-votes",
+ "c3-votes-client",
  "chrono",
  "clap",
  "regex",

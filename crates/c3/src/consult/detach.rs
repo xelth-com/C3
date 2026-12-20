@@ -351,6 +351,13 @@ struct DetachArgs {
     /// (wave 8 = plugin wave 30) the run's `-Budget` (absent: the environment decides).
     #[serde(default)]
     budget: Option<i64>,
+    /// The run's `--telemetry on|off` (absent: the environment decides).
+    #[serde(default)]
+    telemetry: Option<bool>,
+    /// Whether the starter was allowed to make arena votes when IT started: the background must not
+    /// take the notice its starter has just shown for an older one.
+    #[serde(default)]
+    arena: bool,
 }
 
 fn minus_one() -> i64 {
@@ -362,7 +369,7 @@ fn one() -> i64 {
 
 impl DetachArgs {
     /// The background's options from this call (minus `-Detach`, paths absolute, prompt→file).
-    fn from_options(o: &Options, collab_abs: &str, prompt_file: &str) -> DetachArgs {
+    fn from_options(o: &Options, collab_abs: &str, prompt_file: &str, arena: bool) -> DetachArgs {
         // (D8) the background runs in the caller's directory but is handed ABSOLUTE artifact paths,
         // resolved here in the foreground's cwd, so a relative `-Artifact art.bin` from a
         // subdirectory binds to `<cwd>/art.bin` (its raw arg, which the ledger records) rather than
@@ -438,6 +445,8 @@ impl DetachArgs {
             topic: o.topic.clone(),
             brief_prefix: o.brief_prefix.clone(),
             budget: o.budget,
+            telemetry: o.telemetry,
+            arena,
         }
     }
 
@@ -488,7 +497,7 @@ impl DetachArgs {
             spend_reserve: self.spend_reserve,
             codex_config: self.codex_config,
             schema_transport: self.schema_transport,
-            telemetry: Some(false),
+            telemetry: self.telemetry,
             format_retry: self.format_retry,
             dry_run: false,
             engine: self.engine,
@@ -544,6 +553,7 @@ pub struct PlannedMember {
 /// The foreground of `-Detach` once every pre-lock check passed (D1, D5, D8): picks a free detach
 /// id, writes the `starting` record once, spawns the background, prints three lines and returns 0
 /// — or refuses (exit 1) with nothing left behind.
+#[allow(clippy::too_many_arguments)]
 pub fn start_detached_run(
     o: &Options,
     kind: &str,
@@ -552,6 +562,7 @@ pub fn start_detached_run(
     plan: &str,
     brief_full: &str,
     warnings: &[String],
+    votes: bool,
 ) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
@@ -615,7 +626,7 @@ pub fn start_detached_run(
         }
     }
 
-    let args = DetachArgs::from_options(o, &collab_abs, &prompt_file);
+    let args = DetachArgs::from_options(o, &collab_abs, &prompt_file, votes);
     let args_wire = serde_json::to_string(&args).unwrap_or_default();
 
     let mut rec = DetachedRecord {
@@ -1079,7 +1090,8 @@ pub fn single_run_budget(timeout_sec: i64, continue_sec: i64, repair: bool, deni
 /// The background process of `-Detach` (`--detach-id <guid>`): self-report `running`, run the
 /// consultation in this process (sink set), write the final `done` status. Returns the exit code
 /// (6 when the terminal write fails).
-pub fn background(o: Options, run_flow: impl FnOnce(Options) -> i32) -> i32 {
+/// `run_flow` gets the options and whether the starter was allowed to make arena votes.
+pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i32 {
     if o.detach || o.dry_run || !o.panel_spec.is_empty() {
         return refuse("-DetachId is internal to -Detach; never pass it yourself.");
     }
@@ -1220,7 +1232,7 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options) -> i32) -> i32 {
 fn decode_and_run(
     task: &str,
     args_text: &str,
-    run_flow: impl FnOnce(Options) -> i32,
+    run_flow: impl FnOnce(Options, bool) -> i32,
 ) -> Result<i32, String> {
     if args_text.trim().is_empty() {
         return Err("the status file carries no arguments for the background".into());
@@ -1238,8 +1250,9 @@ fn decode_and_run(
         args.prompt_file = String::new();
         let _ = std::fs::remove_file(pfp);
     }
+    let votes = args.arena;
     let o = args.into_options(task);
-    Ok(run_flow(o))
+    Ok(run_flow(o, votes))
 }
 
 /// `Complete-DetachedRecord` (D3): make a record final and fold its unfinished members.
@@ -2448,17 +2461,39 @@ mod tests {
             ..Default::default()
         };
         o.artifacts = vec!["C:/a b/x.bin".into(), "y\"z".into()];
-        let a = DetachArgs::from_options(&o, "C:/repo/.collab", "C:/repo/.collab/t/p.txt");
+        let a = DetachArgs::from_options(&o, "C:/repo/.collab", "C:/repo/.collab/t/p.txt", true);
         // an inline prompt goes to the file; the wire carries the file, not the text.
         assert!(a.prompt.is_empty());
         assert_eq!(a.prompt_file, "C:/repo/.collab/t/p.txt");
         let wire = serde_json::to_string(&a).unwrap();
         assert!(!wire.contains("the ask"));
         let back: DetachArgs = serde_json::from_str(&wire).unwrap();
+        assert!(back.arena);
         let o2 = back.into_options("t");
         assert_eq!(o2.reply_name, "sd");
         assert_eq!(o2.artifacts.len(), 2);
         assert_eq!(o2.collab_dir, "C:/repo/.collab");
+    }
+
+    // The background is the run its starter asked for: it once always ran with telemetry off.
+    #[test]
+    fn the_background_takes_over_the_telemetry_switch() {
+        for telemetry in [None, Some(true), Some(false)] {
+            let o = Options {
+                task: "t".into(),
+                telemetry,
+                ..Default::default()
+            };
+            let a = DetachArgs::from_options(&o, "C:/repo/.collab", "", false);
+            let wire = serde_json::to_string(&a).unwrap();
+            let back: DetachArgs = serde_json::from_str(&wire).unwrap();
+            assert!(!back.arena);
+            assert_eq!(back.into_options("t").telemetry, telemetry);
+        }
+        // a status file of an older build says nothing of either
+        let old: DetachArgs = serde_json::from_str("{}").unwrap();
+        assert!(!old.arena);
+        assert_eq!(old.into_options("t").telemetry, None);
     }
 
     #[test]

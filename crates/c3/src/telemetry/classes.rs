@@ -257,6 +257,10 @@ pub(crate) static VENDORS: [Vendor; 12] = [
         models: &[
             "mistral-large-4",
             "mistral-large-4-0",
+            "mistral-5-flash",
+            "mistral-5-0-flash",
+            "mistral-5-nano",
+            "mistral-5-0-nano",
             "mistral-medium",
             "mistral-medium-3.5",
             "mistral-medium-latest",
@@ -1220,7 +1224,7 @@ fn close_event(v: &Value) -> Option<Value> {
 mod tests {
     use super::*;
 
-    /// (arena, stage 2) The models C3's own roster runs under public names are in the closed lists,
+    /// (arena votes) The models C3's own roster runs under public names are in the closed lists,
     /// spelled as each plan serves them, so their arena votes need no published set.
     #[test]
     fn the_rosters_public_models_are_named() {
@@ -1240,6 +1244,10 @@ mod tests {
             ("byteplus", "deepseek-v4-1-flash-261017"),
             ("byteplus", "dola-seed-2-0-pro"),
             ("mistral", "deepseek-v4-1-flash-1017"),
+            ("mistral", "mistral-5-flash"),
+            ("mistral", "mistral-5-0-flash"),
+            ("mistral", "mistral-5-nano"),
+            ("mistral", "mistral-5-0-nano"),
             ("mistral", "zai-glm-5-3"),
             ("mistral", "zai-glm-5-3-flash"),
             ("moonshot", "k3.1-pro"),

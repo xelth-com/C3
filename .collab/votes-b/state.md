@@ -349,3 +349,14 @@ F32-2 (K5 without R27, K9 without E10's pair, K13 without R28), F32-3 (a mark mi
 F32-4 (two stale ranges, `Refused`, K21's falsifier): all true, all in the words, the code follows the text. Answered by
 narrowing; no code changed. GLM would class R15 as D and keep it: it stays a named rub in the acceptance brief.
 **The pure crate is done; the object of the next readings is the edge.**
+
+**The edge is built (2026-12-20), and what it left open is ruled.** The worker's report: every K has a test, the old module is gone.
+- **R39 - `c3 consult --detach`.** Its background is the run its starter asked for: the starter's `--telemetry` and what the
+  starter was allowed (as a panel member, R17; so the run that shows the notice makes no vote, not even in its background). Found
+  on the way: since 2026-09-28 the background always ran with telemetry OFF, whatever the switch said (`detach.rs` wrote
+  `Some(false)`), so no `--detach` run ever sent its event either. It is fixed for both.
+- **`c3 forget-me` without a reference** deletes the votes when a key is here and says that events and complaints are
+  untouched; without a key it refuses as before. `c3 telemetry --forget` leaves the votes alone and names `c3 arena --forget`.
+- **A crash while a key is made** can leave `.arena.key.<id>.tmp` with a seed nothing was ever signed with. A note, nothing depends on it.
+- **Stage 1's counting** is pinned by a digest over the corpus of 87 tasks, the closed lists by `Tables::digest()` with the four
+  Mistral names of 2026-12-17; `RULES` stays 1, because no vote was sent before.

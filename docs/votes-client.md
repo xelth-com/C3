@@ -1,8 +1,8 @@
 # The arena votes client, variant B: what C3 owes (ruled 2026-12-20)
 
-**Status: written before the code; ruled 2026-12-20 (R1-R37 in `.collab/votes-b/state.md`); nothing shown yet.** The
+**Status: written before the code; ruled 2026-12-20 (R1-R39 in `.collab/votes-b/state.md`); nothing shown yet.** The
 object of acceptance is the client's BEHAVIOUR - what `c3` does with the telemetry home, the records and the hub -
-under the frozen text `.collab/arena/votes-b.md`, the rulings R1-R38 and the accepted crate `crates/c3-votes`. No
+under the frozen text `.collab/arena/votes-b.md`, the rulings R1-R39 and the accepted crate `crates/c3-votes`. No
 promise is added: each sentence names its source and its falsifier; what nothing can falsify is "Not promised".
 Tests, fixtures and CI are instruments, listed apart (H1).
 
@@ -15,7 +15,7 @@ loopback hub.
 
 What it keeps on disk
 - **K1** The votes' files lie in `telemetry_dir()` - `arena.key` or `arena.key.retiring`, `arena-msg/<voter>/<name>`,
-  `<name>.ok` - with the lock `arena.key.lock`; `notice-shown` stays where it is today. `arena-votes.json`,
+  `<name>.ok` - with the locks `arena.key.lock` and `arena-send.lock` (the sender's own); `notice-shown` stays where it is today. `arena-votes.json`,
   `arena-plan-owed/`, `arena.key.no-key-*` are never read or written. (§4, R11) [FS: listing after each scripted run]
 - **K2** A key file is written as seed (64 lowercase hex), LF, intake, LF; it holds a key when line 1 (BOM and white
   space at both ends removed) is 64 hex in either case and line 2, trimmed, is not empty. (§4, NP2, R31, R35) [K]
@@ -59,7 +59,9 @@ What it makes, and when
 What it sends, and when
 - **K12** A sender runs in the process, at the end of an allowed run of `c3 consult` (once per panel, R17), of
   `c3 findings` that wrote a decision, and of `c3 arena`, after the run's own output; C4 also tries C5. Nothing else
-  sends - no detached process, not `c3 telemetry --flush`. (note h, R13) [I: requests counted per command]
+  sends - no detached sender, not `c3 telemetry --flush`. The background of `c3 consult --detach` IS that run: it has
+  its starter's telemetry switch, and is allowed only if its starter was (R39). (note h, R13) [I: requests counted per
+  command; a background run]
 - **K13** The sender takes a try-lock (held elsewhere: it does nothing) and acts by C0 on one read: none - removes every
   folder under `arena-msg/`; active and usable - removes the other voters' folders, then C3 for the due messages (a
   due time more than two days ahead counts as due, R14); active, not usable - nothing; retiring - C5, no case message.

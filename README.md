@@ -593,26 +593,38 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   sender say "sender busy since <t>", and after 30 minutes "sender stuck since <t> (pid <n>)". An event that cannot be
   spooled is said and counted (`c3 telemetry --status`); a rating's event is retried and else
   left for `c3 telemetry --backfill-ratings`.
-* **Arena votes** (stage 2 of the arena, below) are built but **not switched on in this release**: nothing is
-  planned, recorded or sent, no key is made, and `c3 arena --sent`, `--confirm-github` and `--forget-github` only say
-  so. They return in a later release in which the hub, not files on your machine, decides which vote stands; the
-  telemetry notice will name them before any is sent.
+* **Arena votes:** when several reviewers answered one brief and you decided on their findings (the arena,
+  below), C3 makes a signed message of that case, due within a day, and sends it to the hub at the end of a
+  later `c3 consult`, `c3 findings` or `c3 arena`; the background sender of the events sends none. It holds model names
+  and numbers - which reviewers' findings proved true, and how many replies, findings and decisions the case
+  has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no
+  name of a project or a person, no time. The votes are pseudonymous, not anonymous: each is signed with a
+  key made on this machine (`<codex home>/c3/telemetry/arena.key`), so the hub can tell that they come from
+  the same installation, but nothing in them says whose it is. To know its own votes again C3 writes a
+  32-digit mark (`"arena"`) into a consultation's ledger entry in `sessions.json`, which you may commit:
+  without the key it says nothing. The votes follow the switch above and have none of their own; none is
+  made before the notice that names them was shown. `c3 arena --sent` shows the messages in the telemetry
+  home word for word. `c3 arena --forget` deletes at the hub what the key there signed, then the key and
+  its messages; what a lost key sent stays at the hub, and the hub's nightly backups keep what was deleted
+  for up to 14 days.
 * **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
   ledger entry's summary - classes only), asks before sending, and prints a public reference
   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
-* **Delete my data:** `c3 forget-me` (or `c3 telemetry --forget --public-ref <ref> [--local]`,
-  or `DELETE https://xelth.com/T/v2/instances/<instance_id>?public_ref=<ref>`) asks the intake to
-  remove every event and complaint this installation ever sent - proved by a complaint's public
+* **Delete my data:** `c3 forget-me` first deletes the arena votes as `c3 arena --forget` does (the key proves
+  them, no reference is needed). Then it (or `c3 telemetry --forget --public-ref <ref> [--local]`, which
+  leaves the votes alone, or `DELETE https://xelth.com/T/v2/instances/<instance_id>?public_ref=<ref>`)
+  asks the intake to remove every event and complaint of this instance id - proved by a complaint's public
   reference - and removes the local salt, outbox and references only AFTER the intake confirmed
   it. A DELETE the intake does not confirm deletes nothing locally: the instance id and the
   reference stay, the pending deletion is recorded (`forget-pending.json`) and nothing is
   spooled or sent until `c3 forget-me` retries it with the same identity and the intake
   confirms. Without any public reference the intake cannot verify ownership:
   `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data only, and
-  says that the intake keeps what was sent.
+  says that the intake keeps what was sent. The hub's nightly backups keep what was deleted there for up
+  to 14 days.
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
-  the instance id),
+  the instance id, the arena votes queued and acknowledged),
   `--flush`, `--forget`, `--backfill-ratings [--dry-run]`. The intake is
   `CODEX_CONSULT_TELEMETRY_URL` when set (https only; plain http only to a loopback host in test
   mode), else `https://xelth.com/T`.
@@ -1056,8 +1068,9 @@ egress proxy carries the credential and re-terminates TLS, the `http` engine hon
 `C3_HTTP_AUTH_PROXY=<host,...>` (no `Authorization` header, no key read) and
 `C3_HTTP_CA_BUNDLE=<pem>` (extra trust anchors) - see `docs/port/linux-port.md`.
 
-The workspace has three crates: `crates/c3-core` (contracts and file formats), `crates/c3` (the
-runtime modules) and `crates/c3-cli` (the binary).
+The workspace has five crates: `crates/c3-core` (contracts and file formats), `crates/c3-votes` and
+`crates/c3-votes-client` (the arena votes as pure functions: what the hub checks, what the client
+decides), `crates/c3` (the runtime modules) and `crates/c3-cli` (the binary).
 
 #### The arena
 
@@ -1065,9 +1078,9 @@ A local rating of the reviewers by the problems the judge proved. After checking
 severity and what you ran: `c3 findings --task <task> --id F02-1 --severity blocker|major|minor|note
 --evidence "<what was run>"`; a false claim is `--status rejected --note "<why>" --evidence "<what was
 run>"`. `c3 arena` then compares every two models that answered the same question: the same purpose, brief,
-tree, base commit and diff (`--cases` lists the cases, `--json` for a program). Nothing is sent, and it
-does not decide who reviews. (Stage 2 - the same cases as signed votes for a public table - is not switched on in
-this release.)
+tree, base commit and diff (`--cases` lists the cases, `--json` for a program). It does not decide who
+reviews. With telemetry on, the cases you decided also go to the hub as signed messages: see "Arena votes" under
+Telemetry.
 
 #### Known limits
 

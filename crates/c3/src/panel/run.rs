@@ -40,9 +40,10 @@ const TOOL: &str = "codex-consult";
 const UNREADABLE_RECORD: &str = "unreadable";
 
 /// Run the panel path; return the process exit code.
-pub fn run(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
+/// `votes`: the run is allowed to vote, which its members take over.
+pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     match build(&o, &r) {
-        Ok(built) => schedule(o, r, built),
+        Ok(built) => schedule(o, r, Built { votes, ..built }),
         Err((msg, code)) => {
             eprintln!("{TOOL}: {msg}");
             code
@@ -52,7 +53,8 @@ pub fn run(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
 
 /// The foreground of `-Detach -Panel` (D2, D8): resolve the plan (no lock/records), compute the
 /// budget (D4) and the planned members, then spawn the background — or refuse with nothing written.
-pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
+/// `votes`: this run was allowed to make arena votes when it started.
+pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     // A missing brief is refused in the foreground (D2), before anything is planned or written.
     if !o.brief.is_empty() {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -142,7 +144,9 @@ pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
         b.seated_count, b.entry_count, b.concurrency.text, r.purpose_label, r.timeout_sec
     );
     let warnings = b.warnings.clone();
-    crate::consult::detach::start_detached_run(&o, "panel", &members, budget, &plan, "", &warnings)
+    crate::consult::detach::start_detached_run(
+        &o, "panel", &members, budget, &plan, "", &warnings, votes,
+    )
 }
 
 /// A seated runner (seat order), as `build` resolves it (no disk yet).
@@ -174,6 +178,8 @@ struct DisplayRow {
 
 /// Everything `build` resolves before the lock; `schedule` consumes it.
 struct Built {
+    /// The run is allowed to make arena votes ([`run`]).
+    votes: bool,
     panel_id: String,
     roster_path: String,
     collab_root: PathBuf,
@@ -878,6 +884,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
 
     Ok(Built {
+        votes: false,
         panel_id,
         roster_path: roster.path.clone(),
         collab_root,
@@ -2369,6 +2376,9 @@ fn build_spec(
         // (0.6.1 parity) a panel passes its run's `--telemetry on|off` to its members ("" = the
         // environment decides).
         "telemetry": match o.telemetry { Some(true) => "on", Some(false) => "off", None => "" },
+        // whether the panel's run was allowed to make arena votes when IT started: a member that
+        // starts after the panel printed the notice must not take that for an older one
+        "arena": b.votes,
         // (wave 27) the panel run's resolved brief prefix (a member's dry run shows it)
         "brief_prefix": r.brief_prefix,
     });

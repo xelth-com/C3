@@ -587,7 +587,7 @@ fn forget_failed_delete_keeps_the_identity_and_the_retry_uses_it() {
         "{text}"
     );
     assert!(
-        text.contains("NOTHING was deleted - not there and not here"),
+        text.contains("NOTHING of the events and complaints was deleted - not there and not here"),
         "{text}"
     );
     assert!(!text.contains("drops it on the next successful DELETE"));
