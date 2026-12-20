@@ -1509,7 +1509,10 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
     });
 
     let thread_id = thread.clone();
-    let timeout = ctx.r.timeout_sec.min(300);
+    let timeout = ctx
+        .r
+        .timeout_sec
+        .min(crate::consult::detached::DENIAL_RETRY_SEC);
     // (F11-11) the turn transition names its stream where a death record of this run looks
     note_turn_stream(ctx, "denial retry", "denial-retry.events.jsonl");
     let (outcome, det, wall, events_rel) = run_engine_secondary(

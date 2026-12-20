@@ -1,0 +1,788 @@
+{
+    "task_id":  "max-effort",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  28
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  98
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/prompt.rs",
+                                               "line":  31
+                                           }
+                                       ],
+                         "claim":  "With the default effort now `max`, a Codex run whose `models_cache.json` is missing, unreadable or does not name the model is sent the table\u0027s `xhigh` instead of the old default `high`; a Codex model whose list tops at `high` refuses `xhigh` and the whole consultation is lost.",
+                         "trigger":  "engine codex (host builtin:openai), no `--effort`, and a model not named in `\u003cCODEX_HOME\u003e/models_cache.json` or a missing/unparsable file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/effort.rs:28 and :89-107",
+                                              "observation":  "the openai row maps max to xhigh, and sent_level_in sends the table value whenever the list does not answer"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for crates/c3/src/consult/effort.rs (the codex_list test fixture)",
+                                              "observation":  "the fixture itself contains a model gpt-small whose supported levels are low and high only"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/prompt.rs:28-33",
+                                              "observation":  "every purpose but chore now asks for max, so this fallback is the default path, not an explicit xhigh request"
+                                          }
+                                      ],
+                         "verification":  "Run RC1: a dry run with CODEX_HOME pointing at an empty directory must print `xhigh sent` for a model whose list tops at high.",
+                         "remedy":  "When the list does not answer, fall back to `high` (the highest level the table can be sure of) or refuse to send anything above `high` without the list; confirm the real path and shape of `models_cache.json` against a live Codex home.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Only when Codex\u0027s own model list is missing or does not name the model. Core-contract and stuck asked xhigh of every Codex model before this change and none refused it; every model in the list today takes xhigh.",
+                                             "evidence":  "crates/c3/src/consult/presets.rs at 07a87c7: core-contract and stuck were xhigh",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "crates/c3/src/consult/presets.rs at 07a87c7: core-contract and stuck were xhigh",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "crates/c3/src/consult/presets.rs at 07a87c7: core-contract and stuck were xhigh",
+                                        "when":  "2026-12-20T13:48:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  28
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  98
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/http_engine/mod.rs",
+                                               "line":  561
+                                           }
+                                       ],
+                         "claim":  "The http engine shares the openai vocabulary, consults no vendor list, and now sends `reasoning.effort = xhigh` on every default consultation; an OpenAI-compatible endpoint that accepts only low/medium/high refuses it, where the old default `high` was accepted.",
+                         "trigger":  "`--engine http` (OpenRouter or a custom `--base-url`), any model, no `--effort`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/effort.rs:98-107",
+                                              "observation":  "only builtin:openai and engine:vibe consult a list; engine:http always takes the table value xhigh"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/http_engine/mod.rs:555-562",
+                                              "observation":  "the request body sets reasoning.effort to the sent level with no fallback on a 400"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-core/src/effort.rs:221-228 (caps row engine:http)",
+                                              "observation":  "the row is Models::Any over the OpenAI vocabulary (low/medium/high/xhigh), so no model-specific knowledge limits the level"
+                                          }
+                                      ],
+                         "verification":  "Run RC2: the dry run prints `xhigh sent`; the live turn shows whether the endpoint rejects it.",
+                         "remedy":  "Map `max` to `high` for `engine:http`, or keep `xhigh` only for models known to take it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "OpenRouter takes max and xhigh and translates a level to the target model\u0027s vocabulary. A private endpoint that takes less needs --effort, as before for any level it refuses.",
+                                             "evidence":  "openrouter.ai/docs/guides/best-practices/reasoning-tokens.md, lines 37 and 593, read 2026-12-20",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "openrouter.ai/docs/guides/best-practices/reasoning-tokens.md, lines 37 and 593, read 2026-12-20",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "openrouter.ai/docs/guides/best-practices/reasoning-tokens.md, lines 37 and 593, read 2026-12-20",
+                                        "when":  "2026-12-20T13:48:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  46
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/effort.rs",
+                                               "line":  198
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/engines.md",
+                                               "line":  101
+                                           }
+                                       ],
+                         "claim":  "The mcode row is `Models::Any` and now maps `max` to `max`, but the measurement is only for MiniMax-M4; `MiniMax-M3.1-Flash` is a served model whose `--effort` list was measured as low..xhigh, so a default consultation on it may be sent a level it refuses.",
+                         "trigger":  "engine mcode, model MiniMax-M3.1-Flash, no `--effort`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/effort.rs:44-46",
+                                              "observation":  "the comment scopes the max measurement to MiniMax-M4"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/effort.rs:198-201",
+                                              "observation":  "the caps row is Models::Any, so the vocabulary applies to every mcode model"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/engines.md:100-101",
+                                              "observation":  "the engine serves MiniMax-M4 and MiniMax-M3.1-Flash"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch, removed comment in crates/c3/src/consult/orchestrate/mod.rs",
+                                              "observation":  "the old comment measured low/medium/high/xhigh across MiniMax-M4 and MiniMax-M3.1-Flash"
+                                          }
+                                      ],
+                         "verification":  "Run RC3: one live mcode turn on MiniMax-M3.1-Flash with `--effort max`.",
+                         "remedy":  "Measure M3.1-Flash, or scope the row to the models measured (`Models::List`) and cap M3.1-Flash at `xhigh`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:28+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "MiniMax\u0027s own program names max for this model.",
+                                             "evidence":  "c3 consult --native-effort zzz --model MiniMax-M3.1-Flash: Available levels: default, low, medium, high, xhigh, max",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  39
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  512
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1359
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detached.rs",
+                                               "line":  591
+                                           }
+                                       ],
+                         "claim":  "`CONSULT_TIMEOUT` (3600 s) is now equal to the default single-turn timeout; a non-detached MCP `c3_consult` whose main turn uses its 3600 s and then needs a continuation (900 s), a repair (300 s) or a denial retry (300 s) is killed by `run_cli` and answered `[timed out]`, and `c3_status --wait`, whose default limit is the run\u0027s budget (5100-5400 s for one default run), is killed at the same 3600 s.",
+                         "trigger":  "an MCP `c3_consult` call that is not detached and runs past 3600 s in total, or an MCP `c3_status` with `wait` on a detached run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:38-40, :512, :615-620, :1353-1364",
+                                              "observation":  "the consult and wait tools use CONSULT_TIMEOUT; run_cli kills the child at the bound and marks the result timed out"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detached.rs:591-603 and crates/c3/src/consult/args.rs:498-502",
+                                              "observation":  "member_guard adds 180 s, min(timeout,300) per repair and denial and the continuation (min(timeout,900)) to the timeout, and detached_budget adds 120 s"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:1984-2001",
+                                              "observation":  "without --wait-timeout-sec the wait limit is the run\u0027s own budget_sec"
+                                          }
+                                      ],
+                         "verification":  "Run RC4: the detach line prints `budget N s`; N above 3600 confirms the arithmetic.",
+                         "remedy":  "Raise `CONSULT_TIMEOUT` to the single-run guard (timeout + continuation + repair/denial + slack), or have the MCP tool detach and return the run id instead of blocking.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the bound of the MCP tools is two hours now; one default run needs at most 6000 s.",
+                                             "evidence":  "mcp/mod.rs CONSULT_TIMEOUT; member_guard 3600+180+300+900+900, +120",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "mcp/mod.rs CONSULT_TIMEOUT; member_guard 3600+180+300+900+900, +120",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "mcp/mod.rs CONSULT_TIMEOUT; member_guard 3600+180+300+900+900, +120",
+                                        "when":  "2026-12-20T13:49:28+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/args.rs",
+                                               "line":  508
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  948
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4996
+                                           }
+                                       ],
+                         "claim":  "The default stall cut stays at 900 s while the default timeout rose to 3600 s: a primary turn whose event stream does not grow for 900 s with no tool call open is killed as stalled, so the longer thinking the new timeouts were meant to allow can be cut 2700 s early.",
+                         "trigger":  "any engine, a default purpose, and a max-effort turn that thinks more than 900 s without emitting an event.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/args.rs:503-509",
+                                              "observation":  "the stall baseline is still 900 s unless --stall-sec or the roster entry overrides it"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:923-952",
+                                              "observation":  "the cut fires at silent \u003e= stall_sec; the timer is suspended only while a tool call is open, and only up to 2 x stall"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:4996-5127",
+                                              "observation":  "every engine\u0027s primary turn is given ctx.stall_sec"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the brief\u0027s rule 5",
+                                              "observation":  "the change assumes a max-effort turn needs up to 3600 s, which a 900 s silence cut contradicts"
+                                          }
+                                      ],
+                         "verification":  "Run a default consultation on a model known to think silently for more than 900 s and look for `no output for 900 s` in the outcome.",
+                         "remedy":  "Scale the default stall with the timeout (for example max(900, timeout/2)) or suspend the timer while a reasoning item is open.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Not shown by anything measured: the longest silence was 336 s in an Astra run at high, 208 s at xhigh and 42 s in GLM at max; the cut is at 900 s, starts a continuation and is --stall-sec.",
+                                             "evidence":  "gaps between dated events of today\u0027s GLM streams and the long Codex rollouts of December",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "gaps between dated events of today\u0027s GLM streams and the long Codex rollouts of December",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "gaps between dated events of today\u0027s GLM streams and the long Codex rollouts of December",
+                                        "when":  "2026-12-20T13:48:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/engine.rs",
+                                               "line":  1595
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/engines.md",
+                                               "line":  94
+                                           }
+                                       ],
+                         "claim":  "A resumed Vibe thread is sent no `--thinking` at all (a new-session-only flag), so the reviewer keeps the level the session was created with, although the request carries the catalog\u0027s top level.",
+                         "trigger":  "`--mode resume --thread \u003cuuid\u003e` on the vibe engine with a thread created at a lower level.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:1591-1605",
+                                              "observation":  "Mode::New pushes --model and --thinking; Mode::Resume pushes only --resume"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/engines.md:93-94",
+                                              "observation":  "the document states the same: --model/--thinking are omitted on resume"
+                                          }
+                                      ],
+                         "verification":  "Dry-run a vibe resume and check that the argv carries no --thinking.",
+                         "remedy":  "Warn in the ledger that the level is inherited, or start a new session when the resumed session\u0027s level is unknown.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Known and written in engines.md: Vibe takes the level only for a new session; new sessions are created at the top level now.",
+                                             "evidence":  "plugin/skills/consult/engines.md",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "plugin/skills/consult/engines.md",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "plugin/skills/consult/engines.md",
+                                        "when":  "2026-12-20T13:48:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1512
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/engine.rs",
+                                               "line":  188
+                                           }
+                                       ],
+                         "claim":  "The claude denial retry resends the main effort (now `max`) inside a fixed cap of min(timeout, 300) s that was sized for `high`; at max the retry turn is likely to be killed and the run ends without a usable reply.",
+                         "trigger":  "engine claude, a tool auto-denied with an empty first turn, no `--effort`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/secondary.rs:1511-1523 and :1188",
+                                              "observation":  "the retry\u0027s timeout is ctx.r.timeout_sec.min(300) and its request comes from make_live_request_engine"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/engine.rs:188",
+                                              "observation":  "the request\u0027s effort is ctx.effort.sent, the main level"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/lineage.rs:351",
+                                              "observation":  "claude has denial_retry: true"
+                                          }
+                                      ],
+                         "verification":  "Read a ledger with a denial retry on a max-effort claude run and compare its wall seconds with 300.",
+                         "remedy":  "Scale the retry cap with the timeout (for example min(timeout, 900)) or send the retry at a lower level.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the retry is the review itself, so it gets min(timeout, 900) now, and both guards count it.",
+                                             "evidence":  "tests member_guard_adds_repair_and_continuation, guard_sums_the_budgets; claude_engine 21 passed",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "tests member_guard_adds_repair_and_continuation, guard_sums_the_budgets; claude_engine 21 passed",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "tests member_guard_adds_repair_and_continuation, guard_sums_the_budgets; claude_engine 21 passed",
+                                        "when":  "2026-12-20T13:49:29+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     },
+                     {
+                         "id":  "F02-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/port/cli-surface.md",
+                                               "line":  40
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  21
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  17
+                                           }
+                                       ],
+                         "claim":  "Three sentences the code does not keep: the port table still lists the old purpose timeouts; the changelog\u0027s \"`--effort high` gives the old behaviour for one run\" is false for checkpoint (was `medium`), core-contract and stuck (were `xhigh`) and for the timeouts; and its engine list omits ark (`high`), alibaba and http (`xhigh`) and Codex\u0027s fallback (`xhigh`).",
+                         "trigger":  "a reader of the port table, the changelog or the skill reference acting on those sentences.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/port/cli-surface.md:40",
+                                              "observation":  "the -TimeoutSec row still says checkpoint/none 900, framing/decision 1800, diff-review/core-contract/stuck 2400"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/prompt.rs:47-55",
+                                              "observation":  "the code now returns 3600 for those purposes and 2400 for checkpoint and no purpose"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:14-21 and crates/c3/src/consult/effort.rs:28-48",
+                                              "observation":  "the old defaults were high/medium/xhigh per purpose, and the table also maps ark to high and alibaba, http and the Codex fallback to xhigh"
+                                          }
+                                      ],
+                         "verification":  "Compare `git show c7cb77e -- docs/port/cli-surface.md` with `crates/c3/src/consult/prompt.rs:47-55`.",
+                         "remedy":  "Update the -TimeoutSec row to 600/2400/3600 and reword the changelog: `--effort high` gives one run the old level, not the old timeouts, and list the remaining engines.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-max-effort.md",
+                                        "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:29:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the port table and the changelog are corrected.",
+                                             "evidence":  "docs/port/cli-surface.md, CHANGELOG.md",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "docs/port/cli-surface.md, CHANGELOG.md",
+                                             "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                             "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "docs/port/cli-surface.md, CHANGELOG.md",
+                                        "when":  "2026-12-20T13:49:29+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                        "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211"
+                                    }
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "9068d052-6139-4dd2-9c88-4b0c4f771b77",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T13:17:35+01:00",
+                        "useful":  "yes",
+                        "note":  "eight findings; the MCP bound, the retry\u0027s limit and the documents were true",
+                        "when":  "2026-12-20T13:49:47+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797770987
+                    }
+                ]
+}

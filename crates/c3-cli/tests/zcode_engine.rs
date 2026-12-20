@@ -298,7 +298,7 @@ fn zcode_run_scrubs_markers_injects_config_cleans_up_and_resumes() {
     );
     assert_eq!(
         cfg_json["config"]["defaultModelSelection"]["options"]["reasoningLevel"],
-        "high"
+        "max"
     );
     let cfg_path = turn_log["personal_cfg_path"].as_str().unwrap_or("");
     assert!(

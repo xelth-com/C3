@@ -555,7 +555,7 @@ fn print_status() {
     }
     println!(
         "{}",
-        telemetry::votes::status_line(&telemetry::votes::home())
+        telemetry::votes::status_line(&telemetry::votes::home(), &telemetry::hub().base)
     );
     let notice = telemetry::notice_marker();
     if telemetry::votes_notice_shown() {

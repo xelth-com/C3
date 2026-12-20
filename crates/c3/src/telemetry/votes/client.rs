@@ -215,8 +215,13 @@ impl Run {
         let mut unread: Vec<String> = Vec::new();
         let (mut unqueued, mut why) = (0usize, String::new());
         for typed in tasks {
-            let Some(task) = entry_name(collab_root, typed) else {
-                continue;
+            let task = match entry_name(collab_root, typed) {
+                Ok(Some(task)) => task,
+                Ok(None) => continue,
+                Err(()) => {
+                    unread.push(typed.clone());
+                    continue;
+                }
             };
             let dir = collab_root.join(&task);
             let (sessions, findings) = match (
@@ -301,7 +306,11 @@ impl Run {
         if !self.allowed {
             return None;
         }
-        let _one = self.home.sender_lock()?;
+        let _one = match self.home.sender_lock() {
+            Ok(Some(lock)) => lock,
+            Ok(None) => return None,
+            Err(why) => return Some(format!("arena votes: nothing was sent: {why}")),
+        };
         let started = Instant::now();
         let left = || self.tools.bound.saturating_sub(started.elapsed());
         let read = self.home.read_keys();
@@ -484,22 +493,27 @@ fn lines_hold(lines: &[String], line: &str, same: impl Fn(&str, &str) -> bool) -
     lines.iter().any(|l| same(l, line))
 }
 
-/// The task's name as its directory entry spells it (section 1), whatever was typed.
-fn entry_name(collab_root: &Path, typed: &str) -> Option<String> {
-    let names: Vec<String> = std::fs::read_dir(collab_root)
-        .ok()?
+/// The task's name as its directory entry spells it (section 1), whatever was typed: `None` when there
+/// is no such task, an error when the folder of the tasks cannot be read.
+fn entry_name(collab_root: &Path, typed: &str) -> Result<Option<String>, ()> {
+    let entries = match std::fs::read_dir(collab_root) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
+    };
+    let names: Vec<String> = entries
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     if names.iter().any(|n| n == typed) {
-        return Some(typed.to_string());
+        return Ok(Some(typed.to_string()));
     }
     // another spelling leads to the folder only where the file system ignores case
-    collab_root
+    Ok(collab_root
         .join(typed)
         .is_dir()
         .then(|| names.into_iter().find(|n| n.eq_ignore_ascii_case(typed)))
-        .flatten()
+        .flatten())
 }
 
 /// A JSON file of the records (a byte-order mark removed): `None` when it is not there.
@@ -535,10 +549,10 @@ impl Forget {
         Some(match self {
             Forget::NothingRetiring => return None,
             Forget::Done { intake, .. } => {
-                format!("the votes sent with the retired key are deleted at {intake}")
+                format!("the votes sent with the retired key are deleted at {intake}. {BACKUPS}")
             }
             Forget::NotDropped { intake, why } => {
-                format!("the votes sent with the retired key are deleted at {intake}, but {why}")
+                format!("the votes sent with the retired key are deleted at {intake}, but {why}. {BACKUPS}")
             }
             Forget::NotConfirmed { intake, why } => format!(
                 "the deletion at {intake} is not confirmed yet ({why}); a later run tries again"
@@ -630,6 +644,10 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
                 if !acted {
                     say("there is no key here, so nothing can be deleted at the hub; what a lost key sent stays there.".into());
                 }
+                let left = home.shown().map_or(0, |(m, others)| m.len() + others);
+                if left > 0 {
+                    say(format!("{left} message file(s) of a lost key are still under {}; the next run with telemetry on removes them.", home.message_dir().display()));
+                }
                 out.done = true;
                 return out;
             }
@@ -692,12 +710,17 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
 // ------------------------------------------------------------------------- what the files hold
 
 /// The key state in words, for a command that shows it; `messages`: there are some here.
-fn key_words(home: &Home, view: &KeyView, messages: bool) -> String {
+fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> String {
     match view {
         KeyView::None if messages => {
             "no key here, so none of them is sent; what a lost key sent stays at the hub".into()
         }
         KeyView::None => "no key here".into(),
+        KeyView::Active(k) if rows::usable(view, intake).is_none() => format!(
+            "voter {} at {}; C3 is set to {intake} now, so nothing is marked or sent with this key",
+            k.voter.to_hex(),
+            k.intake
+        ),
         KeyView::Active(k) => format!("voter {} at {}", k.voter.to_hex(), k.intake),
         KeyView::Retiring(k) => format!(
             "the deletion at {} is not confirmed yet, so no vote is sent; c3 arena --forget repeats it",
@@ -710,15 +733,15 @@ fn key_words(home: &Home, view: &KeyView, messages: bool) -> String {
 }
 
 /// The lines of `c3 arena --sent`: every message the files hold, word for word, queued and
-/// acknowledged. Reads only.
-pub fn sent(home: &Home) -> Vec<String> {
+/// acknowledged; `intake` is the one this run would send to. Reads only.
+pub fn sent(home: &Home, intake: &str) -> Vec<String> {
     let view = home.peek_keys().view;
     let shown = home.shown();
     let some = !matches!(&shown, Ok((m, 0)) if m.is_empty());
     let mut out = vec![format!(
         "Arena votes, word for word as the files under {} hold them ({}).",
         home.message_dir().display(),
-        key_words(home, &view, some)
+        key_words(home, &view, some, intake)
     )];
     let (messages, others) = match shown {
         Ok(s) => s,
@@ -733,6 +756,9 @@ pub fn sent(home: &Home) -> Vec<String> {
     for (voter, m) in &messages {
         let state = match &view {
             _ if m.ok => "acknowledged by the hub".to_string(),
+            KeyView::Active(k) if k.voter == *voter && rows::usable(&view, intake).is_none() => {
+                "queued, and not sent now: its key names another intake".into()
+            }
             KeyView::Active(k) if k.voter == *voter => format!("queued, due {}", utc(m.due)),
             KeyView::Retiring(k) if k.voter == *voter => {
                 "queued, and not sent any more: the votes of its key are being deleted".into()
@@ -767,12 +793,12 @@ fn utc(secs: u64) -> String {
 }
 
 /// The votes' line of `c3 telemetry --status`. Reads only.
-pub fn status_line(home: &Home) -> String {
-    status_of(home).0
+pub fn status_line(home: &Home, intake: &str) -> String {
+    status_of(home, intake).0
 }
 
 /// [`status_line`], and whether there is any message file.
-fn status_of(home: &Home) -> (String, bool) {
+fn status_of(home: &Home, intake: &str) -> (String, bool) {
     let (counts, some) = match home.shown() {
         Ok((messages, others)) => {
             let ok = messages.iter().filter(|(_, m)| m.ok).count();
@@ -789,16 +815,23 @@ fn status_of(home: &Home) -> (String, bool) {
         }
         Err(_) => ("the messages could not be listed".into(), true),
     };
-    let words = key_words(home, &home.peek_keys().view, some);
+    let words = key_words(home, &home.peek_keys().view, some, intake);
     (format!("arena votes: {counts} ({words})"), some)
 }
 
 /// What `c3 arena` says when its run itself said nothing (it may not be an allowed one): the key file
-/// holds no key, or the key is gone while messages of it are here (note e). Reads only.
-pub fn key_trouble(home: &Home) -> Option<String> {
+/// holds no key, the key is gone while messages of it are here (note e), or it names another intake.
+/// Reads only.
+pub fn key_trouble(home: &Home, intake: &str) -> Option<String> {
     let view = home.peek_keys().view;
-    let (line, some) = status_of(home);
-    (matches!(view, KeyView::NoKey(_)) || (view == KeyView::None && some)).then_some(line)
+    let (line, some) = status_of(home, intake);
+    let trouble = match &view {
+        KeyView::NoKey(_) => true,
+        KeyView::None => some,
+        KeyView::Active(_) => rows::usable(&view, intake).is_none(),
+        KeyView::Retiring(_) | KeyView::Failed => false,
+    };
+    trouble.then_some(line)
 }
 
 /// Whether a key file is there at all - one that holds no key included. Reads only.

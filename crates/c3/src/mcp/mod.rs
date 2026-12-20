@@ -35,8 +35,9 @@ use c3_core::task_slug::{contained_join, is_slug};
 /// The protocol version echoed when a client's `initialize` omits its own.
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
 
-/// Per-tool timeouts: a consultation may take an hour; everything else is bounded.
-const CONSULT_TIMEOUT: Duration = Duration::from_secs(3600);
+/// Per-tool timeouts: a consultation may take an hour, and its repair, retry and continuation turns
+/// half an hour more; everything else is bounded.
+const CONSULT_TIMEOUT: Duration = Duration::from_secs(7200);
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Log to stderr only under `C3_DEBUG=1`.
@@ -1443,7 +1444,7 @@ fn tool_defs() -> Value {
                     "thread": { "type": "string", "description": "The thread uuid to fork or resume (needs mode fork or resume)." },
                     "provider": { "type": "string", "description": "The provider label; needs `model`." },
                     "model": { "type": "string", "description": "The model id." },
-                    "effort": { "type": "string", "description": "low | medium | high | xhigh." },
+                    "effort": { "type": "string", "description": "low | medium | high | xhigh | max. Leave it out: the default is max, the highest level the reviewer takes (low for a chore)." },
                     "max_words": { "type": "integer", "description": "reply_markdown word cap (0 = the purpose preset)." },
                     "timeout_sec": { "type": "integer", "description": "Run timeout in seconds (0 = the purpose default)." },
                     "continue_sec": { "type": "integer", "description": "Timeout-continuation budget (-1 = min(timeout,900); 0 = none)." },

@@ -39,7 +39,8 @@ pub struct ConsultArgs {
     /// framing | decision | checkpoint | core-contract | acceptance | diff-review | stuck | chore.
     #[arg(long, default_value = "")]
     pub purpose: String,
-    /// low | medium | high | xhigh (mapped through the endpoint's effort vocabulary).
+    /// low | medium | high | xhigh | max (mapped through the endpoint's effort vocabulary; empty =
+    /// max, the highest level the reviewer takes, and low for a chore).
     #[arg(long, default_value = "")]
     pub effort: String,
     /// read-only | workspace-write (danger-full-access is refused).

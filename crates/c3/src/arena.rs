@@ -301,7 +301,10 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     let mut lines = votes.end(&collab_root, &tasks);
     if lines.is_empty() {
         let home = crate::telemetry::votes::home();
-        lines.extend(crate::telemetry::votes::key_trouble(&home));
+        lines.extend(crate::telemetry::votes::key_trouble(
+            &home,
+            &crate::telemetry::hub().base,
+        ));
     }
     for l in lines {
         if json {

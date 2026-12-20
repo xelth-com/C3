@@ -62,7 +62,7 @@ What it sends, and when
   sends - no detached sender, not `c3 telemetry --flush`. The background of `c3 consult --detach` IS that run: it has
   its starter's telemetry switch, and is allowed only if its starter was (R39). (note h, R13) [I: requests counted per
   command; a background run]
-- **K13** The sender takes a try-lock (held elsewhere: it does nothing) and acts by C0 on one read: none - removes every
+- **K13** The sender takes a try-lock (held elsewhere: it does nothing; not to be had: nothing is sent, and it says so) and acts by C0 on one read: none - removes every
   folder under `arena-msg/`; active and usable - removes the other voters' folders, then C3 for the due messages (a
   due time more than two days ahead counts as due, R14); active, not usable - nothing; retiring - C5, no case message.
   It stops at the first no-answer, `503` or `429`, after a `410` (C7 first), and within the bounds of R13; what it did not
@@ -190,7 +190,8 @@ run (R13, NP10). Found here: a rename the disk did not keep (G7 covers message f
 active key and ends by C7); a mark stays in the ledger and in git history after a deletion, meaningless without the
 key (note c); another program holding a file on Windows turns a step into a failed one (K4), so C4 may have to run
 again; a consultation whose read at its end failed (K4), or whose run was not allowed (K7), stays without a mark for good,
-so no case it belongs to ever counts with players; records written by hand or by another build go into the canonical text as they are; the hub's nightly export
+so no case it belongs to ever counts with players; records written by hand or by another build go into the canonical text as they are; of two `c3` at once, what one queues
+while the other clears a lost key's folder can go with it, and is made again at the next reading of its task; the hub's nightly export
 keeps for up to 14 days what a `forget` removed (R24).
 
 ## The existing module (0.2.24, switched off) and what touches it

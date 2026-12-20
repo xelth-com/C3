@@ -179,7 +179,7 @@ fn mcode_providers_and_dry_run_work_offline() {
     let dt = text(&dry);
     assert!(dry.status.success(), "{dt}");
     assert!(dt.contains("exec --model minimax/MiniMax-M4"), "{dt}");
-    assert!(dt.contains("--effort high"), "{dt}");
+    assert!(dt.contains("--effort max"), "{dt}");
     assert!(dt.contains("--output-format stream-json"), "{dt}");
 }
 

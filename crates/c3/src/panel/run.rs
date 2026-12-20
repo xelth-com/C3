@@ -2593,15 +2593,15 @@ fn patch_routing_picked(
     drop(lock);
 }
 
-/// `Get-PanelMemberGuard`: timeout + 60 + 120, plus one repair turn, one denial-retry turn
-/// (min(timeout, 300) each) and the continuation budget.
+/// `Get-PanelMemberGuard`: timeout + 60 + 120, plus one repair turn (min(timeout, 300)),
+/// one denial-retry turn (min(timeout, 900)) and the continuation budget.
 fn panel_member_guard(timeout: i64, continue_sec: i64, repair: bool, denial: bool) -> f64 {
     let mut g = timeout + 60 + 120;
     if repair {
         g += timeout.min(300);
     }
     if denial {
-        g += timeout.min(300);
+        g += timeout.min(crate::consult::detached::DENIAL_RETRY_SEC);
     }
     if continue_sec > 0 {
         g += continue_sec;
@@ -3528,10 +3528,10 @@ mod tests {
 
     #[test]
     fn guard_sums_the_budgets() {
-        // 1800 + 60 + 120 + min(1800,300) repair + min(1800,300) denial + 900 continue.
+        // 1800 + 60 + 120 + min(1800,300) repair + min(1800,900) denial + 900 continue.
         assert_eq!(
             panel_member_guard(1800, 900, true, true),
-            (1800 + 60 + 120 + 300 + 300 + 900) as f64
+            (1800 + 60 + 120 + 300 + 900 + 900) as f64
         );
         // no repair / denial / continue.
         assert_eq!(

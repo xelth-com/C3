@@ -2,6 +2,7 @@
 //! raw `Retry-After`. What an answer means is decided in `c3_votes::classify`.
 
 use std::io::Read;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
 /// The connect bound of a request.
@@ -41,15 +42,47 @@ impl Reply {
     }
 }
 
-/// POST `body`, unchanged, to `<intake>/v2/arena`: no redirect, 3 s to connect, at most
-/// [`REQUEST_TIMEOUT`] and `left` in all. In test mode only a loopback intake is asked.
+/// Asks the system for the addresses of `host:port`.
+type LookUp = fn(&str) -> std::io::Result<Vec<SocketAddr>>;
+
+fn system_look_up(host_port: &str) -> std::io::Result<Vec<SocketAddr>> {
+    Ok(host_port.to_socket_addrs()?.collect())
+}
+
+/// `look_up` within `bound`. The system takes no bound for a name, so it is asked on a thread of its
+/// own; one that never answers ends with the process.
+fn resolve_within(
+    host_port: &str,
+    bound: Duration,
+    look_up: LookUp,
+) -> std::io::Result<Vec<SocketAddr>> {
+    let (tell, told) = std::sync::mpsc::channel();
+    let name = host_port.to_string();
+    std::thread::Builder::new().spawn(move || tell.send(look_up(&name)))?;
+    told.recv_timeout(bound).unwrap_or_else(|_| {
+        Err(std::io::Error::other(format!(
+            "the address of {host_port} was not found within {:.1} s",
+            bound.as_secs_f64()
+        )))
+    })
+}
+
+/// POST `body`, unchanged, to `<intake>/v2/arena`: no redirect, 3 s to find the address and 3 s to
+/// connect, at most [`REQUEST_TIMEOUT`] and `left` in all. In test mode only a loopback intake is asked.
 pub fn post(intake: &str, body: &[u8], left: Duration) -> Reply {
+    post_by(intake, body, left, system_look_up)
+}
+
+fn post_by(intake: &str, body: &[u8], left: Duration, look_up: LookUp) -> Reply {
     if let Some(why) = test_mode_refuses(intake) {
         return Reply::none(why);
     }
     let timeout = REQUEST_TIMEOUT.min(left).max(Duration::from_millis(100));
+    // the address and the connection come one after the other: half of a short time for each
+    let step = CONNECT_TIMEOUT.min(timeout / 2);
     let agent = ureq::AgentBuilder::new()
-        .timeout_connect(CONNECT_TIMEOUT.min(timeout))
+        .resolver(move |host_port: &str| resolve_within(host_port, step, look_up))
+        .timeout_connect(step)
         .timeout(timeout)
         .redirects(0)
         .build();
@@ -111,6 +144,7 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::time::Instant;
 
     /// A server that answers one request with `answer` (the whole response); the request's head and
     /// body come back from the thread.
@@ -179,5 +213,26 @@ mod tests {
         assert!(!loopback("http://localhost:9/T"));
         assert!(!loopback("https://xelth.com/T"));
         assert!(!loopback(""));
+    }
+
+    // R13: a system that does not answer for the hub's name costs the bound of a step, not its own.
+    #[test]
+    fn a_name_the_system_does_not_answer_for_is_given_up() {
+        fn silent(_: &str) -> std::io::Result<Vec<SocketAddr>> {
+            std::thread::sleep(Duration::from_secs(20));
+            Ok(Vec::new())
+        }
+        let t0 = Instant::now();
+        let left = Duration::from_secs(1);
+        let reply = post_by("http://hub.invalid/T", b"{}", left, silent);
+        assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+        assert_eq!(reply.status, None);
+        assert!(
+            reply
+                .why
+                .contains("the address of hub.invalid:80 was not found within 0.5 s"),
+            "{}",
+            reply.why
+        );
     }
 }

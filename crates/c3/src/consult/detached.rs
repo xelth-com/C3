@@ -588,13 +588,16 @@ pub fn detached_budget(
 }
 
 /// `Get-PanelMemberGuard`: a panel member's kill guard.
+/// The longest denial-retry turn, in seconds: it is the review itself asked again, at the same effort.
+pub const DENIAL_RETRY_SEC: i64 = 900;
+
 pub fn member_guard(timeout_sec: i64, continue_sec: i64, repair: bool, denial_retry: bool) -> i64 {
     let mut g = timeout_sec + 60 + 120;
     if repair {
         g += timeout_sec.min(300);
     }
     if denial_retry {
-        g += timeout_sec.min(300);
+        g += timeout_sec.min(DENIAL_RETRY_SEC);
     }
     if continue_sec > 0 {
         g += continue_sec;
@@ -787,9 +790,9 @@ mod tests {
         assert_eq!(member_guard(1800, 0, false, false), 1800 + 180);
         assert_eq!(
             member_guard(1800, 900, true, true),
-            1800 + 180 + 300 + 300 + 900
+            1800 + 180 + 300 + 900 + 900
         );
-        // the repair/denial cap is min(timeout, 300).
+        // a short run caps both at its own timeout
         assert_eq!(member_guard(100, 0, true, true), 100 + 180 + 100 + 100);
     }
 

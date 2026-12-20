@@ -532,10 +532,10 @@ impl Home {
         }
     }
 
-    /// The sender's try-lock: `None` when another sender holds it, or it cannot be taken.
-    pub(crate) fn sender_lock(&self) -> Option<FileLock> {
-        lock_within(&self.dir.join(SENDER_LOCK), Duration::ZERO)
-            .ok()
-            .flatten()
+    /// The sender's try-lock: `None` when another sender holds it, or why it cannot be taken.
+    pub(crate) fn sender_lock(&self) -> Result<Option<FileLock>, String> {
+        let path = self.dir.join(SENDER_LOCK);
+        lock_within(&path, Duration::ZERO)
+            .map_err(|e| format!("no lock at {} ({})", path.display(), why(&e)))
     }
 }

@@ -34,10 +34,10 @@ strictly more expressive and is what the shims parse the comma-separated plugin 
 | `-Prompt` | string, `''` | `--prompt <text>` | |
 | `-Model` | string, `''` | `--model <id>` | |
 | `-Purpose` | string, `''` | `--purpose <name>` | valid set: `framing \| decision \| checkpoint \| core-contract \| acceptance \| diff-review \| stuck \| chore` |
-| `-Effort` | string, `''` | `--effort low\|medium\|high\|xhigh` | |
+| `-Effort` | string, `''` | `--effort low\|medium\|high\|xhigh\|max` | c3: `max` added; the default is `max` for every purpose but `chore` |
 | `-Sandbox` | string, `read-only` | `--sandbox read-only\|workspace-write` | `danger-full-access` stays refused (validated by c3, not a valid-set member) |
 | `-MaxWords` | int, `0` | `--max-words <n>` | 0 = purpose preset |
-| `-TimeoutSec` | int, `0` | `--timeout-sec <n>` | 0 = purpose default (chore 600, checkpoint/none 900, framing/decision 1800, diff-review/core-contract/stuck 2400, acceptance 3600) |
+| `-TimeoutSec` | int, `0` | `--timeout-sec <n>` | 0 = purpose default (chore 600, checkpoint/none 2400, every other purpose 3600) |
 | `-ContinueSec` | int, `-1` | `--continue-sec <n>` | -1 = min(timeout, 900); 0 = no continuation |
 | `-Range` | string, `''` | `--range <base..head>` | diff-review/acceptance only; a single revision refused |
 | `-ReplyName` | string, `reply` | `--reply-name <slug>` | |

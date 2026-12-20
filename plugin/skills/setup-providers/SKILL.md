@@ -235,7 +235,7 @@ c3 consult --task setup-check --prompt "Reply with one sentence." --dry-run --pr
 
 Expect exit `0`, `DRY RUN - nothing was executed and no file was written.`,
 `preflight   : available (ok: env ZAI_API_KEY set)`,
-`effort      : high sent (requested high, mapping zai-v1, …)`, and a `transport   :`
+`effort      : max sent (requested max, mapping zai-v1, …)`, and a `transport   :`
 line (`output-schema` for openai and z.ai, `prompt-only` for MiMo). Only with the user's
 consent, run one live `--purpose chore` consultation to confirm the route end to end
 (expect `usable reply - <provider> :: <model>, …`).

@@ -13,7 +13,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 - **Arena votes.** When several reviewers answered one brief and you decided on their findings, C3 sends the case to
   the hub as a signed message: model names, numbers and fingerprints of the records that only this machine's key can
-  make - no text, path, name or time. The message is due within a day and goes out at the end of a later `c3 consult`,
+  make - no text, path, name or time. The message is due within a day and goes out at the end of a `c3 consult`,
   `c3 findings` or `c3 arena`, which spends at most 10 s on it and keeps its exit code; `c3 telemetry --flush` and the
   background sender send none. A consultation's ledger entry gets a 32-digit mark (`"arena"`). The votes follow the
   telemetry switch, and none is made before the telemetry notice, which now names them once to everybody, was shown.
@@ -37,6 +37,19 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   them that is never overwritten, and puts replies with the same number in the order of their
   consultation ids. A link stored by a build before 0.2.24, which wrote no event for it, still counts in
   this table.
+- **A reviewer thinks at its highest effort by default.** Every consultation that thinks or reviews
+  (framing, decision, stuck, checkpoint, core-contract, diff-review, acceptance, and one without a
+  purpose) asks for `max`; before it was `high`, `medium` for a checkpoint. Only a `chore` stays at
+  `low`. `--effort max` is a value of its own now. Each engine gets its own highest level: `max` for
+  claude, muse, mcode and zcode, `xhigh` for the http engine, `high` for grok and mimo, and for Codex
+  and Vibe the top level their own model list on this machine names for the model, so a new model needs
+  no release of C3. Codex's
+  `ultra` and `persistent` are never sent, because they start sub-agents or keep working on their
+  own. `--effort` sets another level for one run.
+- The default time limits grew with it: 3600 s for framing, decision, core-contract, diff-review and
+  stuck (as for acceptance), 2400 s for a checkpoint and a run without a purpose. The turn that asks a
+  claude reviewer again after a refused tool may take 900 s (it was 300 s), and the MCP server waits two
+  hours for a consultation.
 
 ### Fixed
 

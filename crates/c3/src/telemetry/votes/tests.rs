@@ -399,7 +399,7 @@ fn a_life_from_the_first_key_to_the_forget() {
     assert_eq!(now.len(), 1, "{:?}", d.files());
     assert_ne!(now[0].name, acknowledged[0].name);
 
-    let shown = sent(&d.home()).join("\n");
+    let shown = sent(&d.home(), INTAKE).join("\n");
     assert!(
         shown.contains(&String::from_utf8(now[0].body.clone()).unwrap()),
         "{shown}"
@@ -591,6 +591,24 @@ fn a_second_sender_does_nothing() {
     assert_eq!(posts.lock().unwrap().len(), 1);
 }
 
+// K13: a lock that cannot be taken for another reason than a second sender: nothing is sent, and that
+// is said.
+#[test]
+fn a_sender_lock_that_cannot_be_opened_is_said() {
+    let d = Scratch::new("sendlock");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    d.put_message(1, &message(1, &[1]), 0, false);
+    std::fs::create_dir(d.0.join("arena-send.lock")).unwrap();
+    let (t, posts) = tools(|_, _| no_answer());
+    let line = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    assert!(
+        line.starts_with("arena votes: nothing was sent: no lock at "),
+        "{line}"
+    );
+    assert!(line.contains("arena-send.lock"), "{line}");
+    assert!(posts.lock().unwrap().is_empty());
+}
+
 // ------------------------------------------------------------------------- files that hold no key
 
 // K2, K16, K20, R12: garbage, an empty file, one that cannot be read, under either name: a failed
@@ -622,8 +640,8 @@ fn a_key_file_that_holds_no_key_stops_every_step_and_is_named() {
             assert!(said.contains(&name), "{said}");
             // both steps of a run's end meet it, and it is said once
             assert_eq!(run.end(&d.0, &tasks(&["t"])).len(), 1);
-            assert!(key_trouble(&d.home()).unwrap().contains(&name));
-            assert!(sent(&d.home())[0].contains(&name));
+            assert!(key_trouble(&d.home(), INTAKE).unwrap().contains(&name));
+            assert!(sent(&d.home(), INTAKE)[0].contains(&name));
             assert!(key_here(&d.home()));
             let out = forget(&d.home(), &run_tools(&posts));
             assert!(!out.done && !out.deleted, "{out:?}");
@@ -656,7 +674,7 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     d.put_message(1, &message(1, &[1]), 0, false);
     d.put_message(2, &message(1, &[1]), 0, true);
     assert_eq!(
-        key_trouble(&d.home()).unwrap(),
+        key_trouble(&d.home(), INTAKE).unwrap(),
         "arena votes: 1 queued, 1 acknowledged by the hub (no key here, so none of them is sent; what a lost key sent stays at the hub)"
     );
     assert!(!key_here(&d.home()));
@@ -665,12 +683,57 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     assert!(said.contains("what it sent stays at the hub"), "{said}");
     assert!(d.kept().iter().all(|f| f == "arena-msg/"), "{:?}", d.kept());
     assert!(posts.lock().unwrap().is_empty());
-    assert_eq!(key_trouble(&d.home()), None);
+    assert_eq!(key_trouble(&d.home(), INTAKE), None);
     let (t, _) = tools(|_, _| panic!("nothing may be sent"));
     let out = forget(&d.home(), &t);
     assert!(out.done && !out.deleted, "{out:?}");
     assert!(out.lines[0].contains("there is no key here"), "{out:?}");
+    assert_eq!(out.lines.len(), 1, "{out:?}");
     assert!(!d.0.join("arena.key").exists());
+    // what a lost key left here is named by the command that cannot delete it
+    d.put_message(1, &message(1, &[1]), 0, false);
+    let out = forget(&d.home(), &t);
+    assert!(out.done && !out.deleted, "{out:?}");
+    assert!(
+        out.lines[1].contains("1 message file(s) of a lost key are still under"),
+        "{out:?}"
+    );
+}
+
+// K13: a key that names another intake than the one C3 is set to: nothing is sent, and `c3 arena` and
+// `--sent` say why.
+#[test]
+fn a_key_of_another_intake_is_said() {
+    let d = Scratch::new("elsewhere");
+    d.put_key(KeyFileName::Active, 1, OTHER);
+    d.put_message(1, &message(1, &[1]), 0, false);
+    let (t, posts) = tools(|_, _| no_answer());
+    assert_eq!(Run::with(true, INTAKE, d.home(), t).sender(), None);
+    assert!(posts.lock().unwrap().is_empty());
+    let why = format!("C3 is set to {INTAKE} now, so nothing is marked or sent with this key");
+    assert!(key_trouble(&d.home(), INTAKE).unwrap().contains(&why));
+    let shown = sent(&d.home(), INTAKE).join("\n");
+    assert!(shown.contains(&why), "{shown}");
+    assert!(
+        shown.contains("queued, and not sent now: its key names another intake"),
+        "{shown}"
+    );
+    assert_eq!(key_trouble(&d.home(), OTHER), None);
+}
+
+// K9: a folder of tasks that cannot be read is said, one that is not there is not.
+#[test]
+fn a_folder_of_tasks_that_cannot_be_read_is_said() {
+    let d = Scratch::new("noroot");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (t, _) = tools(|_, _| no_answer());
+    let run = Run::with(true, INTAKE, d.home(), t);
+    let gone = d.0.join("not-there");
+    assert_eq!(run.after_records(&gone, &tasks(&["t"])), None);
+    let file = d.0.join("a-file");
+    std::fs::write(&file, "x").unwrap();
+    let line = run.after_records(&file, &tasks(&["t"])).unwrap();
+    assert!(line.contains('t'), "{line}");
 }
 
 // --------------------------------------------------------------------------- the message files
@@ -1461,9 +1524,9 @@ fn no_seed_in_a_debug_or_a_line() {
         "{read:?}{:?}{:?}{:?}{}{}{:?}",
         run.start(),
         run.sender(),
-        sent(&d.home()),
-        status_line(&d.home()),
-        key_trouble(&d.home()).unwrap_or_default(),
+        sent(&d.home(), INTAKE),
+        status_line(&d.home(), INTAKE),
+        key_trouble(&d.home(), INTAKE).unwrap_or_default(),
         forget(&d.home(), &t),
     );
     assert!(all.contains(INTAKE), "{all}");
@@ -1476,7 +1539,7 @@ fn looking_creates_nothing() {
     let d = Scratch::new("look");
     let home = Home::at(&d.0.join("not-there"));
     assert_eq!(
-        sent(&home),
+        sent(&home, INTAKE),
         [
             format!(
                 "Arena votes, word for word as the files under {} hold them (no key here).",
@@ -1486,10 +1549,10 @@ fn looking_creates_nothing() {
         ]
     );
     assert_eq!(
-        status_line(&home),
+        status_line(&home, INTAKE),
         "arena votes: 0 queued, 0 acknowledged by the hub (no key here)"
     );
-    assert_eq!(key_trouble(&home), None);
+    assert_eq!(key_trouble(&home, INTAKE), None);
     assert!(!key_here(&home));
     assert!(d.files().is_empty());
     // queued and acknowledged, each with its state
@@ -1498,7 +1561,7 @@ fn looking_creates_nothing() {
     let b = d.put_message(1, &message(2, &[1]), NOW, true);
     let c = d.put_message(2, &message(1, &[1]), NOW, false);
     let before = d.files();
-    let shown = sent(&d.home()).join("\n");
+    let shown = sent(&d.home(), INTAKE).join("\n");
     for line in [
         format!("{} - queued, due 2027-01-15 08:00 UTC", a.to_hex()),
         format!("{} - acknowledged by the hub", b.to_hex()),
@@ -1611,7 +1674,7 @@ fn what_is_shown_is_true_in_every_state() {
     let d = Scratch::new("shown");
     d.put_key(KeyFileName::Retiring, 1, INTAKE);
     let name = d.put_message(1, &message(1, &[1]), NOW, false).to_hex();
-    let shown = || sent(&d.home()).join("\n");
+    let shown = || sent(&d.home(), INTAKE).join("\n");
     let text = shown();
     assert!(
         text.contains("is not confirmed yet, so no vote is sent"),
@@ -1635,7 +1698,7 @@ fn what_is_shown_is_true_in_every_state() {
     let text = shown();
     assert!(text.contains("Not shown: 1 more file(s)"), "{text}");
     assert!(!text.contains("There is none"), "{text}");
-    let line = status_line(&d.home());
+    let line = status_line(&d.home(), INTAKE);
     assert!(
         line.contains("0 queued, 0 acknowledged by the hub, 1 more file(s)"),
         "{line}"

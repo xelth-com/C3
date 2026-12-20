@@ -11741,6 +11741,1492 @@
                                         "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
                                         "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6"
                                     }
+                     },
+                     {
+                         "id":  "F35-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  394
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  846
+                                           }
+                                       ],
+                         "claim":  "In send_due a failed look of the two message names is passed to the row as \u0027no file\u0027: when Home::file_now returns Err, FileNow::default() (queued false, ok false) goes to rows::on_answer, which answers Keep. After a confirmed answer the queued file is therefore not renamed to .ok and is posted again at the next run; after a 429 (or a refusal for good) the new due time is not written. K15 speaks of a file that is gone, not of a look that failed; the run says only \u0027a message file could not be changed after its answer\u0027.",
+                         "trigger":  "symlink_metadata of \u003cname\u003e or \u003cname\u003e.ok fails with another error than NotFound (an unreadable folder, a path too long) while a due message is being sent.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:389-401",
+                                              "observation":  "let at = self.home.file_now(..); the reaction is rows::on_answer(.., at.as_ref().copied().unwrap_or_default()); only the file step afterwards uses at.and_then(..)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:846-850",
+                                              "observation":  "on_answer maps (file.queued, file.ok) of (false, _) to FileStep::Keep."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "client.rs:396-407",
+                                              "observation":  "with Keep nothing is renamed or rewritten; the Err of at is reported as \u0027could not be changed\u0027, so the message stays queued and is sent again."
+                                          }
+                                      ],
+                         "verification":  "A unit test in crates/c3/src/telemetry/votes/tests.rs whose home makes file_now fail between the POST and the reaction: assert that the file is still queued after a Confirmed answer and that the next run posts it a second time.",
+                         "remedy":  "Treat an Err of file_now as its own case: say \u0027the file could not be looked at after its answer (why)\u0027, leave the file untouched, and do not call on_answer with a made-up FileNow (or give the row an explicit \u0027unknown\u0027 that it maps to Keep by name).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The file is already left untouched when the look failed: the file step runs inside at.and_then, so the made-up FileNow reaches no file; the failure is said and the message is posted again, which the hub takes as the same one.",
+                                             "evidence":  "client.rs send_due: let done = at.and_then(..)",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "client.rs send_due: let done = at.and_then(..)",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "client.rs send_due: let done = at.and_then(..)",
+                                        "when":  "2026-12-20T13:48:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  218
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  489
+                                           }
+                                       ],
+                         "claim":  "entry_name returns None when the collab root cannot be listed or a name is not UTF-8, and after_records then skips the task without a line: a failed read is passed as \u0027no such task\u0027. K9 asks one line when nothing could be made of a task.",
+                         "trigger":  "An allowed run whose collab root cannot be read (permissions, a file in its place) or whose task\u0027s directory entry is not UTF-8.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:488-503",
+                                              "observation":  "std::fs::read_dir(collab_root).ok()? and filter_map(|e| e.file_name().into_string().ok()): every failure is None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:217-220",
+                                              "observation":  "let Some(task) = entry_name(collab_root, typed) else { continue; }; - nothing is added to unread."
+                                          }
+                                      ],
+                         "verification":  "A unit test calls after_records with a collab root that is a file: today it returns None; the remedy expects the line \u0027the records of \u003ctask\u003e could not be read\u0027.",
+                         "remedy":  "When read_dir fails with another error than NotFound, add the task to unread so that the one line names it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: a folder of tasks that cannot be read is named in the one line now.",
+                                             "evidence":  "test a_folder_of_tasks_that_cannot_be_read_is_said",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "test a_folder_of_tasks_that_cannot_be_read_is_said",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "test a_folder_of_tasks_that_cannot_be_read_is_said",
+                                        "when":  "2026-12-20T13:49:24+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  629
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  235
+                                           }
+                                       ],
+                         "claim":  "With no key file and messages under arena-msg/, c3 arena --forget and c3 forget-me end zero and say nothing about those files: C4 never looks at the folder, and only an allowed run\u0027s sender removes it (C0, none). The user is told that what a lost key sent stays at the hub, not that its unsent messages and .ok files stay on the machine; with telemetry off they stay for good. K16 is kept (no key file is left); the leftover is unsaid.",
+                         "trigger":  "arena.key is lost while arena-msg/\u003cvoter\u003e/ remains; then c3 arena --forget or c3 forget-me, and no later run with telemetry on.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:625-635",
+                                              "observation":  "C4::EndZero says \u0027there is no key here ...\u0027 (only when nothing was acted), sets done and returns; the folder is neither listed nor named."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:346-348",
+                                              "observation":  "only the sender\u0027s line says that the messages of the lost one were removed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:235-258",
+                                              "observation":  "forget-me prints C4\u0027s lines, then the events\u0027 part; nothing names arena-msg/."
+                                          }
+                                      ],
+                         "verification":  "In the scratch home of crates/c3-cli/tests/arena_votes.rs: queue a message, delete arena.key, run c3 arena --forget with telemetry off - exit 0, no line about arena-msg/, the folder still there.",
+                         "remedy":  "At C4::EndZero, when Home::listing() still shows a folder, say it in one line (N message files of a lost key are still under \u003cdir\u003e; the next run with telemetry on removes them) - words only. Removing them in C4 would be a new rule and needs the operator\u0027s ruling.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the command names the files a lost key left and what removes them.",
+                                             "evidence":  "test without_a_key_the_messages_go_and_nothing_is_sent",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "test without_a_key_the_messages_go_and_nothing_is_sent",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "test without_a_key_the_messages_go_and_nothing_is_sent",
+                                        "when":  "2026-12-20T13:49:25+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  307
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  384
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  705
+                                           }
+                                       ],
+                         "claim":  "Two races between a sender and another process\u0027s C2. (a) The sender reads the key state and lists arena-msg/ in two unlocked steps: when the read is None and a key made in between (after a forget) has queued messages before the listing, C0\u0027s \u0027none\u0027 removes that new key\u0027s folder unsent. (b) The listing takes every entry of the folder, a C2\u0027s in-flight .\u003cname\u003e.\u003cuuid\u003e.tmp included, as \u0027no message\u0027, and the sender removes it, so that C2\u0027s rename fails with \u0027could not be queued\u0027. The next run that reads the task makes both again.",
+                         "trigger":  "Two c3 processes ending within the window of one listing: one sending with no key while the other makes a key and queues; or a sender listing while another process\u0027s C2 is between its write and its rename.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:307-319",
+                                              "observation":  "read_keys() returns (its lock is released), then listing(), then rows::c0(true, true, \u0026read.view, .., \u0026listing, ..)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:682",
+                                              "observation":  "KeyView::None puts every listed folder into remove_folders."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:382-387",
+                                              "observation":  "every directory entry is read and listed, dot files included; rows.rs:705-707 puts Listed::NoMessage into remove_files."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:258-268",
+                                              "observation":  "the window of (b) is that of one write, one sync and one rename."
+                                          }
+                                      ],
+                         "verification":  "A unit test calls home.read_keys(), writes a key file and a queued message by hand, then listing() and rows::c0(true, true, \u0026KeyView::None, ..): the plan names the new voter\u0027s folder.",
+                         "remedy":  "(a) Re-read the key state when the read was None and the listing is not empty, before removing; (b) skip names that are neither \u003cname\u003e nor \u003cname\u003e.ok. If both stay, name them under Not promised.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True: both lose nothing for good, the next reading of the task makes the message again. Named under Not promised.",
+                                             "evidence":  "docs/votes-client.md Not promised",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "docs/votes-client.md Not promised",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "docs/votes-client.md Not promised",
+                                        "when":  "2026-12-20T13:48:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/wire.rs",
+                                               "line":  51
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/arena_votes.rs",
+                                               "line":  608
+                                           }
+                                       ],
+                         "claim":  "R13\u0027s 10 s is shown against a loopback IP literal only. post sets ureq\u0027s connect and overall timeouts and no bound on resolving the hub\u0027s name; if resolution is outside ureq\u0027s deadline (inferred from how the agent is built here; the crate\u0027s source was not read), a hub name that resolves slowly or not at all - the default intake is a name - can hold a run\u0027s sender, or a C4, longer than the bound.",
+                         "trigger":  "The system resolver does not answer (a VPN half up, a DNS blackhole) and an allowed run reaches its sender, or c3 arena --forget runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/wire.rs:50-56",
+                                              "observation":  "AgentBuilder::new().timeout_connect(..).timeout(timeout).redirects(0): nothing names a resolver or a bound on the name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:606-652",
+                                              "observation":  "the silent hub is http://127.0.0.1:\u003cport\u003e/T; the cost of the run is asserted below 12 s."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "wire.rs:46",
+                                              "observation":  "a literal needs no resolution, so the test cannot show whether resolution is inside the bound."
+                                          }
+                                      ],
+                         "verification":  "RC1: time c3 arena with a due message while the machine\u0027s DNS points at a resolver that does not answer.",
+                         "remedy":  "Resolve the hub\u0027s name under the connect bound before the request (a bounded resolver), or say under Not promised that a resolver that does not answer is outside the bound.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True, and ureq\u0027s own text says so (a slow name resolution may exceed the timeout): the name is looked up on a thread within the bound of a step now.",
+                                             "evidence":  "ureq 2.12.1 agent.rs:471; test a_name_the_system_does_not_answer_for_is_given_up",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "ureq 2.12.1 agent.rs:471; test a_name_the_system_does_not_answer_for_is_given_up",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "ureq 2.12.1 agent.rs:471; test a_name_the_system_does_not_answer_for_is_given_up",
+                                        "when":  "2026-12-20T13:49:25+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-6",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  394
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  305
+                                           }
+                                       ],
+                         "claim":  "At the end of every allowed run the sender lists arena-msg/ and reads and decodes every file, the acknowledged ones included; .ok files go away only by prune and by forget. That time counts against R13\u0027s 10 s: runs get slower as messages accumulate, and when the listing takes most of the bound the sender ends in \u0027the 10 s of a run are over\u0027 and sends nothing, at every run.",
+                         "trigger":  "Thousands of kept message files (one .ok per decided case; over files are never pruned), or a slow disk with a virus scanner.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:374-419",
+                                              "observation":  "files_of reads every entry of a folder; listing calls it for every folder."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:606-620",
+                                              "observation":  "each file\u0027s bytes are decoded by decode_message_file to say what it is."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:305-319",
+                                              "observation":  "started is taken before read_keys() and listing(), so left() already spends the bound."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "none",
+                                              "observation":  "the cost per thousand files was not measured."
+                                          }
+                                      ],
+                         "verification":  "RC2: queue 2 000 and 10 000 acknowledged messages in a scratch home and time sender() with nothing due.",
+                         "remedy":  "Read a file\u0027s bytes only for the files the plan may send or remove (the name and the .ok suffix decide the rest), and ask whether the listing may stay outside R13\u0027s bound - a ruling.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:46+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Measured: 1000 files 0.9 s at the first reading and 0.1 s after it, 5000 files 8 s and 0.9 s. One file is one decided case of this machine, and nothing is lost when the bound ends a sender. In the tech debt.",
+                                             "evidence":  "a folder of 1.5 KB files on this machine, 2026-12-20",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:46+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "a folder of 1.5 KB files on this machine, 2026-12-20",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "a folder of 1.5 KB files on this machine, 2026-12-20",
+                                        "when":  "2026-12-20T13:49:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-7",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  537
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/arena.rs",
+                                               "line":  67
+                                           }
+                                       ],
+                         "claim":  "When a sender\u0027s C5 (a --forget not confirmed before, or a 410\u0027s C7) deletes votes at the hub, its line says \u0027the votes sent with the retired key are deleted at \u003cintake\u003e\u0027 and not R24\u0027s sentence that the hub\u0027s nightly backups keep them for up to 14 days; that sentence is printed by c3 arena --forget and c3 forget-me only. R24\u0027s list is kept by its letter; the deletion is announced without the retention.",
+                         "trigger":  "c3 arena --forget is not confirmed (the hub does not answer) and a later allowed run\u0027s sender confirms it; or the hub answers 410 to a case message.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:534-547",
+                                              "observation":  "Forget::words for Done and NotDropped names the deletion and nothing of backups."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/arena.rs:67-69",
+                                              "observation":  "BACKUPS is printed when out.deleted, in c3 arena --forget alone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:259-261",
+                                              "observation":  "the same in c3 forget-me; no other use of BACKUPS was found by grep."
+                                          }
+                                      ],
+                         "verification":  "With a retiring key in the scratch home and the loopback hub up, run an allowed c3 arena: the votes line has no sentence of 14 days.",
+                         "remedy":  "Add the BACKUPS sentence to what a sender says for Forget::Done and Forget::NotDropped (one sentence, no promise added).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the sender\u0027s line of a deletion carries the sentence on the backups now.",
+                                             "evidence":  "client.rs Forget::words",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "client.rs Forget::words",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "client.rs Forget::words",
+                                        "when":  "2026-12-20T13:49:26+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  622
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  235
+                                           }
+                                       ],
+                         "claim":  "README 621-623 says of c3 forget-me --local that it \u0027removes the local data only, and says that the intake keeps what was sent\u0027. With an arena key here the command first runs C4 and asks the hub to delete the votes (K16: the first step of c3 forget-me, --local too); only the events and complaints are local. The prompt names it; the README sentence does not.",
+                         "trigger":  "c3 forget-me --local (with --yes, or after the yes) on a machine with an arena key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:621-624",
+                                              "observation":  "\u0027c3 forget-me --local (or c3 telemetry --forget --local) removes the local data only, and says that the intake keeps what was sent.\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:207-238",
+                                              "observation":  "rest includes args.local; votes::forget runs before the events\u0027 part whatever rest is."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:156-170",
+                                              "observation":  "the question begins \u0027This asks the hub that the arena key here names ... to delete the votes sent with it\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:654-657",
+                                              "observation":  "the test\u0027s comment: forget-me deletes the votes first, with and without --local."
+                                          }
+                                      ],
+                         "verification":  "In the scratch home with a key and the loopback hub: c3 forget-me --local --yes - hub.asked() grows by one and the votes are gone at the hub.",
+                         "remedy":  "README: \u0027c3 forget-me --local deletes the arena votes at the hub first, as c3 arena --forget does; only the events and complaints stay there and lose their local data.\u0027",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True, the same sentence as F37-1.",
+                                             "evidence":  "README.md",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "README.md",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "README.md",
+                                        "when":  "2026-12-20T13:49:27+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F35-9",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  736
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  801
+                                           }
+                                       ],
+                         "claim":  "With an active key that names another intake than the run\u0027s, no run marks, snapshots or sends (K13: active, not usable - nothing), but c3 arena --sent shows its messages as \u0027queued, due \u003ctime\u003e\u0027 and c3 arena prints no votes line (key_trouble covers a file without key and none alone). Nothing tells the user why votes stopped.",
+                         "trigger":  "CODEX_CONSULT_TELEMETRY_URL or C3_TELEMETRY_HUB differs from the second line of arena.key, or a build changes the default intake.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:209-214",
+                                              "observation":  "usable compares the key\u0027s intake with the run\u0027s."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:733-744",
+                                              "observation":  "KeyView::Active(k) if k.voter == *voter gives \u0027queued, due ..\u0027 without looking at the intake."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:798-802",
+                                              "observation":  "key_trouble: NoKey, or None with messages."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:157-165",
+                                              "observation":  "c1 gives Nothing and start says no line when the answered key is not usable."
+                                          }
+                                      ],
+                         "verification":  "In the scratch home make a key, then run c3 arena with C3_TELEMETRY_HUB on another loopback port: no votes line; c3 arena --sent says \u0027queued, due\u0027.",
+                         "remedy":  "In sent and key_trouble compare the key\u0027s intake with telemetry::hub().base and say \u0027this key names another intake (\u003cit\u003e); nothing is marked or sent with it\u0027 - words only. A changed default intake needs a ruling on moving keys.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-zcode-client-edge-zai.md",
+                                        "thread":  "sess_e58e8efa-4484-438f-945b-b3feea349b7b",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:35:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: c3 arena, --sent and the status line say that the key names another intake now.",
+                                             "evidence":  "test a_key_of_another_intake_is_said",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "test a_key_of_another_intake_is_said",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "test a_key_of_another_intake_is_said",
+                                        "when":  "2026-12-20T13:49:27+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F36-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  629
+                                           }
+                                       ],
+                         "claim":  "C4 can exit 0 while a key file exists if a second process runs make() between C4\u0027s final locked read (None) and its return. The window is microseconds and the key is newly created, not left over, so K16\u0027s letter is met at the read but not at process exit.",
+                         "trigger":  "Two processes: one in forget()\u0027s last round read showing None, another calling make() before the first returns.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:625-635",
+                                              "observation":  "EndZero arm sets done=true from one read_keys() with no re-check after the lock is released."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:272-311",
+                                              "observation":  "make() takes the same lock after C4 released it and can create arena.key in the gap."
+                                          }
+                                      ],
+                         "verification":  "Code-inspect or run two concurrent forget/make loops and check for exit 0 with arena.key present.",
+                         "remedy":  "Document as accepted TOCTOU, or re-check key absence just before returning done (narrows but cannot close the race).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/36-muse-client-edge-meta.md",
+                                        "thread":  "01a2934f-5b9a-7d91-a1f1-9e7a5c2973d3",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:08:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:45+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True and harmless: the key made after C4\u0027s last read is a new one, and nothing was signed with it.",
+                                             "evidence":  "client.rs forget(): EndZero is decided on a read that shows no key file",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:45+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "client.rs forget(): EndZero is decided on a read that shows no key file",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "client.rs forget(): EndZero is decided on a read that shows no key file",
+                                        "when":  "2026-12-20T13:48:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F36-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  258
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  336
+                                           }
+                                       ],
+                         "claim":  "A concurrent sender can delete C2\u0027s half-written tmp message file (it decodes as no message, so C0 lists it for removal), turning a healthy queue into a spurious \u0027could not be queued\u0027 line; the message is re-queued on the next run, so nothing is lost.",
+                         "trigger":  "C2\u0027s put() tmp file visible in the voter folder during the microseconds between write_new and rename while another process\u0027s sender computes removals.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:257-268",
+                                              "observation":  "put() writes a dot-tmp file inside the live folder, then renames; no reservation hides it from listing()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:704-707",
+                                              "observation":  "Listed::NoMessage files of the own folder enter plan.remove_files, which sender() deletes."
+                                          }
+                                      ],
+                         "verification":  "Plant a slow put() (paused Disk between write_new and rename) and run a sender mid-window; expect a removed tmp plus C2\u0027s unqueued line, then success next run.",
+                         "remedy":  "Write tmp files with a suffix the listing skips, or ignore dotfiles in files_of(); keep NoMessage removal for the rest.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/36-muse-client-edge-meta.md",
+                                        "thread":  "01a2934f-5b9a-7d91-a1f1-9e7a5c2973d3",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:08:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:46+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True and harmless: the half-written file is made again at the next reading of the task; named under Not promised.",
+                                             "evidence":  "rows.rs C0 clean-up; docs/votes-client.md Not promised",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:46+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "rows.rs C0 clean-up; docs/votes-client.md Not promised",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "rows.rs C0 clean-up; docs/votes-client.md Not promised",
+                                        "when":  "2026-12-20T13:48:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F37-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  622
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  235
+                                           }
+                                       ],
+                         "claim":  "Class M (words against the code and frozen P5). README\u0027s Delete-my-data bullet says: \"`c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data only, and says that the intake keeps what was sent.\" But when an arena key is present, `c3 forget-me --local` runs C4 first and deletes the votes at the hub — P5: \"`c3 forget-me` always deletes the votes at the hub, with `--local` too\". The code\u0027s own words are carefully scoped (\"the events and complaints at the intake are not touched\", cli/telemetry.rs:256); the README\u0027s are not, so a user is told the hub keeps data the code deletes.",
+                         "trigger":  "A user with an arena key and no stored public reference runs `c3 forget-me --local` and answers yes, believing the hub keeps what was sent; the votes are deleted at the hub.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:613-624",
+                                              "observation":  "The Delete-my-data bullet: sentence 1 says forget-me first deletes the arena votes; the last sentence (lines 622-623) says `c3 forget-me --local` \"removes the local data only, and says that the intake keeps what was sent\", unscoped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs run_forget_me (votes::forget at line 235)",
+                                              "observation":  "`let rest = resume || reference.is_some() || args.local;` so --local never reaches the no-key refusal; after the ask, `let first = votes::forget(\u0026votes::home(), \u0026votes::Tools::real());` runs unconditionally — C4 retires and POSTs forget, deleting the votes at the hub."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md section 11 P5",
+                                              "observation":  "\"P5. `c3 forget-me` always deletes the votes at the hub, with `--local` too; `c3 arena --forget` deletes only them.\""
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:256 and forget_me_question",
+                                              "observation":  "The code\u0027s own lines are scoped to events and complaints (\"the events and complaints at the intake are not touched\"; \"The intake keeps the events and complaints this machine sent\"), showing the scoping the README lost."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 forget-me --local` with a key present against a loopback hub (RC5) and observe the forget POST; or re-read run_forget_me: rest includes args.local and votes::forget is called unconditionally after the ask.",
+                         "remedy":  "Scope the README sentence as the code does: \"`c3 forget-me --local` still deletes the arena votes at the hub first (with `--local` too); for the events and complaints it removes the local data only and says that the intake keeps those.\"",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-vibe-client-edge-mistral.md",
+                                        "thread":  "cd67fe88-b904-2b52-5355-c1c6c0e4f6e4",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:14:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True, words only: the command asks the hub first. README says it now.",
+                                             "evidence":  "README.md; cli/telemetry.rs forget_me_question; arena_votes 11 passed",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "README.md; cli/telemetry.rs forget_me_question; arena_votes 11 passed",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "README.md; cli/telemetry.rs forget_me_question; arena_votes 11 passed",
+                                        "when":  "2026-12-20T13:49:22+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F37-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  58
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  599
+                                           }
+                                       ],
+                         "claim":  "Class M (words). The notice (VOTES_NOTICE) and the README Arena-votes bullet say the message holds \"how many replies, findings and decisions the case has\", but the token set counts every history event of the evidence findings — including reviewer-written creation events, which are not decisions. The frozen text (Not promised 6) says \"the number of replies, findings and events of a case (its tokens)\". Something leaves the machine (the count of all events) that is said as \"decisions\".",
+                         "trigger":  "Any snapshotted case whose evidence findings carry history events that are not coordinator decisions (e.g. the creation event written with the reviewer\u0027s by_model): the hub learns a count including them while the user was told \"decisions\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:56-61 (VOTES_NOTICE)",
+                                              "observation":  "\"...and how many replies, findings and decisions the case has...\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:599",
+                                              "observation":  "Same phrase in the Arena votes bullet."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs read_task",
+                                              "observation":  "seen = reply tokens + finding tokens + every event token of the used findings; decided = any event by the coordinator — the count includes non-decision events."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md Not promised 6",
+                                              "observation":  "\"The hub sees ... the number of replies, findings and events of a case (its tokens)\"."
+                                          }
+                                      ],
+                         "verification":  "Build a fixture case whose finding has a reviewer-written creation event and compare the token count with the number of coordinator decisions; or simply compare both sentences with NP6.",
+                         "remedy":  "Say \"events\" (or \"history events\") instead of \"decisions\" in VOTES_NOTICE and the README bullet.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-vibe-client-edge-mistral.md",
+                                        "thread":  "cd67fe88-b904-2b52-5355-c1c6c0e4f6e4",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:14:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the tokens cover every event of a finding\u0027s history. Notice and README say recorded steps now.",
+                                             "evidence":  "telemetry/mod.rs VOTES_NOTICE; 174 unit tests passed",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "telemetry/mod.rs VOTES_NOTICE; 174 unit tests passed",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "telemetry/mod.rs VOTES_NOTICE; 174 unit tests passed",
+                                        "when":  "2026-12-20T13:49:22+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F37-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  597
+                                           }
+                                       ],
+                         "claim":  "Class M (words against ruled behavior). README says a queued message \"sends ... at the end of a later `c3 consult`, `c3 findings` or `c3 arena`\", but the due time is drawn uniform in [now, now+24h) (R14, rows::due_time = now + random % DAY) and a message is due when due \u003c= now (R26, is_due); Run::end runs C2 then the sender in the same run (client.rs end), so when the drawn offset is 0 the same run POSTs the message minutes after queueing it. \"A later run\" is not guaranteed.",
+                         "trigger":  "A snapshot queued with due == now (random % 86400 == 0, probability 1/86400 per message) is sent by the same run\u0027s sender immediately after being queued.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:597-598",
+                                              "observation":  "\"...and sends it to the hub at the end of a later `c3 consult`, `c3 findings` or `c3 arena`...\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs due_time / is_due",
+                                              "observation":  "due_time(now, random) = now + random % DAY (R14 includes now); is_due(due, now) = due \u003c= now || due \u003e now + 2 days."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs Run::end",
+                                              "observation":  "`let made = self.after_records(...); let sent = self.sender();` — C2 queues, then the same run\u0027s sender lists and sends what is due."
+                                          }
+                                      ],
+                         "verification":  "Call rows::due_time(now, 0) == now and is_due(now, now) == true in a unit test, or seed the random source to 0 in an edge test and observe the same-run POST.",
+                         "remedy":  "Reword the README (\"at the end of an allowed run of ...\") — R14\u0027s [now, now+24h) stands as ruled; alternatively draw the offset in (now, now+24h) and re-rule R14.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-vibe-client-edge-mistral.md",
+                                        "thread":  "cd67fe88-b904-2b52-5355-c1c6c0e4f6e4",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:14:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the run that made a message can send it. README, CHANGELOG and reference.md reworded.",
+                                             "evidence":  "README.md, CHANGELOG.md, plugin/skills/consult/reference.md",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "README.md, CHANGELOG.md, plugin/skills/consult/reference.md",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "README.md, CHANGELOG.md, plugin/skills/consult/reference.md",
+                                        "when":  "2026-12-20T13:49:23+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F37-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  236
+                                           }
+                                       ],
+                         "claim":  "Class U. peek_keys calls look(true) — telling key_view the read held arena.key.lock — while holding no lock. A retire between the two name reads can show Active(k) when the state is already Retiring(k); only the None case is re-read. Every consumer is display or a gate that re-reads under the lock (sent, status_line/status_of, key_trouble; key_here in forget-me, whose C4 then re-reads locked and fails closed), so nothing is written, signed or sent on the torn value — but it is literally a value passed that is not what was read (Q1).",
+                         "trigger":  "A concurrent retire between peek_keys\u0027 two reads while `c3 arena --sent`, `c3 telemetry --status` or `c3 forget-me`\u0027s gate runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:232-241",
+                                              "observation":  "The doc comment admits \"no lock is taken\"; the body calls self.look(true) — locked=true with no lock held; only view == None is looked at twice."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs sent/status_of/key_trouble/key_here",
+                                              "observation":  "All four consume peek_keys().view for display or for forget-me\u0027s refuse/ask gate only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs run_forget_me",
+                                              "observation":  "key_here gates only the refusal and the question; the deletion itself (votes::forget) re-reads under the lock and ends nonzero on NoKey/Failed."
+                                          }
+                                      ],
+                         "verification":  "Plant a retire between the two reads in a files.rs test and observe the displayed view; grep that no write/sign/send path consumes peek_keys.",
+                         "remedy":  "Take arena.key.lock in peek_keys (a read; the 2 s wait is bounded) and pass locked=true honestly, or display \"cannot be read now\" instead of a torn view.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-vibe-client-edge-mistral.md",
+                                        "thread":  "cd67fe88-b904-2b52-5355-c1c6c0e4f6e4",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:14:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:46+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True and deliberate: the commands that only show take no lock, so they create nothing and never wait; no decision rests on that read.",
+                                             "evidence":  "files.rs peek_keys; test looking_creates_nothing",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:48:46+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "files.rs peek_keys; test looking_creates_nothing",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "files.rs peek_keys; test looking_creates_nothing",
+                                        "when":  "2026-12-20T13:48:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
+                     },
+                     {
+                         "id":  "F37-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Class U. sender_lock() maps any lock error to None (`lock_within(...).ok().flatten()`), so a sender that cannot take arena-send.lock for a reason other than contention (an io error) does nothing and says nothing; K13/R13 cover only \"held elsewhere: it does nothing\". Fail-closed: nothing is sent and the messages stay queued (NP10), but the run is silent about why.",
+                         "trigger":  "An io error taking arena-send.lock (e.g. the telemetry home unreadable) at the end of an allowed run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs sender_lock",
+                                              "observation":  "`lock_within(\u0026self.dir.join(SENDER_LOCK), Duration::ZERO).ok().flatten()` — errors and contention both become None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs sender",
+                                              "observation":  "`let _one = self.home.sender_lock()?;` — None returns from sender() with no line."
+                                          }
+                                      ],
+                         "verification":  "Point the telemetry home at an unreadable directory in a test and observe the silent no-op versus a said line.",
+                         "remedy":  "Distinguish contention (None, silent per R13) from error (return a why and say one line), keeping the fail-closed behavior.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-vibe-client-edge-mistral.md",
+                                        "thread":  "cd67fe88-b904-2b52-5355-c1c6c0e4f6e4",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T13:14:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the error is returned and said now.",
+                                             "evidence":  "test a_sender_lock_that_cannot_be_opened_is_said",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T13:49:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "test a_sender_lock_that_cannot_be_opened_is_said",
+                                             "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                             "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "test a_sender_lock_that_cannot_be_opened_is_said",
+                                        "when":  "2026-12-20T13:49:24+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "3bdacdb400919f535ebc2f6fdd7449333b5ce5b0",
+                                        "tree_sha256":  "3b03c3c200c0e4d398e72a0e7f84d58ac8522c39b9461c19df45ddfcf1c24e0b"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -12157,6 +13643,75 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797763942
+                    },
+                    {
+                        "n":  21,
+                        "consult_id":  "6b9a550b-57b2-4bd6-8cf2-44d08e808931",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T12:56:29+01:00",
+                        "useful":  "yes",
+                        "note":  "nine findings, seven of them true and fixed, one of them the bound on the name",
+                        "when":  "2026-12-20T13:49:46+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797770986
+                    },
+                    {
+                        "n":  22,
+                        "consult_id":  "1c7bdbbc-a13d-4cbd-a8d4-c201a6147c45",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T12:56:19+01:00",
+                        "useful":  "partly",
+                        "note":  "two true notes, nothing to change",
+                        "when":  "2026-12-20T13:49:46+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797770987
+                    },
+                    {
+                        "n":  23,
+                        "consult_id":  "e2eb07c9-697e-4129-b650-a5b33b5e656a",
+                        "lineage":  "mistral :: mistral-5-flash [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-5-flash",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T12:56:26+01:00",
+                        "useful":  "yes",
+                        "note":  "five findings, all true; three wrong sentences and a swallowed error",
+                        "when":  "2026-12-20T13:49:47+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797770987
                     }
                 ]
 }

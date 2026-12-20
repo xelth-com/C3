@@ -54,7 +54,7 @@ pub fn run(args: ArenaArgs) -> i32 {
         return code;
     }
     if args.sent {
-        for l in votes::sent(&votes::home()) {
+        for l in votes::sent(&votes::home(), &crate::telemetry::hub().base) {
             println!("{l}");
         }
         return 0;

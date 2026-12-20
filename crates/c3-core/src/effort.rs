@@ -156,8 +156,7 @@ pub fn caps(key: &str) -> Option<Caps> {
             schema_transport: "native",
         },
         // (0.6.0, wave 29) the claude engine: vocabulary claude (mapping claude-v1) for any model
-        // of the engine's table - low medium high xhigh as is, sent as --effort <v> (max only
-        // through -NativeEffort); the schema TEXT travels natively (--json-schema).
+        // of the engine's table - low medium high xhigh max as is, sent as --effort <v>; the schema TEXT travels natively (--json-schema).
         "engine:claude" => Caps {
             vocabulary: "claude",
             models: Models::Any,
@@ -185,14 +184,14 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
-        // (C3) the vibe engine (`mistral-vibe` CLI): thinking level (`low`/`medium`/`high`) via
+        // (C3) the vibe engine (`mistral-vibe` CLI): thinking level (`low`/`high`, `max` for a model whose catalog entry names it) via
         // `--thinking <v>` on new sessions; schema travels in the prompt (`prompt-only`).
         "engine:vibe" => Caps {
             vocabulary: "vibe",
             models: Models::Any,
             schema_transport: "prompt-only",
         },
-        // (C3) the mcode engine (`@minimax-ai/code` CLI): `--effort <v>` (`low`/`medium`/`high`/`xhigh`);
+        // (C3) the mcode engine (`@minimax-ai/code` CLI): `--effort <v>` (`low`/`medium`/`high`/`xhigh`/`max`);
         // schema travels in the prompt (`prompt-only`) because empirical testing on `mcode 0.8.5`
         // showed `--output-schema` uses raw `JSON.parse` without stripping markdown code fences,
         // failing fenced replies with `STRUCTURED_OUTPUT_INVALID` (exit 4).

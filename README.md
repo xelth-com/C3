@@ -594,11 +594,12 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   spooled is said and counted (`c3 telemetry --status`); a rating's event is retried and else
   left for `c3 telemetry --backfill-ratings`.
 * **Arena votes:** when several reviewers answered one brief and you decided on their findings (the arena,
-  below), C3 makes a signed message of that case, due within a day, and sends it to the hub at the end of a
-  later `c3 consult`, `c3 findings` or `c3 arena`; the background sender of the events sends none. It holds model names
-  and numbers - which reviewers' findings proved true, and how many replies, findings and decisions the case
-  has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no
-  name of a project or a person, no time. The votes are pseudonymous, not anonymous: each is signed with a
+  below), C3 makes a signed message of that case, due at a random moment within a day. Each `c3 consult`,
+  `c3 findings` with a decision and `c3 arena` sends what is due to the hub at its end; the background sender
+  of the events sends none. A message holds model names and numbers - which reviewers' findings proved true,
+  and how many replies, findings and recorded steps (a finding made, a decision on it) the case has - and
+  fingerprints of the case's records that only this machine's key can make: no text, no path, no name of a
+  project or a person, no time. The votes are pseudonymous, not anonymous: each is signed with a
   key made on this machine (`<codex home>/c3/telemetry/arena.key`), so the hub can tell that they come from
   the same installation, but nothing in them says whose it is. To know its own votes again C3 writes a
   32-digit mark (`"arena"`) into a consultation's ledger entry in `sessions.json`, which you may commit:
@@ -619,8 +620,9 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   reference stay, the pending deletion is recorded (`forget-pending.json`) and nothing is
   spooled or sent until `c3 forget-me` retries it with the same identity and the intake
   confirms. Without any public reference the intake cannot verify ownership:
-  `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data only, and
-  says that the intake keeps what was sent. The hub's nightly backups keep what was deleted there for up
+  `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the events' local data only, and
+  says that the intake keeps the events and complaints; the arena votes `c3 forget-me --local` deletes at the hub
+  all the same. The hub's nightly backups keep what was deleted there for up
   to 14 days.
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
