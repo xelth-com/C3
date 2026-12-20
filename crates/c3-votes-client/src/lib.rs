@@ -1,7 +1,7 @@
 //! Arena votes, variant B - the client's pure functions.
 //!
 //! The contract is `.collab/arena/votes-b.md` (frozen 2026-12-19) with the coordinator's rulings
-//! R1-R24 (`.collab/votes-b/state.md`); the obligations K1-K24 are `docs/votes-client.md`. This
+//! R1-R38 (`.collab/votes-b/state.md`); the obligations K1-K23 are `docs/votes-client.md`. This
 //! crate is every decision of the client as a function with named results, so that the edge in
 //! `crates/c3` only reads and writes what these functions say:
 //! - [`words`]: the key from its seed - public key, voter id, `mac` - and the words derived from

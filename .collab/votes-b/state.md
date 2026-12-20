@@ -322,8 +322,9 @@ One place was left open in the code and five in the vectors:
   tasks, 11,421 findings): status and judged severity replay to the stored members everywhere; 76 findings (38 without
   the copies in worktrees) store a `same_as` that no event names - builds before 0.2.24 wrote links without an
   event; 15 contested groups of C3's own records use one. No two replies of a task share an `n`. The votes read the
-  history alone, as section 1 says (only what is in a token may move an outcome; such a case is older than any mark,
-  so it is never sent). The local table of `c3 arena` keeps counting such a link as before: before stage 1 reads
+  history alone, as section 1 says (only what is in a token may move an outcome). Every such case here is older than
+  any mark; a newer, marked reply can still reach such a finding through a link event, and then the table counts the
+  old link and the vote does not (F32-1). The local table of `c3 arena` keeps counting such a link as before: before stage 1 reads
   them, its loader gives a finding whose history names no link at all its stored one as a last event, in memory.
   The ONE replay of R21 stays as it is.
 
@@ -342,3 +343,9 @@ CI ran neither `c3-votes` nor `c3-votes-client`: a job `votes` now lints and tes
 **Reading of brief 31, Muse (n=20): HOLD on two sentences of the page, no counterexample.** F33-1 (K11 did not name the
 exception R38) and F33-2 (K10 did not say that the rules number stands for the build's tables, R19): both true, both
 answered by narrowing the sentence.
+
+**Reading of brief 31, GLM (n=19): ACCEPT, no counterexample.** F32-1 (K11, as F33-1; and R38 said more than its count shows),
+F32-2 (K5 without R27, K9 without E10's pair, K13 without R28), F32-3 (a mark missed at the end of a run is missed for good) and
+F32-4 (two stale ranges, `Refused`, K21's falsifier): all true, all in the words, the code follows the text. Answered by
+narrowing; no code changed. GLM would class R15 as D and keep it: it stays a named rub in the acceptance brief.
+**The pure crate is done; the object of the next readings is the edge.**

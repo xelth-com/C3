@@ -11083,6 +11083,664 @@
                                         "base_commit":  "01f81285663ecc0a43fd82f4e1d04d0059a65085",
                                         "tree_sha256":  "5ba574fb7b038e4be65d9d7b6b143d3959218abd4549dd0bf341e0bf0eea47f2"
                                     }
+                     },
+                     {
+                         "id":  "F32-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  253
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  454
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/cases.rs",
+                                               "line":  478
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/state.md",
+                                               "line":  321
+                                           }
+                                       ],
+                         "claim":  "K11 says stage 1 replays status, judged severity and link from the history \u0027for the snapshot and the local table alike\u0027, the history winning over stored members. The local table\u0027s loader gives every finding its stored link as a last event when no event names a link (R38, Finding::with_unrecorded_link), while cases::read_task builds its typed findings from the raw JSON without it. On such a record the table follows the link (canonical_of reaches the linked finding and its status counts) and the sent outcome does not (the finding is its own canonical). R38\u0027s reason - such a case is older than any mark, so it is never sent - is a property of the records measured, not of the function: a new finding linked by an event to one of those old findings makes the old one evidence of a case all of whose replies can be marked, and then the table\u0027s count and the vote sent differ. Class M.",
+                         "trigger":  "findings.json with F01-1 (judged major) and F02-1 (unjudged) where F02-1 stores same_as \"F01-1\" and has no link event; two replies of two models, one naming F02-1. Table: F02-1\u0027s player has a proven unit. Snapshot: no unit, F02-1 waits. For a case that is sent: a third, marked reply whose own finding carries a link event naming F02-1.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:53-55",
+                                              "observation":  "K11: \u0027Stage 1 - for the snapshot and the local table alike - ... replays status, judged severity and link from the history as R21 says (it wins over stored members)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:248-253",
+                                              "observation":  "The local table\u0027s loader maps every finding through Finding::with_unrecorded_link before task_cases - \u0027links that builds before 0.2.24 stored without an event (ruling R38; this table only)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:450-473",
+                                              "observation":  "with_unrecorded_link pushes a last history event that carries the stored same_as when no event names a link; its doc says \u0027the votes read the history alone\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:475-491",
+                                              "observation":  "read_task builds the typed findings from the raw JSON (serde_json::from_value::\u003cFindingsFile\u003e) and hands them, unpatched, to used_finding_indexes and task_cases."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:522-541 and crates/c3-core/src/arena.rs:559-572",
+                                              "observation":  "canonical_of walks the finding\u0027s same_as (after replay); a player\u0027s proven and refuted sets are those of the canonical finding, so following the link or not changes the units."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-b/state.md:321-328 (R38)",
+                                              "observation":  "The 76 findings and 15 groups measured are all older than any mark; nothing in the functions keeps a later, marked reply from reaching one of them through a link event."
+                                          }
+                                      ],
+                         "verification":  "In a c3-core unit test: the two findings and two replies above; call task_cases plainly and again after .map(Finding::with_unrecorded_link). The claim holds if the two case_vote results differ in units, and if cases::read_task on the same JSON gives the plain one.",
+                         "remedy":  "K11 names R38: the local table also counts a stored link that no event names, the votes read the history alone, so on such a record the table and the sent outcome differ. Or drop the loader\u0027s patch and let the old links stay uncounted in the table too, as the frozen text\u0027s \u0027the history wins\u0027 says.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/32-zcode-client-pure-zai.md",
+                                        "thread":  "sess_75895908-77ca-4046-a6d4-589000c38362",
+                                        "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                        "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T11:51:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                             "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: K11 did not name R38, and R38 said more than its count shows; both narrowed",
+                                             "evidence":  "c3-core test a_link_no_event_names_counts_for_the_local_table_only: 0 shared by the history, 1 with the loader; docs/votes-client.md K11, state.md R38",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "c3-core test a_link_no_event_names_counts_for_the_local_table_only: 0 shared by the history, 1 with the loader; docs/votes-client.md K11, state.md R38",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "c3-core test a_link_no_event_names_counts_for_the_local_table_only: 0 shared by the history, 1 with the loader; docs/votes-client.md K11, state.md R38",
+                                        "when":  "2026-12-20T11:52:12+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                        "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6"
+                                    }
+                     },
+                     {
+                         "id":  "F32-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  29
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  44
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  61
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  33
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  683
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  413
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  738
+                                           }
+                                       ],
+                         "claim":  "Three K-sentences do not match the rows. (a) K5 says \u0027A sender removes\u0027 the files that do not read and \u0027every folder of another voter than the active key\u0027s\u0027, with no R27 qualifier; c0 removes nothing when the read is a retiring key or an active key that is not usable. (b) No K-sentence says that C2 removes the queued \u003cname\u003e of a pair: K5 gives the pair to \u0027A sender\u0027 alone and K6 says C2 removes only .ok files, never a queued file (of pruning), while c2_write answers RemoveQueued when both are there - the frozen text\u0027s E10 (\u0027whichever sender or C2 finds the pair\u0027). (c) K13 names the stops after no-answer, 503 and 429, not the stop after a 410 (R28; stops). Class M.",
+                         "trigger":  "(a) State retiring and a folder of another voter under arena-msg/: K5 as worded predicts removal; c0 gives an empty plan with c5 set. (b) C2 with a snapshot, \u003cname\u003e and \u003cname\u003e.ok both there: the code removes the queued file; K9 predicts no change. (c) A 410 answered to the first due message: the code sends no further case message in that run; K13 does not say so.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:29-32",
+                                              "observation":  "K5: \u0027A sender removes a file that does not read so ... every folder of another voter than the active key\u0027s; a queued \u003cname\u003e beside \u003cname\u003e.ok.\u0027 Sources: section 4, E10, R33 - R27 is not cited."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:680-687",
+                                              "observation":  "c0: KeyView::Retiring(k) sets only c5; an Active view that is not usable returns the empty plan; the removals of folders and files happen only under None, or Active and usable."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/state.md:279-281",
+                                              "observation":  "R27: with a retiring key, or an active key that is not usable, the sender removes nothing."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:33-34 and 44-47",
+                                              "observation":  "K6: C2\u0027s pruning removes .ok files only, \u0027never a queued file\u0027. K9: writes \u003cname\u003e \u0027unless \u003cname\u003e or \u003cname\u003e.ok is there\u0027 - no word on the pair."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:407-416",
+                                              "observation":  "c2_write answers C2Write::RemoveQueued for (queued, ok) = (true, true) under a usable key with a snapshot."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:215-216",
+                                              "observation":  "(E10) When both \u003cname\u003e and \u003cname\u003e.ok are there, the .ok stands: whichever sender or C2 finds the pair removes the queued one, unsent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:736-741 and docs/votes-client.md:61-65",
+                                              "observation":  "stops answers Stop for a 410 (R28); K13 lists only no-answer, 503 and 429."
+                                          }
+                                      ],
+                         "verification":  "Read the c0 vectors of crates/c3-votes-client/vectors/rows.json whose view is Retiring: remove_folders is empty; and the c2_write vectors with queued and ok both true: RemoveQueued.",
+                         "remedy":  "K5: \u0027A sender whose read is none, or active and usable, removes ... (R27)\u0027. K9: add \u0027both \u003cname\u003e and \u003cname\u003e.ok there: the .ok stands and C2 removes the queued one, unsent (E10)\u0027. K13: add \u0027and after a 410 (R28)\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/32-zcode-client-pure-zai.md",
+                                        "thread":  "sess_75895908-77ca-4046-a6d4-589000c38362",
+                                        "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                        "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T11:51:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                             "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:13+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, three sentences lagged behind the rows; K5, K9 and K13 narrowed to R27, E10 and R28",
+                                             "evidence":  "read rows.rs c0 (Retiring, active not usable: nothing removed), c2_write (true,true) RemoveQueued, stops(410) = Stop",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:13+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read rows.rs c0 (Retiring, active not usable: nothing removed), c2_write (true,true) RemoveQueued, stops(410) = Stop",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read rows.rs c0 (Retiring, active not usable: nothing removed), c2_write (true,true) RemoveQueued, stops(410) = Stop",
+                                        "when":  "2026-12-20T11:52:13+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                        "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6"
+                                    }
+                     },
+                     {
+                         "id":  "F32-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  26
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  40
+                                           }
+                                       ],
+                         "claim":  "A consultation whose end-read fails (the lock not got, a key file that holds no key or cannot be read) gets no mark, and - a mark is written once and a reply is never changed - never gets one: every case that reply belongs to is not whole for good, an empty outcome at the hub. The page says \u0027no mark\u0027 and that C2 \u0027says so once\u0027; it does not say that this loss is permanent, and K8\u0027s \u0027else ... no mark\u0027 reads like a delay. Class U: the consequence one layer down is not spelled out. The frozen text (E1) says the same, so this is not a counterexample.",
+                         "trigger":  "Two c3 consult runs ending within the lock\u0027s wait of each other, or arena.key held by another program on Windows at a consultation\u0027s end.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:356-361",
+                                              "observation":  "c1e gives Mark only for (Some(r), Active(k)) with r == k; a Failed or NoKey end-read gives NoMark."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:26-28 and 40-43",
+                                              "observation":  "K4 lists \u0027no mark\u0027 among the results of a failed step; K8: \u0027A mark is never changed\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:204-207",
+                                              "observation":  "(E1): a failed read - \u0027a consultation gets no mark, a sender does nothing, and C2 makes no snapshot and says so once - the next read of the task makes them\u0027. Only the snapshot is remade."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:562-563 and 597-599",
+                                              "observation":  "whole needs every reply marked; an unmarked reply makes the outcome of every case it belongs to the empty one."
+                                          }
+                                      ],
+                         "verification":  "With the edge built: hold arena.key.lock from another process while a consultation ends, release it, run c3 arena; the reply stays unmarked and its case shows not whole after a later consultation joins it.",
+                         "remedy":  "One sentence on the page (K4 or \u0027Found here\u0027): a consultation whose end-read failed is unmarked for good; its cases never count with players.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/32-zcode-client-pure-zai.md",
+                                        "thread":  "sess_75895908-77ca-4046-a6d4-589000c38362",
+                                        "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                        "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T11:51:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                             "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:15+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true and as E1 says; stated under Not promised",
+                                             "evidence":  "c1e gives Mark only for an active key equal to the remembered one; a ledger entry is written once",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:15+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "c1e gives Mark only for an active key equal to the remembered one; a ledger entry is written once",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "c1e gives Mark only for an active key equal to the remembered one; a ledger entry is written once",
+                                        "when":  "2026-12-20T11:52:15+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                        "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6"
+                                    }
+                     },
+                     {
+                         "id":  "F32-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  92
+                                           },
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  111
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/cases.rs",
+                                               "line":  445
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/lib.rs",
+                                               "line":  4
+                                           }
+                                       ],
+                         "claim":  "Page and crate documents are stale or unfalsifiable in three small places. (a) K21\u0027s \u0027the seed is never printed, logged or in a Debug\u0027 - its falsifiers (captured bodies, a Debug unit test) cannot see a printed or logged seed. (b) The shape list names \u0027snapshot -\u003e NotMine | NotContested | NotDecided | Message(CaseMessage)\u0027; the code has a fifth result, Snapshot::Refused (a rules number of 0 or no token - unreachable while RULES is 1 and a mine case has a reply token). (c) lib.rs cites \u0027R1-R24\u0027 and \u0027K1-K24\u0027; the page has K1-K23 and the rulings run to R38.",
+                         "trigger":  "None (documents).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:92",
+                                              "observation":  "K21: \u0027the seed is never printed, logged or in a Debug\u0027 with the falsifier \u0027[I: every captured body decodes as one of the forms; unit on Debug]\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:109-113",
+                                              "observation":  "The shape list of cases: \u0027snapshot -\u003e NotMine | NotContested | NotDecided | Message(CaseMessage)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:433-446 and 650-659",
+                                              "observation":  "Snapshot has the variant Refused(PayloadError), returned for the errors that are not the limit ones."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/lib.rs:3-5",
+                                              "observation":  "The crate doc cites \u0027R1-R24\u0027 and \u0027the obligations K1-K24\u0027."
+                                          }
+                                      ],
+                         "verification":  "grep -n \"K1-K24\\|R1-R24\" crates/c3-votes-client/src/lib.rs from the repository root shows the two stale ranges.",
+                         "remedy":  "K21\u0027s falsifier: the run\u0027s output and the telemetry log are searched for the seed\u0027s and mac\u0027s hex. Add Refused to the shape list or say why it cannot occur. Update the crate doc.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/32-zcode-client-pure-zai.md",
+                                        "thread":  "sess_75895908-77ca-4046-a6d4-589000c38362",
+                                        "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                        "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T11:51:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                             "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true; ranges, Refused and the falsifier corrected",
+                                             "evidence":  "grep of lib.rs and the page before and after",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "grep of lib.rs and the page before and after",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "grep of lib.rs and the page before and after",
+                                        "when":  "2026-12-20T11:52:17+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                        "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6"
+                                    }
+                     },
+                     {
+                         "id":  "F33-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  454
+                                           }
+                                       ],
+                         "claim":  "K11 says stage 1 replays history alone alike for snapshot and local table, but the local table injects a stored link the votes ignore.",
+                         "trigger":  "A finding with stored same_as F02-1 whose history contains no same_as event at all (pre-0.2.24 record, per R38).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md K11",
+                                              "observation":  "K11 says snapshot and local table alike replay status/judged/link from history, history winning over stored members."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:454 with_unrecorded_link",
+                                              "observation":  "When no event names a link, the loader appends the stored link as a synthetic last event for the local table only; votes read history alone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:404 replay",
+                                              "observation":  "Replay alone gives same_as None on such a history, so votes and table compute different links/counts."
+                                          }
+                                      ],
+                         "verification":  "Add one vector with such a finding and assert votes replay None while the table loader gives Some; or run RC1.",
+                         "remedy":  "Narrow K11 with the R38 exception (local table only, older records only).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/33-muse-client-pure-meta.md",
+                                        "thread":  "01a292f4-3f0f-7d21-9846-311905c7e8c3",
+                                        "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                        "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T11:22:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                             "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true; same sentence as F32-1; no vote path is touched, so minor",
+                                             "evidence":  "the same c3-core test; with_unrecorded_link has one caller outside tests, crates/c3/src/arena.rs",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "the same c3-core test; with_unrecorded_link has one caller outside tests, crates/c3/src/arena.rs",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F32-1 - K11 and R38",
+                                             "evidence":  "",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "same_as":  "F32-1"
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: none - F32-1 keeps its own",
+                                             "evidence":  "",
+                                             "base_commit":  "",
+                                             "tree_sha256":  "",
+                                             "by_model":  "",
+                                             "severity":  "none"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F32-1"
+                     },
+                     {
+                         "id":  "F33-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  49
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/cases.rs",
+                                               "line":  462
+                                           }
+                                       ],
+                         "claim":  "K10 calls the snapshot a pure function of (records, key, rules number), but read_task takes two further inputs that change the sent outcome.",
+                         "trigger":  "Same records, key and rules number with two Tables: model listed versus unlisted (e.g. glm-5.4 present vs absent, empty published set).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md K10",
+                                              "observation":  "K10 says snapshot is a pure function of (records, key, rules number), no other input."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:462 read_task",
+                                              "observation":  "read_task takes names (Tables) and identity besides records/key/rules; sent_outcome depends on names via Name and on stage-1 vote via identity."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:591 sent_outcome",
+                                              "observation":  "Unlisted model gives Empty NoName while listed gives players, so identical triple yields different snapshots."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with the two tables over one ledger2 case and compare snapshots.",
+                         "remedy":  "Amend K10 to list the build tables and stage-1 identity as inputs (both pinned to the rules number per R19).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/33-muse-client-pure-meta.md",
+                                        "thread":  "01a292f4-3f0f-7d21-9846-311905c7e8c3",
+                                        "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                        "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T11:22:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5a8d8c99e337a2cdc594c8148002869f66d1c97e",
+                                             "tree_sha256":  "78b554508bb91e5f899c0e9c1cd3abe4b5332685d9acd29edfe1ca00585a8035",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:20+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the text says the tables belong to the rules number, so one build cannot give two snapshots; K10 now says so",
+                                             "evidence":  "votes-b.md section 1 (sent outcome, snapshot); R19",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T11:52:20+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "votes-b.md section 1 (sent outcome, snapshot); R19",
+                                             "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                             "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "votes-b.md section 1 (sent outcome, snapshot); R19",
+                                        "when":  "2026-12-20T11:52:20+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "b4757c26aa81854b2056c3f606e5f3596aaf0844",
+                                        "tree_sha256":  "3603f76773cf966150d4119721b5799d830169c6ad0313ecd69c63095a7e7ca6"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -11453,6 +12111,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797702536
+                    },
+                    {
+                        "n":  19,
+                        "consult_id":  "803a333a-139e-42c6-b787-4f35a073ab25",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T11:16:57+01:00",
+                        "useful":  "yes",
+                        "note":  "no counterexample; found three sentences that lagged behind the rows and the permanent loss of a mark",
+                        "when":  "2026-12-20T11:52:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797763941
+                    },
+                    {
+                        "n":  20,
+                        "consult_id":  "4a0d7545-3eb4-4ca8-8d69-3ce81c9f834b",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T11:16:48+01:00",
+                        "useful":  "yes",
+                        "note":  "found K11 against R38 in six minutes",
+                        "when":  "2026-12-20T11:52:22+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797763942
                     }
                 ]
 }

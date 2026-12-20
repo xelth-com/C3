@@ -27,9 +27,10 @@ What it keeps on disk
   read without the lock, or of a key file that holds no key or cannot be read, is a failed step: C4 ends nonzero, no
   mark, the sender does nothing, C2 makes no snapshot and says so once. (E1, R12) [R `key_view`; FS; M]
 - **K5** A message file is the due time (decimal seconds), LF, the body, LF, written beside and renamed; only the due
-  time is rewritten, and only in a queued file still there. A sender removes a file that does not read so, whose name
-  is not its payload's or whose `key` is not the folder's voter; every folder of another voter than the active key's;
-  a queued `<name>` beside `<name>.ok`. (§4, E10, R33) [R `c0`, `message_file`; FS: planted files; M search 4]
+  time is rewritten, and only in a queued file still there. A sender that finds no key removes every folder; one that
+  finds an active and usable key removes every folder of another voter, and in its own a file that does not read so,
+  whose name is not its payload's or whose `key` is not the folder's voter, and a queued `<name>` beside `<name>.ok`;
+  any other sender removes nothing. (§4, E10, R27, R33) [R `c0`, `message_file`; FS: planted files; M search 4]
 - **K6** If C2 prunes, it removes only `.ok` files of case-form snapshots of the same case whose tokens are a strict
   subset of the new one's - never a queued file, never an `over` file. (§4) [R `prune`; FS]
 
@@ -43,10 +44,10 @@ What it makes, and when
   (§1, C1, C1e, C1x, R37) [B `mark`; R `c1e`; M planted `c1e_ignores_remembered`; I]
 - **K9** C2 runs only at the moments of note f, after a successful read showing a usable key: for every case that is
   mine, contested and decided it makes the snapshot and writes `<name>` due within 24 h (R14) unless `<name>` or
-  `<name>.ok` is there; a failed write queues nothing, leaves nothing beside, says one line, the run goes on.
-  (G5, C2, E6, note f, R30, R36) [L: all 14; R `c2_write`; FS: unwritable folder, failing rename; M]
-- **K10** A snapshot is a pure function of (records, key, rules number - which stands for the build's tables, R19): case id and tokens per §1 and §8 from the
-  values of the two files (R20), the task as its directory entry is spelled; the sent outcome by `case_vote`, each
+  `<name>.ok` is there (both there: the `.ok` stands, the queued one is removed unsent); a failed write queues nothing,
+  leaves nothing beside, says one line, the run goes on. (G5, C2, E6, E10, note f, R30, R36) [L: all 14; R `c2_write`; FS: unwritable folder, failing rename; M]
+- **K10** A snapshot is a pure function of (records, key, rules number - which stands for the build's tables, R19):
+  case id and tokens per §1 and §8 from the values of the two files (R20), the task as its directory entry is spelled; the sent outcome by `case_vote`, each
   player named `player_key(token)` per E9 from the build's own tables (R5, R22), contested by player keys before
   anyone is left out (E8), `arena` compared after §8's trimming, byte for byte (R6); empty unless whole (E5) or when
   two names coincide (R22); `over` past a limit of §7. `RULES = 1` (R19). (§1, §7, §8, R25, R34) [L, L2, B]
@@ -62,8 +63,8 @@ What it sends, and when
 - **K13** The sender takes a try-lock (held elsewhere: it does nothing) and acts by C0 on one read: none - removes every
   folder under `arena-msg/`; active and usable - removes the other voters' folders, then C3 for the due messages (a
   due time more than two days ahead counts as due, R14); active, not usable - nothing; retiring - C5, no case message.
-  It stops at the first no-answer, `503` or `429` and within the bounds of R13; what it did not reach stays queued.
-  (C0, note d, R13, R14, R27) [R `c0`, `stops`; M searches 1, 7; planted "a sender with a key that is not usable"]
+  It stops at the first no-answer, `503` or `429`, after a `410` (C7 first), and within the bounds of R13; what it did not
+  reach stays queued. (C0, note d, R13, R14, R27, R28) [R `c0`, `stops`; M searches 1, 7; planted "a sender with a key that is not usable"]
 - **K14** C3 POSTs the file's body unchanged to `<intake>/v2/arena` of the signing key, one request per message; every
   request is one of forms 1-3 of §7 (case, `over`, `forget`), signed over `c3-arena-v2\n` and P. (C3, G2, G6, §7, R23)
   [I: the hub runs `c3_votes::check_request`; M planted "a forget to the run's intake"]
@@ -90,7 +91,8 @@ Forget, a lost key
 
 What it never sends or stores
 - **K21** Of the records only the case id, the tokens, the rules number and the sent outcome (or `over`) leave; the seed
-  is never printed, logged or in a `Debug`. (G2) [I: every captured body decodes as one of the forms; unit on `Debug`]
+  is never printed, logged or in a `Debug`. (G2) [I: every captured body decodes as one of the forms; the seed's hex is in
+  no output and in no file but the key files; unit on `Debug`]
 - **K22** No GitHub request, attempt, nonce or code exists in this client; why a message is still queued is not kept.
   (R23, E7) [FS listing; I: no `link`, `link_status` or `unlink` is ever sent]
 
@@ -109,7 +111,8 @@ The switch
     1's, of the key it grouped the case by (R34). [B, L2]
   - `cases` (records feature): for EVERY group of eligible replies (`ledger-e8-left-out` is contested with one player,
     which stage 1 does not list as a case) the predicates, the evidence and `snapshot -> NotMine | NotContested |
-    NotDecided | Message(CaseMessage)` through `CaseMessage::snapshot`; stage 1's order and replay from `c3-core`
+    NotDecided | Message(CaseMessage) | Refused(error)` (a rules number of 0 or no token: cannot occur while `RULES` is 1
+    and a case that is mine has a reply) through `CaseMessage::snapshot`; stage 1's order and replay from `c3-core`
     (R21); the build's name function (in `c3`: closed lists, an EMPTY published set, R5, R22) enters as an input.
     [L, L2]
   - `rows` (no records; the adapter uses it without the feature), the functions of `rows.json` (its README names
@@ -184,7 +187,8 @@ without GitHub, row C6, note g and NP12 have no code (R23); what a stopped sende
 run (R13, NP10). Found here: a rename the disk did not keep (G7 covers message files; a lost `retire` comes back as an
 active key and ends by C7); a mark stays in the ledger and in git history after a deletion, meaningless without the
 key (note c); another program holding a file on Windows turns a step into a failed one (K4), so C4 may have to run
-again; records written by hand or by another build go into the canonical text as they are; the hub's nightly export
+again; a consultation whose read at its end failed (K4), or whose run was not allowed (K7), stays without a mark for good,
+so no case it belongs to ever counts with players; records written by hand or by another build go into the canonical text as they are; the hub's nightly export
 keeps for up to 14 days what a `forget` removed (R24).
 
 ## The existing module (0.2.24, switched off) and what touches it
