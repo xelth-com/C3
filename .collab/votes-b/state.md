@@ -412,3 +412,9 @@ be read went out under a name that no deletion could reach: events and complaint
 **Readings of these answers (`votes-b-delta` n=15, 16, brief 21):** Muse contributor and DeepSeek-Flash ACCEPT, ten notes, six different:
 three answered (one line of `--status` instead of two, a reason of its own for an answer that is not known to be whole, a stale link), three
 left with their reason (a whole `400` that is no JSON drops its event as the plugin does; a test-only function; a missing system reason).
+
+**The client, Astra's third pass (brief 45, handoff 47, 2026-12-20, effort max): HOLD, 7 blockers, 1 major, 1 note; all
+true.** (A first try, handoff 46, stopped at the quota guard before it wrote anything.) The three passes: 16, 11, 8 contract
+findings - falling, not converging. By the agreed rule no fourth patch round: a council (`.collab/votes-b-council/`,
+brief 01) on five classes - decided before the lock (F47-1, -7, -8), unreadable taken for absent (F47-5), the K15 report
+(F47-2, -3, -9), words beyond what was seen (F47-6, -7, -9), E10 before pruning (F47-4).

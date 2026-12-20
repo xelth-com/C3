@@ -16450,6 +16450,1009 @@
                                         "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
                                         "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
                                     }
+                     },
+                     {
+                         "id":  "F47-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  165
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  187
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  241
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  248
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  646
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  755
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  771
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  827
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  992
+                                           }
+                                       ],
+                         "claim":  "A fresh forget-me approval covering remote instance deletion can be consumed by a concurrent local-only cleanup. The command can return zero after removing the instance identity and references without asking the intake to delete that instance.",
+                         "trigger":  "Start with an arena key, salt and valid stored complaint reference, with no pending transaction. Approve forget-me and hold its arena response. Run telemetry --forget --local --yes concurrently and interrupt it after it records cleaning but before it removes the salt or references. Let the original arena deletion confirm and the original command continue.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:150–173,187–209,218–265",
+                                              "observation":  "The prompt promises an instance DELETE when a reference was selected. The wrapper captures earlier only for cleanup already due before the prompt. After C4 it calls ordinary forget with the selected reference when earlier was absent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:645–653,755–773,812–845",
+                                              "observation":  "The ordinary forget recomputes resume. With earlier absent, asked_for accepts any cleanup-due transaction. A local-only command creates precisely such a cleaning transaction with an empty public_ref. The resume branch finishes cleanup and returns before DELETE."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:420–439,508–531,992–999",
+                                              "observation":  "The existing cleanup gate permits interruption before local removal. Successful cleanup removes references, matching salt and record and sets exit zero."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Combined CLI and cleanup control flow",
+                                              "observation":  "The original caller approved remote removal while its proof was available. Completing the intervening local-only transaction consumes that proof and satisfies the original command\u0027s success condition without its requested remote operation."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and inspect the loopback instance request log, final exit code, salt, references and pending record.",
+                         "remedy":  "Carry the approved operation, expected identity and transaction state across C4. Under the deletion locks, prevent an intervening local-only cleanup from satisfying a fresh remote request. Preserve recoverable identity and proof and return nonzero when the approved operation cannot be completed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class A (decided before the lock): telemetry::forget decides resume on an unlocked read; a cleaning record another --local wrote meanwhile is finished instead of the approved DELETE, exit 0",
+                                             "evidence":  "read run_forget_me and forget_in (complaint.rs 645-773)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read run_forget_me and forget_in (complaint.rs 645-773)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read run_forget_me and forget_in (complaint.rs 645-773)",
+                                        "when":  "2026-12-20T22:21:02+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  456
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  469
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  490
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  517
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  849
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  968
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  1408
+                                           }
+                                       ],
+                         "claim":  "K15 and section 7 remain violated when the sender receives 410 after another process has removed or replaced the signing key. The sender can omit the hub answer entirely.",
+                         "trigger":  "Send one due case. While its request is outstanding, let a concurrent arena --forget complete and drop the key and message folder. Deliver the case\u0027s 410 after that. No other sender work produces a line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:846–866,968–974",
+                                              "observation":  "Gone produces KeyStep::C7 regardless of the current file. C7 returns Nothing for no key or another key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:453–499,503–519",
+                                              "observation":  "The reaction.key guard bypasses all answer counters. C7::Nothing returns an empty vector, gone suppresses waiting, and no remaining branch records the 410."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1408–1423",
+                                              "observation":  "The existing changed-key test produces a 410 after replacement and discards the sender\u0027s return value. It checks request count and key preservation only."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:383–386",
+                                              "observation":  "With one such request, the empty message list becomes None. The signing-key transition correctly does nothing, but the run owes an answer line."
+                                          }
+                                      ],
+                         "verification":  "Run the disappearing-key case of RC2 and require an output line identifying the 410 with no request signed by the replacement key.",
+                         "remedy":  "Record the 410 independently of C7\u0027s local action. Include the action\u0027s explanation when available and provide an explicit hub-answer fallback when C7 has nothing to do.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class C (K15 report): C7::Nothing returns no line and the answer counters are skipped for reaction.key",
+                                             "evidence":  "read send_due and c7 (client.rs 453-519)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read send_due and c7 (client.rs 453-519)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read send_due and c7 (client.rs 453-519)",
+                                        "when":  "2026-12-20T22:21:02+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  448
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  462
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  466
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  470
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  490
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  770
+                                           }
+                                       ],
+                         "claim":  "A later 410 still suppresses an earlier permanent refusal when the refusal\u0027s due-time rewrite failed. This leaves K15\u0027s reporting obligation unmet and preserves the second counterexample identified in F44-1.",
+                         "trigger":  "Queue two due messages. Return 403 to the first, inject a failure in its due-time rewrite, then return 410 to the second. The first file-change failure is reported but its HTTP status disappears.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:435–475",
+                                              "observation":  "A failed file operation sets noted false. The permanent refusal therefore enters kept instead of refusals. The generic file-change diagnostic contains no hub status. Processing a subsequent 410 sets gone true."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:484–498",
+                                              "observation":  "The only output use of kept is inside waiting \u003e 0 \u0026\u0026 !gone. The 410 suppresses that entire branch."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:768–784,1731–1755",
+                                              "observation":  "The 410 regression covers a successful earlier due rewrite. The existing failure-injection test supports a failed rewrite after 403, separately."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/handoffs/44-agy-client-neon.md:70",
+                                              "observation":  "F44-1 explicitly described this additional failure alongside the incorrect attribution of 410 to a preceding count."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with Op::Write failure on the first refusal and assert that both the 403 and the subsequent retirement explanation survive in the output.",
+                         "remedy":  "Keep a separate collection of answers that still need reporting. When retirement suppresses the waiting count, emit those answers without claiming the messages will be retried.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class C: a 403 whose rewrite failed goes to kept, and gone suppresses kept",
+                                             "evidence":  "read send_due (client.rs 435-498)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read send_due (client.rs 435-498)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read send_due (client.rs 435-498)",
+                                        "when":  "2026-12-20T22:21:03+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-4",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  277
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  284
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  445
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  540
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  445
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  714
+                                           }
+                                       ],
+                         "claim":  "C2 can destroy the acknowledgement of a restored queued/acknowledged pair and cause the queued copy to be sent again. E10 requires a discovered pair to retain the acknowledgement and discard the queued copy unsent.",
+                         "trigger":  "Let snapshot A be acknowledged. Restore a backup of its due queued file beside A.ok. Add a coordinator decision that makes a new snapshot B of the same case with a strict superset of A\u0027s tokens. Run an allowed command that performs C2 and then sends.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:212–220 and docs/votes-client.md:29–35,45–48",
+                                              "observation":  "Acknowledged strict subsets may be pruned. E10 separately requires the acknowledgement to stand whenever the sender or C2 encounters both files."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:269–291",
+                                              "observation":  "The explicit pair check concerns only the newly computed message name B. Publishing B then calls prune on the entire voter folder."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:445–455,540–555 and crates/c3-votes-client/src/rows.rs:445–458",
+                                              "observation":  "Pruning reads both valid files of A, selects its .ok solely on case and strict token inclusion, and removes that file without resolving the queued companion."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:706–725 and crates/c3/src/telemetry/votes/tests.rs:367–400",
+                                              "observation":  "The subsequent sender sees only the restored due A and schedules it. The lifecycle test already constructs the required strict-superset transition, though it does not restore the queued copy before it."
+                                          }
+                                      ],
+                         "verification":  "Run the first case of RC3 by restoring the original queued bytes immediately before the extra decision in a_life_from_the_first_key_to_the_forget. Inspect captured payload names.",
+                         "remedy":  "Resolve queued/acknowledged pairs before selecting pruning candidates, or exclude paired acknowledgements from pruning until the sender resolves the pair. Keep the queue-removal rule distinct from ordinary pruning.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class E: prune selects an .ok on case and strict subset alone, without its queued companion (E10)",
+                                             "evidence":  "read rows::prune and Home::prune, client.rs 269-291",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read rows::prune and Home::prune, client.rs 269-291",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read rows::prune and Home::prune, client.rs 269-291",
+                                        "when":  "2026-12-20T22:21:03+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-5",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  398
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  619
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  706
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  719
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  396
+                                           }
+                                       ],
+                         "claim":  "The sender can POST a queued message beside its genuine acknowledgement when the acknowledgement is temporarily unreadable. This violates K5 and E10\u0027s unsent-pair rule.",
+                         "trigger":  "Restore an earlier due queue file alongside its valid .ok file. Temporarily deny read sharing on the .ok file while leaving directory enumeration and the queued copy readable. Run an allowed sender without recomputing that case in C2.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:398–413,429–435",
+                                              "observation":  "The listing retains the acknowledgement\u0027s filename even when opening its contents fails."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:617–631,706–725",
+                                              "observation":  "An unavailable body becomes Listed::Unreadable. Only successfully decoded .ok messages contribute to acknowledged. The readable queued companion is then scheduled as due."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:396–414",
+                                              "observation":  "The sender rereads the queued message and posts it without checking whether the known acknowledgement filename is present but unavailable."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/arena/votes-b.md:216–218",
+                                              "observation":  "A restored valid pair plus transient sharing denial is sufficient. No hand-written message or invalid signature is required."
+                                          }
+                                      ],
+                         "verification":  "Run the denied-sharing case of RC3. Capture zero requests for the paired name throughout the denial, release the handle and verify the pair resolves to the acknowledgement.",
+                         "remedy":  "Treat an enumerated but unreadable acknowledgement as an unresolved companion. Withhold the queued copy until the acknowledgement can be classified, then apply E10 without sending an acknowledged message.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class B (unreadable taken for absent): Listed::Unreadable carries no name, so an unreadable .ok does not hold back its queued file",
+                                             "evidence":  "read Listed::of and the C3 plan (rows.rs 617-725)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read Listed::of and the C3 plan (rows.rs 617-725)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read Listed::of and the C3 plan (rows.rs 617-725)",
+                                        "when":  "2026-12-20T22:21:03+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-6",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  684
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  812
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  847
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  857
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  251
+                                           }
+                                       ],
+                         "claim":  "The missing-salt path still falsely asserts that the intake holds no events or complaints from this machine. Ordinary local-only cleanup can remove every local identity record while leaving the remote data intact.",
+                         "trigger":  "Deliver a complaint and retain its printed reference outside the telemetry home. Run telemetry --forget --local --yes without an explicit reference or pending transaction. Then run forget-me --public-ref with the saved reference and --yes before creating another instance.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:648–654,676–692,812–845",
+                                              "observation":  "The standalone local-only operation uses no automatically stored complaint reference. It explicitly warns that the intake keeps what was sent and performs local cleanup."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:439,508–531,847–861",
+                                              "observation":  "Cleanup removes the references, salt and transaction. A later explicit-reference request with no instance identity and no transaction prints that the intake holds no event or complaint of it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/tests/telemetry.rs:651–697",
+                                              "observation":  "The tests demonstrate both the missing-salt refusal and successful local-only deletion without any intake request, independently."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Combined local-only and explicit-reference paths",
+                                              "observation":  "The second command has no evidence about the intake. The earlier ordinary local-only operation establishes that its affirmative statement about remote absence can be false."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and compare the final output to the retained complaint in the mock intake and its empty DELETE log.",
+                         "remedy":  "Use the unknown-instance wording whenever the identity cannot be recovered, including when both salt and record are absent. State that remote data may remain and no DELETE was issued.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class D (words beyond what was seen): no salt is read as \u0027the intake holds nothing of it\u0027",
+                                             "evidence":  "read forget_in, the empty instance branch",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read forget_in, the empty instance branch",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read forget_in, the empty instance branch",
+                                        "when":  "2026-12-20T22:21:04+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-7",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  615
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  666
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  742
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  752
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  367
+                                           }
+                                       ],
+                         "claim":  "An unconfirmed arena forget can assert that the retiring key remains on disk after another ordinary forget has already confirmed deletion and removed it. The command\u0027s nonzero exit is correct, but its concrete retention statement is false under the concurrent execution allowed by the contract.",
+                         "trigger":  "Start two arena --forget commands for one key. Both read the retiring file. Allow one request to confirm and drop the key while the other request is still in flight. Return an unavailable response to the latter after the drop.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:615–639,657–675",
+                                              "observation":  "The request operates on a prior retiring-key read without retaining the key lock. An unconfirmed result returns NotConfirmed without rechecking the file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:367–393",
+                                              "observation":  "Another command can acquire the lock, remove the voter folder and then remove the retiring file while the first request is outstanding."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:752–757",
+                                              "observation":  "The unconfirmed branch unequivocally states that the key stays in the retiring path and another eligible run retries it."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Concurrent C4 and C5 control flow",
+                                              "observation":  "The other command can have completed deletion before that statement is emitted. The outstanding command did not drop the key itself, but it cannot establish that the key still exists."
+                                          }
+                                      ],
+                         "verification":  "Run RC5 and require the losing command to report its own missing confirmation without asserting that the key is still present or a retry remains pending.",
+                         "remedy":  "Describe what this attempt did and its lack of confirmation. Qualify retry guidance on the same retiring key still being present, or report a fresh locked observation of the key state.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, classes A and D: the losing forget states the key stays without reading it again",
+                                             "evidence":  "read c5 words (client.rs 742-757)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read c5 words (client.rs 742-757)",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read c5 words (client.rs 742-757)",
+                                        "when":  "2026-12-20T22:21:05+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-8",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  87
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  645
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  659
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  791
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  812
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  823
+                                           }
+                                       ],
+                         "claim":  "Outside the arena acceptance count, a standalone telemetry --forget without --local can unexpectedly perform local-only cleanup if its implicitly selected pending reference disappears while it waits for the locks.",
+                         "trigger":  "Start an instance DELETE without --local and hold its successful response after the pending transaction has been written. Start another telemetry --forget without a typed reference or --local, letting it observe the pending reference and wait for the sender lock. Complete the first DELETE so it removes the transaction but leaves the salt and local files.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:645–662,696–716",
+                                              "observation":  "The unlocked pending reference permits the second command to pass the check that should reject a request with neither a reference nor local removal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:791–845,919–935",
+                                              "observation":  "A successful remote-only operation removes the pending record. After locking, the second operation recomputes a missing reference and enters the local-only cleanup branch without another req.local check."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:87–99",
+                                              "observation":  "Neither command requested local cleanup, yet the second can remove the spool, references and salt. This concerns the standalone telemetry command beyond the votes-specific C criteria."
+                                          }
+                                      ],
+                         "verification":  "Use a loopback DELETE held at its response and two remote-only processes as described. Require the second process to leave all local data intact after the pending transaction disappears.",
+                         "remedy":  "Revalidate the requested operation against the locked transaction. If the implicit reference disappeared and req.local is false, return without local mutation or report that the pending request is no longer available.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, class A: under the locks a vanished implicit reference falls into the local-only branch without req.local",
+                                             "evidence":  "read forget_in: reference recomputed after the locks, the let-else branch has no req.local check",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read forget_in: reference recomputed after the locks, the let-else branch has no req.local check",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read forget_in: reference recomputed after the locks, the let-else branch has no req.local check",
+                                        "when":  "2026-12-20T22:21:06+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
+                     },
+                     {
+                         "id":  "F47-9",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  484
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  488
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  770
+                                           }
+                                       ],
+                         "claim":  "The sender\u0027s refusal summary still says a message is tried again in a day even when a later 410 in the same batch retires the voter and successful C5 removes its folder.",
+                         "trigger":  "Return a permanent refusal whose due-time rewrite succeeds, followed by 410 for another message and a confirmed forget.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:468–492",
+                                              "observation":  "The refused count always uses the future retry wording, including after gone becomes true."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:768–784",
+                                              "observation":  "The regression explicitly expects the retry wording followed by a retirement explanation."
+                                          }
+                                      ],
+                         "verification":  "Extend a_410_is_no_reason_of_an_earlier_refusal with a confirmed C5 and compare the summary against the absent voter folder.",
+                         "remedy":  "Describe the refusal and the recorded due-time change in the past tense, or omit prospective retry wording when retirement supersedes it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  29,
+                                        "reply":  "handoffs/47-codex-client-closure-3.md",
+                                        "thread":  "01a2953a-4d4d-7c21-8963-31dfa8cb3bc6",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T22:05:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, classes C and D: future retry words after a retirement",
+                                             "evidence":  "read send_due",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T22:21:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read send_due",
+                                             "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                             "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read send_due",
+                                        "when":  "2026-12-20T22:21:07+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5bd922ac66dfb2b45dde6273c00da9be834cba07",
+                                        "tree_sha256":  "7c0925443244f2031bc7b7000a84b84bc7010a1f758438bb6e07d1e60eac48b7"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -17004,6 +18007,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797791271
+                    },
+                    {
+                        "n":  29,
+                        "consult_id":  "67638a04-a07d-4c6a-84c4-b2824e366793",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T21:52:34+01:00",
+                        "useful":  "yes",
+                        "note":  "HOLD, eight true contract findings, the third pass on the client",
+                        "when":  "2026-12-20T22:21:07+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797801667
                     }
                 ]
 }
