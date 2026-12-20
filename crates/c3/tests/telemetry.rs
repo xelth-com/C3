@@ -841,6 +841,24 @@ fn finishing_an_earlier_deletion_never_starts_another() {
     assert_eq!(telemetry::newest_ref(&dir).as_deref(), Some("CC-8R"));
     assert_eq!(telemetry::instance_id_in(&dir), new);
     assert!(telemetry::pending_deletion_in(&dir).is_none());
+    // another deletion stands there: it is said and left alone
+    let other = serde_json::json!({
+        "instance_id": new, "public_ref": "CC-8R", "since": "2026-12-20T11:00:00Z", "attempts": 1,
+        "last_error": "", "phase": telemetry::PHASE_PENDING
+    });
+    std::fs::write(dir.join("forget-pending.json"), other.to_string()).unwrap();
+    let out = telemetry::finish_forget(&dir, &earlier);
+    let said = out.lines.join("\n");
+    assert!(
+        said.contains("another deletion stands there now and was not touched"),
+        "{said}"
+    );
+    assert!(!said.contains("nothing left to do"), "{said}");
+    assert_eq!(telemetry::newest_ref(&dir).as_deref(), Some("CC-8R"));
+    assert_eq!(
+        telemetry::pending_deletion_in(&dir).unwrap().instance_id,
+        new
+    );
 }
 
 /// (F06-3 of votes-b-delta, R41) A stored reference that is none - here the one of a pending deletion -
@@ -866,6 +884,21 @@ fn a_malformed_stored_reference_stops_nothing() {
     assert_eq!(local.exit, 0, "{:?}", local.lines);
     assert!(!dir.join("salt").exists(), "{:?}", local.lines);
     assert!(log.lock().unwrap().is_empty(), "the intake was asked");
+    // the record is kept; nobody retries it with that reference
+    let said = local.lines.join("\n");
+    assert!(
+        said.contains("c3 forget-me --public-ref <ref> asks for it"),
+        "{said}"
+    );
+    assert!(!said.contains("retries it"), "{said}");
+    let again = telemetry::forget_at(
+        &hub_at(&hub),
+        &dir,
+        &forget_req(Some("CC-7Q"), false),
+        |_| true,
+    );
+    assert!(again.server_deleted, "{:?}", again.lines);
+    assert_eq!(log.lock().unwrap().len(), 1);
 }
 
 // --------------------------------------------------------------------------- wave 2d (F09-2..F09-5)

@@ -747,6 +747,23 @@ fn forget_me_deletes_the_votes_first() {
     assert!(out.contains("arena votes: deleted at "), "{out}");
     assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
 
+    // (R41) a typed one that is none is a usage error, also while an earlier cleanup is due
+    let e = Env::seeded("me-typed", &hub.url);
+    salt(&e);
+    std::fs::write(
+        e.tel().join("forget-pending.json"),
+        json!({"instance_id": "x", "public_ref": "CC-7Q", "since": "2026-12-20T10:00:00Z",
+               "attempts": 1, "last_error": "", "phase": "cleaning"})
+        .to_string(),
+    )
+    .unwrap();
+    let (before, asked) = (files(&e.tel()), hub.log.lock().unwrap().len());
+    let o = e.c3("on", &["forget-me", "--public-ref", "no/ref", "--yes"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("is not a public_ref"), "{}", text(&o));
+    assert_eq!(files(&e.tel()), before);
+    assert_eq!(hub.log.lock().unwrap().len(), asked);
+
     // no reference: the votes alone; without a key, a refusal
     let e = Env::seeded("me-votes", &hub.url);
     let salt_file = salt(&e);

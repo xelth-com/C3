@@ -187,6 +187,12 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     let earlier = telemetry::pending_deletion_in(&dir).filter(|p| p.cleanup_due());
     let resume = earlier.is_some();
     let explicit = args.public_ref.trim().to_string();
+    // (F20-11, R41) a typed reference that is no public_ref is refused before anything is asked or deleted;
+    // a stored one that is none is no reference, and stops nothing (F39-2)
+    if !explicit.is_empty() && !telemetry::is_public_ref(&explicit) {
+        println!("c3 forget-me: '{explicit}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
+        return 1;
+    }
     let reference = if resume {
         None
     } else if !explicit.is_empty() {
@@ -198,18 +204,9 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
             .or_else(|| telemetry::newest_ref(&dir))
             .map(|r| r.trim().to_string())
     };
-    // (F20-11) a typed reference that is no public_ref is refused before anything is asked or deleted;
-    // a stored one that is none is no reference, and stops nothing (F39-2)
-    if let Some(r) = reference
-        .as_deref()
-        .filter(|r| !telemetry::is_public_ref(r))
-    {
-        println!("c3 forget-me: '{r}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
-        return 1;
-    }
     let rest = resume || reference.is_some() || args.local;
     if !rest && !votes::key_here(&votes::home()) {
-        println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything, and there is no arena key here; nothing was sent and nothing removed. --public-ref <ref> names a reference; --local removes the LOCAL data only (the intake keeps what was sent).");
+        println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything, and there is no arena key here; nothing was sent and nothing removed. --public-ref <ref> names a reference; --local removes the LOCAL data of events and complaints only (the intake keeps what was sent), and asks the hub to delete the arena votes if there is a key by then.");
         return 1;
     }
     let ask = !args.yes && (!resume || votes::key_here(&votes::home()));
@@ -516,7 +513,7 @@ fn print_status() {
     }
     match telemetry::pending_deletion_in(&dir) {
         Some(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; the next flush or c3 forget-me finishes it", p.instance_id, p.phase, p.since),
-        Some(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s), the last: {}) - nothing is spooled or sent until it is confirmed; c3 forget-me retries it", p.instance_id, p.since, p.attempts, p.last_error),
+        Some(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s), the last: {}) - nothing is spooled or sent until it is confirmed; {}", p.instance_id, p.since, p.attempts, p.last_error, telemetry::retry_words(&dir)),
         None if dir.join("forget-pending.json").exists() => println!("forgetting : the deletion record {} cannot be read - nothing is spooled or sent until it is removed or a forget rewrites it", dir.join("forget-pending.json").display()),
         None => {}
     }

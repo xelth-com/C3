@@ -687,12 +687,70 @@ fn a_key_file_that_is_too_long_holds_no_key() {
     assert!(posts.lock().unwrap().is_empty());
 }
 
+// K5: a message file that is too long holds no message, and the sender removes it like any other such file.
+#[test]
+fn a_message_file_that_is_too_long_goes() {
+    let d = Scratch::new("long-message");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let name = d
+        .put_message(1, &message(1, &[1]), NOW + 1000, false)
+        .to_hex();
+    let other = d
+        .put_message(1, &message(2, &[1]), NOW + 1000, false)
+        .to_hex();
+    let path = d.folder(1).join(&name);
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes.resize((1 << 20) + 1, b' ');
+    std::fs::write(&path, bytes).unwrap();
+    let (t, _) = tools(|_, _| panic!("nothing is due"));
+    Run::with(true, INTAKE, d.home(), t).sender();
+    assert!(!path.exists());
+    assert!(d.folder(1).join(&other).exists());
+}
+
+// K13: a refusal whose new due time could not be written is not said to wait a day.
+#[test]
+fn a_refusal_that_was_not_noted_is_not_put_off() {
+    use crate::telemetry::spool::lock_within;
+    for held in [false, true] {
+        let d = Scratch::new("refusal-unnoted");
+        let k = d.put_key(KeyFileName::Active, 1, INTAKE);
+        d.put_message(1, &message(1, &[1]), 0, false);
+        let path = d.0.join("arena.key.lock");
+        let (mut t, _) = tools(move |_, _| {
+            if held {
+                let lock = lock_within(&path, Duration::ZERO).unwrap().unwrap();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1800));
+                    drop(lock);
+                });
+            }
+            status(413)
+        });
+        t.bound = Duration::from_secs(1);
+        let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+        assert_eq!(said.contains("may be sent again"), held, "{said}");
+        assert_eq!(said.contains("tried again in a day"), !held, "{said}");
+        assert_eq!(said.contains("1 kept for a later run"), held, "{said}");
+        let due = d.home().messages_of(&k.voter).unwrap()[0].due;
+        assert_eq!(due == 0, held, "{due} {said}");
+        std::thread::sleep(Duration::from_millis(if held { 1200 } else { 0 }));
+    }
+}
+
 // K20: an intake that is refused has no name to show.
 #[test]
 fn a_refused_intake_is_said_as_one() {
     let d = Scratch::new("refused-intake");
     d.put_key(KeyFileName::Active, 1, INTAKE);
-    for text in [sent(&d.home(), "").join("\n"), status_line(&d.home(), "")] {
+    d.put_message(1, &message(1, &[1]), NOW, false);
+    let shown = sent(&d.home(), "").join("\n");
+    assert!(
+        shown.contains("queued, and not sent now: the intake C3 is set to is refused"),
+        "{shown}"
+    );
+    assert!(!shown.contains("names another intake"), "{shown}");
+    for text in [shown, status_line(&d.home(), "")] {
         assert!(
             text.contains("the intake C3 is set to is refused, so no vote is marked or sent"),
             "{text}"

@@ -4,8 +4,8 @@
 //!
 //! The lock `arena.key.lock` is held for one read of the key files, or for one read and the change
 //! it allows, also where a message is queued or its file changed after an answer, and never across a
-//! request. A file that is there and cannot be read whole now is [`FileRead::Unreadable`], never "not
-//! there".
+//! request. A file that is there and cannot be read now, or a key file that is too long, is
+//! [`FileRead::Unreadable`], never "not there".
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -27,7 +27,8 @@ use crate::telemetry::spool::{lock_within, FileLock};
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// The sender's own lock (one sender at a time; `arena.key.lock` is never held across a request).
 pub const SENDER_LOCK: &str = "arena-send.lock";
-/// No file of the votes is near this size; a longer one counts as one that cannot be read.
+/// No file of the votes is near this size: a longer key file counts as one that cannot be read, a longer
+/// message file holds no message.
 const READ_MAX: u64 = 1 << 20;
 
 /// The changes of the file system the votes make, one by one; the tests put one in that fails at a
@@ -78,22 +79,27 @@ fn why(e: &io::Error) -> String {
     c3_core::one_line(&e.to_string())
 }
 
-/// What is at `path`.
+/// What is at `path`, up to one byte more than [`READ_MAX`].
 fn read_file(path: &Path) -> FileRead {
     let read = || -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         fs::File::open(path)?
             .take(READ_MAX + 1)
             .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > READ_MAX {
-            return Err(io::Error::other("too long"));
-        }
         Ok(bytes)
     };
     match read() {
         Ok(b) => FileRead::Bytes(b),
         Err(e) if e.kind() == io::ErrorKind::NotFound => FileRead::Absent,
         Err(_) => FileRead::Unreadable,
+    }
+}
+
+/// What is at `path`, a key file: one that is too long was not read whole.
+fn read_key_file(path: &Path) -> FileRead {
+    match read_file(path) {
+        FileRead::Bytes(b) if b.len() as u64 > READ_MAX => FileRead::Unreadable,
+        read => read,
     }
 }
 
@@ -223,8 +229,8 @@ impl Home {
 
     /// Both names, looked at in one step (the caller holds the lock, or says that it does not).
     fn look(&self, locked: bool) -> KeyRead {
-        let retiring = read_file(&self.key_path(KeyFileName::Retiring));
-        let active = read_file(&self.key_path(KeyFileName::Active));
+        let retiring = read_key_file(&self.key_path(KeyFileName::Retiring));
+        let active = read_key_file(&self.key_path(KeyFileName::Active));
         let view = key_view(locked, &retiring, &active);
         let decided_by = match view {
             KeyView::Active(_) => Some(&active),

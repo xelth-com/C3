@@ -365,6 +365,16 @@ narrowing; no code changed. GLM would class R15 as D and keep it: it stays a nam
 the behaviour (F39-1..7), nine in what is said (F39-8..16). Answered in one round; each test of the behaviour was seen to fail on the
 old code. Two rulings:
 - **R40 - what did not come whole.** An answer of the hub longer than 64 KiB, or cut off, is its status without a body: a `200` of
-  that kind confirms nothing. A key file longer than 1 MiB is one that cannot be read (R12), whatever it begins with.
+  that kind confirms nothing. A key file longer than 1 MiB is one that cannot be read (R12), whatever it begins with. A message file that long is no
+  message and goes (K5).
 - **R41 - a typed reference.** `c3 forget-me --public-ref <x>` with an `<x>` that is no reference is a usage error: the command does
   not run, C4 included. A stored line that is none is no reference and stops nothing.
+- **R42 - the names of rules 1 are those of the first release that sends.** The closed lists grew twice before it (Mistral 5, Gemini
+  Helium), each time with a new digest and the same number. Only one build ever sent votes before: the live turn of 2026-12-20, five
+  messages of one voter, deleted at the hub the same day with `c3 arena --forget` (confirmed). From the release on, a new name needs the
+  three steps the pin in `votes/names.rs` gives.
+
+**Readings of these answers (task `votes-b-delta`, 2026-12-20):** MiniMax-M4 HOLD (F06-1..6: three answered, one refuted by the library's
+source, two left), GLM-5.4 ACCEPT (F08-1..8: all answered, the cap of `c3_work`'s wait as debt), Muse contributor ACCEPT (F09-1:
+answered). Two of GLM's findings were faults of my own answers: the length bound of F39-3 had reached the message files, and the line
+about a retry was untrue for the record that F06-3 had made harmless.

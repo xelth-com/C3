@@ -491,8 +491,9 @@ impl Spool {
             DeletionState::None => {}
             DeletionState::Pending => {
                 return Err(Error::new(format!(
-                    "a deletion of this instance is pending at the intake ({}): nothing is spooled until it is confirmed - c3 forget-me retries it",
-                    self.dir.join(FORGET_PENDING).display()
+                    "a deletion of this instance is pending at the intake ({}): nothing is spooled until it is confirmed - {}",
+                    self.dir.join(FORGET_PENDING).display(),
+                    super::retry_words(&self.dir)
                 )))
             }
             DeletionState::Cleanup(_) => {

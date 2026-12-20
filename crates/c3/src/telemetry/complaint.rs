@@ -188,8 +188,9 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
         DeletionState::None => {}
         DeletionState::Pending => {
             return Err(Error::new(format!(
-                "a deletion of this instance is pending at the intake{began} ({}): no complaint is sent until it is confirmed - c3 forget-me retries it; nothing was sent",
-                dir.join(FORGET_PENDING).display()
+                "a deletion of this instance is pending at the intake{began} ({}): no complaint is sent until it is confirmed - {}; nothing was sent",
+                dir.join(FORGET_PENDING).display(),
+                retry_words(dir)
             )))
         }
         DeletionState::Cleanup(t) => {
@@ -292,6 +293,17 @@ impl PendingDeletion {
 pub fn pending_deletion_in(dir: &Path) -> Option<PendingDeletion> {
     let text = fs::read_to_string(dir.join(FORGET_PENDING)).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// How the pending deletion recorded in `dir` is asked for again, for a line that names it: `c3 forget-me`
+/// takes the reference the record holds, and one that is no public_ref is none.
+pub fn retry_words(dir: &Path) -> &'static str {
+    match pending_deletion_in(dir) {
+        Some(p) if !is_public_ref(&p.public_ref) => {
+            "its record holds no valid reference, so c3 forget-me --public-ref <ref> asks for it"
+        }
+        _ => "c3 forget-me retries it",
+    }
 }
 
 /// What the deletion transaction asks of a producer and of the sender.
@@ -739,8 +751,13 @@ fn forget_inner(
     if resume {
         // finished by another process meanwhile
         out.exit = 0;
+        let rest = if current.is_some() {
+            "another deletion stands there now and was not touched; c3 forget-me asks about it"
+        } else {
+            "nothing left to do"
+        };
         out.lines.push(format!(
-            "{P}: the local deletion was finished meanwhile (by a flush or another forget); nothing left to do."
+            "{P}: the local deletion was finished meanwhile (by a flush or another forget); {rest}."
         ));
         return out;
     }
@@ -774,7 +791,7 @@ fn forget_inner(
                 finish_cleanup(&mut out, dir, &p, false, remove);
                 if pending_deletion_in(dir).is_some() {
                     out.pending = true;
-                    out.lines.push(format!("{P}: the pending deletion of instance {} at the intake is kept ({}): c3 forget-me retries it; until the intake confirms, nothing is spooled or sent.", p.instance_id, dir.join(FORGET_PENDING).display()));
+                    out.lines.push(format!("{P}: the pending deletion of instance {} at the intake is kept ({}): {}; until the intake confirms, nothing is spooled or sent.", p.instance_id, dir.join(FORGET_PENDING).display(), retry_words(dir)));
                 }
             }
             None => {

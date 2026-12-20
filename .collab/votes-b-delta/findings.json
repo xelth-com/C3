@@ -1136,6 +1136,809 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  777
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  633
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  197
+                                           }
+                                       ],
+                         "claim":  "With a pending deletion whose stored public_ref is not a public_ref (the F39-2 state), `c3 forget-me --local --yes` and `c3 telemetry --forget --local --yes` now end 0: the local files go, forget-pending.json stays, and the line \"the pending deletion ... is kept: c3 forget-me retries it\" prints, although forget-me treats that reference as none and never asks the intake. Nothing is spooled or sent until a valid --public-ref is typed or the record is removed by hand.",
+                         "trigger":  "forget-pending.json with phase `pending` and public_ref `no/ref`; `c3 forget-me --local --yes` with no arena key needed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:631-636",
+                                              "observation":  "pending_ref filters on is_public_ref, so the malformed stored reference gives reference = None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:769-779",
+                                              "observation":  "with current = Some(p) and no reference, finish_cleanup(..., false, ...) runs with exit 0 and the \"c3 forget-me retries it\" line prints when the record remains."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:190-214",
+                                              "observation":  "a later plain forget-me reads the same reference as none; without --local, rest is false and the command refuses, so nothing is retried."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/tests/telemetry.rs:1447-1467",
+                                              "observation":  "the new test asserts exit 0 and the salt gone, not what becomes of the record or of the printed lines."
+                                          }
+                                      ],
+                         "verification":  "RC3.",
+                         "remedy":  "When the pending record\u0027s reference is none, say that the intake cannot be asked for it and name the ways out (`--public-ref \u003cref\u003e`, or removing the record); or end the void record after the local cleanup, saying the hub keeps that instance\u0027s data.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the line promises a retry that forget-me does not make with a malformed reference; it names --public-ref now.",
+                                             "evidence":  "complaint.rs: finish_cleanup with keep, then the line; cli/telemetry.rs takes the stored reference as none",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "complaint.rs: finish_cleanup with keep, then the line; cli/telemetry.rs takes the stored reference as none",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "complaint.rs: finish_cleanup with keep, then the line; cli/telemetry.rs takes the stored reference as none",
+                                        "when":  "2026-12-20T16:02:24+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  86
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  629
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  719
+                                           }
+                                       ],
+                         "claim":  "READ_MAX now binds message files as well as key files: a file of more than 1 MiB in the usable key\u0027s own folder is FileRead::Unreadable, becomes Listed::Unreadable, and c0 removes nothing of it. Before the change the truncated read decoded as no message and the file was removed. K5 and R33 say a file that does not read so is removed.",
+                         "trigger":  "A file of 1 MiB + 1 byte, planted or corrupted, under arena-msg/\u003cvoter of the usable key\u003e/.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:82-97",
+                                              "observation":  "one read_file serves key and message files; over READ_MAX it answers Unreadable."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:392-405, 468-473",
+                                              "observation":  "the listing and message_at both go through read_file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:616-629, 716-722",
+                                              "observation":  "Unreadable maps to Listed::Unreadable, which c0 leaves alone; NoMessage goes into remove_files."
+                                          }
+                                      ],
+                         "verification":  "RC4.",
+                         "remedy":  "Keep \"too long cannot be read\" for the two key files (R40); let a message file over READ_MAX read as no message, or list it for removal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True, and mine: the bound of F39-3 reached the message files, too. A message file that is too long is no message and goes, as K5 says; only a key file is unreadable.",
+                                             "evidence":  "files.rs read_file serves both; rows.rs Listed::Unreadable is left alone",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "files.rs read_file serves both; rows.rs Listed::Unreadable is left alone",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "files.rs read_file serves both; rows.rs Listed::Unreadable is left alone",
+                                        "when":  "2026-12-20T16:02:25+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/names.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/names.rs",
+                                               "line":  90
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/classes.rs",
+                                               "line":  218
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/lib.rs",
+                                               "line":  34
+                                           }
+                                       ],
+                         "claim":  "Four Helium names change the closed lists while RULES stays 1. The pin\u0027s own text says a new model in a closed list is a change that needs the next rules number once the hub accepts it. The premise recorded for the Mistral names (\"RULES stays 1, because no vote was sent before\") predates the 0.2.25 release candidate. If a build of that candidate sent a vote, RULES 1 now names players two ways at the hub (R19, K10).",
+                         "trigger":  "A vote sent by a pre-Helium build for a case with a gemini-helium reply, then a vote of this build for such a case: both carry rules 1.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/names.rs:84-110",
+                                              "observation":  "RULES is asserted to be 1, the digest is e4f52fc9..., and the message says \"A new model in a closed list is such a change\" needing hub, RULES, digest in that order."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/classes.rs:217-221",
+                                              "observation":  "gemini-helium-low/medium/high/xhigh added to the google list."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/lib.rs:34",
+                                              "observation":  "RULES = 1, unchanged."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "git log of the worktree: 5277017 \"Release candidate 0.2.25\" precedes cd83279",
+                                              "observation":  "the tables changed after a release candidate; whether such a build sent a vote was not checked."
+                                          }
+                                      ],
+                         "verification":  "RC2.",
+                         "remedy":  "Record in .collab/votes-b/state.md that no build between the Mistral change and this commit sent a vote under RULES 1, or follow the pin\u0027s three steps.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True as a gap in the record: the only votes ever sent under rules 1 were the five of the live turn of 2026-12-20, deleted at the hub the same day; no release sends any. Written down as R42.",
+                                             "evidence":  "names.rs; RUNTIME notes of the live turn: c3 arena --forget confirmed, no key left",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "names.rs; RUNTIME notes of the live turn: c3 arena --forget confirmed, no key left",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "names.rs; RUNTIME notes of the live turn: c3 arena --forget confirmed, no key left",
+                                        "when":  "2026-12-20T16:02:26+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  190
+                                           }
+                                       ],
+                         "claim":  "R41 (\"a typed reference that is no reference is a usage error: the command does not run, C4 included\") does not hold while a cleanup-due deletion stands: resume makes reference None before the typed value is looked at, so `c3 forget-me --public-ref no/ref` runs C4 and finishes the earlier deletion.",
+                         "trigger":  "A cleaning-phase or confirmed forget-pending.json; `c3 forget-me --public-ref no/ref`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:187-209",
+                                              "observation":  "`let reference = if resume { None } else if !explicit.is_empty() { Some(explicit) } ...`; the is_public_ref refusal at 203-209 sees None when resume is true."
+                                          }
+                                      ],
+                         "verification":  "Write a cleaning-phase record, run the command with a malformed --public-ref against a loopback hub: C4\u0027s lines and the finished cleanup are observed instead of the usage error.",
+                         "remedy":  "Test `explicit` with is_public_ref before the `if resume`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the typed reference is looked at first now, also while an earlier cleanup is due (R41).",
+                                             "evidence":  "cli/telemetry.rs run_forget_me",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "cli/telemetry.rs run_forget_me",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "cli/telemetry.rs run_forget_me",
+                                        "when":  "2026-12-20T16:02:26+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  449
+                                           }
+                                       ],
+                         "claim":  "When the answer\u0027s file change fails (the lock after the answer not had, or an I/O error), a 400/401/403/413 still counts as \"refused, tried again in a day\" although the due time was not written: the message keeps its old due time and goes out at the next run. The line \"may be sent again\" follows in the same output.",
+                         "trigger":  "Another c3 holds arena.key.lock for longer than the sender\u0027s remaining time at the moment a 413 answer is handled.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:420-454",
+                                              "observation":  "`done` carries the error of the lock or of the file change; the `match class` that follows counts `refused += 1` whatever became of `done`."
+                                          }
+                                      ],
+                         "verification":  "Unit test: hold arena.key.lock from another thread while the post answers 413; expect \"1 refused, tried again in a day\" and \"may be sent again\" in one line.",
+                         "remedy":  "Count `refused` only when `done` is Ok, or say in that line that the new due time was not written.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: a refusal counts as put off for a day only when that was written.",
+                                             "evidence":  "client.rs send_until",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "client.rs send_until",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "client.rs send_until",
+                                        "when":  "2026-12-20T16:02:27+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  742
+                                           }
+                                       ],
+                         "claim":  "finish_forget prints \"the local deletion was finished meanwhile (by a flush or another forget); nothing left to do\" and ends 0 also when what stands there is another deletion, for instance a pending one that still waits for the intake and freezes spooling.",
+                         "trigger":  "The earlier cleanup-due record is replaced meanwhile by another instance\u0027s pending deletion.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:720-746",
+                                              "observation":  "every cleanup-due record that is not asked_for, and every other content of the file, takes the same `if resume` branch with the same sentence."
+                                          }
+                                      ],
+                         "verification":  "Write a pending record for another instance and call telemetry::finish_forget with an earlier cleaning record: the line says \"finished meanwhile\" and the exit is 0.",
+                         "remedy":  "When `current` is Some, say which deletion stands and that c3 forget-me retries it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the sentence says so when another deletion stands there.",
+                                             "evidence":  "complaint.rs forget_inner",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "complaint.rs forget_inner",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "complaint.rs forget_inner",
+                                        "when":  "2026-12-20T16:02:28+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-7",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  212
+                                           }
+                                       ],
+                         "claim":  "The refusal printed without a reference, without --local and without a key still says \"--local removes the LOCAL data only (the intake keeps what was sent)\", the sentence F39-8 removed from the flag help. With --yes, --local deletes at the hub the votes of any key made in the meantime, and every allowed consultation makes one.",
+                         "trigger":  "See the refusal, run a consultation, run `c3 forget-me --local --yes`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:210-214, 238, 41-42",
+                                              "observation":  "the refusal keeps the old wording; C4 runs before the local part whatever --local says; ask is false under --yes."
+                                          }
+                                      ],
+                         "verification":  "The same steps against a loopback hub: a forget POST is logged after the refusal promised a local-only removal.",
+                         "remedy":  "Reuse the help\u0027s sentence in the refusal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the refusal says what --local does with the votes.",
+                                             "evidence":  "cli/telemetry.rs run_forget_me",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "cli/telemetry.rs run_forget_me",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "cli/telemetry.rs run_forget_me",
+                                        "when":  "2026-12-20T16:02:29+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F08-8",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/port/mcp.md",
+                                               "line":  33
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  973
+                                           }
+                                       ],
+                         "claim":  "\"A tool that runs or waits for a consultation gets 7200 s; every other tool gets 120 s\" is loose: c3_work run (not detached), wait and resume get 7200 s although they run a worker, and c3_work\u0027s wait_timeout_sec is accepted up to 86400 over that 7200 s timeout, the mismatch the CHANGELOG fixed for c3_status alone.",
+                         "trigger":  "c3_work with action wait and wait_timeout_sec 8000 on a long run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:963-978, 1039, 1195-1205",
+                                              "observation":  "three c3_work branches return CONSULT_TIMEOUT; the wait branch validates wait_timeout_sec to 86400."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:40-41",
+                                              "observation":  "CONSULT_TIMEOUT = 7200 s, DEFAULT_TIMEOUT = 120 s."
+                                          }
+                                      ],
+                         "verification":  "Call c3_work wait with wait_timeout_sec 8000 on a run longer than 7200 s: the tool is killed at 7200 s.",
+                         "remedy":  "Name workers in the sentence; cap c3_work\u0027s wait at 7000 like c3_status.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-fixes2-zai.md",
+                                        "thread":  "sess_b07a964f-7802-4dab-a718-489f6bcdf96e",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T16:01:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the sentence names workers; the cap of c3_work\u0027s wait is an older matter and goes to the debt list.",
+                                             "evidence":  "mcp/mod.rs c3_work branches",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "mcp/mod.rs c3_work branches",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "mcp/mod.rs c3_work branches",
+                                        "when":  "2026-12-20T16:02:30+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
+                     },
+                     {
+                         "id":  "F09-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  810
+                                           }
+                                       ],
+                         "claim":  "When the configured intake is refused (empty base), `c3 arena --sent` shows a correct refused header but its per-message line still says the key names another intake.",
+                         "trigger":  "A valid active key with a queued message, then set CODEX_CONSULT_TELEMETRY_URL (or C3_TELEMETRY_HUB) to an invalid or non-text value and run `c3 arena --sent`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:761-772",
+                                              "observation":  "key_words branches on intake.is_empty() and says the intake is refused"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:809-811",
+                                              "observation":  "per-message Active-unusable branch always says its key names another intake"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:475-501",
+                                              "observation":  "a refused intake returns empty base with an error, never the default"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:220-225",
+                                              "observation":  "usable() is None when the run intake does not match, including empty"
+                                          }
+                                      ],
+                         "verification":  "With a queued message, set the intake URL to an invalid value and compare the --sent header (refused) with the per-message line.",
+                         "remedy":  "Branch the per-message Active-unusable line on intake.is_empty() like key_words, e.g. queued, and not sent now: the intake C3 is set to is refused.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-muse-fixes2-meta.md",
+                                        "thread":  "01a293e2-fcfd-76e2-93a1-2f36fa91117d",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:49:53+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the line of a message says that the intake is refused, like the header.",
+                                             "evidence":  "client.rs sent()",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T16:02:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs sent()",
+                                             "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                             "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs sent()",
+                                        "when":  "2026-12-20T16:02:31+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "cd8327915fa3410c86f5927e90b9b6d648d77564",
+                                        "tree_sha256":  "8899cdd8318a69e79c16e951beb8cfb6e0d44df49d7ebb84cd1f22f90cf269cc"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -1184,6 +1987,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797776881
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "ba374f9e-e8b2-4fd7-b5e8-77f6ee0e3a15",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T15:38:39+01:00",
+                        "useful":  "yes",
+                        "note":  "eight true findings, two of them faults my own fixes brought in",
+                        "when":  "2026-12-20T16:02:31+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797778951
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "51528d88-b993-45e3-ab21-71a87da4f6c4",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T15:37:34+01:00",
+                        "useful":  "partly",
+                        "note":  "one true line; the rest confirmed without new paths",
+                        "when":  "2026-12-20T16:02:32+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797778952
                     }
                 ]
 }

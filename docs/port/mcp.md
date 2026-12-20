@@ -30,7 +30,7 @@ resolved and the missing tail re-appended), and the argument is rejected unless 
 resolved form still starts with the resolved working directory — so a normal-looking path
 component that is actually a symlink or junction pointing elsewhere is refused too.
 
-Timeouts: a tool that runs or waits for a consultation gets 7200 s; every other tool gets
+Timeouts: a tool that runs or waits for a consultation or a worker gets 7200 s; every other tool gets
 120 s. A timeout kills the child and the tool result is flagged `isError`.
 
 A tool result is `content: [{ "type": "text", "text": <console output + exit code> }]` plus

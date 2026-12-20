@@ -439,6 +439,7 @@ impl Run {
                 .map_err(one_line)
             });
             drop(lock);
+            let noted = done.is_ok();
             if let Err(why) = done {
                 said.push(format!(
                     "a message file could not be changed after its answer ({why}), so the message may be sent again"
@@ -447,7 +448,7 @@ impl Run {
             match class {
                 AnswerClass::Confirmed(_) => sent += 1,
                 AnswerClass::RefusedForGood(_) => {
-                    refused += 1;
+                    refused += usize::from(noted);
                     kept = reply.words();
                 }
                 _ => kept = reply.words(),
@@ -807,7 +808,11 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
         let state = match &view {
             _ if m.ok => "acknowledged by the hub".to_string(),
             KeyView::Active(k) if k.voter == *voter && rows::usable(&view, intake).is_none() => {
-                "queued, and not sent now: its key names another intake".into()
+                if intake.is_empty() {
+                    "queued, and not sent now: the intake C3 is set to is refused".into()
+                } else {
+                    "queued, and not sent now: its key names another intake".into()
+                }
             }
             KeyView::Active(k) if k.voter == *voter => format!("queued, due {}", utc(m.due)),
             KeyView::Retiring(k) if k.voter == *voter => {
