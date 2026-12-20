@@ -2389,6 +2389,1286 @@
                                         "base_commit":  "96c02fee8e81c12920444765d31487b9b6a3bd43",
                                         "tree_sha256":  "ce52e2143045255e9b5bfc41fd0e9cd0724c4a409a9d12ef11a0317c049a3234"
                                     }
+                     },
+                     {
+                         "id":  "F14-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/backfill.rs",
+                                               "line":  259
+                                           }
+                                       ],
+                         "claim":  "After this change the backfill\u0027s failure line promises a delivery that cannot happen: when the sender does not start because the intake is refused, the line still says the next consultation\u0027s sender or `c3 telemetry --flush` delivers the spool, and both refuse while that setting stands.",
+                         "trigger":  "Unix, telemetry on, an eligible unsent rating, `CODEX_CONSULT_TELEMETRY_URL` holding a value that is no text and no `C3_TELEMETRY_HUB`; `c3 telemetry --backfill-ratings` spools one event.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/sender.rs:159-168",
+                                              "observation":  "`start_sender` calls `start_sender_to(\u0026hub())`, which returns `Err(hub.error)` when the base is empty, so nothing is spawned."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:476-502",
+                                              "observation":  "`hub()` reads the environment on every call; the same non-text value gives the same refusal (base empty, error set) for the next run and for a manual flush."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:350-354",
+                                              "observation":  "`--flush` prints `not delivered: {error}` and returns 1 when `hub.error` is set."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/backfill.rs:255-260",
+                                              "observation":  "On `Err(why)` it prints `the sender did not start ({why}) - the next consultation\u0027s sender, or c3 telemetry --flush, delivers the spool.`"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the three reads above",
+                                              "observation":  "In the refused state neither named route delivers, so the tail of the line is false; before the change the sender did start (to the default intake, F41-10), so the line is made untrue by this change."
+                                          }
+                                      ],
+                         "verification":  "On Unix, in an integration-test process with an isolated CODEX_HOME, set the variable to a non-Unicode OsString and run `c3 telemetry --backfill-ratings` on a task with an unsent rating; read the last line (RC4).",
+                         "remedy":  "When `start_sender` fails with the intake\u0027s refusal (`hub.error` non-empty), print that nothing is delivered while that setting stands; keep the present tail for a spawn failure alone.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-zcode-closure-answers-zai.md",
+                                        "thread":  "sess_80b273b7-c046-4d6e-84ed-48861ea280a7",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:14:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:56+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the line promises nothing now.",
+                                             "evidence":  "backfill.rs",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:56+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "backfill.rs",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "backfill.rs",
+                                        "when":  "2026-12-20T18:16:56+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F14-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  491
+                                           }
+                                       ],
+                         "claim":  "The new line `N not confirmed, and no longer queued here (...)` carries the answer of the LAST message whose file is gone; when several are gone and the hub answered differently, one answer is reported for all of them.",
+                         "trigger":  "Two due messages of one voter; the key\u0027s drop (`c3 arena --forget`, under the key lock) removes `arena-msg/\u003cvoter\u003e` while the first request is in flight; the hub answers 429 to the first and the second gets no answer.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:455-458",
+                                              "observation":  "`missing += 1; away = reply.words();` overwrites `away` on every message whose file is gone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:489-493",
+                                              "observation":  "One line is pushed for all of `missing`, with the single `{away}` in parentheses."
+                                          }
+                                      ],
+                         "verification":  "A unit test in `votes/tests.rs` with a Tools whose post removes both files and answers 429, then no answer; the line must name both answers.",
+                         "remedy":  "Collect the distinct answers of the gone messages (a count per answer) instead of the last one.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-zcode-closure-answers-zai.md",
+                                        "thread":  "sess_80b273b7-c046-4d6e-84ed-48861ea280a7",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:14:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F15-3.",
+                                             "evidence":  "client.rs send_until",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F15-3",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F15-3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F15-3"
+                     },
+                     {
+                         "id":  "F14-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  12
+                                           }
+                                       ],
+                         "claim":  "`whole_body` trusts `Content-Length` without looking at `Transfer-Encoding`. ureq 2.12.1 frames the body by chunks whenever `transfer-encoding` is present (it wins over the length) but leaves the `content-length` header readable; an answer with both headers, cut inside its last chunk after exactly `Content-Length` bytes, reads as whole and can confirm a deletion.",
+                         "trigger":  "An intake or middlebox answering the instance DELETE or `/v2/arena` with `content-length` equal to the confirmation object and `transfer-encoding: chunked`, one chunk declared one byte longer, the object, then a clean close.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-2.12.1/src/response.rs:332-349",
+                                              "observation":  "`is_chunked` is any non-empty `transfer-encoding`; `BodyType::Chunked` is chosen before `content-length` is looked at; the header list is stripped only for compression (line 608)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:12-18",
+                                              "observation":  "Only `content-length` is consulted; the decoded body\u0027s length is compared to it."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "F41-1\u0027s reading of the pinned chunk decoder",
+                                              "observation":  "A clean end of the connection inside a chunk leaves the decoded prefix without a read error; I did not read `chunked.rs` myself."
+                                          }
+                                      ],
+                         "verification":  "Add to the `wire.rs` tests one answer with `content-length` equal to the body and `transfer-encoding: chunked`, one chunk one byte longer, then close; `reply.body` non-empty confirms the gap (RC3).",
+                         "remedy":  "In `whole_body`, return `None` when `resp.has(\"transfer-encoding\")`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-zcode-closure-answers-zai.md",
+                                        "thread":  "sess_80b273b7-c046-4d6e-84ed-48861ea280a7",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:14:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F15-1.",
+                                             "evidence":  "answer.rs whole_body",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F15-1",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F15-1"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F15-1"
+                     },
+                     {
+                         "id":  "F14-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  160
+                                           }
+                                       ],
+                         "claim":  "Another place of the kind F41-3 named, outside the diff: the complaint POST is sent with ureq\u0027s default redirect following, so a 307/308 makes C3 POST the complaint again to whatever host `Location` names and take that answer\u0027s `public_ref` as the intake\u0027s proof; the event POST and both deletions set `redirects(0)`.",
+                         "trigger":  "The intake, or something between it and C3, answers `POST /v2/complaints` with 307 or 308 to another host that returns 200 JSON with a `public_ref`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:159-167",
+                                              "observation":  "`AgentBuilder::new().timeout(REQUEST_TIMEOUT).build()` with no `.redirects(0)`; `resp.into_json()` yields the `public_ref` that `store_ref` keeps."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:986-990",
+                                              "observation":  "The event POST sets `redirects(0)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:555-558 and crates/c3/src/telemetry/votes/wire.rs:82-87",
+                                              "observation":  "The instance DELETE and the arena POST set `redirects(0)`."
+                                          }
+                                      ],
+                         "verification":  "With `raw_mock` answering 307 with a `location:` header and a second connection answering `{\"public_ref\":\"CC-7Q\"}`, run the complaint send and count the connections.",
+                         "remedy":  "`.redirects(0)` on the complaint\u0027s agent, and take only a 2xx answer.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-zcode-closure-answers-zai.md",
+                                        "thread":  "sess_80b273b7-c046-4d6e-84ed-48861ea280a7",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:14:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:56+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F16-1.",
+                                             "evidence":  "complaint.rs complain_to",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:56+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F16-1",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F16-1"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F16-1"
+                     },
+                     {
+                         "id":  "F14-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  522
+                                           }
+                                       ],
+                         "claim":  "The status line for a record that cannot be read says the block ends when it is removed or a forget rewrites it; since this change a forget refuses over a record it cannot read and rewrites only a file that is no record, so for the unreadable kind the second way is gone.",
+                         "trigger":  "`forget-pending.json` exists and its read fails with another error than `InvalidData` (a denied read); `c3 telemetry --status`, then `c3 forget-me --local --yes`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:519-523",
+                                              "observation":  "`forgetting : the deletion record ... cannot be read - nothing is spooled or sent until it is removed or a forget rewrites it`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:720-738",
+                                              "observation":  "Only `!resume` with `InvalidData` goes on to a new record; every other read error returns exit 1 with `cannot be read ... run the command again` and the file untouched."
+                                          }
+                                      ],
+                         "verification":  "Run the sequence: the status line, then the forget\u0027s `cannot be read` and exit 1 with the file unchanged.",
+                         "remedy":  "Say `until it is removed or can be read again; a forget rewrites a file that is no record`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-zcode-closure-answers-zai.md",
+                                        "thread":  "sess_80b273b7-c046-4d6e-84ed-48861ea280a7",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:14:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the line says what holds while the record is there.",
+                                             "evidence":  "cli/telemetry.rs print_status",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "cli/telemetry.rs print_status",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "cli/telemetry.rs print_status",
+                                        "when":  "2026-12-20T18:17:00+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F15-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/wire.rs",
+                                               "line":  116
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  562
+                                           }
+                                       ],
+                         "claim":  "whole_body confirms a chunked answer whenever Content-Length is also present and equals the bytes the chunk decoder yielded, including a truncated chunk and a complete chunked body, violating R40 made exact and the accepted \u0027chunks confirm nothing\u0027.",
+                         "trigger":  "Intake answers 200 with Transfer-Encoding: chunked and Content-Length: 96, chunk header 61 (97), 96-byte {\"ok\":true} yes, then close (or complete chunks totaling 96); used for POST /v2/arena and DELETE /v2/instances.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:11-18",
+                                              "observation":  "whole_body checks only content-length presence, \u003c=MAX, and length equality; it never looks at transfer-encoding."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/wire.rs:252-266",
+                                              "observation":  "chunked regression cases all omit content-length; no both-headers case exists."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-b/handoffs/41-codex-client-closure.md F41-1",
+                                              "observation":  "Pinned ChunkDecoder returns Ok on truncated chunk (zero-byte read with remaining\u003e0), so the 96-byte prefix arrives without a read error."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 both-headers mock and require the complete-response control to confirm while truncated and whole-chunked variants leave the queued message and retiring key intact.",
+                         "remedy":  "Return None when transfer-encoding is present (or contains chunked) before the CL check; add truncated and whole both-headers regressions for case, forget, and DELETE.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-muse-closure-answers-meta.md",
+                                        "thread":  "01a2945f-9582-7a62-a19e-cf11b429c1a1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:03:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: an answer with a transfer encoding has no body now.",
+                                             "evidence":  "answer.rs whole_body; tests/telemetry.rs only_a_whole_yes_confirms_a_deletion",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "answer.rs whole_body; tests/telemetry.rs only_a_whole_yes_confirms_a_deletion",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "answer.rs whole_body; tests/telemetry.rs only_a_whole_yes_confirms_a_deletion",
+                                        "when":  "2026-12-20T18:16:53+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F15-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  791
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  836
+                                           }
+                                       ],
+                         "claim":  "Retiring display lines predict future sending (\u0027kept only to delete\u0027, \u0027the deletion of another key\u0027s votes comes first\u0027) but an already-running sender with a pre-retirement read keeps sending case messages after retirement appears.",
+                         "trigger":  "Active B with due B; sender reads Active B and sends first message; another process creates retiring A (or C4 retires same key k) between messages; display shows retiring lines while the first sender POSTs the next B/case body.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:336-384,390-412",
+                                              "observation":  "Sender reads keys once in send_until, clones k, then loops POSTs; per-message home.lock() allows retire to interleave between messages."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:750",
+                                              "observation":  "C4 NotConfirmed line explicitly qualifies in-flight (\u0027one that is sending already still may\u0027) while sent lines do not."
+                                          }
+                                      ],
+                         "verification":  "Code-inspect the single-read sender plus a two-Run interleave test: start Run1 on Active B, retire A, finish Run1, and record whether B POSTs after the retiring display.",
+                         "remedy":  "Qualify like the C4 line, e.g. a run that reads this state sends no new vote with it while an in-flight sender may finish, and describe the other message as queued under retirement precedence without asserting order.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-muse-closure-answers-meta.md",
+                                        "thread":  "01a2945f-9582-7a62-a19e-cf11b429c1a1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:03:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the words \u0027only\u0027 and \u0027comes first\u0027 are deleted.",
+                                             "evidence":  "client.rs key_words, sent",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs key_words, sent",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs key_words, sent",
+                                        "when":  "2026-12-20T18:17:00+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F15-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  457
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  491
+                                           }
+                                       ],
+                         "claim":  "With two gone messages refused differently, the missing line attributes one hub status to both.",
+                         "trigger":  "Two due messages, both files removed mid-flight, hub answers 413 then 400; line says \u00272 not confirmed, and no longer queued here (the hub answered 400)\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:455-458,489-493",
+                                              "observation":  "away = reply.words() overwrites per missing message, then one away is shown for the whole missing count."
+                                          }
+                                      ],
+                         "verification":  "Extend the gone-refusal test to two messages with distinct statuses and inspect the missing line.",
+                         "remedy":  "Collect distinct reply.words() values and join them, or omit the parenthetical status when mixed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-muse-closure-answers-meta.md",
+                                        "thread":  "01a2945f-9582-7a62-a19e-cf11b429c1a1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:03:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: every different answer is named.",
+                                             "evidence":  "client.rs send_until; votes/tests.rs a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:58+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs send_until; votes/tests.rs a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs send_until; votes/tests.rs a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off",
+                                        "when":  "2026-12-20T18:16:58+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F15-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  61
+                                           }
+                                       ],
+                         "claim":  "Notice example \u0027a case with one reply C3 left no mark in\u0027 reads as exactly one unmarked reply, which yields NotMine (no message), not a fingerprints-without-names message; true only as a mixed-mark case.",
+                         "trigger":  "Contested and decided case with a single unmarked reply by the current key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:562-563,640-643",
+                                              "observation":  "mine is any-marked; snapshot returns NotMine when mine is false, empty outcome only when mine but not whole."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:61",
+                                              "observation":  "Notice claims some messages hold fingerprints without names, \u0027such as that of a case with one reply C3 left no mark in\u0027."
+                                          }
+                                      ],
+                         "verification":  "Compare the notice against snapshots for a single-unmarked case (expect none) and a mixed-mark case (expect empty outcome).",
+                         "remedy":  "Restore \u0027a reply\u0027 or say \u0027with marked and unmarked replies\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-muse-closure-answers-meta.md",
+                                        "thread":  "01a2945f-9582-7a62-a19e-cf11b429c1a1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:03:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the example names a case with the mark in some replies and not in others.",
+                                             "evidence":  "telemetry/mod.rs VOTES_NOTICE, README",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "telemetry/mod.rs VOTES_NOTICE, README",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "telemetry/mod.rs VOTES_NOTICE, README",
+                                        "when":  "2026-12-20T18:17:01+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F16-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  160
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  165
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  173
+                                           }
+                                       ],
+                         "claim":  "The complaint POST (`POST /v2/complaints`) builds its ureq agent without `redirects(0)` and stores the `public_ref` of whatever JSON answer comes back, so a redirect can carry the user-confirmed complaint payload to another address and a reference from that answer becomes this instance\u0027s stored proof of ownership.",
+                         "trigger":  "`c3 complain` (or any complaint send) while the intake, or a proxy in front of it, answers 307/308 (replayed with the body) or 301/302/303 (answer taken from the redirect target).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:159-176",
+                                              "observation":  "`ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build()` has no `.redirects(0)`; the answer is taken with `into_json()` and any `public_ref` string is passed to `store_ref` with no status or `ok` check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:126 and :144",
+                                              "observation":  "The POST runs only after the user confirmed the payload (`confirm(\u0026pretty)`) and after the deletion checks, so the body is the confirmed complaint."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:986-990, crates/c3/src/telemetry/votes/wire.rs:82-87, crates/c3/src/telemetry/complaint.rs:555-558",
+                                              "observation":  "The events POST, the arena POST and the patched DELETE all set `.redirects(0)`; the complaint POST is the only telemetry request that does not."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "pinned ureq (version not read in this worktree)",
+                                              "observation":  "The default agent follows up to 5 redirects and replays 307/308 with the request body; this was not read in the dependency source."
+                                          }
+                                      ],
+                         "verification":  "RC1: a loopback intake that answers the complaint POST with 307 and a Location to a second listener; observe whether the second listener receives the complaint body and whether a reference is stored.",
+                         "remedy":  "Add `.redirects(0)` to that agent and accept the reference only from a whole 2xx answer of the intended endpoint that says `ok: true` (use `crate::telemetry::answer::whole_body`); otherwise report the complaint as not delivered and store nothing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/16-mcode-closure-answers-minimax.md",
+                                        "thread":  "mvs_8af9c079fdf447b080f50e4b5a2321e1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:05:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True for a 302 and for the stored reference: the answer of another page was taken. A 307 or 308 is not replayed with the body by this HTTP client.",
+                                             "evidence":  "complaint.rs complain_to; ureq 2.12.1 unit.rs:189-204; tests/telemetry.rs a_redirected_complaint_is_not_delivered",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "complaint.rs complain_to; ureq 2.12.1 unit.rs:189-204; tests/telemetry.rs a_redirected_complaint_is_not_delivered",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "complaint.rs complain_to; ureq 2.12.1 unit.rs:189-204; tests/telemetry.rs a_redirected_complaint_is_not_delivered",
+                                        "when":  "2026-12-20T18:16:55+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    }
+                     },
+                     {
+                         "id":  "F16-2",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  446
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  455
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  481
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  489
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  107
+                                           }
+                                       ],
+                         "claim":  "The new sender line \"N not confirmed, and no longer queued here\" is also printed when the message file is still queued but its state could not be read, and such a message is then left out of the \"kept for a later run\" count.",
+                         "trigger":  "A due message whose folder or file cannot be stat\u0027ed for a reason other than NotFound (Windows sharing denial, permission denied), while the hub answers anything that is not a confirmation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:423-446",
+                                              "observation":  "`at` comes from `home.file_now(...)`; `at_hand = at.as_ref().ok().copied()` is `None` for an `Err`, and `there = at_hand.is_none_or(|f| f.queued \u0026\u0026 !f.ok)` is then false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:107-113 and :482-486",
+                                              "observation":  "`there()` returns `Err` for any `symlink_metadata` failure that is not NotFound, and `file_now` propagates it with `?`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:452-458 and :481-492",
+                                              "observation":  "The `_ if !there \u0026\u0026 reaction.key.is_none()` arm counts the message as `missing` and stores `reply.words()`; `waiting = total - sent - refused - missing` and the new line is pushed for `missing \u003e 0`."
+                                          }
+                                      ],
+                         "verification":  "RC3: deny read on a due message\u0027s folder while the sender runs against a loopback hub that answers 500; observe the printed line and whether the message is still queued afterwards.",
+                         "remedy":  "Distinguish \"absent\" from \"could not be read\": count as missing only when the file is known to be gone (or `.ok`), and otherwise keep it in `waiting` with a line that says its state could not be read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/16-mcode-closure-answers-minimax.md",
+                                        "thread":  "mvs_8af9c079fdf447b080f50e4b5a2321e1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:05:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:03+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Option::is_none_or is true for None: a file whose state cannot be read counts as there, so the message is not counted as gone.",
+                                             "evidence":  "client.rs send_until: at_hand is None for an Err, at_hand.is_none_or(..) is then true",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F16-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  12
+                                           }
+                                       ],
+                         "claim":  "`whole_body` decides wholeness from the `content-length` header alone and never inspects `transfer-encoding`, so an answer that carries both headers is measured on a chunked stream — the framing F41-1 showed can end without an error inside an unfinished chunk — and is accepted when the decoded length equals the declared one.",
+                         "trigger":  "An intake answer with `content-length: N` and `transfer-encoding: chunked` whose chunk declares more than N bytes and whose connection closes after N.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:11-19",
+                                              "observation":  "The function reads `resp.header(\"content-length\")`, takes `ANSWER_MAX + 1` bytes and compares `body.len()` with the header; no `transfer-encoding` check exists."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "pinned ureq `Response::into_reader` (not read here)",
+                                              "observation":  "A chunked response is read through the chunk decoder even when a content-length is present; F41-1 recorded that this decoder can return `Ok` at a premature EOF inside a chunk."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/handoffs/41-codex-client-closure.md:70",
+                                              "observation":  "F41-1 documents exactly that decoder behaviour for the pinned dependency, which is the reason `whole_body` requires a length."
+                                          }
+                                      ],
+                         "verification":  "RC2: in `crates/c3/src/telemetry/votes/wire.rs` tests send an answer with both headers, a chunk one byte short and `content-length` equal to the bytes sent; require `reply.body.is_empty()`.",
+                         "remedy":  "Return `None` when the answer carries a `transfer-encoding` header (or compare the length only when the length framing is the one the client used).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/16-mcode-closure-answers-minimax.md",
+                                        "thread":  "mvs_8af9c079fdf447b080f50e4b5a2321e1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:05:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F15-1.",
+                                             "evidence":  "answer.rs whole_body",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F15-1",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F15-1"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F15-1"
+                     },
+                     {
+                         "id":  "F16-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/backfill.rs",
+                                               "line":  259
+                                           }
+                                       ],
+                         "claim":  "With the F41-10 fix, a refused intake now makes `start_sender` fail, and the printed line still promises that the next consultation\u0027s sender or `c3 telemetry --flush` delivers the spool, which no sender can do while the intake stays refused.",
+                         "trigger":  "`c3 telemetry --backfill-ratings` with telemetry on, an eligible rating and a non-text `CODEX_CONSULT_TELEMETRY_URL`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/backfill.rs:255-260",
+                                              "observation":  "The `Err(why)` arm prints \"the sender did not start ({why}) - the next consultation\u0027s sender, or c3 telemetry --flush, delivers the spool.\""
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/sender.rs:159-172 and crates/c3/src/telemetry/spool.rs:982-984",
+                                              "observation":  "`start_sender` now returns `Err(hub.error)` for a refused intake, and `post_events` answers \"the configured intake is refused\" for the same intake, so no later sender delivers either."
+                                          }
+                                      ],
+                         "verification":  "Run the backfill with a non-text intake variable and read the printed line against the refused `post_events` answer.",
+                         "remedy":  "When the refusal is the intake itself, say that nothing will be delivered until the intake setting is fixed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/16-mcode-closure-answers-minimax.md",
+                                        "thread":  "mvs_8af9c079fdf447b080f50e4b5a2321e1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:05:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F14-1.",
+                                             "evidence":  "backfill.rs",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:57+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F14-1",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F14-1"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F14-1"
+                     },
+                     {
+                         "id":  "F16-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  61
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  603
+                                           }
+                                       ],
+                         "claim":  "The notice example \"such as that of a case with one reply C3 left no mark in\" is true only for a mixed-mark case; a case whose replies are all unmarked produces no message at all, so the sentence stays ambiguous.",
+                         "trigger":  "A case in which no reply carries the key\u0027s mark: `snapshot` returns `NotMine` and nothing is queued or sent.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/cases.rs:435-443 and :640-649",
+                                              "observation":  "`Snapshot::NotMine` is documented as \"No reply carries the key\u0027s mark\" and `snapshot` returns it before any message is made; only a case with at least one mark reaches the message form, where an unnamed player empties the outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:61 and README.md:603 (patch hunks)",
+                                              "observation":  "Both texts now say \"Some messages hold the fingerprints and no model names, such as that of a case with one reply C3 left no mark in\"."
+                                          }
+                                      ],
+                         "verification":  "Decode a mixed-mark case and an all-unmarked case with the same key and compare with the sentence.",
+                         "remedy":  "Name the mixed case explicitly: an eligible case in which at least one reply carries no mark of this key goes out with its fingerprints and no model names; a case with no mark at all is not sent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/16-mcode-closure-answers-minimax.md",
+                                        "thread":  "mvs_8af9c079fdf447b080f50e4b5a2321e1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:05:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F15-4.",
+                                             "evidence":  "telemetry/mod.rs VOTES_NOTICE",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:17:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F15-4",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F15-4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F15-4"
+                     },
+                     {
+                         "id":  "F16-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  457
+                                           }
+                                       ],
+                         "claim":  "`away` keeps only the last answer\u0027s words, so when several due messages are gone the single line can name one status for messages that received different answers.",
+                         "trigger":  "Two or more due messages whose files disappear during the request, answered with different statuses (e.g. 413 and 500).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:402, :455-458 and :489-492",
+                                              "observation":  "`away` is a single `String` overwritten by `reply.words()` on each missing message, and the printed line uses it once for the whole count."
+                                          }
+                                      ],
+                         "verification":  "A sender test with two due messages removed in flight and answered 413 and 500; compare the line with both answers.",
+                         "remedy":  "Collect the distinct words of the missing messages and print them all.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/16-mcode-closure-answers-minimax.md",
+                                        "thread":  "mvs_8af9c079fdf447b080f50e4b5a2321e1",
+                                        "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                        "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T18:05:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:59+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The same as F15-3.",
+                                             "evidence":  "client.rs send_until",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T18:16:59+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F15-3",
+                                             "evidence":  "",
+                                             "base_commit":  "2241c6613af92f5cc5b1bacf69cf5462e761227e",
+                                             "tree_sha256":  "9df707b7e15fd650014311eb561828fca4771814afa0a01962e5c4dbe10ab5d2",
+                                             "by_model":  "",
+                                             "same_as":  "F15-3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F15-3"
                      }
                  ],
     "ratings":  [
@@ -2529,6 +3809,75 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797780649
+                    },
+                    {
+                        "n":  9,
+                        "consult_id":  "314cd7cc-eed8-400e-bbb0-46027b103aae",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T17:53:53+01:00",
+                        "useful":  "yes",
+                        "note":  "both places of one kind that the others saw, too, and the line of the backfill",
+                        "when":  "2026-12-20T18:17:03+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797787023
+                    },
+                    {
+                        "n":  10,
+                        "consult_id":  "2ce52251-edb7-48d7-a04f-0408b6714dea",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T17:53:39+01:00",
+                        "useful":  "yes",
+                        "note":  "the open half of F41-1, named as what it is",
+                        "when":  "2026-12-20T18:17:04+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797787024
+                    },
+                    {
+                        "n":  11,
+                        "consult_id":  "2e915b01-0082-4dd3-ab1b-a48de028bf3d",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T17:55:55+01:00",
+                        "useful":  "yes",
+                        "note":  "the same half, the complaint\u0027s redirect; one finding wrong",
+                        "when":  "2026-12-20T18:17:04+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797787024
                     }
                 ]
 }

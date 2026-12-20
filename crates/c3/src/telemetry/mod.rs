@@ -58,7 +58,7 @@ It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what a
 const VOTES_NOTICE: &str = "\
 C3 telemetry also sends arena votes: when several reviewers answered one brief and you decided on their findings, a signed message goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names.
 It holds model names and numbers - which reviewers' findings proved true, which were refuted, who reported such a problem as a lesser one, and how many replies, findings and recorded steps (a finding made, a decision on it) the case has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no name of a project or a person, no time.
-Some messages hold the fingerprints and no model names, such as that of a case with one reply C3 left no mark in; a case that is too large goes out as its own fingerprint and that it was too large.
+Some messages hold the fingerprints and no model names, such as that of a case in which C3 left its mark in some of the replies and not in all; a case that is too large goes out as its own fingerprint and that it was too large.
 It is signed with a key made on this machine: the hub can tell that votes come from the same installation, but nothing in them says whose it is.
 To know its own votes again, C3 writes a 32-digit mark into a consultation's ledger entry (sessions.json), which you may commit.
 CODEX_CONSULT_TELEMETRY=off stops the votes with the rest; they have no switch of their own. `c3 arena --sent` shows the messages here word for word, `c3 arena --forget` asks the hub to delete them, which takes the key they were signed with.";

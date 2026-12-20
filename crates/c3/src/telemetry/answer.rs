@@ -6,9 +6,12 @@ use std::io::Read;
 pub(crate) const ANSWER_MAX: u64 = 65_536;
 
 /// The body of `resp` when it came whole: as long as its `Content-Length` says, at most [`ANSWER_MAX`].
-/// The HTTP client takes the end of the connection inside a chunk for the end of the body, so without a
-/// length nothing shows that a body is whole (F41-1).
+/// The HTTP client takes the end of the connection inside a chunk for the end of the body, so a body sent
+/// in chunks is never known to be whole, whatever length is named beside it (F41-1).
 pub(crate) fn whole_body(resp: ureq::Response) -> Option<Vec<u8>> {
+    if resp.has("transfer-encoding") {
+        return None;
+    }
     let says: u64 = resp.header("content-length")?.trim().parse().ok()?;
     let mut body = Vec::new();
     let read = resp

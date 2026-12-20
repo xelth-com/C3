@@ -406,7 +406,7 @@ impl Run {
         for m in due {
             let now_left = left();
             if now_left < LEFT_MIN {
-                kept = self.tools.over();
+                name_once(&mut kept, &self.tools.over());
                 break;
             }
             let reply = (self.tools.post)(&k.intake, &m.body, now_left);
@@ -454,13 +454,13 @@ impl Run {
                 // what a `410` did is said with C7
                 _ if !there && reaction.key.is_none() => {
                     missing += 1;
-                    away = reply.words();
+                    name_once(&mut away, &reply.words());
                 }
                 AnswerClass::RefusedForGood(_) => {
                     refused += usize::from(noted);
-                    kept = reply.words();
+                    name_once(&mut kept, &reply.words());
                 }
-                _ => kept = reply.words(),
+                _ => name_once(&mut kept, &reply.words()),
             }
             if let Some(KeyStep::C7(j)) = reaction.key {
                 said.extend(self.c7(&j, left));
@@ -766,6 +766,17 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
 
 // ------------------------------------------------------------------------- what the files hold
 
+/// Add `words` to `said`, unless they are there.
+fn name_once(said: &mut String, words: &str) {
+    if said.split("; ").any(|w| w == words) {
+        return;
+    }
+    if !said.is_empty() {
+        said.push_str("; ");
+    }
+    said.push_str(words);
+}
+
 /// The key state in words, for a command that shows it; `messages`: there are some here.
 fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> String {
     match view {
@@ -788,7 +799,7 @@ fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> Strin
         }
         KeyView::Active(k) => format!("voter {} at {}", k.voter.to_hex(), k.intake),
         KeyView::Retiring(k) => format!(
-            "the key here is kept only to delete the votes sent with it to {}; c3 arena --forget finishes that",
+            "the key here is kept to delete the votes sent with it to {}; c3 arena --forget finishes that",
             k.intake
         ),
         KeyView::NoKey(_) | KeyView::Failed => {
@@ -830,10 +841,10 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
             }
             KeyView::Active(k) if k.voter == *voter => format!("queued, due {}", utc(m.due)),
             KeyView::Retiring(k) if k.voter == *voter => {
-                "queued; its key is kept only to delete the votes sent with it".into()
+                "queued; its key is kept to delete the votes sent with it".into()
             }
             KeyView::Retiring(_) => {
-                "queued; the deletion of another key's votes comes first".into()
+                "queued; the key of other votes is kept here to delete them".into()
             }
             KeyView::NoKey(_) | KeyView::Failed => "queued; no key can be read here now".into(),
             _ => "queued; its key is not here".into(),

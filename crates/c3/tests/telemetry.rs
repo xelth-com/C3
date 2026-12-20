@@ -941,6 +941,14 @@ fn only_a_whole_yes_confirms_a_deletion() {
             "a cut yes",
             vec![format!("{chunked}{:x}\r\n{yes}", yes.len() + 1)],
         ),
+        (
+            "a cut yes that names its length, too",
+            vec![format!(
+                "HTTP/1.1 200 X\r\ncontent-length: {}\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n{:x}\r\n{yes}",
+                yes.len(),
+                yes.len() + 1
+            )],
+        ),
         ("an empty answer", vec![page(200, "", "")]),
         ("another answer", vec![page(200, "", "{}")]),
     ];
@@ -963,6 +971,30 @@ fn only_a_whole_yes_confirms_a_deletion() {
     let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), true), |_| true);
     assert_eq!(out.exit, 0, "{:?}", out.lines);
     assert!(out.server_deleted && !dir.join("salt").exists());
+}
+
+/// (F14-4, F16-1 of votes-b-delta) A complaint is delivered by a 2xx answer of the intake itself: after a
+/// redirect no reference is taken from another page.
+#[test]
+fn a_redirected_complaint_is_not_delivered() {
+    for code in [302, 307] {
+        let dir = temp_dir("complain-away");
+        let reference = r#"{"ok":true,"public_ref":"T-7KQ4-M2XZ"}"#;
+        let page = |code: u16, head: &str| {
+            format!(
+                "HTTP/1.1 {code} X\r\n{head}content-length: {}\r\nconnection: close\r\n\r\n{reference}",
+                reference.len()
+            )
+        };
+        let hub = raw_mock(vec![
+            page(code, "location: /T/elsewhere\r\n"),
+            page(200, ""),
+        ]);
+        let said = telemetry::complain_to(&hub, &dir, "text", None, |_| true);
+        let why = said.expect_err("not delivered").to_string();
+        assert!(why.contains(&code.to_string()), "{why}");
+        assert!(!dir.join("refs.ndjson").exists(), "{code}");
+    }
 }
 
 /// (F41-2, F41-11) A deletion record that cannot be read is not one that is gone: no deletion is called

@@ -738,24 +738,27 @@ fn a_refusal_that_was_not_noted_is_not_put_off() {
     }
 }
 
-// K13, K15: a message whose file is gone when its refusal comes is neither put off nor kept.
+// K13, K15: messages whose files are gone when their refusals come are neither put off nor kept; each
+// answer is named.
 #[test]
 fn a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off() {
     let d = Scratch::new("refusal-gone");
     d.put_key(KeyFileName::Active, 1, INTAKE);
-    let name = d.put_message(1, &message(1, &[1]), 0, false).to_hex();
-    let path = d.folder(1).join(&name);
+    for seen in 1..=3 {
+        d.put_message(1, &message(1, &[seen]), 0, false);
+    }
+    let folder = d.folder(1);
+    let answers = std::sync::Mutex::new(vec![413, 403, 413]);
     let (t, posts) = tools(move |_, _| {
-        std::fs::remove_file(&path).unwrap();
-        status(413)
+        let _ = std::fs::remove_dir_all(&folder);
+        status(answers.lock().unwrap().pop().unwrap())
     });
     let said = Run::with(true, INTAKE, d.home(), t).sender();
-    assert_eq!(posts.lock().unwrap().len(), 1);
+    assert_eq!(posts.lock().unwrap().len(), 3);
     let said = said.expect("what the hub answered is said");
-    assert!(
-        said.contains("413") && said.contains("no longer queued here"),
-        "{said}"
-    );
+    let line =
+        "3 not confirmed, and no longer queued here (the hub answered 413; the hub answered 403)";
+    assert!(said.contains(line), "{said}");
     assert!(
         !said.contains("in a day") && !said.contains("kept"),
         "{said}"
@@ -791,7 +794,7 @@ fn both_key_files_there_and_the_active_ones_messages_wait() {
     d.put_message(2, &message(1, &[1]), NOW, false);
     let shown = sent(&d.home(), INTAKE).join("\n");
     assert!(
-        shown.contains("queued; the deletion of another key's votes comes first"),
+        shown.contains("queued; the key of other votes is kept here to delete them"),
         "{shown}"
     );
     assert!(!shown.contains("its key is not here"), "{shown}");
@@ -1955,11 +1958,11 @@ fn what_is_shown_is_true_in_every_state() {
     let shown = || sent(&d.home(), INTAKE).join("\n");
     let text = shown();
     assert!(
-        text.contains("the key here is kept only to delete the votes sent with it to"),
+        text.contains("the key here is kept to delete the votes sent with it to"),
         "{text}"
     );
     assert!(text.contains(&format!(
-        "{name} - queued; its key is kept only to delete the votes sent with it"
+        "{name} - queued; its key is kept to delete the votes sent with it"
     )));
     std::fs::write(d.0.join("arena.key.retiring"), "x").unwrap();
     let text = shown();

@@ -396,8 +396,8 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
     }
     if args.forget {
         let typed = args.public_ref.as_deref().map(str::trim);
-        if typed == Some("") {
-            println!("{TOOL}: -PublicRef '' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked or removed.");
+        if let Some(typed) = typed.filter(|r| !telemetry::is_public_ref(r)) {
+            println!("{TOOL}: -PublicRef '{typed}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked or removed.");
             return 1;
         }
         let req = telemetry::ForgetRequest {
@@ -519,7 +519,7 @@ fn print_status() {
     match telemetry::pending_deletion_in(&dir) {
         Some(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; the next flush or c3 forget-me finishes it", p.instance_id, p.phase, p.since),
         Some(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s), the last: {}) - nothing is spooled or sent until it is confirmed; {}", p.instance_id, p.since, p.attempts, p.last_error, telemetry::retry_words(&dir)),
-        None if dir.join("forget-pending.json").exists() => println!("forgetting : the deletion record {} cannot be read - nothing is spooled or sent until it is removed or a forget rewrites it", dir.join("forget-pending.json").display()),
+        None if dir.join("forget-pending.json").exists() => println!("forgetting : the deletion record {} cannot be read - nothing is spooled or sent while it is there", dir.join("forget-pending.json").display()),
         None => {}
     }
     let last = std::fs::read_to_string(&paths.last)

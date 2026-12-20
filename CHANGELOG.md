@@ -60,7 +60,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `CODEX_CONSULT_TELEMETRY` set to something that is no text counted as "not set", so telemetry was on; it is off
   now. An intake address that is no text is refused, where it meant the default intake.
 - `c3 forget-me` and `c3 telemetry --forget` took a redirect, or an answer that was not read whole, for the intake's
-  confirmation of a deletion. Only a whole answer that says `"ok": true` is one now.
+  confirmation of a deletion. Only a whole answer that says `"ok": true` is one now. `c3 complain` took the reference
+  from a page it was redirected to; a redirect is a failure now.
 - `c3 forget-me` stopped at a stored complaint reference that is malformed; such a line counts as none now. Its yes to
   finish an earlier deletion holds for that deletion alone. When the intake does not confirm a deletion, it no longer
   says that nothing was deleted there.

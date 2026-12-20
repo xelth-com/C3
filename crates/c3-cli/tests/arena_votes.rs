@@ -775,11 +775,13 @@ fn forget_me_deletes_the_votes_first() {
     .unwrap();
     let (before, asked) = (files(&e.tel()), hub.log.lock().unwrap().len());
     for typed in ["no/ref", "   ", ""] {
-        let o = e.c3("on", &["forget-me", "--public-ref", typed, "--yes"]);
-        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-        assert!(text(&o).contains("is not a public_ref"), "{}", text(&o));
-        assert_eq!(files(&e.tel()), before);
-        assert_eq!(hub.log.lock().unwrap().len(), asked);
+        for command in [&["forget-me"][..], &["telemetry", "--forget"]] {
+            let o = e.c3("on", &[command, &["--public-ref", typed, "--yes"]].concat());
+            assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+            assert!(text(&o).contains("is not a public_ref"), "{}", text(&o));
+            assert_eq!(files(&e.tel()), before);
+            assert_eq!(hub.log.lock().unwrap().len(), asked);
+        }
     }
 
     // no reference: the votes alone; without a key, a refusal

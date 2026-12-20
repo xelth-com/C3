@@ -157,11 +157,18 @@ pub fn complain_to(
         }
     }
     let url = format!("{}/v2/complaints", hub.trim_end_matches('/'));
-    let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build();
+    let agent = ureq::AgentBuilder::new()
+        .timeout(REQUEST_TIMEOUT)
+        .redirects(0)
+        .build();
     let resp = agent
         .post(&url)
         .send_json(body)
         .map_err(|e| Error::new(format!("complaint POST failed: {e}")))?;
+    let code = resp.status();
+    if !(200..300).contains(&code) {
+        return Err(Error::new(format!("complaint POST failed: HTTP {code}")));
+    }
     let value: Value = resp
         .into_json()
         .map_err(|e| Error::new(format!("complaint reply was not JSON: {e}")))?;
