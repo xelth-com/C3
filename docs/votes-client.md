@@ -45,14 +45,15 @@ What it makes, and when
   mine, contested and decided it makes the snapshot and writes `<name>` due within 24 h (R14) unless `<name>` or
   `<name>.ok` is there; a failed write queues nothing, leaves nothing beside, says one line, the run goes on.
   (G5, C2, E6, note f, R30, R36) [L: all 14; R `c2_write`; FS: unwritable folder, failing rename; M]
-- **K10** A snapshot is a pure function of (records, key, rules number): case id and tokens per §1 and §8 from the
+- **K10** A snapshot is a pure function of (records, key, rules number - which stands for the build's tables, R19): case id and tokens per §1 and §8 from the
   values of the two files (R20), the task as its directory entry is spelled; the sent outcome by `case_vote`, each
   player named `player_key(token)` per E9 from the build's own tables (R5, R22), contested by player keys before
   anyone is left out (E8), `arena` compared after §8's trimming, byte for byte (R6); empty unless whole (E5) or when
   two names coincide (R22); `over` past a limit of §7. `RULES = 1` (R19). (§1, §7, §8, R25, R34) [L, L2, B]
 - **K11** Stage 1 - for the snapshot and the local table alike - takes a case's replies in the order (`n`,
   `consult_id`), replays status, judged severity and link from the history as R21 says (it wins over stored members),
-  and the evidence follows every link any event ever named. (§1, E2, R21, R25, R36) [L `ledger-e2-tied-n` - fails today; L2]
+  and the evidence follows every link any event ever named. Only the local table also counts a stored link of a finding
+  whose history names none (builds before 0.2.24). (§1, E2, R21, R25, R36, R38) [L `ledger-e2-tied-n`; L2]
 
 What it sends, and when
 - **K12** A sender runs in the process, at the end of an allowed run of `c3 consult` (once per panel, R17), of

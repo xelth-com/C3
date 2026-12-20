@@ -20,5 +20,9 @@ sha2.workspace = true
 # serde_json: reading the vector files in `tests/vectors.rs` only - the crate itself has its own
 # strict parsers (council decision 2, F17-5).
 serde_json.workspace = true
+# c3-votes-client: the client's rows, which the explorer (`tests/votes_model.rs`) steps beside the
+# model's own rules - WITHOUT its feature `records` (ruling R11). It depends on this crate; cargo
+# allows the circle through a dev-dependency.
+c3-votes-client = { path = "../c3-votes-client" }
 # ed25519-dalek: real signatures in the tests; the crate takes signature verification injected.
 ed25519-dalek.workspace = true

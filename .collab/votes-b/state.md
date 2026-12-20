@@ -331,3 +331,14 @@ One place was left open in the code and five in the vectors:
 rows. Of the disagreements three were misreadings in the code, two slips in the vectors and one a defect of the test;
 R34-R37 ruled what the text left open, R38 came from this machine's own records. Next: two cheap readings (brief 31), the model's
 comparison with the client's rows, the edge.
+
+**The model steps the client's rows (2026-12-20).** `crates/c3-votes/tests/votes_model/client.rs`: on every client transition
+of all eleven searches the crate's row must give what the model's own rule gives (invariants CLIENT, GH-CLIENT). No
+disagreement; states and transitions per search unchanged; 44 named results, each reached and asserted; 19 planted
+spoils, each found. Not compared, and covered by `rows.json` or owed by the edge's tests: failed reads (E1, R12),
+`<name>` beside `<name>.ok` (E10), `prune`, due times, the try-lock, the sender's stops (R13), C4's ninth round (R29).
+CI ran neither `c3-votes` nor `c3-votes-client`: a job `votes` now lints and tests both and runs the searches.
+
+**Reading of brief 31, Muse (n=20): HOLD on two sentences of the page, no counterexample.** F33-1 (K11 did not name the
+exception R38) and F33-2 (K10 did not say that the rules number stands for the build's tables, R19): both true, both
+answered by narrowing the sentence.

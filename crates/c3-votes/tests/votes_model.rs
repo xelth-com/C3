@@ -33,6 +33,50 @@
 //! with both cases and an account, more than one case per voter, and the clock beyond the
 //! three values above.
 //!
+//! The client's rows are compared the same way (`votes_model/client.rs`: the adapter,
+//! `ClientRows`, the memo; invariants CLIENT and GH-CLIENT): on every C3 transition the explorer
+//! takes, the row of `c3_votes_client::rows` on the same input must give the named result that the
+//! model's own rule gives - and where the model's answer is "nothing", which is no step, it is
+//! compared all the same:
+//! - a run starts: `key_view`, `usable`, `make`, `c1`, `c2`, `c2_write` (its refusals), `c4`
+//!   (round 1), and `c0` - which folders and files go, the whole set of messages it sends (the
+//!   model sends one per run), C5 or not, nothing - for a run of either intake;
+//! - `make` with the lock as it is, `c1`; C1e's end-read (`c1e`); C2's write (`c2_write`);
+//! - an answer to a case message and to a `forget` (`on_answer`, `c4_after`); C7 (`c7`);
+//!   `retire` and `drop` with the lock as it is, and where C4 goes after each (`c4_after`);
+//!   every later read of C4 and its zero end (`c4`, as round 2 and as round 8); the key C5 signs
+//!   with, read at the POST (`c4`, or the `c5` of `c0`).
+//!
+//! `client::CELLS` lists every named result and the searches that compare it at least once; each
+//! search asserts its part of that table, so a row no search reaches cannot look like a pass. The
+//! comparison adds no state and no transition. What it does not cover, because the model does not
+//! have it, and the vectors of `crates/c3-votes-client/vectors/rows.json` that do:
+//! - a key-state read that fails ((E1), no lock) or meets a file that holds no key or cannot be
+//!   read (R12): `rows-*-no-lock*`, `rows-*-failed*`, `rows-*-no-key*`, `rows-*-unreadable`. The
+//!   model's reads see the files whoever holds the lock - also between the two halves of a
+//!   `drop` - so the adapter hands them over as reads that got it; only `make`, `retire` and
+//!   `drop` meet a held lock. (What a failed read then does, the model has under other names: a
+//!   sender or a C2 that never started, a C4 or a C7 that died, C1x's reply without a mark);
+//! - (E10), `<name>` beside `<name>.ok`: the model puts a folder back whole, so the pair never
+//!   is there (`rows-c2-write-both-there`, `rows-c0-active-usable`, the `both` files of
+//!   `rows-on-answer-*`); a file that is no message (`rows-message-file-*`,
+//!   `rows-c0-active-usable`); one that cannot be read now (the client's own `tests/rows.rs`);
+//! - due times (the model's queued messages are all due): `rows-c0-due-*`; the sender's try-lock
+//!   and a run that is not allowed (`rows-c0-try-lock-held`, `rows-c0-not-allowed`,
+//!   `rows-allowed-*` - the model's runs start allowed or not);
+//! - a refusal for good, `409`, `404`, `429`: `rows-on-answer-*`; the sender's `stops`:
+//!   `rows-stops-*`. C4's read after its eighth round (R29; the model counts no rounds):
+//!   `rows-c4-round-9-*`. How two addresses compare (two fixed ones here): `rows-usable-*`;
+//! - `prune`: here any one `.ok` file may go, as a damage step (`rows-prune-*`);
+//! - C6, which the client does not have (R23); what the run does between C7's `retire(j)` and its
+//!   `forget`, which no row decides (the model reads the retiring file again, as C5 says); and the
+//!   closing sequence of the fair end, which is no transition of a search.
+//!
+//! Twice the client knowingly does less than C0's "C3 for every due message": its sender stops at
+//! the first no-answer, `503` or `429`, and after ten seconds (ruling R13). What it did not reach
+//! stays queued: here that is a sender that died - the model's sends one message per run, so a run
+//! that did not start, or one that gave up waiting - and search 1 has both.
+//!
 //! Abstractions: no files, no network, no crypto. One task with one case. Tokens are bits
 //! (three replies r1..r3 and three history events e1..e3), keys are generation numbers g1, g2,
 //! a message is (generation, payload) interned to a small id, and its name is that id. A
@@ -50,26 +94,28 @@
 //! listed apart. The fair end (G5) is closed once for every rules number a build can have.
 //! States, transitions and seconds of one run of all eleven searches together (release
 //! profile of the test command, one thread; with other sessions busy some take up to twice as
-//! long) - each search is complete, none hits the cap:
+//! long; the comparison with the client's rows is some 40 % on top in searches 2 and 3) - each
+//! search is complete, none hits the cap:
 //!
 //! | Search | Bounds | What it is for | States | Transitions | Time |
 //! |---|---|---|---|---|---|
-//! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, one `.ok` lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,423 | 1,876,432 | 3 s |
-//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 25 s |
-//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 21 s |
-//! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders (as search 1), no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, G5, I7 | 1,040,774 | 5,494,657 | 9 s |
+//! | 1 keys and deletion | 2 generations, 3 replies, 1 event, rules 1, damage 2 on folders (lost, one `.ok` lost, kept, put back), deaths, C2 runs 2, runs 6, one machine | C0-C7 on one machine: C4 going round, a sender's C5, C7, the lock, deaths; I2, I5, I6, I6L, I8-I12 | 447,423 | 1,876,432 | 4 s |
+//! | 2 a second machine | 2 generations, 2 replies, 1 event, W1+W2, rules 1..2, M2 runs every program, 1 copy of M1's home, no sender starts while a key is retiring, C2 runs 1, runs 5 | `forget` on either machine with a copied key; I1-I12 across machines | 3,438,703 | 17,704,615 | 49 s |
+//! | 3 counting | 1 generation, 2 replies, 3 events (fixed order per copy), W1+W2 joined, rules 1..2, over above 4 tokens, no sender while retiring, C2 runs 3, runs 6, one machine | I1, I3, G5S, G5 with `forget` at any point; reaches the reviewer's `over` trace (A at the bound, then B = over) and F10-1 (a case not whole, its empty snapshot accepted alone: `empty`) | 2,106,860 | 10,352,297 | 30 s |
+//! | 4 counting with folder damage | 1 generation, 2 replies, 2 events, rules 1..2, over above 3 tokens, damage 2 on folders (as search 1), no sender while retiring, C2 runs 2, runs 5, one machine | I1, I3, I4, G5S, G5, I7 | 1,040,774 | 5,494,657 | 12 s |
 //! | 5 two machines counting | 1 generation, 2 replies, 2 events, rules 1..2, M2 only reads and sends, 1 copy of M1's home, the G6 witness ghost, no sender while retiring, C2 runs 2, runs 5 | I1, I3, I5, G5S on two machines; must reach G6's "a vote under k counts until H2" (a mark written on M1 after `retire(k)`, counted through M2) | 1,113,140 | 5,350,591 | 12 s |
 //! | 6 a lost key file | 2 generations, 2 replies, 1 event, rules 1, 1 damage step (a key file lost), C2 runs 1, runs 6, one machine | safety after "Not promised" 2 | 295,881 | 1,094,246 | 2 s |
 //! | 7 two intakes | 2 generations, 2 replies, 1 event, rules 1..2, a run configured for intake A or B, C2 runs 1, runs 5, one machine | usability (C1, C2, C0 - a sender of the other intake over a queued file sends nothing), `make` names the run's intake, C4/C5 to the key's intake; I10, I12, I13 | 101,715 | 332,736 | 1 s |
 //! | 8 key files put back | 2 generations, 2 replies, 1 event, rules 1, damage 2 on key files (keep a copy, put one file back), deaths, C2 runs 1, runs 6, one machine | both key files present (an old retiring file beside a newer key), an old key over a newer one (lost); C4 going round, I8, I10-I12, I6L | 1,406,024 | 6,168,340 | 10 s |
-//! | 9 a size that stops binding | 1 generation, 2 replies, 2 events, W1+W2 joined, rules 1..2, a snapshot is `over` with e1 and without e2 (the hub's token bound never binds), no sender while retiring, C2 runs 3, runs 6, one machine | F10-5: G5 at the fair end with all its conditions where `over` is not monotone; must reach `over` accepted beside an ordinary closing snapshot | 893,833 | 4,299,296 | 7 s |
-//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no stored attempt holds them (a run-out attempt holds its value until (E3) at the voter's next request or the sweep removes it), 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10, GH-CRATE; must reach "Not promised" 12 between two voters | 1,873,238 | 9,162,217 | 11 s |
+//! | 9 a size that stops binding | 1 generation, 2 replies, 2 events, W1+W2 joined, rules 1..2, a snapshot is `over` with e1 and without e2 (the hub's token bound never binds), no sender while retiring, C2 runs 3, runs 6, one machine | F10-5: G5 at the fair end with all its conditions where `over` is not monotone; must reach `over` accepted beside an ordinary closing snapshot | 893,833 | 4,299,296 | 9 s |
+//! | GitHub rows H3-H6 | 1 machine, 2 processes, 4 runs, 2 generations, a pool of 2 code values issued again once no stored attempt holds them (a run-out attempt holds its value until (E3) at the voter's next request or the sweep removes it), 2 nonces, 1 poll per attempt, 1 old key file put back, 2 requests in flight | H3-H6 with a nonce per attempt and values that come back: nothing attached to a retired or unknown voter, H6 changes only the voter that holds the typed value as its pending code then, a confirmation records the nonce its code was given for; GH-I8, GH-I10, GH-CRATE; must reach "Not promised" 12 between two voters | 1,873,238 | 9,162,217 | 16 s |
 //! | GitHub, one attempt sends `link` twice | as above, 3 runs, `link` sent again with the same nonce while the first is in flight | H3 "pending with x, in time: the same code" | 988,805 | 5,268,534 | 7 s |
 //!
 //! The eleven exhaustive searches are `#[ignore]`d: a default `cargo test` runs only the planted
-//! tests and the adapter's tests. Run the searches (about two minutes, about 1 GB) with
+//! tests and the adapter's tests. Run the searches (about three minutes, about 1 GB) with
 //! `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-votes --test votes_model -- --ignored --nocapture`
-//! whenever the tables of `votes-b.md` or this crate's merge or hub rows change.
+//! whenever the tables of `votes-b.md`, this crate's merge or hub rows or the client's rows
+//! change.
 //!
 //! The GitHub rows H3-H6 are explored in two smaller searches (`mod github`).
 //! The `planted_*` tests plant a known bug into a copy of the rules and require the explorer
@@ -80,7 +126,8 @@
 //! merging for a retired voter) and GH-CRATE (`forget` keeping a pending code, `link` leaving
 //! the replaced code alive, `link_status` saying `pending` for a run-out attempt, (E3)
 //! skipped, H6 confirming a run-out code), each a wrapper that spoils the crate's row
-//! (`mod spoiled_rows`).
+//! (`mod spoiled_rows`). `client::tests` does the same for CLIENT: at least one wrapper per
+//! function of `ClientRows` (`client::spoiled`), found on the row it spoils.
 
 use c3_votes::{
     Account, AccountHash, CaseContent, CaseId, CaseMessage, CaseState, Code, CodeCandidate, H6Step,
@@ -90,6 +137,11 @@ use c3_votes::{
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
+
+#[path = "votes_model/client.rs"]
+mod client;
+use c3_votes_client::rows::FileNow;
+use client::{ClientRows, Files, CLIENT_ROWS};
 
 // ------------------------------------------------------------------ bounds and encodings
 
@@ -200,7 +252,8 @@ const G5S: usize = 13;
 const G5: usize = 14;
 const I13: usize = 15;
 const HUB: usize = 16;
-const NINV: usize = 17;
+const CLIENT: usize = 17;
+const NINV: usize = 18;
 const INV_NAMES: [&str; NINV] = [
     "I1 (G3): the hub's stored state differs from the order-free function of the accepted set",
     "I2 (G6): a retired voter became live, or something is stored under a retired voter",
@@ -219,6 +272,7 @@ const INV_NAMES: [&str; NINV] = [
     "G5 (fair end, section 10): after the closing sequence the hub's state of the case is not what G5 with all its conditions - or, where a condition fails, G3/G4 and \"Not promised\" 11 - say it is",
     "I13 (C0, F10-2): the sender of an allowed run whose active key is not usable POSTed something, removed a folder or changed a queued file",
     "HUB (section 6, the crate's rows): on a hub transition the crate's `hub_step` gives another successor or answer than the model's row for the same input",
+    "CLIENT (sections 4, 5 and 7, the client's rows): on a C3 transition a row of `c3_votes_client::rows` gives another result than the model's own rule for the same input",
 ];
 
 // ------------------------------------------------------------------ configuration
@@ -329,6 +383,9 @@ struct Cfg {
     /// The crate's hub rows the model's rows are compared with (`CRATE_ROWS`; a planted test
     /// puts wrappers from `mod spoiled_rows` here).
     hub_rows: CrateRows,
+    /// The crate's client rows the model's C3 is compared with (`CLIENT_ROWS`; a planted test
+    /// puts wrappers from `client::spoiled` here).
+    client_rows: ClientRows,
 }
 
 impl Cfg {
@@ -369,6 +426,7 @@ impl Cfg {
             bugs: Bugs::default(),
             hub_merge: c3_votes::merge,
             hub_rows: CRATE_ROWS,
+            client_rows: CLIENT_ROWS,
         }
     }
 
@@ -586,6 +644,7 @@ impl Cfg {
             bugs,
             hub_merge: c3_votes::merge,
             hub_rows: CRATE_ROWS,
+            client_rows: CLIENT_ROWS,
         }
     }
 
@@ -2038,6 +2097,12 @@ enum Step {
         /// The intake the run is configured for (0 = A, 1 = B).
         intake: u8,
     },
+    /// Not a step of the model: a run starts in slot p, and one of the crate's client rows gives
+    /// another result than the model's rule on what the start reads.
+    StartDiffers {
+        p: u8,
+        view: u8,
+    },
     /// Row C0. `swept`: removed folders; `req`: 0 nothing sent, `FORGET` C5 next, else the
     /// case message C3 POSTs.
     Sender {
@@ -2426,10 +2491,19 @@ fn proc_steps(
             return;
         }
         let first_start = out.len();
-        start_steps(cfg, it, s, p, out);
+        let differs = start_steps(cfg, it, s, p, out);
         // Every run that starts uses one of the trace's runs.
         for (_, t, _) in out[first_start..].iter_mut() {
             t.runs -= 1;
+        }
+        // The rows of a start are compared also where the model has no step ("nothing"), so a
+        // difference is a step of its own that changes nothing.
+        if differs {
+            let step = Step::StartDiffers {
+                p: p as u8,
+                view: key_view(&s.home[mach(p)]),
+            };
+            out.push((step, s.clone(), client::bit(true)));
         }
         return;
     }
@@ -2437,13 +2511,14 @@ fn proc_steps(
 }
 
 /// A run starts in an idle slot: it reads the key state (note (e)) and its program begins.
+/// Returns whether one of the crate's client rows differs on what a run starting here reads.
 fn start_steps(
     cfg: &Cfg,
     it: &mut Interner,
     s: &State,
     p: usize,
     out: &mut Vec<(Step, State, u32)>,
-) {
+) -> bool {
     let m = mach(p);
     let pu = p as u8;
     let h = s.home[m];
@@ -2462,6 +2537,13 @@ fn start_steps(
     } else {
         &[0]
     };
+    let rows = &cfg.client_rows;
+    let files = Files::read(&h, s.kintake);
+    let mut differs = client::read(rows, files, key_view(&h));
+    for &ib in intakes {
+        let key = usable(s, key_view(&h), ib);
+        differs |= client::usable(rows, files, run_intake(ib), key);
+    }
     {
         let v = key_view(&h);
         let fl = kv_gen(v).map_or(0, |g| after_flags(s, m, g));
@@ -2497,7 +2579,23 @@ fn start_steps(
                         kv_gen(v).map_or(0, |g| key_intake(s, g))
                     },
                 };
+                // With no key file `make` is a step of its own, compared there.
+                if v != 0 {
+                    let answered = kv_active(v);
+                    let run = answered.map_or(0, |g| key_intake(s, g));
+                    let remembered = key.checked_sub(1);
+                    differs |= client::make(rows, files, client::Made::Answer(answered))
+                        | client::c1(rows, answered, s.kintake, run, remembered);
+                }
                 out.push((step, t, 0));
+            }
+            // The run configured for the other intake, folded into C1x's step: it remembers
+            // nothing at its start, and its end-read gives no mark whatever it sees.
+            if cfg.intakes == 2 {
+                if let Some(g) = kv_active(v) {
+                    differs |= client::c1(rows, Some(g), s.kintake, 1 - key_intake(s, g), None);
+                }
+                differs |= client::c1e(rows, files, None, None);
             }
             // C1x: a consultation in a run that is not allowed: nothing, no mark. It touches
             // no key, so its start and end are one step.
@@ -2513,6 +2611,18 @@ fn start_steps(
                 out.push((Step::Unallowed { p: pu, i }, t, v));
             }
         }
+        // C2 where the key is not usable for the run - none, retiring, the other intake: nothing,
+        // whatever the task holds. Where it is, snapshots under it.
+        if s.reads > 0 {
+            for &ib in intakes {
+                let (run, key) = (run_intake(ib), usable(s, v, ib));
+                differs |= client::c2(rows, files, run, key);
+                if key.is_none() {
+                    let file = FileNow::default();
+                    differs |= client::c2_write(rows, files, run, true, file, None);
+                }
+            }
+        }
         if let Some(g) = kv_active(v) {
             // C2: an allowed run reads the key state and the task and makes the snapshot (one
             // step; the queued file is written in a later step). No snapshot: nothing happens.
@@ -2521,7 +2631,11 @@ fn start_steps(
             if s.reads > 0 {
                 for rules in 1..=cfg.rules {
                     let snap = evidence_outcome(cfg, s.copy[m], rules, g, &s.marks, c2_out(cfg));
-                    let Some(pl) = snap else { continue };
+                    let Some(pl) = snap else {
+                        let (run, file) = (key_intake(s, g), FileNow::default());
+                        differs |= client::c2_write(rows, files, run, false, file, None);
+                        continue;
+                    };
                     let id = it.id(g, pl);
                     let mut t = s.clone();
                     t.reads -= 1;
@@ -2547,11 +2661,12 @@ fn start_steps(
             }
         }
         // C0: the sender of an allowed run starts.
-        sender_start(cfg, it, s, p, c5_intakes, out);
+        differs |= sender_start(cfg, it, s, p, c5_intakes, out);
         // C4 (`c3 arena --forget`, the first step of `c3 forget-me`; any run): active(k):
         // `retire(k)`; retiring(k): C5; then again from the state the files show (note b).
-        // none: "no key here" - nothing to model.
+        // none: "no key here" - nothing to model (it ends zero).
         if all {
+            differs |= client::c4(rows, files, true, client::c4_goes(v));
             if let Some(k) = kv_gen(v) {
                 for &ib in c5_intakes {
                     // C5 reads its key from the retiring file; only `retire` needs one.
@@ -2577,6 +2692,7 @@ fn start_steps(
             }
         }
     }
+    differs
 }
 
 /// Row C0: the sender of an allowed run starts and reads the key state. none: removes every
@@ -2586,6 +2702,7 @@ fn start_steps(
 /// requests in any order, and C3 changes nothing but the message's own file). active(k), k
 /// not usable (a run configured for the other intake): nothing - a step of its own over a
 /// queued file, checked by I13. retiring(k): C5, whatever the folders hold.
+/// Returns whether the crate's `c0` gives another plan than the steps made here.
 fn sender_start(
     cfg: &Cfg,
     it: &Interner,
@@ -2593,7 +2710,8 @@ fn sender_start(
     p: usize,
     c5_intakes: &[u8],
     out: &mut Vec<(Step, State, u32)>,
-) {
+) -> bool {
+    let first = out.len();
     let m = mach(p);
     let pu = p as u8;
     let h = s.home[m];
@@ -2651,6 +2769,8 @@ fn sender_start(
                 };
                 out.push((step, base.clone(), 0));
             }
+            let mut differs = client::c0(cfg, it, s, p, key_intake(s, g), &out[first..]);
+            let first = out.len();
             // F10-2: an allowed run configured for the OTHER intake starts its sender while a
             // message of k is queued: k is not usable, so C0 does nothing - no POST, no folder
             // removed, the queued file stays as it is (and "Not promised" 10: a run configured
@@ -2692,11 +2812,16 @@ fn sender_start(
                 };
                 out.push((step, t, if changed { 1 << I13 } else { 0 }));
             }
+            if cfg.intakes == 2 {
+                differs |= client::c0(cfg, it, s, p, 1 - key_intake(s, g), &out[first..]);
+            }
+            differs
         }
         (_, Some(_)) => {
-            // C5. With `m2_full` off, M2 runs no C5 (search 2 has it).
+            // C5. With `m2_full` off, M2 runs no C5 (search 2 has it). Where no such sender
+            // starts there is nothing to compare.
             if !all || !cfg.sender_c5 || !c0_retiring_sends(cfg, &h) {
-                return;
+                return false;
             }
             for &ib in c5_intakes {
                 let mut t = s.clone();
@@ -2714,6 +2839,7 @@ fn sender_start(
                 };
                 out.push((step, t, 0));
             }
+            client::c0(cfg, it, s, p, 0, &out[first..])
         }
         _ => {
             if h.folder[0] != 0 {
@@ -2727,7 +2853,18 @@ fn sender_start(
                 };
                 out.push((step, t, 0));
             }
+            client::c0(cfg, it, s, p, 0, &out[first..])
         }
+    }
+}
+
+/// What a C4 run does after a step of its round, read from its slot after the step: it ended, or
+/// it goes to the next read - its own, or after `retire` the one merged into C5's.
+fn c4_next(after: &Proc) -> client::After {
+    if after.prog == IDLE {
+        client::After::Nonzero
+    } else {
+        client::After::ReadAgain
     }
 }
 
@@ -2737,6 +2874,11 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
     let m = mach(p);
     let pu = p as u8;
     let h = s.home[m];
+    // The crate's client rows on the same input as the step below: a row that reads the key
+    // state gets the files; `make`, `retire` and `drop` also the lock.
+    let rows = &cfg.client_rows;
+    let files = Files::read(&h, s.kintake);
+    let held = files.locked(s.lock[m] != 0);
     // A run may be killed between two sub-steps (its lock goes with it). Modelled where it
     // leaves something behind: after `retire` before the `forget` is sent, and between the two
     // halves of `drop`. While a run waits for an answer, the timeout covers it; elsewhere a
@@ -2776,11 +2918,25 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
             let remembered = usable(&t, key_view(&t.home[m]), pr.flags).map_or(0, |g| g + 1);
             t.procs[p].key = remembered;
             t.procs[p].pc = PC_END_CHECK;
-            let v = if pr.flags & F_ALLOWED == 0 {
+            let mut v = if pr.flags & F_ALLOWED == 0 {
                 1 << I4
             } else {
                 0
             };
+            let there = kv_active(key_view(&h));
+            let (did, answered) = match result {
+                0 => (client::Made::Create, Some(made - 1)),
+                1 => (client::Made::Answer(there), there),
+                2 => (client::Made::Failed, None),
+                _ => (client::Made::Create, None),
+            };
+            let mut differs = client::make(rows, held, did);
+            // (At the bound on generations no key was made, so there is none to remember.)
+            if result != 3 {
+                let (run, key) = (run_intake(pr.flags), remembered.checked_sub(1));
+                differs |= client::c1(rows, answered, t.kintake, run, key);
+            }
+            v |= client::bit(differs);
             out.push((
                 Step::Make {
                     p: pu,
@@ -2804,8 +2960,13 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 }
                 _ => 1,
             };
+            let (remembered, marks) = (pr.key.checked_sub(1), mark.checked_sub(2));
+            let bits = client::bit(
+                client::read(rows, files, view) | client::c1e(rows, files, remembered, marks),
+            );
             if cfg.c1e_atomic {
-                out.push(write_reply(cfg, s, p, mark, view));
+                let (step, t, v) = write_reply(cfg, s, p, mark, view);
+                out.push((step, t, v | bits));
             } else {
                 // The read and the ledger write are two steps (no lock covers them; C1e: "a
                 // deletion asked after that read leaves the mark, and the reply never counts").
@@ -2814,7 +2975,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 t.procs[p].msg = u16::from(mark);
                 t.procs[p].req = if mark >= 2 { u16::from(view) } else { 0 };
                 t.procs[p].pc = PC_END_WRITE;
-                out.push((Step::EndCheck { p: pu, mark }, t, 0));
+                out.push((Step::EndCheck { p: pu, mark }, t, bits));
             }
         }
         PC_END_WRITE => out.push(write_reply(cfg, s, p, pr.msg as u8, pr.req as u8)),
@@ -2823,7 +2984,15 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
             let mut t = s.clone();
             t.procs[p] = Proc::default();
             let written = !h.folder.contains(&id) && !h.folder.contains(&(id | OK));
-            let mut v = 0;
+            // The row acts on the read of the run's start, which the run keeps in `key`; what is
+            // there of the file is what this step finds.
+            let file = FileNow {
+                queued: h.folder.contains(&id),
+                ok: h.folder.contains(&(id | OK)),
+            };
+            let read = Files::of_view(pr.key, s.kintake);
+            let run = key_intake(s, it.get(id).0);
+            let mut v = client::bit(client::c2_write(rows, read, run, true, file, Some(written)));
             if written {
                 folder_insert(&mut t.home[m].folder, id);
                 v |= i6_bits(pr.flags);
@@ -2846,6 +3015,19 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
         }
         PC_WAIT | PC5_WAIT => {
             let req = pr.req;
+            let c4 = pr.flags & F_C4 != 0;
+            let signer = (kv_gen(pr.key).expect("a request names its key"), s.kintake);
+            let file = FileNow {
+                queued: h.folder.contains(&req),
+                ok: h.folder.contains(&(req | OK)),
+            };
+            // Anything else (no answer, a lost one, a `200` that is not confirmed): the file and
+            // the keys stay, the run ends - a C4 nonzero.
+            let other = client::bit(if pr.pc == PC_WAIT {
+                client::answer_case(rows, signer, client::Heard::Other, file, false, false)
+            } else {
+                client::answer_forget(rows, signer, client::Heard::Other, c4, false)
+            });
             if pr.ans == ANS_NONE {
                 // No answer (yet): the run gives up; the request may still reach the hub
                 // later, or never.
@@ -2860,7 +3042,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                             orphan: true,
                         },
                         t2,
-                        0,
+                        other,
                     ));
                 }
                 out.push((
@@ -2870,7 +3052,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                         orphan: false,
                     },
                     t,
-                    0,
+                    other,
                 ));
             } else {
                 // Section 7: a `200` that is not confirmed - a body that does not parse, `ok`
@@ -2888,7 +3070,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                         ans: pr.ans,
                     },
                     t,
-                    0,
+                    other,
                 ));
                 let mut t = s.clone();
                 let mut renamed = false;
@@ -2916,6 +3098,18 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                         t.procs[p].ans = ANS_NONE;
                     }
                 }
+                let heard = if pr.ans == ANS_RETIRED {
+                    client::Heard::Gone
+                } else {
+                    client::Heard::Confirmed
+                };
+                let differs = if pr.pc == PC_WAIT {
+                    let c7 = t.procs[p].pc == PC_C7;
+                    client::answer_case(rows, signer, heard, file, renamed, c7)
+                } else {
+                    let drops = t.procs[p].pc == PC5_DROP1;
+                    client::answer_forget(rows, signer, heard, c4, drops)
+                };
                 out.push((
                     Step::Receive {
                         p: pu,
@@ -2924,7 +3118,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                         renamed,
                     },
                     t,
-                    0,
+                    client::bit(differs),
                 ));
             }
         }
@@ -2967,6 +3161,9 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                     _ => t.procs[p] = Proc::default(),
                 }
             }
+            let x = kv_gen(t.procs[p].key);
+            let bits =
+                client::bit(client::read(rows, files, v) | client::c7(rows, files, j, next, x));
             out.push((
                 Step::C7 {
                     p: pu,
@@ -2976,7 +3173,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                     moved,
                 },
                 t,
-                0,
+                bits,
             ));
         }
         PC_RETIRE => {
@@ -3023,6 +3220,16 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 t.procs[p] = Proc::default();
                 3
             };
+            let op = match result {
+                0 => client::Op::Done,
+                2 => client::Op::Failed,
+                _ => client::Op::NoChange,
+            };
+            let mut differs = client::retire(rows, held, k, op);
+            if c4 {
+                let next = c4_next(&t.procs[p]);
+                differs |= client::c4_after_retire(rows, (k, s.kintake), op, next);
+            }
             out.push((
                 Step::Retire {
                     p: pu,
@@ -3031,7 +3238,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                     c4,
                 },
                 t,
-                0,
+                client::bit(differs),
             ));
         }
         PC_C4_READ => {
@@ -3040,7 +3247,10 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
             // stopped at no failing step) and no key file is left.
             let view = key_view(&h);
             let mut t = s.clone();
-            let mut v = 0;
+            let mut v = client::bit(
+                client::read(rows, files, view)
+                    | client::c4(rows, files, false, client::c4_goes(view)),
+            );
             match kv_gen(view) {
                 None => {
                     t.procs[p] = Proc::default();
@@ -3067,6 +3277,10 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
             // files again (note b, draft 7: a step whose condition no longer holds because
             // another process did it is not a failure).
             let c4 = pr.flags & F_C4 != 0;
+            let signs = kv_retiring(key_view(&h));
+            let bits = client::bit(
+                client::read(rows, files, key_view(&h)) | client::c5_key(rows, files, c4, signs),
+            );
             let mut t = s.clone();
             if h.ret == 0 {
                 if c4 {
@@ -3082,7 +3296,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                         round: c4,
                     },
                     t,
-                    0,
+                    bits,
                 ));
                 return;
             }
@@ -3112,7 +3326,7 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                     round: false,
                 },
                 t,
-                v,
+                v | bits,
             ));
         }
         PC5_DROP1 => {
@@ -3143,7 +3357,18 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 t.procs[p] = Proc::default();
                 1
             };
-            out.push((Step::Drop1 { p: pu, k, result }, t, 0));
+            let op = match result {
+                0 => client::Op::Done,
+                2 => client::Op::Failed,
+                _ => client::Op::NoChange,
+            };
+            let mut differs = client::drop(rows, held, k, op);
+            // A `drop` that acts is done with its second half (below).
+            if c4 && op != client::Op::Done {
+                let next = c4_next(&t.procs[p]);
+                differs |= client::c4_after_drop(rows, (k, s.kintake), op, next);
+            }
+            out.push((Step::Drop1 { p: pu, k, result }, t, client::bit(differs)));
         }
         PC5_DROP2 => {
             let c4 = pr.flags & F_C4 != 0;
@@ -3167,6 +3392,16 @@ fn busy_steps(cfg: &Cfg, it: &Interner, s: &State, p: usize, out: &mut Vec<(Step
                 t.procs[p].ans = ANS_NONE;
                 1
             };
+            if c4 {
+                let k = kv_gen(pr.key).expect("drop names its key");
+                let next = c4_next(&t.procs[p]);
+                v |= client::bit(client::c4_after_drop(
+                    rows,
+                    (k, s.kintake),
+                    client::Op::Done,
+                    next,
+                ));
+            }
             // I10: the hub of the key's intake, which holds or held its cases, applied its
             // `forget` before the file goes.
             if removed != 0 && !forgotten_where_held(it, s, removed - 1) {
@@ -3901,6 +4136,11 @@ fn render(it: &Interner, st: &Step, map: &[u8; 3]) -> String {
                 key_str(key)
             ),
         },
+        Step::StartDiffers { p, view } => format!(
+            "{}: a run starts, key state {}: a client row of the crate gives another result than the model's rule (the first difference is printed with the search)",
+            pname(p),
+            key_str(view)
+        ),
         Step::Sender { p, key, swept, req } => {
             let sweep = if !swept {
                 String::new()
@@ -4166,6 +4406,8 @@ struct Run {
     /// The crate's hub rows: distinct compared inputs per row, and the first difference.
     compared: String,
     crate_diff: Option<String>,
+    /// The same of the crate's client rows.
+    client: client::Summary,
 }
 
 impl Run {
@@ -4191,6 +4433,7 @@ impl Run {
         if let Some(d) = &self.crate_diff {
             eprintln!("[votes model]   the crate's rows differ - {d}");
         }
+        self.client.print();
         let short = |k: usize| INV_NAMES[k].split(':').next().unwrap_or("").to_string();
         let names: Vec<String> = (0..NINV)
             .filter(|&k| self.found[k].is_some())
@@ -4311,6 +4554,7 @@ fn record(
 fn explore(cfg: &Cfg) -> Run {
     let start = Instant::now();
     rows_memo_reset();
+    client::memo_reset();
     let mut it = Interner::default();
     let init = State::initial(cfg);
     let mut index: HashMap<State, u32> = HashMap::new();
@@ -4402,6 +4646,7 @@ fn explore(cfg: &Cfg) -> Run {
     Run {
         compared,
         crate_diff,
+        client: client::memo_summary(),
         states: index.len(),
         transitions,
         depth,
@@ -4423,8 +4668,9 @@ fn explore(cfg: &Cfg) -> Run {
 /// test, so eight searches split them (the tests `search_*`); every rule is the same in all of
 /// them. Panics with every invariant that is violated, each with the shortest trace found
 /// (violations reached only after a lost key are listed apart), and if the search was cut at
-/// the state cap.
-fn search(title: &str, cfg: Cfg) -> Reached {
+/// the state cap - or if the crate's client rows were compared in another set of searches than
+/// `client::CELLS` says (`number`: this search there).
+fn search(number: u8, title: &str, cfg: Cfg) -> Reached {
     let _one_at_a_time = serial();
     let run = explore(&cfg);
     run.print(title, &cfg);
@@ -4436,7 +4682,7 @@ fn search(title: &str, cfg: Cfg) -> Reached {
         not_whole: run.not_whole.clone(),
         shrunk: run.shrunk.clone(),
     };
-    drop(run);
+    let compared = run.client;
     // I7, second half: a violation of I1-I5 that is reachable only with local damage.
     let core = [I1, I2, I3, I4, I5];
     if cfg.damage > 0 && core.iter().any(|&k| found[k].is_some()) {
@@ -4476,6 +4722,7 @@ fn search(title: &str, cfg: Cfg) -> Reached {
             )
         }
     );
+    compared.assert_covers(number);
     reached
 }
 
@@ -4489,19 +4736,19 @@ struct Reached {
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_1_keys_and_deletion() {
-    search("search 1, keys and deletion", Cfg::keys());
+    search(1, "search 1, keys and deletion", Cfg::keys());
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_2_second_machine() {
-    search("search 2, a second machine", Cfg::second_machine());
+    search(2, "search 2, a second machine", Cfg::second_machine());
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_3_counting() {
-    let r = search("search 3, counting", Cfg::counting());
+    let r = search(3, "search 3, counting", Cfg::counting());
     // F10-1: G5 is stated over the SENT outcome. The case the reviewer built - mine,
     // contested and decided but not whole, its stage-1 result with players - is sent empty;
     // accepted alone it leaves the hub `empty`. The search must see it.
@@ -4518,6 +4765,7 @@ fn search_3_counting() {
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_4_counting_with_damage() {
     search(
+        4,
         "search 4, counting with folder damage",
         Cfg::counting_damage(),
     );
@@ -4526,7 +4774,7 @@ fn search_4_counting_with_damage() {
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_5_two_machines_counting() {
-    let r = search("search 5, two machines counting", Cfg::machines());
+    let r = search(5, "search 5, two machines counting", Cfg::machines());
     // G6: "until the hub applied the `forget`, a vote under k can still be made, sent and
     // counted". Nothing forbids it; this search must see it happen, so that I5 ("after the hub
     // applied `forget(k)` nothing counts under k") is checked on such traces too.
@@ -4539,25 +4787,29 @@ fn search_5_two_machines_counting() {
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_6_key_lost() {
-    search("search 6, a lost key file", Cfg::key_lost());
+    search(6, "search 6, a lost key file", Cfg::key_lost());
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_7_two_intakes() {
-    search("search 7, two intakes", Cfg::intakes());
+    search(7, "search 7, two intakes", Cfg::intakes());
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_8_key_files_put_back() {
-    search("search 8, key files put back", Cfg::key_files());
+    search(8, "search 8, key files put back", Cfg::key_files());
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn search_9_over_stops_binding() {
-    let r = search("search 9, a size that stops binding", Cfg::over_shrinking());
+    let r = search(
+        9,
+        "search 9, a size that stops binding",
+        Cfg::over_shrinking(),
+    );
     // F10-5: `over` accepted, then a judgment makes the case small enough again; the closing
     // snapshot is ordinary and the hub stays `over` ("Not promised" 11). The search must see
     // that fair end, where section 10 (draft 7) holds and draft 6's check fails (planted).
@@ -5055,16 +5307,18 @@ fn planted_c0_ignores_usable_is_found() {
 /// (E3) removes it: at that voter's next request (every request of the model is one whose
 /// signature verified), before the row, or by the hub's sweep, a step that may come at any
 /// time. On every hub transition the crate's rows are compared with the model's (`CrateRows`;
-/// the violation GH-CRATE). Two searches:
+/// the violation GH-CRATE), on every step of C4, C5, C7, `make`, `retire` and `drop` the
+/// client's (`ClientRows`; GH-CLIENT). Two searches:
 /// `ROWS` (four runs) and `RESENT` (three runs; one attempt sends `link` a second time with
 /// the same nonce while the first is in flight - the row "pending with x, in time: the same
 /// code").
 /// One intake only: a run configured for another intake has no usable key, and C6 refuses it
 /// before any request is made (row C6), which leaves nothing to search here.
 mod github {
+    use super::client::{self, After, Files, Heard, Made, Op};
     use super::{
-        hubrows, rows_memo, rows_memo_reset, rows_memo_summary, CrateRows, R_E3, R_H2_GH, R_H3,
-        R_H4, R_H5, R_H6, R_SWEEP,
+        hubrows, rows_memo, rows_memo_reset, rows_memo_summary, ClientRows, CrateRows, CLIENT_ROWS,
+        R_E3, R_H2_GH, R_H3, R_H4, R_H5, R_H6, R_SWEEP,
     };
     use c3_votes::{
         Account, AccountHash, Code, CodeCandidate, H6Answer, HubResult, Limits, Nonce, Payload,
@@ -5084,16 +5338,20 @@ mod github {
     pub struct GhCfg {
         pub runs: u8,
         pub resend: bool,
+        /// The crate's client rows that C4, C5, C7, `make`, `retire` and `drop` are compared with.
+        pub client: ClientRows,
     }
     /// The account rows: four runs (five pass 3 million states with a nonce per attempt).
     pub const ROWS: GhCfg = GhCfg {
         runs: 4,
         resend: false,
+        client: CLIENT_ROWS,
     };
     /// One attempt sends `link` twice: three runs.
     pub const RESENT: GhCfg = GhCfg {
         runs: 3,
         resend: true,
+        client: CLIENT_ROWS,
     };
     /// `link_status` polls per attempt; after the last one "ten minutes passed".
     const POLLS: u8 = 1;
@@ -5149,7 +5407,8 @@ mod github {
     const GH_I8: usize = 4;
     const GH_I10: usize = 5;
     const GH_CRATE: usize = 6;
-    pub const NAMES: [&str; 7] = [
+    const GH_CLIENT: usize = 7;
+    pub const NAMES: [&str; 8] = [
         "GH-I2 (G6): a retired voter holds an account or a pending code, or became live again",
         "GH-H6: a confirmation attached an account to a voter that is not live (unknown or retired)",
         "GH-H6 (H3, H5, H2): a typed value changed a voter whose pending code in time it is not at that moment (dead for that voter: replaced, unlinked, deleted, used or run out), or changed more than one voter",
@@ -5157,6 +5416,7 @@ mod github {
         "GH-I8 (G6): a `forget` signed with a key that no C4 retired and the hub never called retired",
         "GH-I10 (G6): a key file was removed before the hub retired that key",
         "GH-CRATE (section 6, the crate's rows): on a hub transition the crate's `hub_step`, `h6_confirm` or `remove_run_out` gives another successor, code index or answer than the model's row for the same input",
+        "GH-CLIENT (sections 4, 5 and 7, the client's rows): on a step of C4, C5, C7, `make`, `retire` or `drop` a row of `c3_votes_client::rows` gives another result than the model's own rule for the same input",
     ];
     pub const I2_INDEX: usize = GH_I2;
     pub const DEAD_INDEX: usize = GH_DEAD;
@@ -5232,6 +5492,8 @@ mod github {
         /// The crate's hub rows: distinct compared inputs per row, and the first difference.
         pub compared: String,
         pub crate_diff: Option<String>,
+        /// The same of the crate's client rows.
+        pub client: client::Summary,
     }
 
     fn g(x: u8) -> String {
@@ -6093,6 +6355,12 @@ mod github {
         let pr = s.procs[p];
         let n = format!("P{}", p + 1);
         let (act, ret) = view(s);
+        // The client's rows on the same input: one intake, and no lock (`retire` and `drop` are
+        // one step each here). C6 itself has no row in the client (ruling R23).
+        let rows = &cfg.client;
+        let files = Files::of(s.act, s.ret, 0);
+        let seen = if ret != 0 { 0x10 | (ret - 1) } else { act };
+        let bit = |differs: bool| if differs { 1u32 << GH_CLIENT } else { 0 };
         if pr.prog == IDLE {
             if s.runs == 0 {
                 return;
@@ -6147,6 +6415,12 @@ mod github {
                 };
                 out.push((format!("{n}: `c3 arena --forget` starts (C4)"), t, 0));
             }
+            if client::read(rows, files, seen)
+                | client::c4(rows, files, true, client::c4_goes(seen))
+            {
+                let label = format!("{n}: C4 starts: the client's row differs");
+                out.push((label, s.clone(), bit(true)));
+            }
             return;
         }
         let k = pr.key.wrapping_sub(1);
@@ -6161,24 +6435,34 @@ mod github {
                     t.next_gen += 1;
                 }
                 let (a, _) = view(&t);
+                let made = if seen == 0 {
+                    Made::Create
+                } else {
+                    Made::Answer(a.checked_sub(1))
+                };
+                let v = bit(client::make(rows, files, made));
                 if a == 0 {
                     t.procs[p] = end;
                     out.push((
                         format!("{n}: `make`: no active key afterwards; C6 is refused"),
                         t,
-                        0,
+                        v,
                     ));
                 } else {
                     t.procs[p].key = a;
                     t.procs[p].pc = POST;
-                    out.push((format!("{n}: `make`; the active key is {}", g(a - 1)), t, 0));
+                    out.push((format!("{n}: `make`; the active key is {}", g(a - 1)), t, v));
                 }
             }
             POST | POST_STATUS | C5POST => {
+                let mut c5_bits = 0;
                 let (kind, gen) = match (pr.pc, pr.prog) {
                     (C5POST, _) => {
                         // C5 reads the key from `arena.key.retiring` now. None: nothing to sign;
                         // C4 reads the files again, C7 ends.
+                        let signs = ret.checked_sub(1);
+                        c5_bits = bit(client::read(rows, files, seen)
+                            | client::c5_key(rows, files, pr.c4, signs));
                         if s.ret == 0 {
                             if pr.c4 {
                                 t.procs[p].pc = READ;
@@ -6188,7 +6472,7 @@ mod github {
                             out.push((
                                 format!("{n}: C5: no arena.key.retiring, nothing is signed"),
                                 t,
-                                0,
+                                c5_bits,
                             ));
                             return;
                         }
@@ -6204,7 +6488,7 @@ mod github {
                     0
                 };
                 let req = (kind << 8) | (u16::from(nonce) << 4) | u16::from(gen);
-                let mut v = 0;
+                let mut v = c5_bits;
                 if kind == FORGET && (s.c4_retired | s.hub410) & (1 << gen) == 0 {
                     v |= 1 << GH_I8;
                 }
@@ -6239,6 +6523,12 @@ mod github {
                         ));
                     }
                 }
+                // The `forget` column of section 7's table; the answers to C6's own requests have
+                // no row in the client.
+                let forget = |heard: Heard, drops: bool| {
+                    bit(pr.pc == C5WAIT && client::answer_forget(rows, (k, 0), heard, pr.c4, drops))
+                };
+                let other = forget(Heard::Other, false);
                 let mut lost = s.clone();
                 lost.procs[p] = end;
                 if pr.ans == A_NONE {
@@ -6250,7 +6540,7 @@ mod github {
                                 req_str(pr.req)
                             ),
                             orphan,
-                            0,
+                            other,
                         ));
                     }
                     out.push((
@@ -6259,7 +6549,7 @@ mod github {
                             req_str(pr.req)
                         ),
                         lost,
-                        0,
+                        other,
                     ));
                     return;
                 }
@@ -6269,7 +6559,7 @@ mod github {
                 out.push((
                     format!("{n}: the answer to {} is lost", req_str(pr.req)),
                     lost,
-                    0,
+                    other,
                 ));
                 let a = pr.ans;
                 t.procs[p].ans = A_NONE;
@@ -6299,6 +6589,7 @@ mod github {
                         _ => "ends",
                     }
                 };
+                let v = forget(Heard::Confirmed, t.procs[p].pc == DROP);
                 out.push((
                     format!(
                         "{n}: receives {} to {} -> {then}",
@@ -6306,19 +6597,24 @@ mod github {
                         req_str(pr.req)
                     ),
                     t,
-                    0,
+                    v,
                 ));
             }
             C7 => {
                 // C7 for the key that signed the refused request.
-                if act == pr.key {
+                let next = if act == pr.key {
                     t.procs[p].pc = RETIRE;
+                    1
                 } else if ret == pr.key {
                     t.procs[p].pc = C5POST;
+                    2
                 } else {
                     t.procs[p] = end;
-                }
-                out.push((format!("{n}: C7 for {}", g(k)), t, 0));
+                    0
+                };
+                let x = t.procs[p].key.checked_sub(1);
+                let v = bit(client::read(rows, files, seen) | client::c7(rows, files, k, next, x));
+                out.push((format!("{n}: C7 for {}", g(k)), t, v));
             }
             RETIRE => {
                 let done = s.act == pr.key && s.ret == 0;
@@ -6331,6 +6627,10 @@ mod github {
                 }
                 // C4: again from the files; C7: then C5.
                 t.procs[p].pc = if pr.c4 { READ } else { C5POST };
+                let op = if done { Op::Done } else { Op::NoChange };
+                let again = After::ReadAgain;
+                let v = bit(client::retire(rows, files, k, op)
+                    | (pr.c4 && client::c4_after_retire(rows, (k, 0), op, again)));
                 out.push((
                     format!(
                         "{n}: retire({}){}",
@@ -6338,11 +6638,18 @@ mod github {
                         if done { "" } else { " does nothing" }
                     ),
                     t,
-                    0,
+                    v,
                 ));
             }
             DROP => {
-                let mut v = 0;
+                let op = if s.ret == pr.key {
+                    Op::Done
+                } else {
+                    Op::NoChange
+                };
+                let again = After::ReadAgain;
+                let mut v = bit(client::drop(rows, files, k, op)
+                    | (pr.c4 && client::c4_after_drop(rows, (k, 0), op, again)));
                 if s.ret == pr.key {
                     t.ret = 0;
                     if s.hub[k as usize].status != RETIRED {
@@ -6369,7 +6676,9 @@ mod github {
                     t.procs[p] = end;
                     "none: ends zero".to_string()
                 };
-                out.push((format!("{n}: C4 goes round, key state {what}"), t, 0));
+                let v = bit(client::read(rows, files, seen)
+                    | client::c4(rows, files, false, client::c4_goes(seen)));
+                out.push((format!("{n}: C4 goes round, key state {what}"), t, v));
             }
             _ => unreachable!(),
         }
@@ -6377,6 +6686,7 @@ mod github {
 
     pub fn explore(bugs: Bugs, rows: CrateRows, stop_on: Option<usize>, cfg: GhCfg) -> GhRun {
         rows_memo_reset();
+        client::memo_reset();
         let init = S {
             next_nonce: 1,
             putback: 1,
@@ -6450,6 +6760,7 @@ mod github {
             reused,
             compared,
             crate_diff,
+            client: client::memo_summary(),
         }
     }
 
@@ -6477,7 +6788,7 @@ mod github {
     }
 }
 
-fn github_search(title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
+fn github_search(number: u8, title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
     let _one_at_a_time = serial();
     let start = Instant::now();
     let run = github::explore(github::Bugs::default(), CRATE_ROWS, None, cfg);
@@ -6500,6 +6811,7 @@ fn github_search(title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
     if let Some(d) = &run.crate_diff {
         eprintln!("[votes model]   the crate's rows differ - {d}");
     }
+    run.client.print();
     match &run.reused {
         Some(tr) => eprintln!(
             "[votes model]   reached (\"Not promised\" 12): a value shown for one voter confirms another that holds it as its pending code now - shortest trace, {} steps",
@@ -6515,13 +6827,14 @@ fn github_search(title: &str, cfg: github::GhCfg) -> Option<Vec<String>> {
         "{title}: cut at the state cap {}; violations found (shortest traces):\n{report}",
         run.truncated
     );
+    run.client.assert_covers(number);
     run.reused
 }
 
 #[test]
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn github_rows_h3_h6() {
-    let reused = github_search("GitHub rows H3-H6", github::ROWS);
+    let reused = github_search(10, "GitHub rows H3-H6", github::ROWS);
     // F10-6: the trace "A got z, the code stops being A's, B gets z, the confirmation typed
     // for A arrives -> B is confirmed" is allowed by the text ("Not promised" 12); the search
     // must reach it, so that GH-H6 is checked where values come back.
@@ -6536,6 +6849,7 @@ fn github_rows_h3_h6() {
 #[ignore = "exhaustive search: run with the command in the header of this file"]
 fn github_one_attempt_sends_link_twice() {
     github_search(
+        11,
         "GitHub rows, one attempt sends `link` twice",
         github::RESENT,
     );
