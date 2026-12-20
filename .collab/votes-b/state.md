@@ -418,3 +418,10 @@ true.** (A first try, handoff 46, stopped at the quota guard before it wrote any
 findings - falling, not converging. By the agreed rule no fourth patch round: a council (`.collab/votes-b-council/`,
 brief 01) on five classes - decided before the lock (F47-1, -7, -8), unreadable taken for absent (F47-5), the K15 report
 (F47-2, -3, -9), words beyond what was seen (F47-6, -7, -9), E10 before pruning (F47-4).
+
+**The council on the client (2026-12-20, `.collab/votes-b-council/`, brief 01, answers 02-07):** GLM-5.4, Muse contributor,
+MiniMax-M4, DeepSeek-Flash, Mistral 5 Flash (effort max) and Gemini Carbon; Grok's plan was out of credit, and the panel then
+stopped before MiMo. Unanimous: no lock over a whole command (§4, K3, K12, K13, R13). The classes were resorted (F47-2 is C,
+F47-7 is D, B and E are one class) and twelve more instances found, three by Carbon alone. The decision - R43 one hold for a
+decision and its act, R44 nothing unread taken for absent, R45 a clause for every answer, R46 words of what was received, done
+and read, R47 the scope - is `handoffs/48-claude-council-decision.md`, for the acceptor's decision pass before any code.

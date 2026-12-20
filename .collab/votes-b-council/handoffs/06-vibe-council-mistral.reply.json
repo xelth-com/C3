@@ -1,0 +1,145 @@
+{
+  "schema_version": "1",
+  "verdict": "ADVISE",
+  "verdict_reason": "The five classes are nearly right and P-A1 with sharpened P-B/P-C/P-D/P-E closes them, but F47-7 is D only, F47-2 is C only, B and E are one root with an unruled pre-POST window, and P-A2 must be rejected as contradicting frozen section 4 — the council decides.",
+  "reply_markdown": "## 1. Classes\nMostly right; two mis-sorts, one merger. F47-7 is D, not A: frozen §4 mandates the interleaving (key lock never across a request); forget_once reads then POSTs unlocked (crates/c3/src/telemetry/votes/client.rs:623-680), only the wording is false (client.rs:742-752); P-A2 would violate §4. F47-2 is C, not 'partly A': send_due re-reads both names under the lock after each POST (client.rs:422-426); the 410 is lost in reporting only (client.rs:455, 502-516). B and E are one root — an act decided without a three-value read of every file whose content could forbid it: F47-5 is c0's face (crates/c3-votes-client/src/rows.rs:704-723: acknowledged ignores Listed::Unreadable, so the queued companion is sent); F47-4 is prune's face (rows.rs:445-460 checks no companion; Home::prune decides from messages_of, which silently drops unreadable files, crates/c3/src/telemetry/votes/files.rs:446-454,539-556). No sixth class; A must name lock domains (F47-1 spans arena.key.lock in C4 and FLUSH_LOCK/SPOOL_LOCK: crates/c3/src/cli/telemetry.rs:236-248, crates/c3/src/telemetry/complaint.rs:697-706); §9's 'success while owed' recurs as F47-1 (invariant, not class).\n\n## 2. Class-closing changes and costs\nA — P-A1 sharpened: the approved operation travels as a value across C4, re-validated under every lock domain the acting branch touches; locked state no longer allowing exactly it ⇒ no change, nonzero. Closes F47-1 (complaint.rs:771-775) and F47-8 (complaint.rs:812-847, no req.local re-check). Cost: more nonzero exits under contention. B+E — one rule: every read and act (send, remove, prune) resolves the pair from a three-value read of both names under the lock; an enumerated-but-unreadable .ok still stands and withholds the queued copy; prune never removes an .ok with any companion (gaps: finding #3); add a pre-POST locked pair check (client.rs:412 vs 422-426) or rule the window not-promised. Cost: fail-closed stalls; messages_of's silent filter_map must go (files.rs:446-454). C — P-C: one record per answer, each printed; no count or branch suppresses one. Cost: volume; needs the §7 'one line' ruling (per answer, finding #7); old-wording tests rewritten (tests.rs:770-783). D — P-D: a line asserts only what this run saw under its lock; cost: less helpful words. E folds into B+E.\n\n## 3. P-A1, not P-A2\nDeciding factor: §4/K3 forbid the key lock across a request, so P-A2 contradicts the frozen text; reopening is barred by the stopping rule (state.md, decision 7). P-A2's failure mode: a forget behind a sender's network wait (R13: 10 s sender, 8 s request) exceeds the 2 s LOCK_WAIT (files.rs:26) — races become routine nonzero exits, a slow intake blocks every key operation. P-A1's failure mode: more nonzero exits under contention; C4's rounds stay non-atomic — a words-only residual (P-D).\n\n## 4. Object, debt, H4\nNone of the nine is instrument-only (H1 makes none a note). F47-1/6/8 answer to no frozen sentence or K — their contract is C3's own promises plus rulings F09-2/F09-3, R41, F44-4; the brief names those paths in-scope, so code; if ruled outside: tracked bugs with failing tests, not debt (F47-1 touches consent, counts as D). H4 licenses narrowing for D but is not the mechanism — it already failed once (F41-8/9 → F47-6/7/9); P-D plus a words-lint closes it; 'adds no promise' binds P-C.\n\n## 5. Evidence of closure (interleavings, not one case)\nExtend the explorer (crates/c3-votes/tests/votes_model/client.rs; state.md: E10/prune/failed-reads not yet stepped). A: two-process steps at every lock boundary; invariant: every write carries its deciding read from the same lock hold; plant each hoisted read — each found. Forget paths: gate injection over all orderings of approval/C4-round/cleanup × transaction state; invariant: exit zero only if the approved operation completed. B+E: no wildcard arms over FileRead/Listed (compile-time lint); Unreadable and put-back steps at every read/transition; invariant: no send/remove/prune on an Unreadable or pair-unresolved read. C: loopback hub, all permutations of {confirmed, 403, 403+failed rewrite, 410, 429, no-answer} over 1-3 messages; invariant: every answer's (name, status) appears in the output exactly once. D: a words lint mapping each user-facing line to its evidencing locked read.\n\n## Order\n1. P-A1 (lock discipline; F47-1 consent-critical). 2. B+E one rule. 3. P-C (four rounds recurred in send_due). 4. P-D last (words describe final behaviour).\n\n## Requested checks\n- RC1 (finding #3): repo root, `cargo test -p c3-votes --test votes_model -- --ignored`, workspace-write, ~2 min — are E10/prune/failed-reads stepped?\n- RC2 (finding #3): repo root, `grep -rn '_ =>' crates/c3-votes-client/src/rows.rs crates/c3/src/telemetry/votes/`, read-only, <5 min — count arms concluding 'absent'.\n- RC3 (findings #1-2): repo root, `git diff 5bd922a..e599059 -- crates/`, read-only, <1 min — did handoff 47's cited regions change?",
+  "findings": [
+    {
+      "severity": "major",
+      "locations": [
+        { "path": ".collab/votes-b-council/handoffs/01-claude-council.md", "line": 16 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 742 },
+        { "path": ".collab/arena/votes-b.md", "line": null }
+      ],
+      "claim": "F47-7 is sorted into class A ('decided before the lock, acted after it') at brief line 16, but the interleaving it describes is mandated by frozen section 4, which states the key lock 'is held for these file operations alone and never across a request'; forget_once reads the retiring key and POSTs without holding the lock, and the only defect is the unobserved retention claim in the NotConfirmed wording. No locking proposal (P-A1 or P-A2) can fix it — P-A2 would violate section 4 — so F47-7 belongs to class D only.",
+      "trigger": "The council assigns F47-7 to the P-A1/P-A2 locking work; the round changes lock discipline, the retention sentence stays (or is 'fixed' by holding the lock across the request, a section-4 violation), and a fourth pass re-finds F47-7.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs, forget_once (handoff 47 cites :615/:666) and the C4 NotConfirmed arm at :742-752", "observation": "forget_once takes a KeyRead captured before the request, signs and POSTs via tools.post without holding arena.key.lock, and the NotConfirmed arm prints 'The key stays in <path> for this deletion alone ... a later c3 consult ... tries it, too' with no locked re-read of the file." },
+        { "kind": "read-code", "reference": ".collab/arena/votes-b.md, section 4 (local files)", "observation": "The key files change in three ways only, each under the lock arena.key.lock, 'which is held for these file operations alone and never across a request' — the concurrent drop F47-7 describes is contract-allowed." },
+        { "kind": "read-code", "reference": ".collab/votes-b-council/handoffs/01-claude-council.md:16-17 and 21", "observation": "The brief lists F47-7 in both class A and class D." }
+      ],
+      "verification": "Check the council's recorded remedy for F47-7: it must be narrowed words (P-D) or a fresh locked read before the line, not a lock-scope change; grep the round's diff for any hold of arena.key.lock across a POST.",
+      "remedy": "Re-sort F47-7 into class D only; fix with P-D — describe what this attempt did and its lack of confirmation, and qualify retry guidance on a fresh locked observation of the retiring file.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": ".collab/votes-b-council/handoffs/01-claude-council.md", "line": 16 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 422 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 455 }
+      ],
+      "claim": "F47-2 is listed as 'partly' class A, but send_due already re-reads both message-file names under arena.key.lock after each POST and before acting on the answer; the lost 410 is purely a reporting defect — the reaction.key.is_some() guard bypasses every counter and C7::Nothing returns no words. Locking proposals would not change it; only P-C does.",
+      "trigger": "The council assigns F47-2 to the locking work; the reporting guard survives the round and a fourth pass re-finds the omitted 410.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:412-432", "observation": "The POST is at line 412; the lock and file_now re-read of both names are at 422-426, before rows::on_answer is computed at 427-432 — the file decision is already made under the lock." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:452-466", "observation": "The match on class counts Confirmed, skips everything when reaction.key.is_some() (line 455), and only then records missing/refused/kept — a 410 whose C7 does nothing leaves no record." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:501-516 (c7)", "observation": "c7 matches rows::c7 on a fresh read; C7::Nothing returns an empty vector, so no line records the 410." }
+      ],
+      "verification": "Confirm the council record assigns F47-2 to P-C (per-answer records), not to P-A1/P-A2.",
+      "remedy": "Sort F47-2 into class C only; fix with P-C — record the 410 independently of C7's local action, with an explicit fallback line when C7 has nothing to do.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3-votes-client/src/rows.rs", "line": 704 },
+        { "path": "crates/c3-votes-client/src/rows.rs", "line": 716 },
+        { "path": "crates/c3-votes-client/src/rows.rs", "line": 445 },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 446 },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 539 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 412 }
+      ],
+      "claim": "Classes B and E are two faces of one defect — an act decided without a three-value read of every file whose content could forbid it — and the proposals as stated do not say where the pair is resolved: P-E (prune skips an .ok whose queued companion exists) still lets Home::prune decide from messages_of, which silently drops unreadable files, so a readable .ok can be pruned while its companion is unreadable; P-B does not cover F47-4's fully readable restored pair; and neither puts a pair check before the POST — send_due posts from the start-of-run listing and its only locked read of both names happens after the POST.",
+      "trigger": "A fourth pass restores a queued file beside a readable .ok before a C2 prune with the companion unreadable, or puts an .ok back between the sender's listing and its POST, and finds another instance of the same class; or the implementer 'fixes' the window by holding the lock across the POST, violating frozen section 4.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3-votes-client/src/rows.rs:704-723 (c0)", "observation": "acknowledged is built only from Listed::Message{ok:true} (704-710); the Listed::Unreadable arm (716) does nothing, and a queued Listed::Message whose name is not in acknowledged and is due goes to plan.send (717-723) — an enumerated-but-unreadable .ok does not withhold its companion." },
+        { "kind": "read-code", "reference": "crates/c3-votes-client/src/rows.rs:445-460 (prune)", "observation": "prune filters only f.ok entries of the same case with a strict token subset; it never checks for a queued companion." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/files.rs:446-454 (messages_of) and 539-556 (Home::prune)", "observation": "messages_of filter_maps FileRead::Bytes to decode_message_file(...).ok() and maps every other read to None, so unreadable files are invisible to Home::prune, which decides removals from that partial view via rows::prune." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:395-412 and 422-426", "observation": "send_due builds due from the plan via message_at (395-398) and POSTs at 412; the lock and file_now read of both names happen only at 422-426, after the POST." }
+      ],
+      "verification": "Run RC1 and RC2, then extend the explorer with Unreadable and put-back steps at every read and transition and assert the invariant 'no send/remove/prune on an Unreadable or pair-unresolved read'; a planted spoil (prune without the pair check, or c0 treating Unreadable as absent) must be found.",
+      "remedy": "Merge B and E into one rule naming every resolution point: every folder read and every act (send, remove, prune) resolves the <name>/<name>.ok pair from a three-value read of both names under the lock; an enumerated-but-unreadable .ok still stands and withholds the queued copy; prune never removes an .ok with any companion present; and rule explicitly whether a pre-POST locked pair check is required or that window is G7's not-promised 'send it twice'.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        { "path": ".collab/votes-b-council/handoffs/01-claude-council.md", "line": 29 },
+        { "path": ".collab/arena/votes-b.md", "line": null },
+        { "path": "docs/votes-client.md", "line": null },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 26 }
+      ],
+      "claim": "P-A2 (one lock for every command that changes the telemetry home, from first read to last word, network calls included) contradicts frozen section 4 ('the lock arena.key.lock ... is held for these file operations alone and never across a request') and K3/R11, and would turn races into routine failures: a forget waiting behind a sender's network calls (R13 bounds: 10 s per sender, 8 s per request) exceeds the 2 s LOCK_WAIT, and a slow intake would block every make/retire/drop/C2 on the machine.",
+      "trigger": "The council adopts P-A2; the round either violates the frozen text (reopening it for a method change, which the stopping rule bars) or converts every concurrent sender/forget pair into nonzero exits.",
+      "evidence": [
+        { "kind": "read-code", "reference": ".collab/arena/votes-b.md, section 4", "observation": "Key files change only under arena.key.lock, 'held for these file operations alone and never across a request'." },
+        { "kind": "read-code", "reference": "docs/votes-client.md, K3", "observation": "K3 repeats: key files change only by make/retire/drop under arena.key.lock, 'the lock is never held across a request'." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/files.rs:26-28 and 559-563", "observation": "LOCK_WAIT is 2 s; the sender's own lock is a try-lock (lock_within with Duration::ZERO), so today no command waits behind a sender's network calls." },
+        { "kind": "read-code", "reference": ".collab/votes-b/state.md, 2026-12-19 council decision 7 (stopping rule)", "observation": "'Scope is cut before method is changed again' — a lock-scope change is a method change, not a counterexample." }
+      ],
+      "verification": "Confirm the council record rejects P-A2 with the section-4 contradiction as the stated reason and adopts P-A1.",
+      "remedy": "Adopt P-A1; record P-A2 as rejected because it contradicts frozen section 4 and K3/R11 and would make lock waits network-bound (hub-induced blocking of all key operations).",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": ".collab/votes-b-council/handoffs/01-claude-council.md", "line": 26 },
+        { "path": "crates/c3/src/cli/telemetry.rs", "line": 236 },
+        { "path": "crates/c3/src/telemetry/complaint.rs", "line": null }
+      ],
+      "claim": "P-A1 says 'the lock it changes them under' (singular), but F47-1's mechanism spans two lock domains: the approval is given before C4, which acts under arena.key.lock, while the acting branch (forget_inner) runs under FLUSH_LOCK and SPOOL_LOCK; an implementer re-validating only within one domain leaves the cross-domain instance open.",
+      "trigger": "The P-A1 implementation re-validates the approved operation only under forget_inner's spool locks and not across the C4 boundary (or vice versa); a fourth pass re-finds F47-1 through the other domain.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/cli/telemetry.rs:168-248 (run_forget_me)", "observation": "earlier and the reference are captured before the prompt, votes::forget (C4) runs at ~236, then telemetry::forget is called with the reference at ~241-248 — the approval predates both lock domains." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/complaint.rs, forget_inner (unlocked seen read at ~644-645; FLUSH_LOCK/SPOOL_LOCK takes after out.confirmed)", "observation": "forget_inner reads seen without the locks ('read without the locks for the request's checks and the question; decided again under them') and then takes FLUSH_LOCK (10 s) and SPOOL_LOCK (5 s) — a different domain from the votes' arena.key.lock." }
+      ],
+      "verification": "Inspect the P-A1 diff: the carried approval value must be checked under the locks of every file the acting branch touches, across the C4 boundary.",
+      "remedy": "Add one sentence to P-A1: the approved operation is re-validated under every lock domain the acting branch's files live under, including across C4, which holds no lock across its requests.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/telemetry/votes/tests.rs", "line": 770 },
+        { "path": "crates/c3/src/telemetry/votes/tests.rs", "line": 1421 }
+      ],
+      "claim": "The current suite cannot evidence class closure because it pins the defective behaviour: a_410_is_no_reason_of_an_earlier_refusal expects '1 refused, tried again in a day' inside a batch that ends in a 410 retirement (F47-9's defect as expected output), and the changed-key 410 test discards sender()'s return value, so a lost 410 answer (F47-2) passes unseen.",
+      "trigger": "The class-closing round lands P-C/P-D but leaves these tests; the suite stays green while the reporting class is open, or goes red and the behaviour fix is reverted to satisfy it.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/tests.rs:769-783", "observation": "The test asserts said.contains('1 refused, tried again in a day (the hub answered 413); the hub has deleted this voter') — prospective retry wording after a retirement." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/tests.rs:1406-1422", "observation": "The 'fresh-other' case (key replaced meanwhile, status 410) calls Run::with(...).sender() and discards the result, asserting only posts.len() and key-file existence." }
+      ],
+      "verification": "Run cargo test -p c3 --lib telemetry::votes after the P-C/P-D round and check both tests were rewritten to assert per-answer records and to capture sender()'s return value.",
+      "remedy": "Rewrite both tests in the same round as the behaviour fix (an instrument change, an H1 note): assert each answer's record appears, and capture sender()'s output in the changed-key case.",
+      "supersedes": []
+    },
+    {
+      "severity": "note",
+      "locations": [
+        { "path": ".collab/arena/votes-b.md", "line": null },
+        { "path": "docs/votes-client.md", "line": null },
+        { "path": ".collab/votes-b-council/handoffs/01-claude-council.md", "line": 33 }
+      ],
+      "claim": "P-C's 'prints each' needs a ruling against section 7's 'it says in one line, at once' before implementing: read as one line per run, per-answer lines violate the frozen text; read as one line per answer, they satisfy it. Left unruled, a fourth pass can class the new output as a section-7 violation, or the implementer can re-aggregate and re-create the dropping branch.",
+      "trigger": "P-C is implemented without the ruling; the acceptor classes the per-answer lines (or a re-aggregated count) as a K15/section-7 counterexample.",
+      "evidence": [
+        { "kind": "read-code", "reference": ".collab/arena/votes-b.md, section 7 (answers table note)", "observation": "A sender 'never changes the exit code of its run: what the hub answered ... it says in one line, at once'." },
+        { "kind": "read-code", "reference": "docs/votes-client.md, K15", "observation": "K15: 'A sender never changes its run's exit code; it says one line on the run's own output'." },
+        { "kind": "read-code", "reference": ".collab/votes-b-council/handoffs/01-claude-council.md:33-34 (P-C)", "observation": "P-C says send_due 'keeps one record per answer ... and prints each; no count and no branch can drop one' — the per-answer reading is not yet ruled against section 7." }
+      ],
+      "verification": "Check the council record contains the ruling that 'one line' is per answer and that K15's falsifier names it.",
+      "remedy": "Rule now: 'one line' is per answer (each answer said in one line, at once); pin it in docs/votes-client.md K15's falsifier; P-C prints one line per answer and aggregates may follow but never replace the records.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "No builds, tests or binaries were run; every behavioural claim is from reading code at HEAD e599059, and the concurrent-interleaving scenarios (F47-1/4/5/7/8 and the pre-POST pair window) are deduced from the code, not executed.",
+    "Handoff 47's line citations sit a few lines off this HEAD (e.g. the class match is at client.rs:452-466 here, cited as 456-470); I calibrated against my own reads but did not diff 5bd922a..e599059 (RC3).",
+    "Whether the acceptor would class the pre-POST put-back window as an E10 violation or as G7's allowed 'send it twice' is an open ruling, not a fact settleable read-only.",
+    "The hub, the wire crate and the model explorer's current step set were taken from state.md's account, not re-verified."
+  ],
+  "first_run_checklist": []
+}
