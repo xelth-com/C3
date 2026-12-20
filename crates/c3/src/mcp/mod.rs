@@ -1443,7 +1443,7 @@ fn tool_defs() -> Value {
                     "thread": { "type": "string", "description": "The thread uuid to fork or resume (needs mode fork or resume)." },
                     "provider": { "type": "string", "description": "The provider label; needs `model`." },
                     "model": { "type": "string", "description": "The model id." },
-                    "effort": { "type": "string", "description": "low | medium | high | xhigh." },
+                    "effort": { "type": "string", "description": "low | medium | high | xhigh | max. Leave it out: the default is max, the highest level the reviewer takes (low for a chore)." },
                     "max_words": { "type": "integer", "description": "reply_markdown word cap (0 = the purpose preset)." },
                     "timeout_sec": { "type": "integer", "description": "Run timeout in seconds (0 = the purpose default)." },
                     "continue_sec": { "type": "integer", "description": "Timeout-continuation budget (-1 = min(timeout,900); 0 = none)." },

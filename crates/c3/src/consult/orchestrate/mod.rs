@@ -41,6 +41,7 @@ use crate::providers;
 use crate::telemetry;
 
 use super::args::{self, Options, Resolved};
+use super::effort::{sent_level, vocabulary_map};
 use super::ingest;
 use super::prompt::{self, OpenFinding};
 use super::revision::{self, RevisionInfo};
@@ -663,38 +664,6 @@ pub(crate) struct EffortPlan {
     pub(crate) error: String,
 }
 
-fn vocabulary_map(vocab: &str, requested: &str) -> Option<(&'static str, &'static str)> {
-    // (mapping-label, sent-value) for the caps-v1 vocabularies (`$script:EffortVocabularies`).
-    let (label, low, medium, high, xhigh) = match vocab {
-        "openai" => ("openai", "low", "medium", "high", "xhigh"),
-        "zai" => ("zai-v1", "low", "high", "high", "max"),
-        "mimo" => ("mimo-v1", "low", "medium", "high", "high"),
-        "ark" => ("ark-v1", "low", "medium", "high", "high"),
-        "kimi" => ("kimi-v1", "low", "high", "high", "max"),
-        "alibaba" => ("alibaba-v1", "low", "medium", "high", "xhigh"),
-        "muse" => ("muse-v1", "low", "medium", "high", "xhigh"),
-        "claude" => ("claude-v1", "low", "medium", "high", "xhigh"),
-        // grok's --reasoning-effort takes low/medium/high; xhigh maps to high (sent verbatim).
-        "grok" => ("grok-v1", "low", "medium", "high", "high"),
-        // vibe's --thinking takes low/high across all Vibe catalog models (deepseek-v4-1-flash-1017
-        // and zai-glm-5-3* reject medium with HTTP 400 code 3051; mistral-large-4-0 caps at high).
-        "vibe" => ("vibe-v1", "low", "high", "high", "high"),
-        // mcode's `--effort` takes low/medium/high/xhigh across MiniMax-M4 and MiniMax-M3.1-Flash.
-        "mcode" => ("mcode-v1", "low", "medium", "high", "xhigh"),
-        // zcode's `defaultModelSelection.options.reasoningLevel` for GLM-5.3/5.4 uses low/high/max.
-        "zcode" => ("zcode-v1", "low", "high", "high", "max"),
-        _ => return None,
-    };
-    let sent = match requested {
-        "low" => low,
-        "medium" => medium,
-        "high" => high,
-        "xhigh" => xhigh,
-        _ => return None,
-    };
-    Some((label, sent))
-}
-
 /// Whether a model is covered by a host's declared model list: listed, or a NEWER member of a
 /// listed family - the same prefix and suffix as a listed id ([`crate::maintain::version`]'s split:
 /// `qwen3.8-max` -> `qwen` / `-max`) and a version not lower than it (`qwen4-max` on the alibaba
@@ -786,16 +755,19 @@ fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPl
             };
         }
     }
-    match vocabulary_map(cap.vocabulary, requested) {
-        Some((mapping, sent)) => {
-            let basis = match cap.models {
+    match sent_level(host, cap.vocabulary, &id.model, requested) {
+        Some(level) => {
+            let mut basis = match cap.models {
                 Models::Any => format!("{}: {host}, any model", c3_core::effort::CAPS_VERSION),
                 Models::List(_) => format!("{}: {host}, {}", c3_core::effort::CAPS_VERSION, id.model),
             };
+            if let Some(list) = level.list {
+                basis.push_str(&format!("; the top level of {} from {list}", id.model));
+            }
             EffortPlan {
                 requested: requested.to_string(),
-                sent: Some(sent.to_string()),
-                mapping: mapping.to_string(),
+                sent: Some(level.sent),
+                mapping: level.mapping.to_string(),
                 caps: caps_v,
                 basis,
                 error: String::new(),

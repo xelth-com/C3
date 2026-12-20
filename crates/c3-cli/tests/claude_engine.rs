@@ -291,7 +291,7 @@ fn a_dry_run_plans_the_restricted_turn_and_starts_no_turn() {
         .find(|l| l.starts_with("command     : "))
         .unwrap()
         .to_string();
-    assert!(cmd_line.starts_with("command     : claude -p --output-format stream-json --verbose --restricted --strict-mcp-config --disable-slash-commands --tools Read,Grep,Glob --permission-mode dontAsk --model sonnet --effort high --json-schema "), "{cmd_line}");
+    assert!(cmd_line.starts_with("command     : claude -p --output-format stream-json --verbose --restricted --strict-mcp-config --disable-slash-commands --tools Read,Grep,Glob --permission-mode dontAsk --model sonnet --effort max --json-schema "), "{cmd_line}");
     let minted = cmd_line.rsplit(' ').next().unwrap();
     assert!(
         cmd_line.contains(&format!(" --session-id {minted}")) && is_uuid(minted),

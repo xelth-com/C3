@@ -9,6 +9,19 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- **A reviewer thinks at its highest effort by default.** Every consultation that thinks or reviews
+  (framing, decision, stuck, checkpoint, core-contract, diff-review, acceptance, and one without a
+  purpose) asks for `max`; before it was `high`, `medium` for a checkpoint. Only a `chore` stays at
+  `low`. `--effort max` is a value of its own now. Each engine gets its own highest level: `max` for
+  claude, muse, mcode and zcode, `high` for grok and mimo, and for Codex and Vibe the top level their
+  own model list on this machine names for the model, so a new model needs no release of C3. Codex's
+  `ultra` and `persistent` are never sent, because they start sub-agents or keep working on their
+  own. `--effort high` gives the old behaviour for one run.
+- The default time limits grew with it: 3600 s for framing, decision, core-contract, diff-review and
+  stuck (as for acceptance), 2400 s for a checkpoint and a run without a purpose.
+
 ## [0.2.24] - 2026-12-19
 
 ### Added

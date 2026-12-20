@@ -88,7 +88,8 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   `MISTRAL_API_KEY`). Supports Mistral's own models (`mistral-large-4`) and Mistral-hosted
   third-party models (`deepseek-v4-1-flash-1017`, `zai-glm-5-3*`). Schema is `prompt-only`;
   effort uses `vibe-v1` (`low`/`high`, mapping `medium` and `xhigh` to `high` because hosted
-  DeepSeek/GLM models reject `medium`). Usage (`input_tokens`, `cached_input_tokens`,
+  DeepSeek/GLM models reject `medium`; `max` becomes the top level Vibe's own catalog,
+  `~/.vibe/model_catalog_cache.json`, names for the model, else `high`). Usage (`input_tokens`, `cached_input_tokens`,
   `output_tokens`) is read from `export.json`; session `sessionId` UUID is resumed with `--resume`
   (`--model`/`--thinking` are new-session-only flags in Vibe and omitted on resume); files
   `handoffs/<NN>-vibe-<slug>.*`. **Write isolation:** runs in a throwaway git worktree of HEAD,
@@ -99,7 +100,7 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
 - **`mcode`** — MiniMax Code CLI (`mcode exec --model minimax/<id> --output-format stream-json --input -`)
   on MiniMax M Plan (`mcode login` or `MINIMAX_API_KEY`). Models `MiniMax-M4`, `MiniMax-M3.1-Flash`.
   Prompt rides on stdin; schema is `prompt-only` (raw `JSON.parse` on `--output-schema` rejects fenced
-  markdown); effort uses `mcode-v1` (`low`/`medium`/`high`/`xhigh` -> `--effort`); session `mvs_*`
+  markdown); effort uses `mcode-v1` (`low`/`medium`/`high`/`xhigh`/`max` -> `--effort`); session `mvs_*`
   resumes with `--session`; files `handoffs/<NN>-mcode-<slug>.*`. **Write isolation:** per-turn
   `--config` restricts tools to `[read, grep, glob]` with `--no-ptc` inside a throwaway git worktree
   (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool review guard plus

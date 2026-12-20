@@ -11,15 +11,20 @@ word cap and timeout:
 
 | `--purpose` | Effort | Max words | Default timeout (s) |
 |---|---|---|---|
-| *(none)* | high | 700 | 900 |
-| `framing` | high | 700 | 1800 |
-| `decision` | high | 700 | 1800 |
-| `checkpoint` | medium | 500 | 900 |
-| `core-contract` | xhigh | 900 | 2400 |
-| `acceptance` | high | 900 | 3600 |
-| `diff-review` | high | 700 | 2400 |
-| `stuck` | xhigh | 700 | 2400 |
+| *(none)* | max | 700 | 2400 |
+| `framing` | max | 700 | 3600 |
+| `decision` | max | 700 | 3600 |
+| `checkpoint` | max | 500 | 2400 |
+| `core-contract` | max | 900 | 3600 |
+| `acceptance` | max | 900 | 3600 |
+| `diff-review` | max | 700 | 3600 |
+| `stuck` | max | 700 | 3600 |
 | `chore` | low | 400 | 600 |
+
+`max` is the highest level the reviewer takes: each engine's own word for it, and for Codex and Vibe
+the top level their own model list names for the model. A reviewer is never run cheaper to save
+quota; the budget decides who is asked, not how hard they think. `ultra` and `persistent` (Codex) are
+never sent: they start sub-agents or keep working on their own.
 
 `chore` is a bounded search/extraction task — a plain-text reply like `--raw` (no schema,
 no findings bookkeeping) for grunt work that should not cost a weighty reviewer's tokens;
@@ -37,7 +42,7 @@ hand it to a cheap roster member. `--effort` and `--max-words` override the pres
 | `--prompt <text>` | the one-line ask (points at the brief; do not paste the brief here). The reviewer sees the repository and the staged task files only - never your knowledge base or memory: quote what it needs in the brief (a project may forbid a topic to go to a panel at all) |
 | `--model <id>` | omit and the model comes from the roster entry, else the Codex config top level |
 | `--purpose <name>` | see table above |
-| `--effort low\|medium\|high\|xhigh` | overrides the purpose preset |
+| `--effort low\|medium\|high\|xhigh\|max` | overrides the purpose preset |
 | `--native-effort <value>` | an effort value sent verbatim; excludes `--effort` (endpoints with no known vocabulary) |
 | `--sandbox read-only\|workspace-write` | default `read-only`; `danger-full-access` is refused |
 | `--max-words <n>` | 0 = purpose preset |
