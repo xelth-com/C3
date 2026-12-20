@@ -400,6 +400,7 @@ impl Run {
         due.sort_by_key(|m| (m.due, m.name));
         let (mut sent, mut refused, mut missing) = (0usize, 0usize, 0usize);
         let (mut kept, mut away) = (String::new(), String::new());
+        let mut refusals = String::new();
         let mut said = Vec::new();
         let total = due.len();
         let mut gone = false;
@@ -458,9 +459,9 @@ impl Run {
                     missing += 1;
                     name_once(&mut away, &reply.words());
                 }
-                AnswerClass::RefusedForGood(_) => {
-                    refused += usize::from(noted);
-                    name_once(&mut kept, &reply.words());
+                AnswerClass::RefusedForGood(_) if noted => {
+                    refused += 1;
+                    name_once(&mut refusals, &reply.words());
                 }
                 _ => name_once(&mut kept, &reply.words()),
             }
@@ -476,18 +477,18 @@ impl Run {
         if sent > 0 {
             counts.push(format!("{sent} sent to {}", k.intake));
         }
+        let because = |count: String, why: &str| match why {
+            "" => count,
+            _ => format!("{count} ({why})"),
+        };
         if refused > 0 {
-            counts.push(format!("{refused} refused, tried again in a day"));
+            let count = format!("{refused} refused, tried again in a day");
+            counts.push(because(count, &refusals));
         }
         // after a `410` nothing more is sent with this key: what C7 did is said instead
         let waiting = total - sent - refused - missing;
-        let waits = waiting > 0 && !gone;
-        if waits {
-            counts.push(format!("{waiting} kept for a later run"));
-        }
-        if (waits || refused > 0) && !kept.is_empty() {
-            let last = counts.len() - 1;
-            counts[last].push_str(&format!(" ({kept})"));
+        if waiting > 0 && !gone {
+            counts.push(because(format!("{waiting} kept for a later run"), &kept));
         }
         if missing > 0 {
             counts.push(format!(

@@ -838,7 +838,8 @@ fn finishing_an_earlier_deletion_never_starts_another() {
         "{:?}",
         out.lines
     );
-    assert_eq!(telemetry::newest_ref(&dir).as_deref(), Some("CC-8R"));
+    let refs = std::fs::read_to_string(dir.join("refs.ndjson")).unwrap();
+    assert_eq!(refs, "{\"public_ref\":\"CC-8R\"}\n");
     assert_eq!(telemetry::instance_id_in(&dir), new);
     assert!(telemetry::pending_deletion_in(&dir).is_none());
     // another deletion stands there: it is said and left alone
@@ -854,7 +855,8 @@ fn finishing_an_earlier_deletion_never_starts_another() {
         "{said}"
     );
     assert!(!said.contains("nothing left to do"), "{said}");
-    assert_eq!(telemetry::newest_ref(&dir).as_deref(), Some("CC-8R"));
+    let refs = std::fs::read_to_string(dir.join("refs.ndjson")).unwrap();
+    assert_eq!(refs, "{\"public_ref\":\"CC-8R\"}\n");
     assert_eq!(
         telemetry::pending_deletion_in(&dir).unwrap().instance_id,
         new
@@ -1026,6 +1028,40 @@ fn a_cut_answer_delivers_no_event_and_no_complaint() {
     assert!(report.attempted && said.is_err() && !stored, "{said:?}");
 }
 
+/// (F20-1 of votes-b-delta) A refusal that did not come whole drops no event.
+#[test]
+fn a_cut_refusal_drops_no_event() {
+    let body = r#"{"ok":false,"error":"events[0]: "#;
+    let dir = temp_dir("cut-refusal");
+    let hub = raw_mock(vec![format!(
+        "HTTP/1.1 400 X\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n{:x}\r\n{body}",
+        body.len() + 9
+    )]);
+    let spool = Spool::new(&dir, hub);
+    enqueue_one(&spool, "framing");
+    enqueue_one(&spool, "decision");
+    let report = spool.flush().unwrap();
+    assert!(report.attempted && report.rejected.is_empty(), "{report:?}");
+    assert_eq!((report.sent, spool.pending()), (0, 2));
+}
+
+/// (F19-1 of votes-b-delta) A complaint is delivered when the intake says so and names the reference.
+#[test]
+fn a_complaint_needs_the_intakes_yes() {
+    for body in [
+        r#"{"ok":false,"error":"maintenance","public_ref":"T-7KQ4-M2XZ"}"#,
+        r#"{"public_ref":"T-7KQ4-M2XZ"}"#,
+        r#"{"ok":true}"#,
+        r#"{"ok":true,"public_ref":"no/ref"}"#,
+    ] {
+        let dir = temp_dir("complain-yes");
+        let (hub, _rx) = spawn_mock(200, "OK", body);
+        let said = telemetry::complain_to(&hub, &dir, "text", None, |_| true);
+        assert!(said.is_err(), "{body}: {said:?}");
+        assert!(!dir.join("refs.ndjson").exists(), "{body}");
+    }
+}
+
 /// (F17-6, F17-8) A blank reference is refused by the function, too, and a salt that is there and names
 /// nothing is not called missing.
 #[test]
@@ -1043,7 +1079,21 @@ fn a_blank_reference_is_none_of_the_stored_ones() {
     assert!(out.exit == 1 && kept, "{:?} | {said}", out.lines);
     assert_eq!(no.exit, 1, "{said}");
     assert!(
-        said.contains("cannot be named") && !said.contains("there is no salt"),
+        said.contains("cannot be named") && !said.contains("no salt"),
+        "{said}"
+    );
+    // a record that names no instance beside a salt that does (F20-2)
+    let dir = temp_dir("blank-record");
+    telemetry::instance_id_in(&dir);
+    let record = serde_json::json!({
+        "instance_id": "", "public_ref": "CC-7Q", "since": "2026-12-20T11:00:00Z", "attempts": 1,
+        "last_error": "", "phase": telemetry::PHASE_PENDING
+    });
+    std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
+    let no = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), false), |_| true);
+    let said = no.lines.join("\n");
+    assert!(
+        said.contains("cannot be named") && !said.contains("no salt"),
         "{said}"
     );
 }

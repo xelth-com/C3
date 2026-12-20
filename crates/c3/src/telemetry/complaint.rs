@@ -40,7 +40,7 @@ use crate::telemetry::spool::{
     lock_within, replace_atomic, FLUSH_LOCK, FORGET_PENDING, LAST_FLUSH, SPOOL_FILE, SPOOL_LOCK,
 };
 use crate::telemetry::{
-    default_hub, instance_id_in, salt_identity_in, telemetry_dir, Error, Result, SaltIdentity,
+    default_hub, instance_to_send, salt_identity_in, telemetry_dir, Error, Result, SaltIdentity,
 };
 
 /// Complaint text cap (README: `≤ 8 KiB`).
@@ -88,28 +88,12 @@ pub fn complain_to(
             )));
         };
         refuse_during_deletion(dir, false)?;
-        match salt_identity_in(dir) {
-            SaltIdentity::Id(id) => id,
-            SaltIdentity::Unreadable(why) => {
-                return Err(Error::new(format!(
-                    "the salt {} exists but cannot be read ({why}): the complaint cannot name this instance; nothing was sent",
-                    salt.display()
-                )))
-            }
-            SaltIdentity::Missing | SaltIdentity::Blank => {
-                // no instance yet: made here, under the spool lock, as a producer makes it
-                let made = instance_id_in(dir);
-                match salt_identity_in(dir) {
-                    SaltIdentity::Id(id) if id == made => id,
-                    _ => {
-                        return Err(Error::new(format!(
-                            "the salt {} could not be made: the complaint cannot name this instance; nothing was sent",
-                            salt.display()
-                        )))
-                    }
-                }
-            }
-        }
+        // under the spool lock, as a producer names it
+        instance_to_send(dir).map_err(|why| {
+            Error::new(format!(
+                "{why}: the complaint cannot name this instance; nothing was sent"
+            ))
+        })?
     };
     let mut context = serde_json::Map::new();
     if let Some(s) = last_run {
@@ -173,14 +157,22 @@ pub fn complain_to(
         .ok_or_else(|| Error::new("the reply to the complaint did not come whole"))?;
     let value: Value = serde_json::from_slice(&reply)
         .map_err(|e| Error::new(format!("complaint reply was not JSON: {e}")))?;
+    if value.get("ok") != Some(&Value::Bool(true)) {
+        return Err(Error::new(format!(
+            "the intake did not confirm the complaint (HTTP {code})"
+        )));
+    }
     let reference = value
         .get("public_ref")
         .and_then(|v| v.as_str())
-        .map(str::to_string);
-    if let Some(r) = &reference {
-        store_ref(dir, r)?;
-    }
-    Ok(reference)
+        .filter(|r| is_public_ref(r))
+        .ok_or_else(|| {
+            Error::new(
+                "the intake took the complaint but named no public reference, so none is stored",
+            )
+        })?;
+    store_ref(dir, reference)?;
+    Ok(Some(reference.to_string()))
 }
 
 /// (F19-1) A complaint is refused while a deletion transaction exists - pending at the intake (or a
@@ -856,9 +848,8 @@ fn forget_inner(
         out.exit = 1;
         if dir.join(FORGET_PENDING).exists() {
             out.lines.push(format!(
-                "{P}: the instance to delete cannot be named: the deletion record {} cannot be read or names none, and no salt {} names one; {nothing}.",
-                dir.join(FORGET_PENDING).display(),
-                dir.join("salt").display()
+                "{P}: the instance to delete cannot be named: the deletion record {} cannot be read or names none; {nothing}.",
+                dir.join(FORGET_PENDING).display()
             ));
             return out;
         }
@@ -1050,11 +1041,6 @@ pub fn stored_reference(dir: &Path) -> std::io::Result<Option<String>> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(named("refs.ndjson", e)),
     }
-}
-
-/// The newest stored public reference, if any can be read.
-pub fn newest_ref(dir: &Path) -> Option<String> {
-    newest_in(&String::from_utf8_lossy(&fs::read(refs_path(dir)).ok()?))
 }
 
 /// The newest reference in the lines of the file; a line that holds something else is none.

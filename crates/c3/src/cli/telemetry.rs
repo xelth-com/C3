@@ -429,6 +429,16 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
     0
 }
 
+/// Why a file that is there cannot be read now; `None` for one that can, or that is not there.
+fn unread(path: &std::path::Path) -> Option<String> {
+    match std::fs::read(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Some(c3_core::one_line(&e.to_string()))
+        }
+        _ => None,
+    }
+}
+
 /// `c3 telemetry --status`: the switch and its source, the intake, the spool's counts, the events
 /// not spooled since the last flush, a pending deletion, the last flush, the instance id and the
 /// notice - in the plugin's `-Status` layout. Reads only (never creates the salt).
@@ -482,6 +492,11 @@ fn print_status() {
             String::new()
         }
     );
+    if let Some(why) = unread(&dir.join("spool.ndjson")) {
+        println!(
+            "spool      : the file cannot be read now ({why}), so how much it holds is not known"
+        );
+    }
     // (wave 3b, E2) the events not spooled since the last flush, summed over every producer's file
     // and the legacy files
     let paths = telemetry::local_paths(&dir);
@@ -539,7 +554,12 @@ fn print_status() {
         .and_then(|v| v.get("result"))
         .and_then(|x| x.as_str())
         .unwrap_or("");
-    if result.is_empty() {
+    if let Some(why) = unread(&paths.last) {
+        println!(
+            "last flush : its record {} cannot be read ({why})",
+            paths.last.display()
+        );
+    } else if result.is_empty() {
         println!("last flush : never");
     } else {
         println!(
@@ -569,7 +589,13 @@ fn print_status() {
             "instance id: {id} (SHA-256 of the salt {} and the machine name; a new salt makes a new instance)",
             dir.join("salt").display()
         ),
-        None => println!("instance id: (none yet - the first event creates the salt)"),
+        None => match unread(&dir.join("salt")) {
+            Some(why) => println!(
+                "instance id: not known now - the salt {} cannot be read ({why}); no event is made while it cannot",
+                dir.join("salt").display()
+            ),
+            None => println!("instance id: (none yet - the first event creates the salt)"),
+        },
     }
     println!(
         "{}",

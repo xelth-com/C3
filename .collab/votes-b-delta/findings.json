@@ -4446,6 +4446,1219 @@
                                         "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
                                         "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
                                     }
+                     },
+                     {
+                         "id":  "F19-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  176
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  131
+                                           }
+                                       ],
+                         "claim":  "`complain_to` takes `public_ref` from any whole 2xx JSON object and `c3 complain` prints `Sent. Public reference`: it does not ask for `ok: true`, as the other three requests do (`/v2/events` at spool.rs:324, `DELETE /v2/instances` at complaint.rs:574, `/v2/arena` through `classify`), and it stores the reference without `is_public_ref`. An answer that is not the intake\u0027s confirmation therefore decides what is stored here - the reference `forget` later offers as the proof of ownership - and what is said.",
+                         "trigger":  "`c3 complain \u003ctext\u003e`, confirmed; the intake, or something between it and C3, answers `HTTP 200` with one `Content-Length` and a JSON object with `ok` false, an `error` and a `public_ref` string (or any JSON object carrying a `public_ref`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:172-183",
+                                              "observation":  "`whole_body`, then `serde_json::from_slice`, `value.get(public_ref)` and `store_ref(dir, r)`: no lookup of `ok`, no `is_public_ref`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:130-139",
+                                              "observation":  "`Ok(Some(reference))` prints `Sent. Public reference: {reference}` and exits 0; `Ok(None)` prints `Not sent.`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1036-1053",
+                                              "observation":  "`stored_reference` hands the newest stored reference to `forget` as the proof of ownership."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:324 and crates/c3/src/telemetry/complaint.rs:574",
+                                              "observation":  "the events and the instance DELETE are confirmed only by `ok: true`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b-delta/handoffs/16-mcode-closure-answers-minimax.md (F16-1, remedy)",
+                                              "observation":  "an earlier reading asked for a whole 2xx answer of the intended endpoint that says `ok: true`; the answers since took `redirects(0)`, 2xx and `whole_body`, not that."
+                                          }
+                                      ],
+                         "verification":  "Run RC1: with that answer `complain_to` must be `Err` and `refs.ndjson` absent.",
+                         "remedy":  "After the parse require `value.get(ok) == Some(\u0026Value::Bool(true))`; otherwise return an error saying the intake did not confirm the complaint (with the status), store nothing and print nothing as sent. Refuse a `public_ref` that fails `is_public_ref` before `store_ref` (the optional part of F17-4).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: any JSON object with a reference counted as the intake\u0027s yes",
+                                             "evidence":  "new test a_complaint_needs_the_intakes_yes failed on 8813f6f (ok false: stored and Ok) and passes after the fix; our intake answers ok, complaint_id and public_ref (ingest.rs)",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "new test a_complaint_needs_the_intakes_yes failed on 8813f6f (ok false: stored and Ok) and passes after the fix; our intake answers ok, complaint_id and public_ref (ingest.rs)",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "new test a_complaint_needs_the_intakes_yes failed on 8813f6f (ok false: stored and Ok) and passes after the fix; our intake answers ok, complaint_id and public_ref (ingest.rs)",
+                                        "when":  "2026-12-20T20:21:41+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F19-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  859
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  803
+                                           }
+                                       ],
+                         "claim":  "The reworded line `...the deletion record {} cannot be read or names none, and no salt {} names one` is still untrue in the second case F17-8 named: when the record is one that names no instance (an empty `instance_id`) and a salt that names an instance is there, the salt is never looked at - the identity is taken from the record alone - yet the line says that no salt names one.",
+                         "trigger":  "`forget-pending.json` holds a record with an empty `instance_id`, a valid `public_ref` and phase `pending`, beside a valid `salt`; `c3 forget-me --yes`, or `forget_at` with that reference.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:803-804",
+                                              "observation":  "`Some(p) =\u003e p.instance_id.clone()`: `salt_identity_in` is read only when `current` is `None`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:855-863",
+                                              "observation":  "with an empty `instance_id` and the record present, the line at 859 is pushed and the exit is 1."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/tests/telemetry.rs:1038-1048",
+                                              "observation":  "the new test plants an empty salt and a file that is no record (`x`), and asserts `cannot be named` and the absence of `there is no salt`; the salt clause is not asserted."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:855-887",
+                                              "observation":  "such a record is hand-made: every writer reaches `write_transaction` with a reference only after 855 returned for an empty id."
+                                          }
+                                      ],
+                         "verification":  "Run RC4.",
+                         "remedy":  "When `current` names no instance, read the salt too: if it names one, say that the record names no instance and that its identity is not taken from the salt - or take it from the salt there.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the salt is not read when the record names no instance; the clause about the salt is deleted",
+                                             "evidence":  "a_blank_reference_is_none_of_the_stored_ones, its new case failed before and passes after",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "a_blank_reference_is_none_of_the_stored_ones, its new case failed before and passes after",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "a_blank_reference_is_none_of_the_stored_ones, its new case failed before and passes after",
+                                        "when":  "2026-12-20T20:21:42+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F19-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1023
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  895
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1317
+                                           }
+                                       ],
+                         "claim":  "The non-2xx branch of `post_events` is the one answer still read without `whole_body`, and on a `400` its text decides what is removed: `send_batches` drops the event that `events[k]:` names in it, found by a regular expression over the raw text. An answer cut off inside a chunk therefore still removes an event. The cut can only shorten the reason: the index is complete before the pattern can match, and a prefix holds the same first match as the whole answer, so the event dropped is the one the whole answer names. A whole `400` that is no JSON is matched the same way.",
+                         "trigger":  "`POST /v2/events` answers `HTTP 400`, chunked, with a body that contains `events[2]: too large`, and the connection closes cleanly inside a chunk; or a `400` whose body is not JSON.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1018-1024",
+                                              "observation":  "only a 2xx goes through `whole_body`; otherwise `resp.into_string().unwrap_or_default()`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:293-322",
+                                              "observation":  "a body that is no JSON object leaves `json` at `None` and puts the raw body into `a.error`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:894-912",
+                                              "observation":  "`status == 400` with `event_refusal(\u0026a.error)` removes `events[i + k]` and pushes its line into `remove`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1316-1320",
+                                              "observation":  "`event_refusal` is a regular expression over the text: `events`, a bracketed number, a colon, the rest of the line."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "C:/Users/Dmytro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-2.12.1/src/chunked/decoder.rs:170-173",
+                                              "observation":  "inside a chunk a read of the source that returns 0 is passed on as the end of the body, without an error."
+                                          }
+                                      ],
+                         "verification":  "A loopback test with two events queued where `/v2/events` answers the cut `400` above: observe which line leaves `spool.ndjson` and that `rejected` carries the cut reason.",
+                         "remedy":  "Read every answer through `whole_body`; drop an event on `400` only when the body came whole and is the intake\u0027s JSON (an object with `ok` false and an `error` string), as the 2xx path now does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, and as GLM says the event dropped is the one the whole answer names, so nothing else is lost; every answer is read whole now",
+                                             "evidence":  "new test a_cut_refusal_drops_no_event failed on 8813f6f (one event dropped) and passes after the fix",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "new test a_cut_refusal_drops_no_event failed on 8813f6f (one event dropped) and passes after the fix",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "new test a_cut_refusal_drops_no_event failed on 8813f6f (one event dropped) and passes after the fix",
+                                        "when":  "2026-12-20T20:21:43+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F19-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  463
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  488
+                                           }
+                                       ],
+                         "claim":  "`kept` is still one string for refusal reasons and for keep reasons, so when one run has both, every reason prints under the last count only. Two due messages answered `413` then `503` print `1 refused, tried again in a day; 1 kept for a later run (the hub answered 413; the hub answered 503)`: the refused count does not name its reason and the kept count carries it. With the new `(waits || refused \u003e 0)`, `413`, a `200` that is not confirmed and then `410` print `1 refused, tried again in a day (the hub answered 413; the hub answered 200)`: the `200` is no refusal\u0027s reason. The `410` itself no longer appears - F17-2 and F44-1 are closed as claimed.",
+                         "trigger":  "Two or three due messages of one key in one sender run; the hub answers 413 then 503; or 413, a 200 without `ok: true`, then 410.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:461-465",
+                                              "observation":  "the `RefusedForGood` arm and the catch-all arm both call `name_once(\u0026mut kept, \u0026reply.words())`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:475-491",
+                                              "observation":  "the counts are built first; then `kept` is appended to `counts[last]` when `waits || refused \u003e 0`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:452-455",
+                                              "observation":  "`_ if reaction.key.is_some() =\u003e {}` comes first, so a 410 adds nothing to `kept`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:734-802",
+                                              "observation":  "no test has a refusal beside a kept message: the lines there are a plain `1 kept for a later run`, a missing-only line and the new 413-then-410 line."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:401-499",
+                                              "observation":  "the quoted lines follow from the three reads above; they were not produced by a run."
+                                          }
+                                      ],
+                         "verification":  "A test in votes/tests.rs with the answers [413, 503] for two due messages: the refused count should name 413 and the kept count 503.",
+                         "remedy":  "Two strings: the refusal\u0027s reason on the refused count, the others on the kept count, or as their own clause when `gone`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: both reasons stood under the last count",
+                                             "evidence":  "read send_due; new unit test a_refused_and_a_kept_message_have_their_own_reasons passes after the fix",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read send_due; new unit test a_refused_and_a_kept_message_have_their_own_reasons passes after the fix",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read send_due; new unit test a_refused_and_a_kept_message_have_their_own_reasons passes after the fix",
+                                        "when":  "2026-12-20T20:21:43+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F19-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1011
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1050
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  519
+                                           }
+                                       ],
+                         "claim":  "A forgetting marker that is there but cannot be read is taken for one that names no owner: `forgetting_owner` answers with pid 0 and `alive` false; `c3 telemetry --status` says `its owner is not named`; `resolve_forgetting` removes it and notes that the marker of no named owner was removed; and a producer waiting for the spool lock is not refused at once. That is against the function\u0027s own rule, never removed on a guess. Nothing of a running deletion is removed - a forget holds the spool lock for the marker\u0027s life - so what is lost is the refusal and the true word.",
+                         "trigger":  "A flush or `c3 telemetry --status` while the marker exists and its read fails: a sharing denial, or the moment between the create and the write of `fs::write`, when the file is empty.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1005-1025",
+                                              "observation":  "`read_shared(path)` is `None` for an unreadable file, and an empty text fails `starts_with(\u0027{\u0027)`; `m.pid` stays 0 and `m.alive` stays false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1042-1076",
+                                              "observation":  "`!m.alive` leads to `fs::remove_file(\u0026paths.marker)` and the note."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:995-996",
+                                              "observation":  "the doc of `alive`: never removed on a guess."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:515-520",
+                                              "observation":  "the line says the owner is not named."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:479-482",
+                                              "observation":  "`alive_marker` is `m.there \u0026\u0026 m.alive`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1087-1100",
+                                              "observation":  "the marker is written by `fs::write`, which creates the file and then writes it."
+                                          }
+                                      ],
+                         "verification":  "Open the marker without share-read on Windows (or with mode 000 on Unix) with a living owner named in it, then run `c3 telemetry --status`: the line should say that it cannot be read, not that its owner is not named.",
+                         "remedy":  "Give `MarkerOwner` a flag for there-but-not-read; say so in the status line and the note, and keep such a marker from being removed on a guess, as the doc promises.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:44+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "true, outside the votes and nothing is removed of a running deletion (the spool lock holds); in TECH_DEBT",
+                                             "evidence":  "read forgetting_owner and resolve_forgetting",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:44+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read forgetting_owner and resolve_forgetting",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read forgetting_owner and resolve_forgetting",
+                                        "when":  "2026-12-20T20:21:44+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F19-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1224
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  534
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1067
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  668
+                                           }
+                                       ],
+                         "claim":  "Files that are there but cannot be read are shown or carried on as absent. `c3 telemetry --status` prints `0 event(s), 0 complaint(s)` for an unreadable `spool.ndjson` and `last flush : never` with no notes for an unreadable last record; a flush record\u0027s `kept` is 0 for an unreadable spool; the next flush takes an unreadable or invalid last record for none, so its notes, its `not_spooled_seen` baseline and its `not_spooled_folded` names are dropped from the record it writes; and `c3 telemetry --forget` without a reference, meeting an unreadable `forget-pending.json` before the locks, says that -Forget needs -PublicRef, -Local or both and exits 1 without naming the record (`c3 forget-me` names it through `stored_reference`). Nothing is removed on any of these paths: the spool\u0027s rewrite and the cleanup fail closed.",
+                         "trigger":  "An unreadable `spool.ndjson`, last record or `forget-pending.json` (a sharing denial on Windows, a directory of that name), then `c3 telemetry --status`, a flush, or `c3 telemetry --forget` without a reference.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1223-1240",
+                                              "observation":  "`fs::read_to_string(self.path()).unwrap_or_default()`: an unreadable spool counts as `(0, 0, 0, None)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:464-484 and 534-552",
+                                              "observation":  "those counts, and `.ok()` on the last record, feed the spool line and `last flush : never`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:439-443",
+                                              "observation":  "`pending()` is 0 for an unreadable spool; it becomes `report.kept` (spool.rs:690, 800, 1105)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:495-498, 881-883 and crates/c3/src/telemetry/spool.rs:1067-1099",
+                                              "observation":  "`read_last` is `None` for an unreadable and for an invalid record; `carried_seen(None)` is 0; the notes come from `before` alone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:653-672 and crates/c3/src/cli/telemetry.rs:406-417",
+                                              "observation":  "`seen` is `None` for an unreadable record; without a reference and without `local` the function returns at 668-671, before the locks and before the record is named; `c3 telemetry --forget` calls `forget` directly."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:735-739, 815-828 and crates/c3/src/telemetry/complaint.rs:723-740",
+                                              "observation":  "the snapshot, the rewrite and the locked forget refuse on a read error other than `NotFound`."
+                                          }
+                                      ],
+                         "verification":  "Make `spool.ndjson` a directory and run `c3 telemetry --status`: the spool line should say that the file cannot be read, not that 0 events are queued.",
+                         "remedy":  "Let `counts`, `pending` and `read_last` tell an unreadable file from none, and say so in the lines; keep the old record\u0027s notes and names in `record_flush` when the last record is there and cannot be read; name the record before the locks in `forget_inner` when `read_record` fails with other than `InvalidData`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true; the three lines of --status say it now, the rest (flush record, --forget without a reference) is in TECH_DEBT",
+                                             "evidence":  "new test of the binary no_event_is_made_beside_a_salt_that_cannot_be_read: failed against the program of 8813f6f, passes after",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "new test of the binary no_event_is_made_beside_a_salt_that_cannot_be_read: failed against the program of 8813f6f, passes after",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "new test of the binary no_event_is_made_beside_a_salt_that_cannot_be_read: failed against the program of 8813f6f, passes after",
+                                        "when":  "2026-12-20T20:21:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F19-7",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  327
+                                           },
+                                           {
+                                               "path":  "Cargo.toml",
+                                               "line":  47
+                                           }
+                                       ],
+                         "claim":  "`whole_body` is sound only while `ureq` is built without `gzip` and `brotli`. With either, ureq advertises `accept-encoding`, decompresses and removes `content-length` from every compressed answer, which `whole_body` then refuses: no event, complaint, vote or deletion would ever be confirmed, and no error would say why. The workspace builds ureq so today, and `c3` is its only user there. Apart from that, a 2xx that did not come whole on `/v2/events` is reported with the reused sentence `HTTP 200 (application/json) is not the intake\u0027s JSON answer`, which does not say that the answer was cut.",
+                         "trigger":  "Turning on ureq\u0027s `gzip` or `brotli` feature with an intake or proxy that compresses; or, today, any cut 2xx on `/v2/events`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "C:/Users/Dmytro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-2.12.1/src/response.rs:606-609",
+                                              "observation":  "when a compression is present, ureq drops the `content-encoding` and the `content-length` headers of the answer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "C:/Users/Dmytro/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-2.12.1/src/request.rs:95-110",
+                                              "observation":  "`add_accept_encoding` is compiled only under the `gzip` or `brotli` feature."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Cargo.toml:47 and Cargo.lock",
+                                              "observation":  "ureq is built with default features off and the features tls and json; one dependent (`c3`); no `flate2` and no `brotli-decompressor` in the lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:15-18",
+                                              "observation":  "exactly one `content-length` of digits is required."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1019-1024 and 293-334",
+                                              "observation":  "an un-whole 2xx becomes an empty text, and `PostAnswer::answer` gives `HTTP 200 (application/json) is not the intake\u0027s JSON answer`."
+                                          }
+                                      ],
+                         "verification":  "`cargo tree -e features -i ureq` from the repo root: settled when neither `gzip` nor `brotli` is listed.",
+                         "remedy":  "A comment on `whole_body` naming the dependency; `accept-encoding: identity` on the four requests; and a reason of its own for an un-whole 2xx (did not come whole), as `complain_to` has.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/19-zcode-gemini-answers-zai.md",
+                                        "thread":  "sess_452a762c-4689-4853-8452-df353fef1fa0",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:06:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true; the dependency is named at whole_body, the reused sentence is in TECH_DEBT",
+                                             "evidence":  "read Cargo.toml: ureq without default features, tls and json only",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read Cargo.toml: ureq without default features, tls and json only",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read Cargo.toml: ureq without default features, tls and json only",
+                                        "when":  "2026-12-20T20:21:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F20-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1023
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  894
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1318
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1018
+                                           }
+                                       ],
+                         "claim":  "post_events reads only 2xx /v2/events answers with whole_body; a non-2xx body is read with resp.into_string().unwrap_or_default() (spool.rs:1023), and send_batches\u0027 400 arm (spool.rs:894-912) permanently drops event i from spool.ndjson when event_refusal (spool.rs:1318) matches \u0027events[i]:\u0027 in PostAnswer.error, which is that possibly-partial text (error is the raw body when the JSON does not parse, spool.rs:286-325). An answer that did not come whole therefore decides what is removed; the new comment at spool.rs:1018 (\u0027a 2xx removes the events here, so one that did not come whole says nothing\u0027) is untrue, and the handoff\u0027s claim that every removal-deciding answer is now read by whole_body is false.",
+                         "trigger":  "POST /v2/events answers 400 with a body cut after \u0027{\"error\":\"events[0]:\u0027 — chunked with a clean close inside a chunk, or close-delimited and cut short; ureq returns the partial text without error (the F41-1 trace), the regex matches, and event 0 is removed from the spool (up to REJECT_ROUNDS=3 per flush).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1019-1024",
+                                              "observation":  "2xx answers go through whole_body; the else branch reads resp.into_string().unwrap_or_default()"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:894-912",
+                                              "observation":  "status == 400: event_refusal(\u0026a.error) matched, events.remove(i+k), remove.push(line); remove_lines later rewrites spool.ndjson without that line"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1318 and :286-325",
+                                              "observation":  "event_refusal is a regex \u0027events\\[(\\d+)\\]\\s*:\\s*([^\\r\\n]*)\u0027 over a.error; PostAnswer::answer sets error to the raw body text when the body does not parse as a JSON object"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "F41-1 trace recorded in handoffs 41 and 17",
+                                              "observation":  "ureq\u0027s ChunkDecoder returns EOF without error on a clean close inside a chunk, and into_string returns partial text with Ok on a cut close-delimited body; ureq sources were not re-read in this consultation"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/state.md, last entry",
+                                              "observation":  "\u0027Every answer that removes something here, or stores a reference, is read by whole_body now\u0027 — contradicted by the 400 arm"
+                                          }
+                                      ],
+                         "verification":  "RC1: loopback test answering 400 chunked, cut after \u0027{\"error\":\"events[0]:\u0027, with two queued events; assert both lines remain in spool.ndjson and report.rejected is empty (today event 0 is dropped).",
+                         "remedy":  "Read every /v2/events answer body with whole_body (None treated as an empty body), or gate the per-event drop on the body having come whole; reword the spool.rs:1018 comment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/20-vibe-gemini-answers-mistral.md",
+                                        "thread":  "72df4473-b9c3-a49c-9605-7d45da1967d9",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:54:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the same place; the claim in state.md was too wide and is true now",
+                                             "evidence":  "a_cut_refusal_drops_no_event",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F19-3",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "same_as":  "F19-3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F19-3"
+                     },
+                     {
+                         "id":  "F20-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  859
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  804
+                                           }
+                                       ],
+                         "claim":  "F17-8 is only partly closed: the reworded \u0027and no salt {} names one\u0027 (complaint.rs:859) is printed whenever instance_id is empty and forget-pending.json exists, but when current = Some(record) the instance_id comes from the record (complaint.rs:804-805) and salt_identity_in is never called, so with a record that names none beside a salt that does name an instance the sentence is untrue — F17-8\u0027s second trigger (a hand-written record with an empty instance_id beside an existing salt) is still open.",
+                         "trigger":  "forget-pending.json hand-written with instance_id \u0027\u0027 and phase \u0027pending\u0027 (not cleanup_due) beside a valid salt; run c3 forget-me --public-ref CC-7Q --yes, or forget_at with Some(\"CC-7Q\").",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:804-813",
+                                              "observation":  "let instance_id = match current.as_ref() { Some(p) =\u003e p.instance_id.clone(), None =\u003e match salt_identity_in(dir) {...} } — the salt is read only when there is no record"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:855-864",
+                                              "observation":  "the instance_id.is_empty() branch prints the salt clause whenever FORGET_PENDING exists, without reading the salt in the Some(record) case"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b-delta/handoffs/17-agy-answers-helium.md, F17-8",
+                                              "observation":  "the original finding named both triggers: a Blank salt beside a non-record, and a valid pending record with an empty instance_id beside an existing salt"
+                                          }
+                                      ],
+                         "verification":  "RC3: seed forget-pending.json with instance_id \u0027\u0027 and phase \u0027pending\u0027 beside a valid salt, run forget_at with Some(\"CC-7Q\"), and inspect the printed line.",
+                         "remedy":  "In the instance_id.is_empty() branch, call salt_identity_in(dir) before speaking of the salt (say \u0027no readable salt names one\u0027 only when it was read and names none), or drop the salt clause when current is Some.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/20-vibe-gemini-answers-mistral.md",
+                                        "thread":  "72df4473-b9c3-a49c-9605-7d45da1967d9",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:54:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the same sentence",
+                                             "evidence":  "a_blank_reference_is_none_of_the_stored_ones",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F19-2",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "same_as":  "F19-2"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F19-2"
+                     },
+                     {
+                         "id":  "F20-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  403
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  409
+                                           }
+                                       ],
+                         "claim":  "read_or_create_salt (mod.rs:401-410) treats a salt that exists but cannot be read as absent: the failed read_to_string falls through, a new salt is generated and written over the path, and the event built with instance_id() is spooled and sent — something is sent because an unreadable file was taken for one that is not there (kind b). If the write succeeds, the previous instance id is destroyed and forget-me can no longer name the instance whose data sits at the intake; if the write also fails, each event goes out under an ephemeral, unstored id.",
+                         "trigger":  "The salt file is present but read-denied (Windows share mode denying read while allowing write, or a transient denial), telemetry is on, and one consultation runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:401-410",
+                                              "observation":  "\u0027if let Ok(existing) = std::fs::read_to_string(\u0026path)\u0027 — any Err falls through to minting a new salt and \u0027let _ = std::fs::write(\u0026path, \u0026salt)\u0027, both errors of the write ignored"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:357-372",
+                                              "observation":  "salt_identity_in distinguishes Unreadable and its doc says such a salt \u0027may still name the deleted instance\u0027 (F19-2) — the producer path does not make that distinction"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:262-276",
+                                              "observation":  "record_consultation builds the event with instance_id() and enqueues it via enqueue_built"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs, enqueue_built",
+                                              "observation":  "the producer checks deletion_state (forget-pending.json) and the forgetting marker, not the salt, before build() runs under the lock"
+                                          }
+                                      ],
+                         "verification":  "RC4: hold the salt open with a share mode denying read but allowing write (Windows), run one consultation with telemetry on, and observe whether a new salt is written and an event sent under a fresh instance id.",
+                         "remedy":  "On a read error that is not NotFound, do not mint a salt: skip the event (or return the error) and never overwrite an existing path; treat the unreadable salt as unknown, as salt_identity_in does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/20-vibe-gemini-answers-mistral.md",
+                                        "thread":  "72df4473-b9c3-a49c-9605-7d45da1967d9",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:54:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a salt that could not be read was replaced, or an event went out under a name nobody keeps; no deletion could reach it",
+                                             "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read: failed against the program of 8813f6f, passes after; events and complaints name the instance with one function now",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read: failed against the program of 8813f6f, passes after; events and complaints name the instance with one function now",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read: failed against the program of 8813f6f, passes after; events and complaints name the instance with one function now",
+                                        "when":  "2026-12-20T20:21:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
+                     },
+                     {
+                         "id":  "F20-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  567
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1224
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  540
+                                           }
+                                       ],
+                         "claim":  "c3 telemetry --status takes files that exist but cannot be read for absent ones and says so (kind b, said-consequence only): an unreadable salt prints \u0027instance id: (none yet - the first event creates the salt)\u0027 because instance_id_if_exists_in maps Unreadable to None; an unreadable last-flush.json prints \u0027last flush : never\u0027 (read with .ok()); an unreadable spool.ndjson prints \u00270 event(s)\u0027 because counts() reads with unwrap_or_default (spool.rs:1224; pending() likewise).",
+                         "trigger":  "Make salt, last-flush.json or spool.ndjson unreadable (e.g. a directory of that name, or an ACL denial) and run c3 telemetry --status.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:536-567",
+                                              "observation":  "let last = std::fs::read_to_string(\u0026paths.last).ok().and_then(...); match telemetry::instance_id_if_exists() { None =\u003e println!(\u0027instance id: (none yet - the first event creates the salt)\u0027) }"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1223-1224",
+                                              "observation":  "pub fn counts() reads fs::read_to_string(self.path()).unwrap_or_default() — an unreadable spool counts as empty"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:388-398",
+                                              "observation":  "instance_id_if_exists_in documents the Unreadable → None collapse and refers callers that must distinguish to salt_identity_in; print_status does not"
+                                          }
+                                      ],
+                         "verification":  "Seed a directory named salt (reads fail) and run c3 telemetry --status; observe the \u0027none yet\u0027 line; likewise for spool.ndjson and last-flush.json.",
+                         "remedy":  "Distinguish NotFound from other errors in these display reads and say \u0027cannot be read\u0027 instead of \u0027none\u0027/ \u0027never\u0027 / \u00270\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/20-vibe-gemini-answers-mistral.md",
+                                        "thread":  "72df4473-b9c3-a49c-9605-7d45da1967d9",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:54:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the same lines of --status",
+                                             "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F19-6",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "same_as":  "F19-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F19-6"
+                     },
+                     {
+                         "id":  "F20-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1056
+                                           }
+                                       ],
+                         "claim":  "newest_ref reads refs.ndjson with fs::read(...).ok()? — an unreadable file (not NotFound) collapses to None, \u0027no reference\u0027, where stored_reference (complaint.rs:1043-1053) returns Err for the same condition; any caller that treats None as \u0027none stored\u0027 would say or decide on a guess (kind b). No caller inside crates/c3/src/telemetry, cli/telemetry.rs or cli/arena.rs was found in this read-only pass.",
+                         "trigger":  "refs.ndjson exists but cannot be read, and any caller of newest_ref runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1055-1058",
+                                              "observation":  "pub fn newest_ref: newest_in(\u0026String::from_utf8_lossy(\u0026fs::read(refs_path(dir)).ok()?)) — every read error collapses to None"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1040-1053",
+                                              "observation":  "stored_reference returns Err(named(\"refs.ndjson\", e)) for a non-NotFound read error — the careful counterpart exists in the same file"
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "all in-scope files read in this pass",
+                                              "observation":  "no in-scope caller of newest_ref found; callers outside the reviewed scope were not enumerated (no search tool available)"
+                                          }
+                                      ],
+                         "verification":  "RC5: grep -rn \u0027newest_ref\u0027 crates/ plugin/ and inspect each caller for whether None is treated as \u0027no reference stored\u0027.",
+                         "remedy":  "Make newest_ref return io::Result\u003cOption\u003cString\u003e\u003e like stored_reference, or delete it if it has no caller.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/20-vibe-gemini-answers-mistral.md",
+                                        "thread":  "72df4473-b9c3-a49c-9605-7d45da1967d9",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:54:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true; no caller but two tests, the function is deleted",
+                                             "evidence":  "grep newest_ref over crates, docs and plugin",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:21:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "grep newest_ref over crates, docs and plugin",
+                                             "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                             "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "grep newest_ref over crates, docs and plugin",
+                                        "when":  "2026-12-20T20:21:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
+                                        "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -4678,6 +5891,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797792114
+                    },
+                    {
+                        "n":  13,
+                        "consult_id":  "a79bd571-3f00-47e3-92c8-f63cf1179e45",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T19:44:00+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT; one minor and six true notes",
+                        "when":  "2026-12-20T20:21:50+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797794510
+                    },
+                    {
+                        "n":  14,
+                        "consult_id":  "68e3bc5b-366b-4873-90e7-758e41c27c84",
+                        "lineage":  "mistral :: mistral-5-flash [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-5-flash",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T19:44:00+01:00",
+                        "useful":  "yes",
+                        "note":  "HOLD; the salt was the best find of the round",
+                        "when":  "2026-12-20T20:21:50+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797794510
                     }
                 ]
 }

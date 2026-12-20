@@ -21,8 +21,8 @@ A sentence that could be put better, and a state that only a hand-written file m
 
 | Findings | Answer | Shown by |
 |---|---|---|
-| F41-1, 3, 4 | One function, `telemetry/answer.rs` `whole_body`, reads the answers that confirm a deletion or a vote: as long as `Content-Length` says, at most 64 KiB, not sent in chunks. The instance's DELETE follows no redirect and needs `"ok": true`; `c3 complain` follows none either. The sender of the telemetry events and `c3 complain` read their "yes" with it, too | `an_answer_that_did_not_come_whole_has_no_body`, `only_a_whole_yes_confirms_a_deletion`, `a_redirected_complaint_is_not_delivered`, `a_cut_answer_delivers_no_event_and_no_complaint`; the binary: `an_answer_that_is_not_whole_confirms_nothing` |
-| F41-2, 11 | `read_record` tells no record, a file that is none, and one that cannot be read now apart; only the first counts as gone. The promise in `retry_words` and the claim about the intake are deleted. The same kind, found by looking for it: a stored reference that cannot be read counted as none, and `--local` removed it; `stored_reference` says it now | `a_record_that_cannot_be_read_is_not_a_finished_deletion`; the binary: `forget_me_deletes_the_votes_first`, case `me-unread` |
+| F41-1, 3, 4 | One function, `telemetry/answer.rs` `whole_body`, reads the answers that confirm a deletion or a vote: as long as `Content-Length` says, at most 64 KiB, not sent in chunks. The instance's DELETE follows no redirect and needs `"ok": true`; `c3 complain` follows none either. The sender of the telemetry events and `c3 complain` read their answers with it, too; a complaint needs `"ok": true` and a reference | `an_answer_that_did_not_come_whole_has_no_body`, `only_a_whole_yes_confirms_a_deletion`, `a_redirected_complaint_is_not_delivered`, `a_cut_answer_delivers_no_event_and_no_complaint`, `a_cut_refusal_drops_no_event`, `a_complaint_needs_the_intakes_yes`; the binary: `an_answer_that_is_not_whole_confirms_nothing` |
+| F41-2, 11 | `read_record` tells no record, a file that is none, and one that cannot be read now apart; only the first counts as gone. The promise in `retry_words` and the claim about the intake are deleted. The same kind, found by looking for it: a stored reference that cannot be read counted as none, and `--local` removed it; `stored_reference` says it now. An event made beside a salt that cannot be read went out under a new name; none is made now | `a_record_that_cannot_be_read_is_not_a_finished_deletion`; the binary: `forget_me_deletes_the_votes_first`, case `me-unread`, and `no_event_is_made_beside_a_salt_that_cannot_be_read` |
 | F41-5 | `--public-ref` is optional instead of empty by default; a blank one is refused, by `c3 telemetry --forget` too | the binary: `forget_me_deletes_the_votes_first`, case `me-typed` |
 | F41-6 | What the hub answered about a message whose file is gone is said, each different answer | `a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off` |
 | F41-7 | No pause past the end of a wait for a lock, and no attempt after it | `a_wait_for_a_lock_ends_when_it_should` |
@@ -37,11 +37,12 @@ The tests of F41-1 to 7 failed on the old code.
 
 - Readings of these answers (task `votes-b-delta`, brief 13): GLM-5.4 ACCEPT, Muse contributor, MiniMax-M4 and Gemini Helium HOLD; one finding
   refuted, one left (a pause of zero length), the others answered. Gemini Neon read the whole client as second acceptor
-  (`.collab/votes-b/handoffs/44-agy-client-neon.md`): ACCEPT, three notes, answered. Nobody has read the answers to the two Gemini readings (the last commit).
-- Locally, Windows, on the commit under review: 110 unit tests of votes, telemetry and environment, `tests/telemetry` 46, `arena_votes` 12,
-  `notspooled_parity` 21, `telemetry_parity` 14, clippy with `-D warnings`. CI on 02b29fc (run 50659147929), which holds all answers but those to
-  the two Gemini readings: green on all four jobs, Windows and Ubuntu.
-- A live turn with a binary of this code, real reviewers and the real hub (2026-12-20, 19:38): the notice and no mark on the first run, a panel
+  (`.collab/votes-b/handoffs/44-agy-client-neon.md`): ACCEPT, three notes, answered. GLM-5.4 (ACCEPT) and
+  Mistral 5 Flash (HOLD) read the answers to both: nine different findings, one is debt, the others answered. READERS
+- Locally, Windows, on the commit under review: 111 unit tests of votes, telemetry and environment, `tests/telemetry` 48, `arena_votes` 13,
+  `notspooled_parity` 21, `telemetry_parity` 14, clippy with `-D warnings`. CI: green on all four jobs, Windows and Ubuntu, for 02b29fc (run
+  50659147929). CISTATE
+- A live turn with a binary of this code, real reviewers and the real hub (2026-12-20, 20:18): the notice and no mark on the first run, a panel
   of two marked, five votes sent, acknowledged, and deleted by `c3 arena --forget`; a second one found no key. The events went to the real
   intake in the same turn. Its answers name a length and come in one piece, for votes, events, complaints and the deletion.
 

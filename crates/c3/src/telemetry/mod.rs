@@ -34,9 +34,9 @@ pub use classes::{
 };
 pub(crate) use complaint::is_public_ref;
 pub use complaint::{
-    complain, complain_to, finish_forget, forget, forget_at, forget_with, newest_ref,
-    pending_deletion_in, retry_words, stored_reference, ForgetOutcome, ForgetRequest,
-    PendingDeletion, PHASE_CLEANING, PHASE_CONFIRMED, PHASE_PENDING,
+    complain, complain_to, finish_forget, forget, forget_at, forget_with, pending_deletion_in,
+    retry_words, stored_reference, ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING,
+    PHASE_CONFIRMED, PHASE_PENDING,
 };
 pub(crate) use event::topic_slug;
 pub use event::{Details, Event, RatingDetails, RatingEvent, RatingInput};
@@ -281,7 +281,11 @@ pub fn record_consultation(
     }
     let mut payload = serde_json::Value::Null;
     default_spool().enqueue_built(std::time::Duration::from_secs(5), || {
-        let event = Event::from_ledger(entry, panel_size, &instance_id());
+        let event = Event::from_ledger(
+            entry,
+            panel_size,
+            &instance_to_send(&telemetry_dir()).map_err(Error::new)?,
+        );
         payload = serde_json::to_value(&event)?;
         Ok(serde_json::to_string(&event)?)
     })?;
@@ -298,7 +302,10 @@ pub fn record_rating(
 ) -> Result<serde_json::Value> {
     let mut payload = serde_json::Value::Null;
     default_spool().enqueue_built(wait, || {
-        let event = RatingEvent::from_rating(input, &instance_id());
+        let event = RatingEvent::from_rating(
+            input,
+            &instance_to_send(&telemetry_dir()).map_err(Error::new)?,
+        );
         payload = serde_json::to_value(&event)?;
         Ok(serde_json::to_string(&event)?)
     })?;
@@ -329,12 +336,6 @@ pub fn note_not_spooled_checked(why: &str) -> std::result::Result<(), String> {
 }
 
 // --------------------------------------------------------------------------- instance id
-
-/// The stable, anonymous installation id: `sha256(salt + machine name)` where the salt is
-/// 32 random bytes written once. Uses the default directory.
-pub fn instance_id() -> String {
-    instance_id_in(&telemetry_dir())
-}
 
 /// [`instance_id`] with an explicit directory (for tests): stable across calls in the same
 /// directory, different for a different salt or machine.
@@ -380,9 +381,30 @@ pub(crate) fn salt_identity_in(dir: &Path) -> SaltIdentity {
     }
 }
 
+/// The id for what goes out from here, made when there is none yet; the caller holds the spool lock. An
+/// error for a salt that is there and cannot be read - it may name this installation - and for one that
+/// could not be stored: nobody could ask for the deletion of what went out under such an id.
+pub(crate) fn instance_to_send(dir: &Path) -> std::result::Result<String, String> {
+    let salt = dir.join("salt");
+    match salt_identity_in(dir) {
+        SaltIdentity::Id(id) => Ok(id),
+        SaltIdentity::Unreadable(why) => Err(format!(
+            "the salt {} exists but cannot be read ({why})",
+            salt.display()
+        )),
+        SaltIdentity::Missing | SaltIdentity::Blank => {
+            let made = instance_id_in(dir);
+            match salt_identity_in(dir) {
+                SaltIdentity::Id(id) if id == made => Ok(id),
+                _ => Err(format!("the salt {} could not be made", salt.display())),
+            }
+        }
+    }
+}
+
 /// The stable, anonymous installation id if it has already been created, without creating
 /// one. `None` when no salt has been written yet — this call itself writes nothing, unlike
-/// [`instance_id`]. Uses the default directory.
+/// [`instance_id_in`]. Uses the default directory.
 pub fn instance_id_if_exists() -> Option<String> {
     instance_id_if_exists_in(&telemetry_dir())
 }

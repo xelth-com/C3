@@ -62,7 +62,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 forget-me` and `c3 telemetry --forget` took a redirect, or an answer that was not read whole, for the intake's
   confirmation of a deletion. Only a whole answer that says `"ok": true` is one now. `c3 complain` took the reference
   from a page it was redirected to; a redirect is a failure now. Events left the spool, and a complaint counted as
-  delivered, on a "yes" that was cut off inside a chunk; both need a whole answer now.
+  delivered, on an answer that was cut off inside a chunk; both need a whole one now, and a complaint also the intake's
+  `"ok": true` and a reference.
+- While the salt that names this installation could not be read, an event went out under a new name that no deletion could
+  reach, and the salt could be replaced. No event is made then, and `c3 telemetry --status` says so.
 - `c3 forget-me` stopped at a stored complaint reference that is malformed; such a line counts as none now. A stored
   reference that could not be read counted as none, too, and `--local` then removed it; the command says so now and
   leaves the rest alone. Its yes to

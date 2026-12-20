@@ -1132,3 +1132,31 @@ exit 0
         assert!(entries(&e)[1].get("arena").is_some());
     }
 }
+
+/// (F20-3, F20-4 of votes-b-delta) A salt that cannot be read may name this installation: no event is made
+/// under another name, and `--status` calls no file missing that is there and cannot be read.
+#[test]
+fn no_event_is_made_beside_a_salt_that_cannot_be_read() {
+    let hub = Hub::start();
+    let e = Env::seeded("salt-unread", &hub.url);
+    for name in ["salt", "last-flush.json"] {
+        std::fs::create_dir(e.tel().join(name)).unwrap();
+    }
+    let sessions = e.task().join("sessions.json");
+    let text = std::fs::read_to_string(&sessions).unwrap();
+    let id = "0c7a2c1e-5d1b-4f0e-9a51-3f6a1b2c4d5e";
+    std::fs::write(&sessions, text.replace("\"c-1\"", &format!("\"{id}\""))).unwrap();
+    let rate = ["findings", "--task", "t", "--rate", "1", "--useful", "yes"];
+    ok(&e.c3("on", &rate));
+    let status = ok(&e.c3("on", &["telemetry", "--status"]));
+    assert!(!status.contains("none yet"), "{status}");
+    assert!(!status.contains("last flush : never"), "{status}");
+    assert!(status.contains("not spooled: 1 event(s)"), "{status}");
+    assert!(!e.tel().join("spool.ndjson").exists(), "{status}");
+    std::fs::create_dir(e.tel().join("spool.ndjson")).unwrap();
+    let status = ok(&e.c3("on", &["telemetry", "--status"]));
+    assert!(
+        status.contains("how much it holds is not known"),
+        "{status}"
+    );
+}

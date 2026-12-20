@@ -7,7 +7,8 @@ pub(crate) const ANSWER_MAX: u64 = 65_536;
 
 /// The body of `resp` when it came whole: as long as its `Content-Length` says, at most [`ANSWER_MAX`].
 /// The HTTP client takes the end of the connection inside a chunk for the end of the body, so a body sent
-/// in chunks is never known to be whole, whatever length is named beside it (F41-1).
+/// in chunks is never known to be whole, whatever length is named beside it (F41-1). `ureq` is built without
+/// `gzip` and `brotli`: with either it takes the length off a compressed answer, and none would count as whole.
 pub(crate) fn whole_body(resp: ureq::Response) -> Option<Vec<u8>> {
     if resp.has("transfer-encoding") {
         return None;

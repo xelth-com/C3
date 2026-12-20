@@ -782,6 +782,21 @@ fn a_410_is_no_reason_of_an_earlier_refusal() {
     );
 }
 
+// K20 (F19-4 of votes-b-delta): each count names its own reason.
+#[test]
+fn a_refused_and_a_kept_message_have_their_own_reasons() {
+    let d = Scratch::new("two-reasons");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    for seen in 1..=2 {
+        d.put_message(1, &message(1, &[seen]), 0, false);
+    }
+    let answers = std::sync::Mutex::new(vec![503, 413]);
+    let (t, _) = tools(move |_, _| status(answers.lock().unwrap().pop().unwrap()));
+    let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    let line = "1 refused, tried again in a day (the hub answered 413); 1 kept for a later run (the hub answered 503)";
+    assert!(said.contains(line), "{said}");
+}
+
 // K13: a queued file beside its `.ok` that cannot be removed after the answer is still here.
 #[test]
 fn a_leftover_that_cannot_be_removed_is_still_here() {
