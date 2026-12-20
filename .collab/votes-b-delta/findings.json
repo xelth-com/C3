@@ -622,6 +622,520 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/wire.rs",
+                                               "line":  120
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/wire.rs",
+                                               "line":  258
+                                           }
+                                       ],
+                         "claim":  "A hub answer whose body ends before its declared content-length is not treated as cut off: the partial body is kept, so a 200 whose beginning is a whole confirmation is classified Confirmed and the message is renamed .ok; the new test\u0027s second case (18 declared, 11 sent) then fails on `reply.body.is_empty()`.",
+                         "trigger":  "A 200 answer whose JSON body arrives whole but whose declared content-length is not reached before the connection closes (hub or proxy dies after the JSON).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/wire.rs:113-122",
+                                              "observation":  "the body is cleared only when `read.is_err()` or `body.len() \u003e ANSWER_MAX`; nothing compares the bytes read with the declared length"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Cargo.lock:5222-5223",
+                                              "observation":  "ureq 2.12.1, from crates.io; not vendored in the repository"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/wire.rs:158-181,252-258",
+                                              "observation":  "the test server writes the whole answer and closes; the second case declares content-length good.len()+7 and sends only `good` (11 bytes)"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "ureq 2.12.1 `Response::into_reader` (source not read)",
+                                              "observation":  "a content-length body is wrapped in a limit reader that returns Ok(0) at the limit and passes EOF through, so `read_to_end` returns Ok for a short body and `read.is_err()` is false"
+                                          }
+                                      ],
+                         "verification":  "`cargo test -p c3 --lib telemetry::votes::wire::tests::an_answer_that_did_not_come_whole_has_no_body`: a failure with \"11 bytes\" confirms the claim; a pass means ureq errors on a short body and this finding is void.",
+                         "remedy":  "Read the declared content-length before `into_reader()` and clear the body when the bytes read differ from it (and when a chunked body has no terminating chunk), in addition to the error and size checks.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-mcode-fixes-minimax.md",
+                                        "thread":  "mvs_9886fcf66ec3404fad5016446c0f21cb",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:15:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:27:59+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "ureq 2.12.1 returns UnexpectedEof when a body ends before its content-length (response.rs LimitedRead), so the body is cleared; the test\u0027s second case (18 declared, 11 sent) passes.",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:32:07+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "The library reports a body that ends before its content-length as an error (UnexpectedEof), so the body is cleared.",
+                                             "evidence":  "ureq 2.12.1 src/response.rs:872, LimitedRead; test an_answer_that_did_not_come_whole_has_no_body, case of 18 declared and 11 sent, passes",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  421
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  442
+                                           }
+                                       ],
+                         "claim":  "When the key lock cannot be had after an answer, the answer is not recorded: a confirmed message stays queued and a later run posts it again, while the line still counts it as sent. Before the change no lock was needed there, so lock contention is a new trigger of a duplicate.",
+                         "trigger":  "Another c3 holds `arena.key.lock` for longer than min(2 s, the sender\u0027s remaining time) at the moment an answer arrives (a hanging disk or a suspended process).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:411-446",
+                                              "observation":  "the post precedes `self.home.lock()`; on Err the `done` step is skipped, a line is printed, and `sent += 1` still runs for a Confirmed answer"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:207-222",
+                                              "observation":  "`lock()` gives up after min(LOCK_WAIT, time to the sender\u0027s end) and returns Err"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:706-724",
+                                              "observation":  "a queued file is in `plan.send` again on the next run unless its `.ok` is there"
+                                          }
+                                      ],
+                         "verification":  "In a unit test, hold `arena.key.lock` from another thread while the post answers 200 and call `Run::sender()`: the queued file must still be there and the line must contain \"a message file could not be changed after its answer\".",
+                         "remedy":  "Say in that line that the message will be sent again by a later run (a distinct wording from an I/O failure), or keep the answer in a small journal and apply it at the next run.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-mcode-fixes-minimax.md",
+                                        "thread":  "mvs_9886fcf66ec3404fad5016446c0f21cb",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:15:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True, in the words: the line says now that the message may be sent again; the hub keeps one copy of it.",
+                                             "evidence":  "client.rs send_due: the post precedes the lock, sent counts the answer",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs send_due: the post precedes the lock, sent counts the answer",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs send_due: the post precedes the lock, sent counts the answer",
+                                        "when":  "2026-12-20T15:28:00+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    }
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  631
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  648
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  400
+                                           }
+                                       ],
+                         "claim":  "A `public_ref` stored in `forget-pending.json` that is malformed still counts as a reference for `c3 telemetry --forget`: the command refuses with exit 1 and removes nothing, `--local` included. R41 says a stored one is no reference and stops nothing; the fix covers `c3 forget-me` and `newest_ref` only.",
+                         "trigger":  "`c3 telemetry --forget --local` without `--public-ref` while `forget-pending.json` holds a non-empty `public_ref` that is not a public_ref (e.g. \"no/ref\").",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:631-635",
+                                              "observation":  "`pending_ref` filters on `!p.public_ref.is_empty()`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:642-653",
+                                              "observation":  "a reference that is not `is_public_ref` ends the command with exit 1 before any lock or removal"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:400-406",
+                                              "observation":  "`c3 telemetry --forget` passes `public_ref: None` when none is typed, so the stored pending one is used"
+                                          }
+                                      ],
+                         "verification":  "Write a `forget-pending.json` with `public_ref` \"no/ref\" and phase pending into a temporary telemetry dir and call `telemetry::forget(\u0026ForgetRequest { public_ref: None, local: true, yes: true }, ..)`: exit 1 and nothing removed today, exit 0 and local files gone under R41.",
+                         "remedy":  "Filter `pending_ref` with `is_public_ref` in `forget_inner`, as `run_forget_me` does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-mcode-fixes-minimax.md",
+                                        "thread":  "mvs_9886fcf66ec3404fad5016446c0f21cb",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:15:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: forget_inner took a malformed pending reference for one; it counts as none now (R41).",
+                                             "evidence":  "complaint.rs pending_ref read without is_public_ref; test a_malformed_stored_reference_stops_nothing",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "complaint.rs pending_ref read without is_public_ref; test a_malformed_stored_reference_stops_nothing",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "complaint.rs pending_ref read without is_public_ref; test a_malformed_stored_reference_stops_nothing",
+                                        "when":  "2026-12-20T15:28:00+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    }
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  17
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  328
+                                           }
+                                       ],
+                         "claim":  "\"spends at most 10 s on it\" is not exact: the end time is set in `sender()` only, so `after_records` can add up to 2 s for `read_keys` and 2 s for the first step\u0027s lock before the sender\u0027s 10 s start.",
+                         "trigger":  "Another c3 holds `arena.key.lock` during the snapshot step of a `c3 arena`, `c3 findings` or `c3 consult` run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:207,265-272,328-331",
+                                              "observation":  "`wait_until(Some(end))` is set in `sender()`, after `after_records`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:207-212",
+                                              "observation":  "without `until`, each `lock()` waits the full 2 s LOCK_WAIT"
+                                          }
+                                      ],
+                         "verification":  "Hold `arena.key.lock` from another thread for 1.9 s during `after_records` and measure the run\u0027s wall time with a 10 s bound: about 12 s.",
+                         "remedy":  "Set the end time once in `Run::end` before `after_records` and pass it to `wait_until`, or write \"the sender spends at most 10 s\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-mcode-fixes-minimax.md",
+                                        "thread":  "mvs_9886fcf66ec3404fad5016446c0f21cb",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:15:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the 10 s are the sender\u0027s; CHANGELOG says so.",
+                                             "evidence":  "client.rs sender() sets the end time; after_records waits for the lock on its own",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "client.rs sender() sets the end time; after_records waits for the lock on its own",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "client.rs sender() sets the end time; after_records waits for the lock on its own",
+                                        "when":  "2026-12-20T15:28:00+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    }
+                     },
+                     {
+                         "id":  "F06-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  58
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  487
+                                           }
+                                       ],
+                         "claim":  "The notice says the data goes to https://xelth.com/T/ \"or to the intake CODEX_CONSULT_TELEMETRY_URL names\", but `hub()` gives `C3_TELEMETRY_HUB` precedence, so with that override set the notice names an intake nothing goes to.",
+                         "trigger":  "`C3_TELEMETRY_HUB` set to a non-empty value while the telemetry notice is shown.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:487-497",
+                                              "observation":  "`C3_TELEMETRY_HUB` is returned before `CODEX_CONSULT_TELEMETRY_URL` is read"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:52-58",
+                                              "observation":  "both notice texts name only `CODEX_CONSULT_TELEMETRY_URL`"
+                                          }
+                                      ],
+                         "verification":  "Show the notice with `C3_TELEMETRY_HUB=http://127.0.0.1:9/T` and `CODEX_CONSULT_TELEMETRY_URL` unset: it still names the default and the URL variable while `hub().base` is the override.",
+                         "remedy":  "Name `C3_TELEMETRY_HUB` as well, or write \"or to the intake C3 is configured for\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-mcode-fixes-minimax.md",
+                                        "thread":  "mvs_9886fcf66ec3404fad5016446c0f21cb",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:15:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:00+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "C3_TELEMETRY_HUB is C3\u0027s own override for tests (docs/port/wave2-telemetry.md), named in no text for users; the notice names the setting a user has.",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-6",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  207
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  277
+                                           }
+                                       ],
+                         "claim":  "The snapshot step decides with the key view read before the lock, so a snapshot made after another process retired the key is queued under the retiring key; the hold makes the file check atomic, not the key check. Such a message is never sent by a run that starts now and is removed when the key is dropped, so no vote leaves.",
+                         "trigger":  "Another process retires the key (410 → C7, or `c3 arena --forget`) between `after_records`\u0027 `read_keys` and the step\u0027s lock.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:207-218,265-292",
+                                              "observation":  "`read.view` is taken once before the loop and passed to `rows::c2_write` inside the hold"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:411-428",
+                                              "observation":  "`c2_write` returns Write from the view, not from a fresh read under the lock"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:679-688 (diff hunk)",
+                                              "observation":  "`sent()` shows such a message as \"queued, and sent by no run that starts now\""
+                                          }
+                                      ],
+                         "verification":  "In a unit test, retire the key from another thread between `read_keys` and the step (e.g. a post hook or a second `Home`) and call `after_records`: a message file appears under the retiring key\u0027s voter.",
+                         "remedy":  "Read the key view again under the lock in `step` (`home.look(true)`) and pass that to `c2_write`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-mcode-fixes-minimax.md",
+                                        "thread":  "mvs_9886fcf66ec3404fad5016446c0f21cb",
+                                        "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                        "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T15:15:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T15:28:01+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The contract has it so: a row acts on one read (K4, C2). The message never leaves, as the finding says, and goes with the key or at the next sender.",
+                                             "evidence":  "",
+                                             "base_commit":  "7e415b3c13b38a13c916d93a5388d2730353c8ac",
+                                             "tree_sha256":  "0d7937dabf7edf416ef5f76ba0aa475165de8ec0dd414abf4f74f5f89bda8d1e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -647,6 +1161,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797774451
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "3521dcae-bc39-4fc5-8e99-1847824d9f4f",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T14:59:11+01:00",
+                        "useful":  "yes",
+                        "note":  "a leftover of F39-2 that my own fix missed, and an exact reading of what the lock does after an answer; its first finding rested on a guess about the library",
+                        "when":  "2026-12-20T15:28:01+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797776881
                     }
                 ]
 }

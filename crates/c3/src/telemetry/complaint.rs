@@ -630,7 +630,7 @@ fn forget_inner(
         .map(str::to_string);
     let pending_ref = |p: &Option<PendingDeletion>| {
         p.as_ref()
-            .filter(|p| p.phase == PHASE_PENDING && !p.public_ref.is_empty())
+            .filter(|p| p.phase == PHASE_PENDING && is_public_ref(&p.public_ref))
             .map(|p| p.public_ref.clone())
     };
     let reference = explicit.clone().or_else(|| pending_ref(&seen));

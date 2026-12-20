@@ -441,7 +441,7 @@ impl Run {
             drop(lock);
             if let Err(why) = done {
                 said.push(format!(
-                    "a message file could not be changed after its answer ({why})"
+                    "a message file could not be changed after its answer ({why}), so the message may be sent again"
                 ));
             }
             match class {

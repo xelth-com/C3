@@ -128,7 +128,7 @@ latest turn - Claude Code's session journal, the Antigravity transcript; `C3_HOS
 the detected host) unless `--require`, `--provider` or `--model` names one; the run says so in one line. On a
 weighty purpose (framing, decision, core-contract, acceptance, stuck) a reviewer whose family stands ABOVE the
 coordinator's model on its lab's ladder may sit: Opus leading may seat Fable, Fable leading seats no one of its
-lab. Ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash < hydrogen <
+lab. Ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash < helium <
 carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder. The same family
 (another version, effort, provider or engine) is not above; an unknown model or family, or a lab without a
 ladder, keeps the whole lab out; the ladder never lifts `on_request` or a reserve hold. When only that lab is

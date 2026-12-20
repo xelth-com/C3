@@ -279,7 +279,7 @@ const LAB_LADDERS: &[(&str, &[&str])] = &[
     ("anthropic", &["haiku", "sonnet", "opus", "fable"]),
     (
         "google",
-        &["flash-lite", "flash", "hydrogen", "carbon", "neon"],
+        &["flash-lite", "flash", "helium", "carbon", "neon"],
     ),
     ("openai", &["luna", "terra", "sol", "astra"]),
     ("meta", &["glimmer", "ember", "spark", "wonder"]),
@@ -2360,8 +2360,8 @@ mod tests {
         }
     }
 
-    /// (coordinator model, B1-B2) The Google and OpenAI ladders: Hydrogen leads -> Carbon and Neon
-    /// may sit, Flash and Hydrogen not; Neon leads -> nothing; Sol leads -> Astra may sit, another
+    /// (coordinator model, B1-B2) The Google and OpenAI ladders: Helium leads -> Carbon and Neon
+    /// may sit, Flash and Helium not; Neon leads -> nothing; Sol leads -> Astra may sit, another
     /// Sol version (either way round) and Terra not.
     #[test]
     fn the_google_and_openai_ladders_let_only_a_senior_family_sit() {
@@ -2369,7 +2369,7 @@ mod tests {
             vec![
                 member(1, "gemini", "gemini-4-flash-lite", "run"),
                 member(2, "gemini", "gemini-4-flash", "run"),
-                member(3, "gemini", "gemini-4-hydrogen-high", "run"),
+                member(3, "gemini", "gemini-helium-high", "run"),
                 member(4, "gemini", "gemini-4-carbon", "run"),
                 member(5, "gemini-agy", "gemini-4-neon-medium", "run"),
                 member(6, "zai", "glm-5.3", "run"),
@@ -2377,7 +2377,7 @@ mod tests {
         };
         let (run, _) = seated_after_rule(
             google(),
-            &led_by("google", "gemini-4-hydrogen"),
+            &led_by("google", "gemini-helium"),
             "decision",
             &[],
         );
@@ -2457,10 +2457,10 @@ mod tests {
             let (run, _) = seated_after_rule(google(), &c, "acceptance", &[]);
             assert_eq!(run, vec![3], "{c:?}");
         }
-        // the reviewer's family unknown: Argon stays out under Hydrogen, Neon may sit
+        // the reviewer's family unknown: Argon stays out under Helium, Neon may sit
         let (run, _) = seated_after_rule(
             google(),
-            &led_by("google", "gemini-4-hydrogen"),
+            &led_by("google", "gemini-helium"),
             "acceptance",
             &[],
         );

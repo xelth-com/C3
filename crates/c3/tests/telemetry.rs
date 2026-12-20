@@ -843,6 +843,31 @@ fn finishing_an_earlier_deletion_never_starts_another() {
     assert!(telemetry::pending_deletion_in(&dir).is_none());
 }
 
+/// (F06-3 of votes-b-delta, R41) A stored reference that is none - here the one of a pending deletion -
+/// is no reference: `--local` goes on without it and asks the intake nothing; alone it is not enough.
+#[test]
+fn a_malformed_stored_reference_stops_nothing() {
+    let dir = temp_dir("malformed-pending-ref");
+    let iid = telemetry::instance_id_in(&dir);
+    let record = serde_json::json!({
+        "instance_id": iid, "public_ref": "no/ref", "since": "2026-12-20T10:00:00Z", "attempts": 1,
+        "last_error": "", "phase": telemetry::PHASE_PENDING
+    });
+    std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
+    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true,"deleted":3}"#)]);
+    let alone = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, false), |_| true);
+    assert_eq!(alone.exit, 1, "{:?}", alone.lines);
+    assert!(
+        alone.lines.join("\n").contains("needs -PublicRef"),
+        "{:?}",
+        alone.lines
+    );
+    let local = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, true), |_| true);
+    assert_eq!(local.exit, 0, "{:?}", local.lines);
+    assert!(!dir.join("salt").exists(), "{:?}", local.lines);
+    assert!(log.lock().unwrap().is_empty(), "the intake was asked");
+}
+
 // --------------------------------------------------------------------------- wave 2d (F09-2..F09-5)
 
 fn forget_req(public_ref: Option<&str>, local: bool) -> telemetry::ForgetRequest {

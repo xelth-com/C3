@@ -16,7 +16,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - **Arena votes.** When several reviewers answered one brief and you decided on their findings, C3 sends the case to
   the hub as a signed message: model names, numbers and fingerprints of the records that only this machine's key can
   make - no text, path, name or time. The message is due within a day and goes out at the end of a `c3 consult`,
-  a `c3 findings` with a decision or a `c3 arena`, which spends at most 10 s on it and keeps its exit code; `c3 telemetry --flush` and the
+  a `c3 findings` with a decision or a `c3 arena`, which spends at most 10 s on sending and keeps its exit code; `c3 telemetry --flush` and the
   background sender send none. A consultation's ledger entry gets a 32-digit mark (`"arena"`). The votes follow the
   telemetry switch, and none is made before the telemetry notice, which now names them once to everybody, was shown.
   `c3 arena --sent` shows the messages here word for word; the new `c3 arena --forget` deletes at the hub what the key
@@ -24,7 +24,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   14 days, so the notice no longer promises to erase everything. This replaces the design that 0.2.24 held and did not
   switch on, with `c3 arena --confirm-github` and `--forget-github`; a ledger entry no longer says `"telemetry"`, which
   only that design read.
-- Telemetry and the arena votes name Mistral's `mistral-5-flash` and `mistral-5-nano` (2026-12-17) instead of "other".
+- Telemetry and the arena votes name Mistral's `mistral-5-flash` and `mistral-5-nano` (2026-12-17) and Google's
+  `gemini-helium` at its four levels (2026-12-18) instead of "other".
 - A crate `c3-votes`: the pure layer of the arena votes as they are being redone (the hub keeps the
   invariants) - the six payloads and the request checks, the answers, the merge and the hub's rows as
   functions - with its vectors (`crates/c3-votes/vectors/`) and the exhaustive model
@@ -35,6 +36,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Changed
 
+- Gemini Helium stands where Gemini Hydrogen stood on Google's ladder (who may judge whom); Hydrogen is off it.
 - `c3 arena` reads a finding's status, confirmed severity and link from its history, the one record of
   them that is never overwritten, and puts replies with the same number in the order of their
   consultation ids. A link stored by a build before 0.2.24, which wrote no event for it, still counts in

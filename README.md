@@ -455,7 +455,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   decision, core-contract, acceptance, stuck), when the coordinator's model is known, a reviewer of
   a family ABOVE it on its lab's ladder may sit - Opus may be judged by Fable, Fable by no one of its
   lab. The ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash <
-  hydrogen < carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder.
+  helium < carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder.
   The same family in another version, effort, provider or engine is not above; a model or family
   not on the ladder, or a lab without one, keeps the whole lab out; the ladder never lifts
   `on_request`, a reserve hold or any other gate. When only that lab is available the old choice
