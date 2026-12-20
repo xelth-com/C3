@@ -30,7 +30,7 @@ resolved and the missing tail re-appended), and the argument is rejected unless 
 resolved form still starts with the resolved working directory — so a normal-looking path
 component that is actually a symlink or junction pointing elsewhere is refused too.
 
-Timeouts: `c3_consult` gets 3600 s (a consultation may take minutes); every other tool gets
+Timeouts: a tool that runs or waits for a consultation gets 7200 s; every other tool gets
 120 s. A timeout kills the child and the tool result is flagged `isError`.
 
 A tool result is `content: [{ "type": "text", "text": <console output + exit code> }]` plus
@@ -59,7 +59,7 @@ that has one; omitted from the argument column below for brevity.
 | `c3_providers` | `provider?`, `short?`, `no_network?` | `c3 providers [--provider] [--short] [--no-network]` |
 | `c3_consult` | **`task`**, **`purpose`**, **`brief`**, **`prompt`**, **`reply_name`**, `mode?`, `thread?`, `provider?`, `model?`, `effort?`, `max_words?`, `timeout_sec?`, `continue_sec?`, `range?`, `artifact?[]`, `raw?`, `dry_run?`, `skip_preflight?`, `off_peak_only?`, `codex_config?[]`, `schema_transport?`, `format_retry?`, `telemetry?` | `c3 consult …` (may take minutes) |
 | `c3_panel` | **`task`**, **`brief`**, `artifacts?[]`, `purpose?`, `size?`, `order?`, `require?[]`, `role?`, `roles?[]`, `topics?[]`, `dry_run?`, `detach?`, `timeout_sec?` | `c3 consult --panel …` — a background review panel. `detach` **DEFAULTS TO TRUE** (a panel takes minutes; the call returns at once with the three lines `c3 consult --status`/`--wait`/`--id` print). `dry_run` prints the plan and writes nothing, and never carries `--detach` (the CLI refuses the two together). |
-| `c3_status` | **`task`**, `id?`, `wait?`, `wait_timeout_sec?` | `c3 consult --status` or, with `wait: true`, `c3 consult --wait`. Read-and-record: with `wait: true` it blocks until the run finishes or `wait_timeout_sec` elapses (default 300, 1..=3600). The **exit code is the answer**, returned alongside the text: `0` usable, `1` failed or refused, `2` still running, `3` wait timeout, `4` ambiguous id, `5` a required reviewer missing. |
+| `c3_status` | **`task`**, `id?`, `wait?`, `wait_timeout_sec?` | `c3 consult --status` or, with `wait: true`, `c3 consult --wait`. Read-and-record: with `wait: true` it blocks until the run finishes or `wait_timeout_sec` elapses (default 300, 1..=7000). The **exit code is the answer**, returned alongside the text: `0` usable, `1` failed or refused, `2` still running, `3` wait timeout, `4` ambiguous id, `5` a required reviewer missing. |
 | `c3_router_explain` | **`purpose`**, `topic?[]` | `c3 router explain --purpose … [--topic]...` — the score table the next routed draw would use. |
 | `c3_router_replay` | **`task`**, `nn?` | `c3 router replay --task … [--nn]` — replays a routed panel from the ledger and confirms the seats match. |
 | `c3_findings_list` | **`task`**, `all?` | `c3 findings --task … --list [--all]` |

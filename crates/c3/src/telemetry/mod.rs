@@ -33,8 +33,9 @@ pub use classes::{
 };
 pub(crate) use complaint::is_public_ref;
 pub use complaint::{
-    complain, complain_to, forget, forget_at, forget_with, newest_ref, pending_deletion_in,
-    ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING, PHASE_CONFIRMED, PHASE_PENDING,
+    complain, complain_to, finish_forget, forget, forget_at, forget_with, newest_ref,
+    pending_deletion_in, ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING,
+    PHASE_CONFIRMED, PHASE_PENDING,
 };
 pub(crate) use event::topic_slug;
 pub use event::{Details, Event, RatingDetails, RatingEvent, RatingInput};
@@ -48,14 +49,15 @@ const HUB_DEFAULT: &str = "https://xelth.com/T";
 /// The condensed first-run notice (README "Telemetry") around [`VOTES_NOTICE`]: what is sent, the
 /// switch, what the switch costs, how to erase.
 const NOTICE: &str = "\
-C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
+C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names — never your code, prompts, paths, or keys.
 Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
 It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.";
 
 /// What the notice says of the arena votes; whoever saw the notice before them is shown this alone.
 const VOTES_NOTICE: &str = "\
-C3 telemetry also sends arena votes: when several reviewers answered one brief and you decided on their findings, a signed message goes to https://xelth.com/T/.
-It holds model names and numbers - which reviewers' findings proved true, and how many replies, findings and recorded steps (a finding made, a decision on it) the case has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no name of a project or a person, no time.
+C3 telemetry also sends arena votes: when several reviewers answered one brief and you decided on their findings, a signed message goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names.
+It holds model names and numbers - which reviewers' findings proved true, which were refuted, who reported such a problem as a lesser one, and how many replies, findings and recorded steps (a finding made, a decision on it) the case has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no name of a project or a person, no time.
+A case that does not count, such as one with a reply C3 left no mark in, goes out with its fingerprints and no model names; one that is too large goes out as its own fingerprint and that it was too large.
 It is signed with a key made on this machine: the hub can tell that votes come from the same installation, but nothing in them says whose it is.
 To know its own votes again, C3 writes a 32-digit mark into a consultation's ledger entry (sessions.json), which you may commit.
 CODEX_CONSULT_TELEMETRY=off stops the votes with the rest; they have no switch of their own. `c3 arena --sent` shows the messages here word for word, `c3 arena --forget` asks the hub to delete them, which takes the key they were signed with.";
@@ -148,10 +150,14 @@ pub fn switch(override_: Option<bool>) -> Switch {
             source: "-Telemetry".into(),
         };
     }
-    let v = std::env::var("CODEX_CONSULT_TELEMETRY")
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
+    switch_of(std::env::var_os("CODEX_CONSULT_TELEMETRY").as_deref())
+}
+
+/// [`switch`] over the environment's value; one that is no text is one that cannot be read.
+fn switch_of(value: Option<&std::ffi::OsStr>) -> Switch {
+    let v = value
+        .map(|v| v.to_string_lossy().trim().to_lowercase())
+        .unwrap_or_default();
     if v.is_empty() {
         return Switch {
             on: true,
@@ -467,20 +473,32 @@ pub struct Hub {
 /// `CODEX_CONSULT_TEST_MODE=1` (a harness's local intake) - anything else is refused (nothing is
 /// sent).
 pub fn hub() -> Hub {
-    if let Some(h) = std::env::var("C3_TELEMETRY_HUB")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-    {
-        return Hub {
-            base: h.trim().trim_end_matches('/').to_string(),
-            source: "C3_TELEMETRY_HUB".into(),
-            error: String::new(),
-        };
+    // a name that is set to something that is no text names an intake nobody can read: nothing is sent,
+    // above all not to another intake
+    let named = |name: &str| match std::env::var(name) {
+        Ok(v) => Ok(v.trim().to_string()),
+        Err(std::env::VarError::NotPresent) => Ok(String::new()),
+        Err(std::env::VarError::NotUnicode(_)) => Err(Hub {
+            base: String::new(),
+            source: name.to_string(),
+            error: format!("the intake URL ({name}) is not text"),
+        }),
+    };
+    match named("C3_TELEMETRY_HUB") {
+        Ok(h) if h.is_empty() => {}
+        Ok(h) => {
+            return Hub {
+                base: h.trim_end_matches('/').to_string(),
+                source: "C3_TELEMETRY_HUB".into(),
+                error: String::new(),
+            }
+        }
+        Err(refused) => return refused,
     }
-    let raw = std::env::var("CODEX_CONSULT_TELEMETRY_URL")
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let raw = match named("CODEX_CONSULT_TELEMETRY_URL") {
+        Ok(v) => v,
+        Err(refused) => return refused,
+    };
     let (raw, source) = if raw.is_empty() {
         (HUB_DEFAULT.to_string(), "the default".to_string())
     } else {
@@ -588,4 +606,43 @@ fn summarize_entry(entry: &LedgerEntry) -> String {
         "consult n={} purpose={} engine={} verdict={} findings={} wall={:.0}s",
         entry.n, purpose, engine, verdict, findings, entry.wall_seconds
     )
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use std::ffi::{OsStr, OsString};
+
+    /// A value of an environment variable that is no text.
+    fn no_text() -> OsString {
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        }
+    }
+
+    // (F39-4) a switch that cannot be read never sends
+    #[test]
+    fn a_switch_that_is_no_text_is_off() {
+        let odd = no_text();
+        assert!(odd.to_str().is_none());
+        assert!(!switch_of(Some(&odd)).on);
+        for (v, on) in [
+            ("", true),
+            (" on ", true),
+            ("YES", true),
+            ("off", false),
+            ("x", false),
+        ] {
+            assert_eq!(switch_of(Some(OsStr::new(v))).on, on, "{v:?}");
+        }
+        assert!(switch_of(None).on);
+        assert_eq!(switch_of(None).source, "the default");
+    }
 }

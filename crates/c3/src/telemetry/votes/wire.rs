@@ -9,7 +9,7 @@ use std::time::Duration;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// The bound of a whole request.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
-/// An answer longer than this is cut (and then is no confirmed one).
+/// No answer of the hub is near this size; a longer one counts as one without a body.
 const ANSWER_MAX: u64 = 65_536;
 
 /// What came back from one request.
@@ -67,7 +67,7 @@ fn resolve_within(
     })
 }
 
-/// POST `body`, unchanged, to `<intake>/v2/arena`: no redirect, 3 s to find the address and 3 s to
+/// POST `body`, unchanged, to `<intake>/v2/arena`: no redirect, 3 s to find the address and
 /// connect, at most [`REQUEST_TIMEOUT`] and `left` in all. In test mode only a loopback intake is asked.
 pub fn post(intake: &str, body: &[u8], left: Duration) -> Reply {
     post_by(intake, body, left, system_look_up)
@@ -78,7 +78,7 @@ fn post_by(intake: &str, body: &[u8], left: Duration, look_up: LookUp) -> Reply 
         return Reply::none(why);
     }
     let timeout = REQUEST_TIMEOUT.min(left).max(Duration::from_millis(100));
-    // the address and the connection come one after the other: half of a short time for each
+    // for the address and the connection together; half of a short time is left for the answer
     let step = CONNECT_TIMEOUT.min(timeout / 2);
     let agent = ureq::AgentBuilder::new()
         .resolver(move |host_port: &str| resolve_within(host_port, step, look_up))
@@ -111,8 +111,15 @@ fn post_by(intake: &str, body: &[u8], left: Duration, look_up: LookUp) -> Reply 
     let after = resp.all("retry-after");
     let retry_after = (!after.is_empty()).then(|| after.join(",").into_bytes());
     let mut body = Vec::new();
-    // a body cut short is judged as it came: the status stands, and it confirms nothing
-    let _ = resp.into_reader().take(ANSWER_MAX).read_to_end(&mut body);
+    let read = resp
+        .into_reader()
+        .take(ANSWER_MAX + 1)
+        .read_to_end(&mut body);
+    // a body that did not come whole says nothing - its beginning could read as a confirmation; the
+    // status stands
+    if read.is_err() || body.len() as u64 > ANSWER_MAX {
+        body.clear();
+    }
     Reply {
         status: Some(status),
         body,
@@ -234,5 +241,28 @@ mod tests {
             "{}",
             reply.why
         );
+    }
+
+    // K15-K17 (F39-1): an answer whose beginning is a whole confirmation, but which did not come whole -
+    // too long, or cut off - is a 200 without a body, and confirms nothing.
+    #[test]
+    fn an_answer_that_did_not_come_whole_has_no_body() {
+        let good = "{\"ok\":true}";
+        let long = format!("{good}{}x", " ".repeat(ANSWER_MAX as usize - good.len()));
+        for (body, says) in [(long.as_str(), long.len()), (good, good.len() + 7)] {
+            let answer = format!("HTTP/1.1 200 OK\r\ncontent-length: {says}\r\n\r\n{body}");
+            let (base, t) = once(Box::leak(answer.into_boxed_str()));
+            let reply = post(&base, b"{}", Duration::from_secs(5));
+            t.join().unwrap();
+            assert_eq!(reply.status, Some(200));
+            assert!(reply.body.is_empty(), "{} bytes", reply.body.len());
+        }
+        // the longest one there may be comes as it is
+        let most = format!("{good}{}", " ".repeat(ANSWER_MAX as usize - good.len()));
+        let answer = format!("HTTP/1.1 200 OK\r\ncontent-length: {ANSWER_MAX}\r\n\r\n{most}");
+        let (base, t) = once(Box::leak(answer.into_boxed_str()));
+        let reply = post(&base, b"{}", Duration::from_secs(5));
+        t.join().unwrap();
+        assert_eq!(reply.body, most.as_bytes());
     }
 }

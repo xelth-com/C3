@@ -140,7 +140,7 @@ impl KeyFileName {
 }
 
 /// What the edge found at one name, under the lock.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum FileRead {
     /// No such file.
     Absent,
@@ -148,6 +148,17 @@ pub enum FileRead {
     Bytes(Vec<u8>),
     /// The file is there but cannot be read now (another program holds it, the disk).
     Unreadable,
+}
+
+/// A key file's bytes hold the seed, so they are never shown (K21).
+impl core::fmt::Debug for FileRead {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            FileRead::Absent => f.write_str("Absent"),
+            FileRead::Bytes(b) => write!(f, "Bytes({} bytes)", b.len()),
+            FileRead::Unreadable => f.write_str("Unreadable"),
+        }
+    }
 }
 
 /// The key state as one read shows it (section 4, (E1), ruling R12).

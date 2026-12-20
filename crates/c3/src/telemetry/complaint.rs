@@ -593,11 +593,35 @@ pub fn forget_with(
     confirm: impl Fn(&str) -> bool,
     remove: &dyn Fn(&Path) -> std::io::Result<()>,
 ) -> ForgetOutcome {
+    forget_inner(hub, dir, req, confirm, remove, None)
+}
+
+/// Finish the local cleanup of `earlier`, the deletion the user was asked about, and nothing else: when
+/// it is done by now, or another one stands there, nothing is removed.
+pub fn finish_forget(dir: &Path, earlier: &PendingDeletion) -> ForgetOutcome {
+    let req = ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: true,
+    };
+    let hub = crate::telemetry::hub();
+    let remove = |p: &Path| fs::remove_file(p);
+    forget_inner(&hub, dir, &req, |_| false, &remove, Some(earlier))
+}
+
+fn forget_inner(
+    hub: &crate::telemetry::Hub,
+    dir: &Path,
+    req: &ForgetRequest,
+    confirm: impl Fn(&str) -> bool,
+    remove: &dyn Fn(&Path) -> std::io::Result<()>,
+    earlier: Option<&PendingDeletion>,
+) -> ForgetOutcome {
     const P: &str = "codex-telemetry";
     let mut out = ForgetOutcome::default();
     // read without the locks for the request's checks and the question; decided again under them
     let seen = pending_deletion_in(dir);
-    let resume = seen.as_ref().is_some_and(|p| p.cleanup_due());
+    let resume = earlier.is_some() || seen.as_ref().is_some_and(|p| p.cleanup_due());
     let explicit = req
         .public_ref
         .as_deref()
@@ -693,7 +717,10 @@ pub fn forget_with(
     } else {
         None
     };
-    if let Some(txn) = current.as_ref().filter(|t| t.cleanup_due()) {
+    let asked_for = |t: &PendingDeletion| {
+        earlier.is_none_or(|e| e.instance_id == t.instance_id && e.since == t.since)
+    };
+    if let Some(txn) = current.as_ref().filter(|t| t.cleanup_due() && asked_for(t)) {
         // (F09-3) a confirmed deletion whose local cleanup did not finish: only that is left
         out.instance_id = txn.instance_id.clone();
         out.public_ref = Some(txn.public_ref.clone()).filter(|r| !r.is_empty());
@@ -832,9 +859,9 @@ pub fn forget_with(
             };
             out.exit = 3;
             if req.local {
-                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); NOTHING of the events and complaints was deleted - not there and not here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
+                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether the events and complaints there are deleted is not known; NOTHING of them was deleted here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
             } else {
-                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); nothing is deleted there - try again later (with the right -PublicRef); {kept}."));
+                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether anything is deleted there is not known - try again later (with the right -PublicRef); {kept}."));
             }
             return out;
         }
@@ -947,7 +974,7 @@ fn store_ref(dir: &Path, reference: &str) -> Result<()> {
     Ok(())
 }
 
-/// The newest stored public reference, if any.
+/// The newest stored public reference, if any; a line that holds something else is none.
 pub fn newest_ref(dir: &Path) -> Option<String> {
     let text = fs::read_to_string(refs_path(dir)).ok()?;
     text.lines()
@@ -958,7 +985,7 @@ pub fn newest_ref(dir: &Path) -> Option<String> {
                 .and_then(|r| r.as_str())
                 .map(str::to_string)
         })
-        .next_back()
+        .rfind(|r| is_public_ref(r))
 }
 
 fn refs_path(dir: &Path) -> PathBuf {

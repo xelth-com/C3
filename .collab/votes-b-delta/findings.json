@@ -1,0 +1,652 @@
+{
+    "task_id":  "votes-b-delta",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  649
+                                           }
+                                       ],
+                         "claim":  "The new line in forget() says the lost key\u0027s message files are removed by \"the next run with telemetry on\", but C4 never removes arena-msg folders and many telemetry-on runs never reach a sender, so the promise is false.",
+                         "trigger":  "arena.key lost while arena-msg/\u003cvoter\u003e/ holds files; run `c3 arena --forget` (or `c3 forget-me --local`), then run `c3 arena --forget` again, or `c3 telemetry --status`, `c3 findings --task t --list`, `c3 consult --dry-run`, or any consultation before a level-2 notice is on record, all with telemetry on: the files stay.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:647-650",
+                                              "observation":  "format!(\"{left} message file(s) of a lost key are still under {}; the next run with telemetry on removes them.\", ...)"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:305-364, 481-489",
+                                              "observation":  "sender runs only if allowed; C0 on KeyView::None removes every folder; Run::end is C2 then sender."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1648-1658",
+                                              "observation":  "Run::end is called only when status, severity or same_as is non-empty; mode_list returns at 677 before it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:393-409; crates/c3/src/cli/arena.rs:62-70; crates/c3/src/consult/orchestrate/mod.rs:1435",
+                                              "observation":  "telemetry --forget and arena --forget do not run the sender; consult skips votes.end when dry_run or not allowed."
+                                          }
+                                      ],
+                         "verification":  "In a scratch home with arena.key removed and one message file under arena-msg/\u003cvoter\u003e/, run `c3 arena --forget` twice with telemetry on: both outputs contain the line and the file is still there.",
+                         "remedy":  "Say \"the next allowed `c3 consult`, `c3 findings` that writes a decision or `c3 arena` removes them\" (K12/note h), or drop the promise.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True (Astra\u0027s F39-15 as well): the line names the commands that do it, c3 findings only with a decision.",
+                                             "evidence":  "client.rs forget(); findings_tool calls Run::end only for a decision",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs forget(); findings_tool calls Run::end only for a decision",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs forget(); findings_tool calls Run::end only for a decision",
+                                        "when":  "2026-12-20T14:47:29+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    }
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  719
+                                           }
+                                       ],
+                         "claim":  "The new mismatch text says nothing is marked or sent with an active key naming another intake, but `c3 arena --forget` and `c3 forget-me` still retire that key and POST a signed forget to the key\u0027s own intake, so something is sent with it.",
+                         "trigger":  "arena.key active for intake A, C3 set to B (e.g. C3_TELEMETRY_HUB); `c3 arena --sent` prints the line; `c3 arena --forget` then POSTs a forget signed by that key to A and deletes the votes there.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:719-723",
+                                              "observation":  "format!(\"voter {} at {}; C3 is set to {intake} now, so nothing is marked or sent with this key\", ...)"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:892-900; crates/c3/src/telemetry/votes/client.rs:567-577",
+                                              "observation":  "c4 on Active(k) is Retire(k) with no intake check; forget_once signs with the retiring key and posts to k.intake."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:314-335; crates/c3/src/telemetry/votes/client.rs:597-603",
+                                              "observation":  "retire renames arena.key to arena.key.retiring; confirmed forget then drop_key."
+                                          }
+                                      ],
+                         "verification":  "Key active at loopback hub A, C3_TELEMETRY_HUB=hub B; run `c3 arena --forget`; hub A logs POST /T/v2/arena with a forget payload signed by that key.",
+                         "remedy":  "Say \"no vote is marked or sent with this key; `c3 arena --forget` still deletes at \u003ck.intake\u003e\" (or similar).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the line speaks of votes and says that --forget still asks the key\u0027s own intake.",
+                                             "evidence":  "client.rs key_words",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "client.rs key_words",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "client.rs key_words",
+                                        "when":  "2026-12-20T14:47:29+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    }
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  16
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  107
+                                           }
+                                       ],
+                         "claim":  "CHANGELOG and the skill reference say a due message goes out at the end of a `c3 findings` run, but the sender runs only for a `c3 findings` that wrote a decision; a read-only run never sends. README has the qualifier and these two do not.",
+                         "trigger":  "Due queued message, usable key, telemetry on, level-2 notice on record; run `c3 findings --task t --list` (or any update with no status/severity/same_as): no sender runs and the message stays queued.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1648-1658",
+                                              "observation":  "votes.end is called only if !status.is_empty() || !severity.is_empty() || !same_as.trim().is_empty()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:16-17; plugin/skills/consult/reference.md:106-107; README.md:597-598",
+                                              "observation":  "README says \"`c3 findings` with a decision\"; the other two say only \"`c3 findings`\"."
+                                          }
+                                      ],
+                         "verification":  "Queue a message due now; run `c3 findings --task t --list` against a counting loopback hub: zero requests, file still queued.",
+                         "remedy":  "Add \"with a decision\" in CHANGELOG.md and reference.md as README does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: CHANGELOG and reference.md say \u0027with a decision\u0027 like README.",
+                                             "evidence":  "CHANGELOG.md, plugin/skills/consult/reference.md",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "CHANGELOG.md, plugin/skills/consult/reference.md",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "CHANGELOG.md, plugin/skills/consult/reference.md",
+                                        "when":  "2026-12-20T14:47:30+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    }
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  47
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  26
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  695
+                                           }
+                                       ],
+                         "claim":  "The docs say Codex\u0027s `ultra` and `persistent` are never sent; `--native-effort persistent` is accepted for any endpoint (plain token only) and effort_plan returns it verbatim, so Codex is launched with `-c model_reasoning_effort=\"persistent\"`.",
+                         "trigger":  "`c3 consult --task probe --prompt x --purpose decision --engine codex --native-effort persistent` (dry run prints \u0027persistent sent, mapping native\u0027; a real run passes it to codex).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/effort.rs:693-704",
+                                              "observation":  "if !native.is_empty() returns EffortPlan { sent: Some(native), mapping: \"native\", ... } before any host or caps check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/args.rs:331-341",
+                                              "observation":  "only plain_token(native) is checked; no engine/level restriction."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:1275-1277",
+                                              "observation":  "plan_codex pushes model_reasoning_effort=\u003cr.effort\u003e."
+                                          }
+                                      ],
+                         "verification":  "Run the dry run above with a Codex model and read the effort line; or inspect plan_codex\u0027s argv for model_reasoning_effort=persistent.",
+                         "remedy":  "Narrow both docs to \"never chosen by the default or --effort\", or refuse ultra/persistent for a Codex host in effort_plan even with --native-effort.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: both say that C3 never chooses them and that --native-effort sends what it is given.",
+                                             "evidence":  "CHANGELOG.md, reference.md",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "CHANGELOG.md, reference.md",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "CHANGELOG.md, reference.md",
+                                        "when":  "2026-12-20T14:47:30+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    }
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1434
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  611
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1504
+                                           }
+                                       ],
+                         "claim":  "The c3_consult tool description still says the call\u0027s timeout is \"up to one hour\" though CONSULT_TIMEOUT is 7200 s and a default run can take ~5880 s of turns (+120 s slack); and c3_status.wait_timeout_sec is still capped at 3600 s, so one MCP wait cannot cover a default run\u0027s ~6000 s budget.",
+                         "trigger":  "tools/list shows the stale text; c3_status {task, wait:true, wait_timeout_sec:6000} is refused by validate_range(wt, 1, 3600).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:38-40, 1434",
+                                              "observation":  "CONSULT_TIMEOUT = 7200 s; description says \"the call blocks until the reviewer finishes (timeout up to one hour)\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:611, 1504",
+                                              "observation":  "validate_range(wt, 1, 3600, \"wait_timeout_sec\") and schema \"1..=3600; default 300 when wait is true\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detached.rs:594-606; crates/c3/src/consult/detach.rs:1083-1085",
+                                              "observation":  "guard = timeout+180+repair(300)+denial(900)+continue(900) = 5880; budget adds 120 slack."
+                                          }
+                                      ],
+                         "verification":  "Call tools/list and read the c3_consult description; call c3_status with wait_timeout_sec 6000 and observe the validation refusal.",
+                         "remedy":  "Say two hours (or the single-run budget) in the description (and docs/port/mcp.md:33); raise the wait_timeout_sec range or document the 3600 s cap as deliberate.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the description says two hours, one wait may take 7000 s.",
+                                             "evidence":  "mcp/mod.rs c3_consult, c3_status; docs/port/mcp.md",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "mcp/mod.rs c3_consult, c3_status; docs/port/mcp.md",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "mcp/mod.rs c3_consult, c3_status; docs/port/mcp.md",
+                                        "when":  "2026-12-20T14:47:31+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    }
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  719
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  489
+                                           }
+                                       ],
+                         "claim":  "With a refused configured intake, hub().base is empty, so the new mismatch line renders \"C3 is set to  now, so nothing is marked or sent with this key\" for any active key.",
+                         "trigger":  "CODEX_CONSULT_TELEMETRY_URL set to a refused URL (e.g. http://example.com/T); active arena.key; run `c3 telemetry --status`, `c3 arena --sent` or `c3 arena`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:489-521",
+                                              "observation":  "refused() returns Hub { base: String::new(), error, .. }."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:719-723; crates/c3/src/cli/telemetry.rs:435-444",
+                                              "observation":  "intake interpolated verbatim; status prints REFUSED then the votes line with the blank intake."
+                                          }
+                                      ],
+                         "verification":  "Scratch home with active key, run `c3 telemetry --status` under CODEX_CONSULT_TELEMETRY_URL=http://example.com/T: the arena votes line has the empty intake.",
+                         "remedy":  "When intake is empty, say \"the configured intake is refused (\u003chub.error\u003e)\" or omit the clause.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: a refused intake is named as refused.",
+                                             "evidence":  "test a_refused_intake_is_said_as_one",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:47:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "test a_refused_intake_is_said_as_one",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "test a_refused_intake_is_said_as_one",
+                                        "when":  "2026-12-20T14:47:31+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    }
+                     },
+                     {
+                         "id":  "F03-7",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  208
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  649
+                                           }
+                                       ],
+                         "claim":  "The brief\u0027s item 4 says `c3 forget-me` names the lost key\u0027s leftover message files, but with no reference, no --local and no key, run_forget_me returns at cli/telemetry.rs:208 before calling votes::forget, so the new line never prints.",
+                         "trigger":  "arena.key lost with files under arena-msg/; run `c3 forget-me` with no --public-ref and no --local: exit 1, only the generic refusal, files unnamed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:207-211",
+                                              "observation":  "if !rest \u0026\u0026 !votes::key_here(\u0026votes::home()) { println!(generic refusal); return 1; }"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:647-650",
+                                              "observation":  "the new line exists only in forget()\u0027s C4::EndZero arm."
+                                          }
+                                      ],
+                         "verification":  "Scratch home with no key and one message file; run `c3 forget-me`: no \u0027message file(s) of a lost key\u0027 in the output.",
+                         "remedy":  "Print the leftover-message line before the early refusal too, or point to `c3 arena --forget`/`--local` there.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-delta.md",
+                                        "thread":  "0a194977-8cb5-430d-a326-f3d191ce6eab",
+                                        "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                        "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T14:37:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T14:52:57+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The refusal says nothing untrue; c3 arena --forget and --sent name the leftover files. The sentence was in my brief, not in a text of C3.",
+                                             "evidence":  "",
+                                             "base_commit":  "e115899f74d15ccb063cc405a7c2f5bf5f775918",
+                                             "tree_sha256":  "8737af1e5707e38aa070a89a40211d113dcee25b83b46d2374c696548e638e04",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  2,
+                        "consult_id":  "b9cb430c-d3ea-455a-afb2-569c7c20d242",
+                        "lineage":  "minimax-claude :: DeepSeek-Flash [claude]",
+                        "provider":  "minimax-claude",
+                        "model":  "DeepSeek-Flash",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T14:00:50+01:00",
+                        "useful":  "yes",
+                        "note":  "seven true small findings in the words, and the right open question about the time limit of a request (settled: the library\u0027s connect deadline starts before the look-up)",
+                        "when":  "2026-12-20T14:47:31+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797774451
+                    }
+                ]
+}

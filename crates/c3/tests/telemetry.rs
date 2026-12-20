@@ -587,7 +587,7 @@ fn forget_failed_delete_keeps_the_identity_and_the_retry_uses_it() {
         "{text}"
     );
     assert!(
-        text.contains("NOTHING of the events and complaints was deleted - not there and not here"),
+        text.contains("whether the events and complaints there are deleted is not known; NOTHING of them was deleted here"),
         "{text}"
     );
     assert!(!text.contains("drops it on the next successful DELETE"));
@@ -814,6 +814,33 @@ fn outbox_line_shape_legacy_lines_torn_lines_and_queue_time() {
     assert_eq!(spool.pending(), 0);
     let body = posted.lock().unwrap().clone();
     assert!(body.contains("2000-01-01T00:00:00Z") && body.contains("decision"));
+}
+
+/// (F39-7) The yes to finish an earlier deletion is for that one alone: when another process finished it
+/// meanwhile and a new instance stands there, or another deletion does, nothing is removed.
+#[test]
+fn finishing_an_earlier_deletion_never_starts_another() {
+    let dir = temp_dir("finish-earlier");
+    let earlier = telemetry::PendingDeletion {
+        instance_id: "an-earlier-instance".into(),
+        public_ref: "CC-7Q".into(),
+        since: "2026-12-20T10:00:00Z".into(),
+        attempts: 1,
+        last_error: String::new(),
+        phase: telemetry::PHASE_CLEANING.into(),
+    };
+    let new = telemetry::instance_id_in(&dir);
+    std::fs::write(dir.join("refs.ndjson"), "{\"public_ref\":\"CC-8R\"}\n").unwrap();
+    let out = telemetry::finish_forget(&dir, &earlier);
+    assert_eq!(out.exit, 0, "{:?}", out.lines);
+    assert!(
+        out.lines.join("\n").contains("finished meanwhile"),
+        "{:?}",
+        out.lines
+    );
+    assert_eq!(telemetry::newest_ref(&dir).as_deref(), Some("CC-8R"));
+    assert_eq!(telemetry::instance_id_in(&dir), new);
+    assert!(telemetry::pending_deletion_in(&dir).is_none());
 }
 
 // --------------------------------------------------------------------------- wave 2d (F09-2..F09-5)

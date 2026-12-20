@@ -695,6 +695,18 @@ fn forget_me_deletes_the_votes_first() {
     assert!(out.contains(BACKUPS), "{out}");
     assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
 
+    // (F39-2) a stored reference that is none stops nothing
+    let e = Env::seeded("me-bad-ref", &hub.url);
+    let salt_file = salt(&e);
+    std::fs::write(
+        e.tel().join("refs.ndjson"),
+        "{\"public_ref\":\"no/ref\",\"when\":\"2026-12-18T10:00:00Z\"}\n",
+    )
+    .unwrap();
+    let out = ok(&e.c3("on", &["forget-me", "--local", "--yes"]));
+    assert!(out.contains("arena votes: deleted at "), "{out}");
+    assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
+
     // no reference: the votes alone; without a key, a refusal
     let e = Env::seeded("me-votes", &hub.url);
     let salt_file = salt(&e);

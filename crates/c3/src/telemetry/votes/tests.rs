@@ -666,6 +666,55 @@ fn run_tools(posts: &Posts) -> Tools {
     t
 }
 
+// K2, R31 (F39-3): a key file that is too long to be read whole holds no key, whatever it begins with.
+#[test]
+fn a_key_file_that_is_too_long_holds_no_key() {
+    let d = Scratch::new("long-key");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let path = d.0.join("arena.key");
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes.resize(1 << 20, b' ');
+    bytes.push(0xff);
+    std::fs::write(&path, bytes).unwrap();
+    let (t, posts) = tools(|_, _| panic!("nothing may be sent"));
+    let run = Run::with(true, INTAKE, d.home(), t);
+    let (k, line) = run.start();
+    assert!(k.is_none() && line.unwrap().contains("arena.key"));
+    assert!(run.sender().unwrap().contains("nothing was sent"));
+    let (t, _) = tools(|_, _| panic!("nothing may be sent"));
+    let out = forget(&d.home(), &t);
+    assert!(!out.done && path.exists(), "{out:?}");
+    assert!(posts.lock().unwrap().is_empty());
+}
+
+// K20: an intake that is refused has no name to show.
+#[test]
+fn a_refused_intake_is_said_as_one() {
+    let d = Scratch::new("refused-intake");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    for text in [sent(&d.home(), "").join("\n"), status_line(&d.home(), "")] {
+        assert!(
+            text.contains("the intake C3 is set to is refused, so no vote is marked or sent"),
+            "{text}"
+        );
+    }
+}
+
+// K20 (F39-12, F39-14): both key files there: the messages of the active one wait, their key is here.
+#[test]
+fn both_key_files_there_and_the_active_ones_messages_wait() {
+    let d = Scratch::new("both-shown");
+    d.put_key(KeyFileName::Active, 2, INTAKE);
+    d.put_key(KeyFileName::Retiring, 1, INTAKE);
+    d.put_message(2, &message(1, &[1]), NOW, false);
+    let shown = sent(&d.home(), INTAKE).join("\n");
+    assert!(
+        shown.contains("queued, and not sent while the votes of another key are being deleted"),
+        "{shown}"
+    );
+    assert!(!shown.contains("its key is not here"), "{shown}");
+}
+
 // K20, note e: the key is gone, its messages are not - the sender removes the folders, says it, and
 // makes no request; before that `c3 arena` says so on its own.
 #[test]
@@ -710,7 +759,7 @@ fn a_key_of_another_intake_is_said() {
     let (t, posts) = tools(|_, _| no_answer());
     assert_eq!(Run::with(true, INTAKE, d.home(), t).sender(), None);
     assert!(posts.lock().unwrap().is_empty());
-    let why = format!("C3 is set to {INTAKE} now, so nothing is marked or sent with this key");
+    let why = format!("C3 is set to {INTAKE} now, so no vote is marked or sent with this key");
     assert!(key_trouble(&d.home(), INTAKE).unwrap().contains(&why));
     let shown = sent(&d.home(), INTAKE).join("\n");
     assert!(shown.contains(&why), "{shown}");
@@ -993,6 +1042,133 @@ fn the_bound_is_the_whole_senders() {
     assert_eq!(posts.len(), 2);
     assert!(signer(&posts[1].1).1, "a forget");
     assert!(posts[1].2 + slow <= posts[0].2 + Duration::from_millis(1));
+}
+
+// K13 (F39-6): after a `410` the waits for the key files' lock count, too: the forget gets what is left
+// when it goes out, and none goes out when nothing is left.
+#[test]
+fn a_wait_for_the_lock_counts_against_the_bound() {
+    use crate::telemetry::spool::{lock_within, FileLock};
+    for (held, forgets) in [(1200u64, 1usize), (4000, 0)] {
+        let d = Scratch::new("bound-lock");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        d.put_message(1, &message(1, &[1]), 0, false);
+        let path = d.0.join("arena.key.lock");
+        let (mut t, posts) = tools(move |_, body| {
+            if signer(body).1 {
+                return no_answer();
+            }
+            // another c3 takes the lock while the hub answers
+            let lock: FileLock = lock_within(&path, Duration::ZERO).unwrap().unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(held));
+                drop(lock);
+            });
+            status(410)
+        });
+        t.bound = Duration::from_secs(3);
+        let t0 = Instant::now();
+        let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+        assert!(
+            t0.elapsed() < Duration::from_millis(3600),
+            "{:?}",
+            t0.elapsed()
+        );
+        let posts = posts.lock().unwrap();
+        assert_eq!(posts.len(), 1 + forgets, "{said}");
+        if let Some(p) = posts.get(1) {
+            assert!(p.2 <= Duration::from_millis(1900), "{:?}", p.2);
+        }
+        // without the lock nothing is retired; with it the deletion waits for the next run
+        let there = if forgets == 1 {
+            "arena.key.retiring"
+        } else {
+            "arena.key"
+        };
+        assert!(d.0.join(there).exists(), "{said}");
+        std::thread::sleep(Duration::from_millis(held.saturating_sub(3000) + 200));
+    }
+}
+
+/// The real file system, which notes every change that is made without the key files' lock being held.
+struct UnderLock {
+    lock: PathBuf,
+    without: Arc<Mutex<Vec<String>>>,
+}
+
+impl UnderLock {
+    fn look(&self, what: &str, path: &Path) {
+        let free = crate::telemetry::spool::lock_within(&self.lock, Duration::ZERO).unwrap();
+        if free.is_some() {
+            let line = format!("{what} {}", path.display());
+            self.without.lock().unwrap().push(line);
+        }
+    }
+}
+
+impl Disk for UnderLock {
+    fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.look("write", path);
+        RealDisk.write_new(path, bytes)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.look("rename", to);
+        RealDisk.rename(from, to)
+    }
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        self.look("remove", path);
+        RealDisk.remove_file(path)
+    }
+    fn remove_folder(&self, path: &Path) -> io::Result<()> {
+        self.look("remove folder", path);
+        RealDisk.remove_folder(path)
+    }
+}
+
+// K9, K15 (F39-5): a message is looked for and queued in one hold of the lock, and its file changes after
+// an answer in one, so that no late writer puts an earlier due time over the one an answer set.
+#[test]
+fn a_queued_message_changes_under_the_lock_alone() {
+    let records = Scratch::new("under-lock-records");
+    write_task(&records.0, "t", 1, true, &[]);
+    for answer in [200u16, 429, 400] {
+        let d = Scratch::new("under-lock");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        let without: Arc<Mutex<Vec<String>>> = Arc::default();
+        let disk = UnderLock {
+            lock: d.0.join("arena.key.lock"),
+            without: without.clone(),
+        };
+        let (mut t, posts, _) = hub();
+        if answer != 200 {
+            let log = posts.clone();
+            t.post = Box::new(move |i, b, l| {
+                log.lock().unwrap().push((i.into(), b.to_vec(), l));
+                status(answer)
+            });
+        }
+        // the due time is chosen under the lock as well
+        let (lock, log) = (d.0.join("arena.key.lock"), without.clone());
+        t.random = Box::new(move |b| {
+            b.fill(0);
+            if crate::telemetry::spool::lock_within(&lock, Duration::ZERO)
+                .unwrap()
+                .is_some()
+            {
+                log.lock().unwrap().push("the due time".into());
+            }
+            Ok(())
+        });
+        let run = Run::with(true, INTAKE, Home::with_disk(&d.0, Box::new(disk)), t);
+        assert_eq!(run.after_records(&records.0, &tasks(&["t"])), None);
+        run.sender().unwrap();
+        assert_eq!(posts.lock().unwrap().len(), 1, "{answer}");
+        assert_eq!(*without.lock().unwrap(), Vec::<String>::new(), "{answer}");
+        // a second look at the same records leaves what the answer made of it
+        let before = d.files();
+        assert_eq!(run.after_records(&records.0, &tasks(&["t"])), None);
+        assert_eq!(d.files(), before, "{answer}");
+    }
 }
 
 // ----------------------------------------------------------------------------- 410, C7 and C5
@@ -1595,7 +1771,10 @@ fn the_notice_names_the_votes_once() {
         String::from_utf8(out).unwrap()
     };
     let claims = [
-        "a signed message goes to https://xelth.com/T/",
+        "a signed message goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names",
+        "which were refuted, who reported such a problem as a lesser one",
+        "goes out with its fingerprints and no model names",
+        "one that is too large goes out as its own fingerprint",
         "model names and numbers",
         "fingerprints of the case's records that only this machine's key can make",
         "signed with a key made on this machine",
@@ -1677,11 +1856,11 @@ fn what_is_shown_is_true_in_every_state() {
     let shown = || sent(&d.home(), INTAKE).join("\n");
     let text = shown();
     assert!(
-        text.contains("is not confirmed yet, so no vote is sent"),
+        text.contains("are being deleted, so no run that starts now sends a vote"),
         "{text}"
     );
     assert!(text.contains(&format!(
-        "{name} - queued, and not sent any more: the votes of its key"
+        "{name} - queued, and sent by no run that starts now: the votes of its key"
     )));
     std::fs::write(d.0.join("arena.key.retiring"), "x").unwrap();
     let text = shown();

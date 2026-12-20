@@ -38,7 +38,8 @@ pub struct ForgetMeArgs {
     #[arg(long, default_value = "")]
     pub public_ref: String,
 
-    /// Without any public reference: remove the LOCAL data only (the intake keeps what was sent).
+    /// Without any public reference: of the events and complaints remove the LOCAL data only (the
+    /// intake keeps them). The arena votes are deleted at the hub all the same, with the key here.
     #[arg(long)]
     pub local: bool,
 }
@@ -183,7 +184,8 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     let dir = telemetry::telemetry_dir();
     // (F09-3) a deletion the intake confirmed whose local cleanup did not finish: of the events and
     // complaints only that is left, and nothing is asked of the intake
-    let resume = telemetry::pending_deletion_in(&dir).is_some_and(|p| p.cleanup_due());
+    let earlier = telemetry::pending_deletion_in(&dir).filter(|p| p.cleanup_due());
+    let resume = earlier.is_some();
     let explicit = args.public_ref.trim().to_string();
     let reference = if resume {
         None
@@ -192,11 +194,12 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     } else {
         telemetry::pending_deletion_in(&dir)
             .map(|p| p.public_ref)
-            .filter(|r| !r.is_empty())
+            .filter(|r| telemetry::is_public_ref(r))
             .or_else(|| telemetry::newest_ref(&dir))
             .map(|r| r.trim().to_string())
     };
-    // (F20-11) a reference that is no public_ref is refused before anything is asked or deleted
+    // (F20-11) a typed reference that is no public_ref is refused before anything is asked or deleted;
+    // a stored one that is none is no reference, and stops nothing (F39-2)
     if let Some(r) = reference
         .as_deref()
         .filter(|r| !telemetry::is_public_ref(r))
@@ -239,14 +242,18 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     let mut deleted = first.deleted;
     let code = if rest {
         println!("c3 forget-me: now the events and complaints:");
-        let out = telemetry::forget(
-            &telemetry::ForgetRequest {
-                public_ref: reference,
-                local: true,
-                yes: true,
-            },
-            prompt_yes_no,
-        );
+        let out = match &earlier {
+            // the yes was for this deletion, not for one of what came after it
+            Some(earlier) => telemetry::finish_forget(&dir, earlier),
+            None => telemetry::forget(
+                &telemetry::ForgetRequest {
+                    public_ref: reference,
+                    local: true,
+                    yes: true,
+                },
+                prompt_yes_no,
+            ),
+        };
         for l in &out.lines {
             println!("{l}");
         }

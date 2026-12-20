@@ -360,3 +360,11 @@ narrowing; no code changed. GLM would class R15 as D and keep it: it stays a nam
 - **A crash while a key is made** can leave `.arena.key.<id>.tmp` with a seed nothing was ever signed with. A note, nothing depends on it.
 - **Stage 1's counting** is pinned by a digest over the corpus of 87 tasks, the closed lists by `Tables::digest()` with the four
   Mistral names of 2026-12-17; `RULES` stays 1, because no vote was sent before.
+
+**The client, Astra's decision pass (brief 38, handoff 39, 2026-12-20, effort max): HOLD, 16 C and a note; all true.** Seven were in
+the behaviour (F39-1..7), nine in what is said (F39-8..16). Answered in one round; each test of the behaviour was seen to fail on the
+old code. Two rulings:
+- **R40 - what did not come whole.** An answer of the hub longer than 64 KiB, or cut off, is its status without a body: a `200` of
+  that kind confirms nothing. A key file longer than 1 MiB is one that cannot be read (R12), whatever it begins with.
+- **R41 - a typed reference.** `c3 forget-me --public-ref <x>` with an `<x>` that is no reference is a usage error: the command does
+  not run, C4 included. A stored line that is none is no reference and stops nothing.

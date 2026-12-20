@@ -23,8 +23,8 @@ word cap and timeout:
 
 `max` is the highest level the reviewer takes: each engine's own word for it, and for Codex and Vibe
 the top level their own model list names for the model. A reviewer is never run cheaper to save
-quota; the budget decides who is asked, not how hard they think. `ultra` and `persistent` (Codex) are
-never sent: they start sub-agents or keep working on their own.
+quota; the budget decides who is asked, not how hard they think. C3 never chooses
+Codex's `ultra` and `persistent`, which start sub-agents or keep working on their own; only `--native-effort` sends them.
 
 `chore` is a bounded search/extraction task — a plain-text reply like `--raw` (no schema,
 no findings bookkeeping) for grunt work that should not cost a weighty reviewer's tokens;
@@ -104,7 +104,8 @@ history event; older cases are left out (one line, `cases_older` in `--json`), t
 wait for the judge. Workers have their own statistics: `c3 work --arena`.
 
 With telemetry on, a decided case also goes to the hub as a signed message - model names, numbers and
-fingerprints of the records, no text - due within a day, at the end of a `c3 consult`, `c3 findings` or `c3 arena`.
+fingerprints of the records, no text - due within a day, at the end of a `c3 consult`, a `c3 findings` with a
+decision or a `c3 arena`.
 `c3 arena --sent` shows the messages here word for word; `c3 arena --forget` deletes at the hub what the key
 here signed (refused in a child run; the hub's nightly backups keep it for up to 14 days). The `"arena"` mark in
 a ledger entry is how this installation knows its own replies again: leave it as it is.

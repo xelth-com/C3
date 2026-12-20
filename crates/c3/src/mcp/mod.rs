@@ -608,7 +608,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             }
             if wait {
                 let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(300);
-                validate_range(wt, 1, 3600, "wait_timeout_sec")?;
+                validate_range(wt, 1, 7000, "wait_timeout_sec")?;
                 v.push("--wait-timeout-sec".into());
                 v.push(wt.to_string());
             }
@@ -1431,7 +1431,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_consult",
-            "description": "Ask one read-only reviewer (a different lab's model, through the engine its roster entry names: codex, claude, agy, muse, kimi, grok, vibe, mcode, zcode, mimo or http) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout up to one hour). For several reviewers, or a run in the background, use `c3_panel` (detached by default) and read it with `c3_status`. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
+            "description": "Ask one read-only reviewer (a different lab's model, through the engine its roster entry names: codex, claude, agy, muse, kimi, grok, vibe, mcode, zcode, mimo or http) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout two hours). For several reviewers, or a run in the background, use `c3_panel` (detached by default) and read it with `c3_status`. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1501,7 +1501,7 @@ fn tool_defs() -> Value {
                     "task": { "type": "string", "description": "The task slug." },
                     "id": { "type": "string", "description": "A detach id, or its beginning, to select one run." },
                     "wait": { "type": "boolean", "description": "Block until the detached run(s) are done instead of reporting the current state (default false)." },
-                    "wait_timeout_sec": { "type": "integer", "description": "1..=3600; default 300 when wait is true." },
+                    "wait_timeout_sec": { "type": "integer", "description": "1..=7000; default 300 when wait is true." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
                 "required": []
@@ -2210,7 +2210,7 @@ mod tests {
     fn status_rejects_wait_timeout_out_of_range() {
         let err = build_argv(
             "c3_status",
-            &json!({ "task": "t", "wait": true, "wait_timeout_sec": 3601 }),
+            &json!({ "task": "t", "wait": true, "wait_timeout_sec": 7001 }),
         )
         .unwrap_err();
         assert!(err.contains("between"), "got: {err}");

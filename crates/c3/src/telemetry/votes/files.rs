@@ -3,14 +3,16 @@
 //! are read, written beside, synced, renamed and removed.
 //!
 //! The lock `arena.key.lock` is held for one read of the key files, or for one read and the change
-//! it allows, and never across a request. A file that is there and cannot be read now is
-//! [`FileRead::Unreadable`], never "not there".
+//! it allows, also where a message is queued or its file changed after an answer, and never across a
+//! request. A file that is there and cannot be read whole now is [`FileRead::Unreadable`], never "not
+//! there".
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use c3_votes::{CaseMessage, Name, VoterId};
 use c3_votes_client::rows::{
@@ -25,7 +27,7 @@ use crate::telemetry::spool::{lock_within, FileLock};
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// The sender's own lock (one sender at a time; `arena.key.lock` is never held across a request).
 pub const SENDER_LOCK: &str = "arena-send.lock";
-/// No file of the votes is near this size; what is longer is read up to here and holds nothing.
+/// No file of the votes is near this size; a longer one counts as one that cannot be read.
 const READ_MAX: u64 = 1 << 20;
 
 /// The changes of the file system the votes make, one by one; the tests put one in that fails at a
@@ -81,8 +83,11 @@ fn read_file(path: &Path) -> FileRead {
     let read = || -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         fs::File::open(path)?
-            .take(READ_MAX)
+            .take(READ_MAX + 1)
             .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > READ_MAX {
+            return Err(io::Error::other("too long"));
+        }
         Ok(bytes)
     };
     match read() {
@@ -155,6 +160,8 @@ pub struct Made {
 pub struct Home {
     dir: PathBuf,
     disk: Box<dyn Disk>,
+    /// Until when a wait for the lock may last, while a sender runs.
+    until: Mutex<Option<Instant>>,
 }
 
 impl Home {
@@ -168,7 +175,13 @@ impl Home {
         Home {
             dir: dir.to_path_buf(),
             disk,
+            until: Mutex::new(None),
         }
+    }
+
+    /// No wait for the key files' lock goes past `end` from now on; `None`: each has its own bound again.
+    pub(crate) fn wait_until(&self, end: Option<Instant>) {
+        *self.until.lock().unwrap_or_else(PoisonError::into_inner) = end;
     }
 
     /// The path of a key file.
@@ -191,14 +204,18 @@ impl Home {
 
     // ------------------------------------------------------------------------- the key files
 
-    fn lock(&self) -> Result<FileLock, String> {
+    pub(crate) fn lock(&self) -> Result<FileLock, String> {
         let path = self.dir.join(LOCK_FILE);
-        match lock_within(&path, LOCK_WAIT) {
+        let until = *self.until.lock().unwrap_or_else(PoisonError::into_inner);
+        let wait = until.map_or(LOCK_WAIT, |end| {
+            LOCK_WAIT.min(end.saturating_duration_since(Instant::now()))
+        });
+        match lock_within(&path, wait) {
             Ok(Some(l)) => Ok(l),
             Ok(None) => Err(format!(
-                "another c3 holds {} for longer than {} s",
+                "another c3 holds {} for longer than {:.1} s",
                 path.display(),
-                LOCK_WAIT.as_secs()
+                wait.as_secs_f64()
             )),
             Err(e) => Err(format!("no lock at {} ({})", path.display(), why(&e))),
         }

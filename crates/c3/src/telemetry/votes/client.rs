@@ -68,6 +68,11 @@ impl Tools {
         }
     }
 
+    /// Why a sender stops before its next request.
+    fn over(&self) -> String {
+        format!("the {} s of a run are over", self.bound.as_secs())
+    }
+
     fn random<const N: usize>(&self) -> Result<[u8; N], String> {
         let mut b = [0u8; N];
         (self.random)(&mut b).map(|()| b)
@@ -214,6 +219,8 @@ impl Run {
         let tables = names::tables();
         let mut unread: Vec<String> = Vec::new();
         let (mut unqueued, mut why) = (0usize, String::new());
+        // once the lock was not to be had, it is not waited for again
+        let mut locked_out: Option<String> = None;
         for typed in tasks {
             let task = match entry_name(collab_root, typed) {
                 Ok(Some(task)) => task,
@@ -255,7 +262,14 @@ impl Run {
                     continue;
                 };
                 let signed = key.sign(&Payload::Case(message.clone()));
-                let step = || -> Result<(), String> {
+                let mut step = || -> Result<(), String> {
+                    if let Some(why) = &locked_out {
+                        return Err(why.clone());
+                    }
+                    let _lock = self
+                        .home
+                        .lock()
+                        .inspect_err(|why| locked_out = Some(why.clone()))?;
                     let at = self
                         .home
                         .file_now(&k.voter, &signed.name)
@@ -311,8 +325,16 @@ impl Run {
             Ok(None) => return None,
             Err(why) => return Some(format!("arena votes: nothing was sent: {why}")),
         };
-        let started = Instant::now();
-        let left = || self.tools.bound.saturating_sub(started.elapsed());
+        let end = Instant::now() + self.tools.bound;
+        self.home.wait_until(Some(end));
+        let said = self.send_until(end);
+        self.home.wait_until(None);
+        said
+    }
+
+    /// [`Run::sender`] under its lock, until `end`.
+    fn send_until(&self, end: Instant) -> Option<String> {
+        let left = || end.saturating_duration_since(Instant::now());
         let read = self.home.read_keys();
         let (listing, unlisted) = match self.home.listing() {
             Ok(l) => (l, None),
@@ -356,7 +378,7 @@ impl Run {
             said.push("no key here any more, so the messages of the lost one were removed; what it sent stays at the hub".into());
         }
         if plan.c5.is_some() {
-            said.extend(self.c5(By::Sender, left()).words());
+            said.extend(self.c5(By::Sender, &left).words());
         }
         if let Some(k) = rows::usable(&read.view, &self.intake) {
             said.extend(self.send_due(k, &plan.send, &left));
@@ -383,7 +405,7 @@ impl Run {
         for m in due {
             let now_left = left();
             if now_left < LEFT_MIN {
-                kept = format!("the {} s of a run are over", self.tools.bound.as_secs());
+                kept = self.tools.over();
                 break;
             }
             let reply = (self.tools.post)(&k.intake, &m.body, now_left);
@@ -395,23 +417,31 @@ impl Run {
                 reply.retry_after.as_deref(),
                 &Limits::V2,
             );
-            let at = self.home.file_now(&k.voter, &m.name);
+            let one_line = |e: std::io::Error| c3_core::one_line(&e.to_string());
+            let lock = self.home.lock();
+            let at = match &lock {
+                Ok(_) => self.home.file_now(&k.voter, &m.name).map_err(one_line),
+                Err(why) => Err(why.clone()),
+            };
             let reaction = rows::on_answer(
                 &Sent::Case(k.clone()),
                 &class,
                 (self.tools.now)(),
                 at.as_ref().copied().unwrap_or_default(),
             );
-            let done = at.and_then(|_| match reaction.file {
-                Some(FileStep::RenameOk) => self.home.acknowledge(&k.voter, &m.name),
-                Some(FileStep::DueAt(t)) => self.home.set_due(&k.voter, &m.name, t),
-                Some(FileStep::RemoveQueued) => self.home.unqueue(&k.voter, &m.name),
-                Some(FileStep::Keep) | None => Ok(()),
+            let done = at.and_then(|_| {
+                match reaction.file {
+                    Some(FileStep::RenameOk) => self.home.acknowledge(&k.voter, &m.name),
+                    Some(FileStep::DueAt(t)) => self.home.set_due(&k.voter, &m.name, t),
+                    Some(FileStep::RemoveQueued) => self.home.unqueue(&k.voter, &m.name),
+                    Some(FileStep::Keep) | None => Ok(()),
+                }
+                .map_err(one_line)
             });
-            if let Err(e) = done {
+            drop(lock);
+            if let Err(why) = done {
                 said.push(format!(
-                    "a message file could not be changed after its answer ({})",
-                    c3_core::one_line(&e.to_string())
+                    "a message file could not be changed after its answer ({why})"
                 ));
             }
             match class {
@@ -423,8 +453,7 @@ impl Run {
                 _ => kept = reply.words(),
             }
             if let Some(KeyStep::C7(j)) = reaction.key {
-                // what is left now, after the answer: the bound is the whole sender's
-                said.extend(self.c7(&j, left()));
+                said.extend(self.c7(&j, left));
                 gone = true;
             }
             if rows::stops(reply.status) == Next::Stop {
@@ -452,7 +481,7 @@ impl Run {
     }
 
     /// C7: the hub answered `410` to a request that `j` signed.
-    fn c7(&self, j: &KeyRef, left: Duration) -> Vec<String> {
+    fn c7(&self, j: &KeyRef, left: &dyn Fn() -> Duration) -> Vec<String> {
         let view = self.home.read_keys().view;
         let retired = "the hub has deleted this voter before, so its key is retired".to_string();
         match rows::c7(&view, j) {
@@ -472,7 +501,7 @@ impl Run {
     }
 
     /// C5 of a sender: the key state is read again here, and the key of this read signs.
-    fn c5(&self, by: By, left: Duration) -> Forget {
+    fn c5(&self, by: By, left: &dyn Fn() -> Duration) -> Forget {
         forget_once(&self.home, &self.tools, &self.home.read_keys(), by, left)
     }
 
@@ -555,7 +584,7 @@ impl Forget {
                 format!("the votes sent with the retired key are deleted at {intake}, but {why}. {BACKUPS}")
             }
             Forget::NotConfirmed { intake, why } => format!(
-                "the deletion at {intake} is not confirmed yet ({why}); a later run tries again"
+                "the deletion at {intake} is not confirmed ({why}); a later run that may send votes tries again"
             ),
             Forget::Failed(why) => why,
         })
@@ -563,8 +592,14 @@ impl Forget {
 }
 
 /// C5 on one read: `forget`, signed with the retiring key of THIS read, to the intake that key names;
-/// confirmed - `drop(k)`.
-fn forget_once(home: &Home, tools: &Tools, read: &KeyRead, by: By, left: Duration) -> Forget {
+/// confirmed - `drop(k)`. `left`: the time there is for the request, asked right before it.
+fn forget_once(
+    home: &Home,
+    tools: &Tools,
+    read: &KeyRead,
+    by: By,
+    left: &dyn Fn() -> Duration,
+) -> Forget {
     let (k, file) = match (&read.view, &read.file) {
         (KeyView::Retiring(k), Some(file)) => (k, file),
         (KeyView::NoKey(_) | KeyView::Failed, _) => {
@@ -573,6 +608,13 @@ fn forget_once(home: &Home, tools: &Tools, read: &KeyRead, by: By, left: Duratio
         _ => return Forget::NothingRetiring,
     };
     let intake = k.intake.clone();
+    let left = left();
+    if left < LEFT_MIN {
+        return Forget::NotConfirmed {
+            intake,
+            why: tools.over(),
+        };
+    }
     let signed = file.key().sign(&Payload::Forget);
     let reply = (tools.post)(&intake, &signed.body, left);
     let class = classify(
@@ -646,7 +688,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
                 }
                 let left = home.shown().map_or(0, |(m, others)| m.len() + others);
                 if left > 0 {
-                    say(format!("{left} message file(s) of a lost key are still under {}; the next run with telemetry on removes them.", home.message_dir().display()));
+                    say(format!("{left} message file(s) of a lost key are still under {}; a later c3 consult, c3 findings with a decision or c3 arena that may send votes removes them.", home.message_dir().display()));
                 }
                 out.done = true;
                 return out;
@@ -678,7 +720,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
                 acted = true;
             }
             C4::C5(_) => {
-                match forget_once(home, tools, &read, By::C4, wire::REQUEST_TIMEOUT) {
+                match forget_once(home, tools, &read, By::C4, &|| wire::REQUEST_TIMEOUT) {
                     Forget::Done { intake, deleted } => {
                         say(format!("deleted at {intake} ({deleted} {}), and the key and its messages here are gone.", if deleted == 1 { "case" } else { "cases" }));
                         out.deleted = true;
@@ -690,7 +732,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
                     }
                     Forget::NotConfirmed { intake, why } => {
                         say(format!(
-                            "the deletion at {intake} is NOT confirmed: {why}. The key stays in {} for this deletion alone, no vote is sent with it; {again} - a later run with telemetry on tries it, too.",
+                            "the deletion at {intake} is NOT confirmed: {why}. The key stays in {} for this deletion alone: no run that starts now sends a vote with it, one that is sending already still may. To have those deleted as well, {again}; a later c3 consult, c3 findings with a decision or c3 arena that may send votes tries it, too.",
                             home.key_path(KeyFileName::Retiring).display()
                         ));
                         return out;
@@ -716,14 +758,22 @@ fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> Strin
             "no key here, so none of them is sent; what a lost key sent stays at the hub".into()
         }
         KeyView::None => "no key here".into(),
-        KeyView::Active(k) if rows::usable(view, intake).is_none() => format!(
-            "voter {} at {}; C3 is set to {intake} now, so nothing is marked or sent with this key",
-            k.voter.to_hex(),
-            k.intake
-        ),
+        KeyView::Active(k) if rows::usable(view, intake).is_none() => {
+            let now = if intake.is_empty() {
+                "the intake C3 is set to is refused".to_string()
+            } else {
+                format!("C3 is set to {intake} now")
+            };
+            format!(
+                "voter {} at {}; {now}, so no vote is marked or sent with this key; c3 arena --forget still asks {} to delete",
+                k.voter.to_hex(),
+                k.intake,
+                k.intake
+            )
+        }
         KeyView::Active(k) => format!("voter {} at {}", k.voter.to_hex(), k.intake),
         KeyView::Retiring(k) => format!(
-            "the deletion at {} is not confirmed yet, so no vote is sent; c3 arena --forget repeats it",
+            "the votes sent with it to {} are being deleted, so no run that starts now sends a vote; c3 arena --forget finishes that",
             k.intake
         ),
         KeyView::NoKey(_) | KeyView::Failed => {
@@ -761,7 +811,11 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
             }
             KeyView::Active(k) if k.voter == *voter => format!("queued, due {}", utc(m.due)),
             KeyView::Retiring(k) if k.voter == *voter => {
-                "queued, and not sent any more: the votes of its key are being deleted".into()
+                "queued, and sent by no run that starts now: the votes of its key are being deleted"
+                    .into()
+            }
+            KeyView::Retiring(_) => {
+                "queued, and not sent while the votes of another key are being deleted".into()
             }
             KeyView::NoKey(_) | KeyView::Failed => {
                 "queued, and not sent while the key cannot be read".into()
