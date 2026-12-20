@@ -396,3 +396,5 @@ Answered by kind, not one by one; every test of the behaviour was seen to fail o
 **Readings of these answers (task `votes-b-delta`, n=9..11):** GLM-5.4 ACCEPT, Muse contributor and MiniMax-M4 HOLD, fifteen findings, eight
 different ones: one refuted (F16-2), the others answered. All three saw that a chunked answer which also names a length still counted as
 whole: a body sent in chunks never counts now. `c3 complain` was the last request that followed a redirect. Three sentences lost a promise.
+Looked for afterwards, the kind of F41-2 (a failed read taken for absence) once more: `c3 forget-me` took an unreadable `refs.ndjson` for
+"no reference is stored", and with `--local` removed it.

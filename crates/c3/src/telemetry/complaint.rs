@@ -1037,9 +1037,32 @@ fn store_ref(dir: &Path, reference: &str) -> Result<()> {
     Ok(())
 }
 
-/// The newest stored public reference, if any; a line that holds something else is none.
+/// The reference a deletion is asked with when none is typed: the one of a pending deletion, else the
+/// newest stored one. An error for a file that cannot be read now and may hold it: that is not "none".
+pub fn stored_reference(dir: &Path) -> std::io::Result<Option<String>> {
+    let named = |file: &str, e: std::io::Error| {
+        let why = c3_core::one_line(&e.to_string());
+        std::io::Error::new(e.kind(), format!("{}: {why}", dir.join(file).display()))
+    };
+    match read_record(dir) {
+        Ok(Some(p)) if is_public_ref(&p.public_ref) => return Ok(Some(p.public_ref)),
+        Err(e) if e.kind() != ErrorKind::InvalidData => return Err(named(FORGET_PENDING, e)),
+        _ => {}
+    }
+    match fs::read(refs_path(dir)) {
+        Ok(bytes) => Ok(newest_in(&String::from_utf8_lossy(&bytes))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(named("refs.ndjson", e)),
+    }
+}
+
+/// The newest stored public reference, if any can be read.
 pub fn newest_ref(dir: &Path) -> Option<String> {
-    let text = fs::read_to_string(refs_path(dir)).ok()?;
+    newest_in(&String::from_utf8_lossy(&fs::read(refs_path(dir)).ok()?))
+}
+
+/// The newest reference in the lines of the file; a line that holds something else is none.
+fn newest_in(text: &str) -> Option<String> {
     text.lines()
         .filter(|l| !l.trim().is_empty())
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())

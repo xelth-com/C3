@@ -784,6 +784,26 @@ fn forget_me_deletes_the_votes_first() {
         }
     }
 
+    // the stored references cannot be read (a folder of that name): the votes go, the rest is untouched and
+    // the exit says so; without a key nothing is
+    for args in [
+        &["forget-me", "--yes"][..],
+        &["forget-me", "--local", "--yes"],
+    ] {
+        let e = Env::seeded("me-unread", &hub.url);
+        let salt_file = salt(&e);
+        std::fs::create_dir(e.tel().join("refs.ndjson")).unwrap();
+        for deleted in [true, false] {
+            let o = e.c3("on", args);
+            let out = text(&o);
+            assert_eq!(o.status.code(), Some(1), "{args:?} {out}");
+            assert!(out.contains("a stored reference cannot be read"), "{out}");
+            assert!(!out.contains("no public reference is stored"), "{out}");
+            assert_eq!(out.contains("arena votes: deleted at "), deleted, "{out}");
+            assert!(salt_file.exists() && !e.tel().join("arena.key").exists());
+        }
+    }
+
     // no reference: the votes alone; without a key, a refusal
     let e = Env::seeded("me-votes", &hub.url);
     let salt_file = salt(&e);

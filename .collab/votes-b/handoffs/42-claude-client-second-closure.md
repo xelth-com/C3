@@ -22,7 +22,7 @@ A sentence that could be put better, and a state that only a hand-written file m
 | Findings | Answer | Shown by |
 |---|---|---|
 | F41-1, 3, 4 | One function, `telemetry/answer.rs` `whole_body`, reads the answers that confirm a deletion or a vote: as long as `Content-Length` says, at most 64 KiB, not sent in chunks. The instance's DELETE follows no redirect and needs `"ok": true`; `c3 complain` follows none either | `an_answer_that_did_not_come_whole_has_no_body`, `only_a_whole_yes_confirms_a_deletion`, `a_redirected_complaint_is_not_delivered`; the binary: `an_answer_that_is_not_whole_confirms_nothing` |
-| F41-2, 11 | `read_record` tells no record, a file that is none, and one that cannot be read now apart; only the first counts as gone. The promise in `retry_words` and the claim about the intake are deleted | `a_record_that_cannot_be_read_is_not_a_finished_deletion` |
+| F41-2, 11 | `read_record` tells no record, a file that is none, and one that cannot be read now apart; only the first counts as gone. The promise in `retry_words` and the claim about the intake are deleted. The same kind, found by looking for it: a stored reference that cannot be read counted as none, and `--local` removed it; `stored_reference` says it now | `a_record_that_cannot_be_read_is_not_a_finished_deletion`; the binary: `forget_me_deletes_the_votes_first`, case `me-unread` |
 | F41-5 | `--public-ref` is optional instead of empty by default; a blank one is refused, by `c3 telemetry --forget` too | the binary: `forget_me_deletes_the_votes_first`, case `me-typed` |
 | F41-6 | What the hub answered about a message whose file is gone is said, each different answer | `a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off` |
 | F41-7 | No pause past the end of a wait for a lock, and no attempt after it | `a_wait_for_a_lock_ends_when_it_should` |
@@ -39,7 +39,7 @@ The tests of F41-1 to 7 failed on the old code.
   one refuted, the others answered. Nobody has read those last answers.
 - Locally, Windows, on the commit under review: 108 unit tests of votes, telemetry and environment, `tests/telemetry` 44, `arena_votes` 12,
   `notspooled_parity` 21, `telemetry_parity` 14, clippy with `-D warnings`. CI on 2241c66 (run 50652720334), which holds all answers
-  but the last: green on the three Ubuntu jobs, Windows running when this was written.
+  but the last: green on all four jobs, Windows and Ubuntu.
 - A live turn with a binary of 4f7d8b3's code, real reviewers and the real hub: five votes sent, acknowledged and deleted. The hub's answers
   carry a `Content-Length` and are not chunked. The turn is repeated with the final candidate before the tag.
 

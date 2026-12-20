@@ -900,9 +900,15 @@ fn raw_mock(answers: Vec<String>) -> String {
             };
             let mut r = BufReader::new(s.try_clone().unwrap());
             let mut line = String::new();
+            let mut length = 0;
             while r.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
                 line.clear();
             }
+            // a connection closed over an unread body is reset, and the answer with it
+            let _ = r.read_exact(&mut vec![0u8; length]);
             let _ = s.write_all(answer.as_bytes());
         }
     });

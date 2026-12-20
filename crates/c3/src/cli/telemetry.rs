@@ -193,19 +193,25 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!("c3 forget-me: '{typed}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
         return 1;
     }
+    // a file that cannot be read may hold the reference: without it nothing is asked of the intake, and
+    // --local would remove the proof
+    let mut unread = None;
     let reference = if resume {
         None
     } else if let Some(typed) = explicit {
         Some(typed.to_string())
     } else {
-        telemetry::pending_deletion_in(&dir)
-            .map(|p| p.public_ref)
-            .filter(|r| telemetry::is_public_ref(r))
-            .or_else(|| telemetry::newest_ref(&dir))
-            .map(|r| r.trim().to_string())
+        telemetry::stored_reference(&dir).unwrap_or_else(|e| {
+            unread = Some(format!("a stored reference cannot be read ({e}), so the events and complaints are touched neither at the intake nor here; run the command again, or name the reference with --public-ref <ref>"));
+            None
+        })
     };
-    let rest = resume || reference.is_some() || args.local;
+    let rest = resume || reference.is_some() || (args.local && unread.is_none());
     if !rest && !votes::key_here(&votes::home()) {
+        if let Some(why) = unread {
+            println!("c3 forget-me: {why}.");
+            return 1;
+        }
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything, and there is no arena key here; nothing was sent and nothing removed. --public-ref <ref> names a reference; --local removes the LOCAL data of events and complaints only (the intake keeps what was sent), and asks the hub to delete the arena votes if there is a key by then.");
         return 1;
     }
@@ -256,6 +262,9 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         }
         deleted |= out.server_deleted;
         out.exit
+    } else if let Some(why) = unread {
+        println!("c3 forget-me: {why}.");
+        1
     } else {
         println!("c3 forget-me: no public reference is stored, so the events and complaints at the intake are not touched; --public-ref <ref> names one; --local removes the other local data, too.");
         0
