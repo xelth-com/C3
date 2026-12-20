@@ -16194,6 +16194,262 @@
                                         "base_commit":  "4f7d8b3de5069f5a649ad24993e3455605db74c2",
                                         "tree_sha256":  "3da9dc3630e3119b4d3328df4b4bbfb83dbbf2da8c4df116ffb7653f7d9b945c"
                                     }
+                     },
+                     {
+                         "id":  "F44-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  463
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  485
+                                           }
+                                       ],
+                         "claim":  "In send_due, the catch-all answer arm appends \u0027the hub answered 410\u0027 into kept even though 410 is handled and reported by C7, so a confirmed or refused message followed by a 410 in the same sender run attaches \u0027(the hub answered 410)\u0027 onto the preceding count. Similarly, if a 413 whose set_due failed precedes a 410, counts is empty because gone suppresses waiting and the 413 status is not appended (the file-change error and C7 lines are still printed).",
+                         "trigger":  "Queue two due messages for one active key; have the hub answer the first with a confirmed 200 (or 413) and the second with 410 during a single sender run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:452-464",
+                                              "observation":  "The missing-file arm guards with reaction.key.is_none() with the comment \u0027what a 410 did is said with C7\u0027, while the final catch-all arm unconditionally runs name_once(\u0026mut kept, \u0026reply.words())."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:473-488",
+                                              "observation":  "When counts is non-empty (e.g. sent \u003e 0 or refused \u003e 0) and kept is non-empty, kept is appended in parentheses to counts[last]; when counts is empty (e.g. set_due failed on 413 so refused == 0, followed by 410 setting gone = true), kept is not printed."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in crates/c3/src/telemetry/votes/tests.rs with two due messages answered [200 confirmed, 410] and inspect the sender summary line to confirm \u0027(the hub answered 410)\u0027 is not attached to \u00271 sent to ...\u0027.",
+                         "remedy":  "Guard the catch-all arm with reaction.key.is_none() so 410 is not pushed into kept, and only attach kept to a refused/waiting count (or emit kept separately if a prior non-410 error occurred before a 410).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  27,
+                                        "reply":  "handoffs/44-agy-client-neon.md",
+                                        "thread":  "00c65903-7b8f-4a11-91c6-7a7729de1d16",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:16:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:27:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the words of a 410 were added to the reason of an earlier message",
+                                             "evidence":  "new unit test a_410_is_no_reason_of_an_earlier_refusal failed on 02b29fc (\u00271 refused, tried again in a day (the hub answered 413; the hub answered 410)\u0027) and passes after the fix",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:27:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "new unit test a_410_is_no_reason_of_an_earlier_refusal failed on 02b29fc (\u00271 refused, tried again in a day (the hub answered 413; the hub answered 410)\u0027) and passes after the fix",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "new unit test a_410_is_no_reason_of_an_earlier_refusal failed on 02b29fc (\u00271 refused, tried again in a day (the hub answered 413; the hub answered 410)\u0027) and passes after the fix",
+                                        "when":  "2026-12-20T19:27:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F44-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  15
+                                           }
+                                       ],
+                         "claim":  "whole_body reads only the first Content-Length header via resp.header(\"content-length\") and parses it with u64::from_str, which accepts a leading \u0027+\u0027 and does not reject responses carrying multiple Content-Length headers. Not reachable from RFC-compliant HTTP/1.1 responses, so not a counterexample, but stricter header parsing is trivial defense in depth.",
+                         "trigger":  "A non-RFC-compliant intermediary or server sending duplicate Content-Length headers (e.g. \u0027Content-Length: 96\u0027 and \u0027Content-Length: 200\u0027) or a signed length (\u0027Content-Length: +96\u0027).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:11-21",
+                                              "observation":  "whole_body checks resp.has(\"transfer-encoding\") and then parses resp.header(\"content-length\")?.trim().parse::\u003cu64\u003e(), without checking resp.all(\"content-length\").len() == 1 or requiring ASCII digits only."
+                                          }
+                                      ],
+                         "verification":  "Add a unit case in crates/c3/src/telemetry/votes/wire.rs sending two conflicting Content-Length headers and one with \u0027+11\u0027, asserting reply.body is empty.",
+                         "remedy":  "Require resp.all(\"content-length\") to contain exactly one value whose trimmed bytes are non-empty ASCII digits before parsing as u64 (and reject says \u003e ANSWER_MAX before draining the body).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  27,
+                                        "reply":  "handoffs/44-agy-client-neon.md",
+                                        "thread":  "00c65903-7b8f-4a11-91c6-7a7729de1d16",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:16:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:27:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a signed length and a second, different length header were accepted",
+                                             "evidence":  "two cases added to an_answer_that_did_not_come_whole_has_no_body; the one with \u0027+11\u0027 failed on 02b29fc, both pass after the fix",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:27:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "two cases added to an_answer_that_did_not_come_whole_has_no_body; the one with \u0027+11\u0027 failed on 02b29fc, both pass after the fix",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "two cases added to an_answer_that_did_not_come_whole_has_no_body; the one with \u0027+11\u0027 failed on 02b29fc, both pass after the fix",
+                                        "when":  "2026-12-20T19:27:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F44-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  205
+                                           }
+                                       ],
+                         "claim":  "When stored_reference fails because forget-pending.json (rather than refs.ndjson) cannot be read, run_forget_me prints \u0027run the command again, or name the reference with --public-ref \u003cref\u003e\u0027, even though supplying --public-ref while forget-pending.json remains unreadable still fails closed inside forget_inner.",
+                         "trigger":  "Make forget-pending.json unreadable (e.g. sharing denial or a directory of that name) and run c3 forget-me --yes, then follow the hint with c3 forget-me --public-ref \u003cvalid\u003e --yes while the file remains unreadable.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1042-1057",
+                                              "observation":  "stored_reference returns Err for an unreadable forget-pending.json or an unreadable refs.ndjson."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:204-208",
+                                              "observation":  "run_forget_me formats the same unread message suggesting \u0027--public-ref \u003cref\u003e\u0027 for both error sources."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:727-745",
+                                              "observation":  "forget_inner calls read_record(dir) under the locks and returns exit 1 on any non-InvalidData read error even when an explicit public_ref was provided."
+                                          }
+                                      ],
+                         "verification":  "Inspect stdout of c3 forget-me --yes with an unreadable forget-pending.json and confirm the message only advises retrying once the record can be read.",
+                         "remedy":  "Omit the \u0027--public-ref \u003cref\u003e\u0027 suggestion when the unreadable file is forget-pending.json, keeping it only when refs.ndjson could not be read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  27,
+                                        "reply":  "handoffs/44-agy-client-neon.md",
+                                        "thread":  "00c65903-7b8f-4a11-91c6-7a7729de1d16",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:16:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:27:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: with forget-pending.json unreadable the typed reference is refused as well, so the hint does not help; the hint is deleted",
+                                             "evidence":  "read stored_reference and forget_inner: read_record is called under the locks before the typed reference is used",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:27:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read stored_reference and forget_inner: read_record is called under the locks before the typed reference is used",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read stored_reference and forget_inner: read_record is called under the locks before the typed reference is used",
+                                        "when":  "2026-12-20T19:27:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -16725,6 +16981,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797785392
+                    },
+                    {
+                        "n":  27,
+                        "consult_id":  "e89cf1e8-67bc-4243-a6e4-673181629024",
+                        "lineage":  "gemini :: gemini-4-neon-xhigh [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-xhigh",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T19:03:55+01:00",
+                        "useful":  "yes",
+                        "note":  "second acceptor, whole client read: ACCEPT, three true notes",
+                        "when":  "2026-12-20T19:27:51+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797791271
                     }
                 ]
 }

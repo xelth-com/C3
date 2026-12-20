@@ -250,13 +250,15 @@ mod tests {
             assert!(reply.body.is_empty(), "{} bytes", reply.body.len());
         }
         // in chunks, or without a length, nothing shows that it is whole: cut inside a chunk, with a length
-        // beside it, before the last chunk, or not at all
+        // beside it, before the last chunk, or not at all; a length is one number of digits
         for rest in [
             format!("transfer-encoding: chunked\r\n\r\nc\r\n{good}"),
             format!("content-length: 11\r\ntransfer-encoding: chunked\r\n\r\nc\r\n{good}"),
             format!("transfer-encoding: chunked\r\n\r\nb\r\n{good}\r\n"),
             format!("transfer-encoding: chunked\r\n\r\nb\r\n{good}\r\n0\r\n\r\n"),
             format!("connection: close\r\n\r\n{good}"),
+            format!("content-length: +11\r\n\r\n{good}"),
+            format!("content-length: 11\r\ncontent-length: 99\r\n\r\n{good}"),
         ] {
             let answer = format!("HTTP/1.1 200 OK\r\n{rest}");
             let (base, t) = once(Box::leak(answer.into_boxed_str()));

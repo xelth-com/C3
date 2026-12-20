@@ -398,3 +398,8 @@ different ones: one refuted (F16-2), the others answered. All three saw that a c
 whole: a body sent in chunks never counts now. `c3 complain` was the last request that followed a redirect. Three sentences lost a promise.
 Looked for afterwards, the kind of F41-2 (a failed read taken for absence) once more: `c3 forget-me` took an unreadable `refs.ndjson` for
 "no reference is stored", and with `--local` removed it.
+
+**Second acceptor, Gemini Neon (n=27, handoff 44, brief 42, whole client read): ACCEPT, 0 C, three notes**, all true, answered. Gemini Helium,
+its first live run, read the same change (`votes-b-delta` n=12): HOLD, nine findings, two of them Neon's; eight answered, one left (a pause
+of zero length). Its main one is the kind of F41-1 in the sender of the telemetry events, outside the votes: a cut "yes" emptied the spool.
+Every answer that removes something here, or stores a reference, is read by `whole_body` now.

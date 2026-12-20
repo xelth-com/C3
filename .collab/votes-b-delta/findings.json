@@ -3669,6 +3669,783 @@
 
                                              ],
                          "same_as":  "F15-3"
+                     },
+                     {
+                         "id":  "F17-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1018
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  887
+                                           }
+                                       ],
+                         "claim":  "spool.rs post_events reads /v2/events responses via resp.into_string().unwrap_or_default() instead of whole_body(resp), so a truncated chunked HTTP 200 containing {\"ok\":true} can be treated as delivered and cause send_batches to remove queued telemetry events permanently.",
+                         "trigger":  "POST /v2/events receives HTTP/1.1 200 OK with transfer-encoding: chunked, a chunk size of c (12 bytes), body {\"ok\":true} (11 bytes), and a clean TCP close without the remaining byte or terminal 0\\r\\n\\r\\n.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1012-1025",
+                                              "observation":  "Line 1018 reads the response body with resp.into_string().unwrap_or_default(), without checking transfer-encoding or content-length."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:885-889",
+                                              "observation":  "When a.delivered is true (2xx JSON object with ok: true in PostAnswer::answer at spool.rs:289-325), send_batches adds the batch lines to remove."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/handoffs/41-codex-client-closure.md:62",
+                                              "observation":  "F41-1 documents that the pinned ureq ChunkDecoder returns Ok(0) EOF inside an unfinished chunk without error; answer::whole_body was added to close this for /v2/arena and instance DELETE only."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:11-22",
+                                              "observation":  "Because ureq::Response::into_string reads from the same chunk decoder, a clean close inside a declared chunk after {\"ok\":true} passes PostAnswer::answer and drops queued events. ureq source was not re-read in this worktree."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 against a loopback /v2/events mock returning that truncated chunked 200 and assert a.delivered is false and spool.ndjson retains the queued events.",
+                         "remedy":  "Read the /v2/events response body with crate::telemetry::answer::whole_body(resp), treating None as an unconfirmed status-only answer (keeping the spool), and add a truncated-chunk regression test for /v2/events.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a cut yes to the events emptied the spool; telemetry events only, no vote, and our intake names a length and sends no chunks",
+                                             "evidence":  "new test a_cut_answer_delivers_no_event_and_no_complaint failed on 02b29fc (\u0027sent 1, pending 0\u0027) and passes after the fix; the intake\u0027s headers read with curl",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "new test a_cut_answer_delivers_no_event_and_no_complaint failed on 02b29fc (\u0027sent 1, pending 0\u0027) and passes after the fix; the intake\u0027s headers read with curl",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "new test a_cut_answer_delivers_no_event_and_no_complaint failed on 02b29fc (\u0027sent 1, pending 0\u0027) and passes after the fix; the intake\u0027s headers read with curl",
+                                        "when":  "2026-12-20T19:41:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  463
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  487
+                                           }
+                                       ],
+                         "claim":  "In votes/client.rs send_due, a 410 reply is appended to kept even though reaction.key.is_some(), and kept is appended to counts[last]; when an earlier message was sent or refused, the summary line falsely attributes the 410 to that earlier message.",
+                         "trigger":  "A sender has two due messages; the hub returns a valid case 200 (or 413) for the first and 410 for the second.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:452-468",
+                                              "observation":  "Line 455 skips missing only when reaction.key.is_none(), but line 463 unconditionally executes name_once(\u0026mut kept, \u0026reply.words()) for a 410."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:475-488",
+                                              "observation":  "Because gone = true suppresses the \u0027kept for a later run\u0027 entry, lines 485-488 append \u0027(the hub answered 410)\u0027 onto \u00271 sent to \u003cintake\u003e\u0027 or \u00271 refused, tried again in a day (the hub answered 413; the hub answered 410)\u0027."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and assert the output does not contain \u0027(the hub answered 410)\u0027 or \u0027; the hub answered 410)\u0027 on the sent or refused count.",
+                         "remedy":  "Do not add reply.words() to kept when reaction.key.is_some() (C7 already reports the 410), and attach refusal reasons to the refused line instead of always appending kept to counts[last].",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, the same as F44-1 of votes-b",
+                                             "evidence":  "unit test a_410_is_no_reason_of_an_earlier_refusal failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "unit test a_410_is_no_reason_of_an_earlier_refusal failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "unit test a_410_is_no_reason_of_an_earlier_refusal failed before the fix and passes after it",
+                                        "when":  "2026-12-20T19:41:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  455
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  491
+                                           }
+                                       ],
+                         "claim":  "In votes/client.rs send_due, when a message has both \u003cname\u003e and \u003cname\u003e.ok and removing the leftover queued file fails, the output simultaneously claims \u0027no longer queued here\u0027 and \u0027a message file could not be changed after its answer (...), so the message may be sent again\u0027.",
+                         "trigger":  "While the POST of a due message is in flight, \u003cname\u003e.ok appears beside \u003cname\u003e, the hub returns 413, and removing \u003cname\u003e returns an I/O error.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:432-458",
+                                              "observation":  "there is false when file_now returns FileNow { queued: true, ok: true }; rows::on_answer selects FileStep::RemoveQueued, and if unqueue fails, done is Err(why) and the queued file remains while line 456 still increments missing."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:854-857",
+                                              "observation":  "rows::on_answer returns FileStep::RemoveQueued for (queued: true, ok: true)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:489-494",
+                                              "observation":  "Lines 489-493 print \u0027{missing} not confirmed, and no longer queued here ({away})\u0027 unconditionally alongside said."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 and assert the sender output does not contain \u0027no longer queued here\u0027 when unqueue fails.",
+                         "remedy":  "Only increment missing / say \u0027no longer queued here\u0027 when noted is true (or when at_hand confirms !queued); otherwise report the answer without claiming the queued file is gone.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: both sentences were said at once",
+                                             "evidence":  "new unit test a_leftover_that_cannot_be_removed_is_still_here failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "new unit test a_leftover_that_cannot_be_removed_is_still_here failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "new unit test a_leftover_that_cannot_be_removed_is_still_here failed before the fix and passes after it",
+                                        "when":  "2026-12-20T19:41:52+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  172
+                                           }
+                                       ],
+                         "claim":  "complaint.rs complain_to disables redirects and checks 2xx, but still reads the /v2/complaints response via resp.into_json() instead of whole_body(resp), leaving it exposed to truncated chunked 200 responses and storing public_ref without checking is_public_ref.",
+                         "trigger":  "POST /v2/complaints answers HTTP/1.1 200 OK with transfer-encoding: chunked and a declared chunk longer than {\"ok\":true,\"public_ref\":\"T-7KQ4-M2XZ\"}, closed cleanly right after the JSON object.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:160-182",
+                                              "observation":  "Lines 168-174 check (200..300).contains(\u0026code) and then call resp.into_json(); store_ref at line 179 stores public_ref without calling is_public_ref (newest_in filters invalid entries later)."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-b/handoffs/41-codex-client-closure.md:62",
+                                              "observation":  "Assuming ureq::Response::into_json reads from the same ChunkDecoder documented in F41-1, a truncated chunked 200 containing a complete JSON object can succeed and write refs.ndjson (no data is deleted)."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and require complain_to to return Err and leave refs.ndjson absent.",
+                         "remedy":  "Read the /v2/complaints response body with whole_body(resp) and parse JSON via serde_json::from_slice; optionally validate public_ref with is_public_ref before storing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a cut answer counted as delivery and its reference was stored; the reference itself is the intake\u0027s",
+                                             "evidence":  "a_cut_answer_delivers_no_event_and_no_complaint failed before the fix (Ok(T-7KQ4-M2XZ), stored) and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "a_cut_answer_delivers_no_event_and_no_complaint failed before the fix (Ok(T-7KQ4-M2XZ), stored) and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "a_cut_answer_delivers_no_event_and_no_complaint failed before the fix (Ok(T-7KQ4-M2XZ), stored) and passes after it",
+                                        "when":  "2026-12-20T19:41:52+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  849
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  802
+                                           }
+                                       ],
+                         "claim":  "votes/client.rs sent() prints \u0027queued; no key can be read here now\u0027 on KeyView::NoKey(KeyFileName::Retiring) even when arena.key is intact and readable, and key_words() prints \u0027the key here\u0027 (singular) when arena.key exists beside arena.key.retiring.",
+                         "trigger":  "A valid arena.key with a queued message sits beside an unreadable or invalid arena.key.retiring (for sent()), or beside a valid arena.key.retiring (for key_words()).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:188-206",
+                                              "observation":  "key_view iterates [Retiring, Active] and returns NoKey(Retiring) without checking Active when arena.key.retiring is unreadable or holds no key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:801-807",
+                                              "observation":  "sent() line 849 maps KeyView::NoKey(_) | KeyView::Failed to \u0027queued; no key can be read here now\u0027, and key_words() line 802 says \u0027the key here is kept to delete the votes sent with it to ...\u0027."
+                                          }
+                                      ],
+                         "verification":  "Extend what_is_shown_is_true_in_every_state in votes/tests.rs with both key files present and assert the displayed wording matches the files.",
+                         "remedy":  "In sent(), say \u0027queued; the key state cannot be read here now\u0027 (or name the unreadable file) for NoKey(_)/Failed; in key_words(), say \u0027the retiring key here is kept to delete the votes sent with it to ...\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: with a good active key beside a damaged retiring file the words denied a key that is there",
+                                             "evidence":  "read key_view (Retiring is looked at first); the words changed, what_is_shown_is_true_in_every_state failed before and passes after",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read key_view (Retiring is looked at first); the words changed, what_is_shown_is_true_in_every_state failed before and passes after",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read key_view (Retiring is looked at first); the words changed, what_is_shown_is_true_in_every_state failed before and passes after",
+                                        "when":  "2026-12-20T19:41:52+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  657
+                                           }
+                                       ],
+                         "claim":  "The library entry points telemetry::forget / forget_at / forget_with still collapse a whitespace-only req.public_ref to None inside forget_inner, leaving the F41-5 pattern open outside the CLI wrappers.",
+                         "trigger":  "A library caller invokes telemetry::forget_at with ForgetRequest { public_ref: Some(\"   \".into()), local: true, yes: true }.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:653-658",
+                                              "observation":  "run_forget_me and run_telemetry now hold Option\u003cString\u003e and reject blank values before calling telemetry::forget, but forget_inner line 657 still runs .filter(|r| !r.is_empty()) after trimming req.public_ref."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:189-195",
+                                              "observation":  "With explicit == None, a call with public_ref: Some(\"   \".into()), local: true, yes: true proceeds as --local alone or falls back to pending_ref."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test calling forget_at with Some(\"   \".into()) and local: true and require exit 1 with unchanged salt and zero HTTP requests.",
+                         "remedy":  "Remove .filter(|r| !r.is_empty()) in forget_inner so any Some(...) value is validated with is_public_ref before touching files or falling back to a stored reference.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true for the library function; the commands refuse a blank reference before they call it",
+                                             "evidence":  "new test a_blank_reference_is_none_of_the_stored_ones failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "new test a_blank_reference_is_none_of_the_stored_ones failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "new test a_blank_reference_is_none_of_the_stored_ones failed before the fix and passes after it",
+                                        "when":  "2026-12-20T19:41:53+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-7",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/answer.rs",
+                                               "line":  15
+                                           }
+                                       ],
+                         "claim":  "answer::whole_body checks only resp.header(\"content-length\") (first header) and u64::from_str (which accepts a leading \u0027+\u0027), rather than requiring a single ASCII-digit Content-Length header via resp.all(\"content-length\").",
+                         "trigger":  "A response carries two conflicting Content-Length headers or a signed value such as Content-Length: +23 (if ureq passes them through).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/answer.rs:11-22",
+                                              "observation":  "Line 15 calls resp.header(\"content-length\")?.trim().parse().ok()?; wire.rs:110 already uses resp.all(...) for retry-after. ureq\u0027s header validation was not inspected in this read-only consultation."
+                                          }
+                                      ],
+                         "verification":  "Run RC5 to confirm how the pinned ureq handles duplicate or signed Content-Length headers; tighten whole_body if any pass through.",
+                         "remedy":  "Check let cls = resp.all(\"content-length\"); require cls.len() == 1, non-empty ASCII digits only, and parse::\u003cu64\u003e().",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, the same as F44-2 of votes-b",
+                                             "evidence":  "the case with \u0027+11\u0027 in an_answer_that_did_not_come_whole_has_no_body failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "the case with \u0027+11\u0027 in an_answer_that_did_not_come_whole_has_no_body failed before the fix and passes after it",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "the case with \u0027+11\u0027 in an_answer_that_did_not_come_whole_has_no_body failed before the fix and passes after it",
+                                        "when":  "2026-12-20T19:41:53+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-8",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  863
+                                           }
+                                       ],
+                         "claim":  "forget_inner prints \u0027and there is no salt \u003cpath\u003e\u0027 when instance_id is empty and forget-pending.json exists, even if the salt file exists as empty/non-UTF-8 (SaltIdentity::Blank) or a valid pending record holds an empty instance_id.",
+                         "trigger":  "forget-pending.json is unparseable and salt exists but is empty or non-UTF-8 (or a hand-written pending record has instance_id: \"\" and a valid public_ref while salt exists), and forget is run with a valid --public-ref.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:802-814",
+                                              "observation":  "SaltIdentity::Blank maps to instance_id = String::new() at line 807, and current = Some(p) with empty p.instance_id ignores salt at line 803; lines 861-868 unconditionally print \u0027and there is no salt ...\u0027 whenever instance_id.is_empty() and forget-pending.json exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:859-868",
+                                              "observation":  "Exact message text verified at line 863."
+                                          }
+                                      ],
+                         "verification":  "Write an empty salt and non-record forget-pending.json, run forget_at with Some(\"CC-7Q\"), and inspect the message text.",
+                         "remedy":  "Reword line 863 to \u0027and no readable salt \u003cpath\u003e names one\u0027 (or check salt_identity_in(dir) before saying there is no salt).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: an empty salt is there and was called missing",
+                                             "evidence":  "a_blank_reference_is_none_of_the_stored_ones checks the words with an empty salt and a record that is none",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "a_blank_reference_is_none_of_the_stored_ones checks the words with an empty salt and a record that is none",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "a_blank_reference_is_none_of_the_stored_ones checks the words with an empty salt and a record that is none",
+                                        "when":  "2026-12-20T19:41:53+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
+                     },
+                     {
+                         "id":  "F17-9",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  129
+                                           }
+                                       ],
+                         "claim":  "spool.rs wait_a_little calls thread::sleep(Duration::ZERO) on the first WouldBlock when wait is Duration::ZERO or already elapsed.",
+                         "trigger":  "lock_within or lock_within_checked encounters WouldBlock with wait == Duration::ZERO or after wait has already elapsed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:127-131",
+                                              "observation":  "Lines 128-130 compute left = wait.saturating_sub(started.elapsed()) and unconditionally call thread::sleep(left.min(Duration::from_millis(25))) before checking started.elapsed() \u003c wait."
+                                          }
+                                      ],
+                         "verification":  "Inspect wait_a_little after adding an early return for left.is_zero().",
+                         "remedy":  "Return false immediately when left.is_zero() before calling thread::sleep.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/17-agy-answers-helium.md",
+                                        "thread":  "b4031473-25b7-42bf-b4fb-bb4ed9954ff8",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T19:19:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:54+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "true and harmless: a sleep of zero only yields the processor, and no attempt follows it",
+                                             "evidence":  "read wait_a_little and both callers; a_wait_for_a_lock_ends_when_it_should holds",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T19:41:54+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read wait_a_little and both callers; a_wait_for_a_lock_ends_when_it_should holds",
+                                             "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                             "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read wait_a_little and both callers; a_wait_for_a_lock_ends_when_it_should holds",
+                                        "when":  "2026-12-20T19:41:54+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "02b29fc1a34fbe73c6cec34df9d28ccc48777b9a",
+                                        "tree_sha256":  "c6535e8748e15956bb7dfed6fa31e358553f4989fb8c22e9be66d64638636cb9"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -3878,6 +4655,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797787024
+                    },
+                    {
+                        "n":  12,
+                        "consult_id":  "283b8561-a9c4-47ea-a4c3-5ef4ae6242ce",
+                        "lineage":  "gemini :: gemini-helium-xhigh [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-helium-xhigh",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T19:13:18+01:00",
+                        "useful":  "yes",
+                        "note":  "first live run of Helium: nine findings, all true, one of a kind nobody had looked for outside the votes",
+                        "when":  "2026-12-20T19:41:54+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797792114
                     }
                 ]
 }

@@ -799,6 +799,7 @@ fn forget_me_deletes_the_votes_first() {
             assert_eq!(o.status.code(), Some(1), "{args:?} {out}");
             assert!(out.contains("a stored reference cannot be read"), "{out}");
             assert!(!out.contains("no public reference is stored"), "{out}");
+            assert!(!out.contains("--public-ref"), "{out}");
             assert_eq!(out.contains("arena votes: deleted at "), deleted, "{out}");
             assert!(salt_file.exists() && !e.tel().join("arena.key").exists());
         }

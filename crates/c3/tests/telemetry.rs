@@ -1003,6 +1003,51 @@ fn a_redirected_complaint_is_not_delivered() {
     }
 }
 
+/// (F17-1, F17-4 of votes-b-delta) An answer cut off inside a chunk delivers nothing: the events stay in
+/// the spool, and no reference is stored.
+#[test]
+fn a_cut_answer_delivers_no_event_and_no_complaint() {
+    let cut = |body: &str| {
+        format!(
+            "HTTP/1.1 200 X\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n{:x}\r\n{body}",
+            body.len() + 1
+        )
+    };
+    let dir = temp_dir("cut-complaint");
+    let hub = raw_mock(vec![cut(r#"{"ok":true,"public_ref":"T-7KQ4-M2XZ"}"#)]);
+    let said = telemetry::complain_to(&hub, &dir, "text", None, |_| true);
+    let stored = dir.join("refs.ndjson").exists();
+    let dir = temp_dir("cut-events");
+    let hub = raw_mock(vec![cut(r#"{"ok":true,"accepted":1}"#)]);
+    let spool = Spool::new(&dir, hub);
+    enqueue_one(&spool, "framing");
+    let report = spool.flush().unwrap();
+    assert_eq!((report.sent, spool.pending()), (0, 1), "{said:?} {stored}");
+    assert!(report.attempted && said.is_err() && !stored, "{said:?}");
+}
+
+/// (F17-6, F17-8) A blank reference is refused by the function, too, and a salt that is there and names
+/// nothing is not called missing.
+#[test]
+fn a_blank_reference_is_none_of_the_stored_ones() {
+    let hub = hub_at("http://127.0.0.1:9/T");
+    let dir = temp_dir("blank-ref");
+    telemetry::instance_id_in(&dir);
+    let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("   "), true), |_| true);
+    let kept = dir.join("salt").is_file();
+    let dir = temp_dir("blank-salt");
+    std::fs::write(dir.join("salt"), "").unwrap();
+    std::fs::write(dir.join("forget-pending.json"), "x").unwrap();
+    let no = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), false), |_| true);
+    let said = no.lines.join("\n");
+    assert!(out.exit == 1 && kept, "{:?} | {said}", out.lines);
+    assert_eq!(no.exit, 1, "{said}");
+    assert!(
+        said.contains("cannot be named") && !said.contains("there is no salt"),
+        "{said}"
+    );
+}
+
 /// (F41-2, F41-11) A deletion record that cannot be read is not one that is gone: no deletion is called
 /// finished, none is begun over one that a later read may bring back, and no instance is called unknown to
 /// the intake.

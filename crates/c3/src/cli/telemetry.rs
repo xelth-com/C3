@@ -202,7 +202,7 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         Some(typed.to_string())
     } else {
         telemetry::stored_reference(&dir).unwrap_or_else(|e| {
-            unread = Some(format!("a stored reference cannot be read ({e}), so the events and complaints are touched neither at the intake nor here; run the command again, or name the reference with --public-ref <ref>"));
+            unread = Some(format!("a stored reference cannot be read ({e}), so the events and complaints are touched neither at the intake nor here; run the command again once it can be read"));
             None
         })
     };

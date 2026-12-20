@@ -1015,7 +1015,13 @@ impl Spool {
             .map(|c| c.split(';').next().unwrap_or("").trim().to_string())
             .unwrap_or_default();
         let retry_after = resp.header("retry-after").and_then(parse_retry_after);
-        let mut text = resp.into_string().unwrap_or_default();
+        // a 2xx removes the events here, so one that did not come whole says nothing
+        let mut text = if (200..300).contains(&status) {
+            let whole = crate::telemetry::answer::whole_body(resp).unwrap_or_default();
+            String::from_utf8_lossy(&whole).into_owned()
+        } else {
+            resp.into_string().unwrap_or_default()
+        };
         if text.len() > ANSWER_TEXT_MAX {
             let mut cut = ANSWER_TEXT_MAX;
             while !text.is_char_boundary(cut) {

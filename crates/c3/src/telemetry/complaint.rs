@@ -169,8 +169,9 @@ pub fn complain_to(
     if !(200..300).contains(&code) {
         return Err(Error::new(format!("complaint POST failed: HTTP {code}")));
     }
-    let value: Value = resp
-        .into_json()
+    let reply = whole_body(resp)
+        .ok_or_else(|| Error::new("the reply to the complaint did not come whole"))?;
+    let value: Value = serde_json::from_slice(&reply)
         .map_err(|e| Error::new(format!("complaint reply was not JSON: {e}")))?;
     let reference = value
         .get("public_ref")
@@ -651,12 +652,7 @@ fn forget_inner(
     // read without the locks for the request's checks and the question; decided again under them
     let seen = pending_deletion_in(dir);
     let resume = earlier.is_some() || seen.as_ref().is_some_and(|p| p.cleanup_due());
-    let explicit = req
-        .public_ref
-        .as_deref()
-        .map(str::trim)
-        .filter(|r| !r.is_empty())
-        .map(str::to_string);
+    let explicit = req.public_ref.as_deref().map(|r| r.trim().to_string());
     let pending_ref = |p: &Option<PendingDeletion>| {
         p.as_ref()
             .filter(|p| p.phase == PHASE_PENDING && is_public_ref(&p.public_ref))
@@ -860,7 +856,7 @@ fn forget_inner(
         out.exit = 1;
         if dir.join(FORGET_PENDING).exists() {
             out.lines.push(format!(
-                "{P}: the instance to delete cannot be named: the deletion record {} cannot be read or names none, and there is no salt {}; {nothing}.",
+                "{P}: the instance to delete cannot be named: the deletion record {} cannot be read or names none, and no salt {} names one; {nothing}.",
                 dir.join(FORGET_PENDING).display(),
                 dir.join("salt").display()
             ));

@@ -452,7 +452,9 @@ impl Run {
             match class {
                 AnswerClass::Confirmed(_) => sent += 1,
                 // what a `410` did is said with C7
-                _ if !there && reaction.key.is_none() => {
+                _ if reaction.key.is_some() => {}
+                // (a leftover that could not be removed is still here)
+                _ if !there && noted => {
                     missing += 1;
                     name_once(&mut away, &reply.words());
                 }
@@ -479,10 +481,11 @@ impl Run {
         }
         // after a `410` nothing more is sent with this key: what C7 did is said instead
         let waiting = total - sent - refused - missing;
-        if waiting > 0 && !gone {
+        let waits = waiting > 0 && !gone;
+        if waits {
             counts.push(format!("{waiting} kept for a later run"));
         }
-        if !counts.is_empty() && !kept.is_empty() {
+        if (waits || refused > 0) && !kept.is_empty() {
             let last = counts.len() - 1;
             counts[last].push_str(&format!(" ({kept})"));
         }
@@ -799,7 +802,7 @@ fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> Strin
         }
         KeyView::Active(k) => format!("voter {} at {}", k.voter.to_hex(), k.intake),
         KeyView::Retiring(k) => format!(
-            "the key here is kept to delete the votes sent with it to {}; c3 arena --forget finishes that",
+            "a key here is kept to delete the votes sent with it to {}; c3 arena --forget finishes that",
             k.intake
         ),
         KeyView::NoKey(_) | KeyView::Failed => {
@@ -846,7 +849,9 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
             KeyView::Retiring(_) => {
                 "queued; the key of other votes is kept here to delete them".into()
             }
-            KeyView::NoKey(_) | KeyView::Failed => "queued; no key can be read here now".into(),
+            KeyView::NoKey(_) | KeyView::Failed => {
+                "queued; which keys are here cannot be told now".into()
+            }
             _ => "queued; its key is not here".into(),
         };
         out.push(format!("{} - {state}", m.name.to_hex()));

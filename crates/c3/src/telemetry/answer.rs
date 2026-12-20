@@ -12,7 +12,10 @@ pub(crate) fn whole_body(resp: ureq::Response) -> Option<Vec<u8>> {
     if resp.has("transfer-encoding") {
         return None;
     }
-    let says: u64 = resp.header("content-length")?.trim().parse().ok()?;
+    let says: u64 = match resp.all("content-length")[..] {
+        [one] if one.trim().bytes().all(|b| b.is_ascii_digit()) => one.trim().parse().ok()?,
+        _ => return None,
+    };
     let mut body = Vec::new();
     let read = resp
         .into_reader()

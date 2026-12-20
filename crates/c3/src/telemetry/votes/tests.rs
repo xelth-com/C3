@@ -765,6 +765,43 @@ fn a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off() {
     );
 }
 
+// K19: what a `410` did is said once, not as the reason why an earlier message waits.
+#[test]
+fn a_410_is_no_reason_of_an_earlier_refusal() {
+    let d = Scratch::new("refusal-then-410");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    for seen in 1..=2 {
+        d.put_message(1, &message(1, &[seen]), 0, false);
+    }
+    let answers = std::sync::Mutex::new(vec![410, 413]);
+    let (t, _) = tools(move |_, _| status(answers.lock().unwrap().pop().unwrap_or(500)));
+    let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    assert!(
+        said.contains("1 refused, tried again in a day (the hub answered 413); the hub has deleted this voter"),
+        "{said}"
+    );
+}
+
+// K13: a queued file beside its `.ok` that cannot be removed after the answer is still here.
+#[test]
+fn a_leftover_that_cannot_be_removed_is_still_here() {
+    let d = Scratch::new("leftover-stays");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let name = d.put_message(1, &message(1, &[1]), 0, false).to_hex();
+    let queued = d.folder(1).join(&name);
+    let ok = d.folder(1).join(format!("{name}.ok"));
+    let (home, armed) = failing(&d, Op::RemoveFile, When::Before);
+    let from = queued.clone();
+    let (t, _) = tools(move |_, _| {
+        std::fs::copy(&from, &ok).unwrap();
+        status(413)
+    });
+    let said = Run::with(true, INTAKE, home, t).sender().unwrap();
+    assert!(!*armed.lock().unwrap() && queued.exists());
+    assert!(said.contains("could not be changed"), "{said}");
+    assert!(!said.contains("no longer queued here"), "{said}");
+}
+
 // K20: an intake that is refused has no name to show.
 #[test]
 fn a_refused_intake_is_said_as_one() {
@@ -1958,7 +1995,7 @@ fn what_is_shown_is_true_in_every_state() {
     let shown = || sent(&d.home(), INTAKE).join("\n");
     let text = shown();
     assert!(
-        text.contains("the key here is kept to delete the votes sent with it to"),
+        text.contains("(a key here is kept to delete the votes sent with it to"),
         "{text}"
     );
     assert!(text.contains(&format!(
@@ -1972,7 +2009,9 @@ fn what_is_shown_is_true_in_every_state() {
         ),
         "{text}"
     );
-    assert!(text.contains(&format!("{name} - queued; no key can be read here now")));
+    assert!(text.contains(&format!(
+        "{name} - queued; which keys are here cannot be told now"
+    )));
     // the one message cannot be read: not "There is none."
     std::fs::remove_file(d.folder(1).join(&name)).unwrap();
     std::fs::create_dir(d.folder(1).join(&name)).unwrap();
