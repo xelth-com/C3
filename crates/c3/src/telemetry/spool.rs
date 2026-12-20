@@ -1016,8 +1016,9 @@ impl Spool {
             .unwrap_or_default();
         let retry_after = resp.header("retry-after").and_then(parse_retry_after);
         // a 2xx and a 400 remove events here, so the words of an answer that did not come whole are none
-        let whole = crate::telemetry::answer::whole_body(resp).unwrap_or_default();
-        let mut text = String::from_utf8_lossy(&whole).into_owned();
+        let whole = crate::telemetry::answer::whole_body(resp);
+        let cut = whole.is_none();
+        let mut text = String::from_utf8_lossy(&whole.unwrap_or_default()).into_owned();
         if text.len() > ANSWER_TEXT_MAX {
             let mut cut = ANSWER_TEXT_MAX;
             while !text.is_char_boundary(cut) {
@@ -1025,7 +1026,10 @@ impl Spool {
             }
             text.truncate(cut);
         }
-        let a = PostAnswer::answer(status, &text, &ctype, retry_after);
+        let mut a = PostAnswer::answer(status, &text, &ctype, retry_after);
+        if cut {
+            a.why = format!("HTTP {status}, and its answer is not known to be whole");
+        }
         if !a.delivered {
             debug_log(&format!("telemetry flush kept the spool: {}", a.why));
         }

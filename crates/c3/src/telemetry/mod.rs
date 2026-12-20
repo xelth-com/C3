@@ -337,7 +337,7 @@ pub fn note_not_spooled_checked(why: &str) -> std::result::Result<(), String> {
 
 // --------------------------------------------------------------------------- instance id
 
-/// [`instance_id`] with an explicit directory (for tests): stable across calls in the same
+/// The installation id of an explicit directory (for tests): stable across calls in the same
 /// directory, different for a different salt or machine.
 pub fn instance_id_in(dir: &Path) -> String {
     instance_of_salt(&read_or_create_salt(dir))

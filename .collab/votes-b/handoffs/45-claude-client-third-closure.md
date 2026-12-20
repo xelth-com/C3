@@ -38,7 +38,8 @@ The tests of F41-1 to 7 failed on the old code.
 - Readings of these answers (task `votes-b-delta`, brief 13): GLM-5.4 ACCEPT, Muse contributor, MiniMax-M4 and Gemini Helium HOLD; one finding
   refuted, one left (a pause of zero length), the others answered. Gemini Neon read the whole client as second acceptor
   (`.collab/votes-b/handoffs/44-agy-client-neon.md`): ACCEPT, three notes, answered. GLM-5.4 (ACCEPT) and
-  Mistral 5 Flash (HOLD) read the answers to both: nine different findings, one is debt, the others answered. READERS
+  Mistral 5 Flash (HOLD) read the answers to both: nine different findings, one is debt, the others answered. Muse contributor and
+  DeepSeek-Flash read the answers to those: both ACCEPT, ten notes; three answered in the last commit, which nobody has read, three left.
 - Locally, Windows, on the commit under review: 111 unit tests of votes, telemetry and environment, `tests/telemetry` 48, `arena_votes` 13,
   `notspooled_parity` 21, `telemetry_parity` 14, clippy with `-D warnings`. CI: green on all four jobs, Windows and Ubuntu, for 02b29fc (run
   50659147929). CISTATE

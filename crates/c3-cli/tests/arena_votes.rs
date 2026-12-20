@@ -1159,4 +1159,5 @@ fn no_event_is_made_beside_a_salt_that_cannot_be_read() {
         status.contains("how much it holds is not known"),
         "{status}"
     );
+    assert!(!status.contains("0 complaint(s)"), "{status}");
 }

@@ -5659,6 +5659,903 @@
                                         "base_commit":  "8813f6f9528b289fd86788882784ff1383389427",
                                         "tree_sha256":  "4880db6e6053af39219b499f8880a0f1f37285cb723faaf75fc84e9136907926"
                                     }
+                     },
+                     {
+                         "id":  "F22-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  895
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  317
+                                           }
+                                       ],
+                         "claim":  "F19-3 is half closed: a whole 400 whose body is not the intake\u0027s JSON error still drops an event via regex over the raw text.",
+                         "trigger":  "POST /v2/events answers a whole HTTP 400 (one Content-Length) whose body is not a JSON object with ok:false/error yet contains \u0027events[i]: \u003creason\u003e\u0027 text.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1018-1028",
+                                              "observation":  "Every answer now goes through whole_body; a whole non-JSON body yields its raw text."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:292-323",
+                                              "observation":  "PostAnswer::answer puts the raw body into error when the body is no JSON object, and event_refusal matches events[i]: in that error string."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:894-912",
+                                              "observation":  "The 400 arm drops events[i+k] on that match with no check that the body was the intake\u0027s JSON refusal."
+                                          }
+                                      ],
+                         "verification":  "Loopback test: whole 400 with body \u0027events[0]: bogus\u0027 (text/plain, one Content-Length), two queued events; observe whether event 0 leaves spool.ndjson.",
+                         "remedy":  "Gate the 400 per-event drop on the body being the intake\u0027s JSON (object with ok false and an error string naming events[i]:), as F19-3\u0027s remedy asked.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/22-muse-last-answers-meta.md",
+                                        "thread":  "01a294e8-6416-75a0-9a3f-a7ea1de3d71e",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:27:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:01+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "true and left: a whole 400 at the intake\u0027s own address that is no JSON is not what our intake sends; the plugin reads it the same way, and one telemetry event is at stake",
+                                             "evidence":  "read event_refusal and answers_are_classified_as_the_plugin_does; ingest.rs answers JSON",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:01+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read event_refusal and answers_are_classified_as_the_plugin_does; ingest.rs answers JSON",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read event_refusal and answers_are_classified_as_the_plugin_does; ingest.rs answers JSON",
+                                        "when":  "2026-12-20T20:41:01+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
+                     },
+                     {
+                         "id":  "F22-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  486
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  495
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1220
+                                           }
+                                       ],
+                         "claim":  "--status prints contradictory spool lines for an unreadable spool.ndjson: \u00270 event(s), 0 complaint(s) in 0 file(s)\u0027 above \u0027how much it holds is not known\u0027.",
+                         "trigger":  "Make spool.ndjson unreadable (directory of that name, ACL denial) and run c3 telemetry --status.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:486-499",
+                                              "observation":  "The counts line prints unconditionally from spool.counts(); the cannot-be-read line is added after it instead of replacing it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1219-1220",
+                                              "observation":  "counts() reads with unwrap_or_default, so an unreadable spool counts as (0,0,0,None)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:46-52",
+                                              "observation":  "The new test asserts the warning line is present but never asserts the 0-counts line is gone."
+                                          }
+                                      ],
+                         "verification":  "Run --status with spool.ndjson a directory and read both spool lines.",
+                         "remedy":  "When unread() is Some, print only the cannot-be-read spool line (or mark the counts unknown) instead of printing 0-counts first.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/22-muse-last-answers-meta.md",
+                                        "thread":  "01a294e8-6416-75a0-9a3f-a7ea1de3d71e",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:27:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the counts stood above the warning; only one of the two lines is printed now",
+                                             "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read asks that no count is shown",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read asks that no count is shown",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read asks that no count is shown",
+                                        "when":  "2026-12-20T20:41:01+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
+                     },
+                     {
+                         "id":  "F22-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1018
+                                           }
+                                       ],
+                         "claim":  "Since every /v2/events answer goes through whole_body, non-2xx answers without one Content-Length (chunked, close-delimited) now report \u0027is not the intake\u0027s JSON answer\u0027 instead of any reason they carried.",
+                         "trigger":  "Any 403/429/5xx (or un-matched 400) answered chunked or without Content-Length during a flush.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1018-1028",
+                                              "observation":  "A non-whole answer becomes empty text for every status now, not just 2xx."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:326-334",
+                                              "observation":  "Empty body yields why \u0027HTTP {status} (...) is not the intake\u0027s JSON answer\u0027, which then feeds report.stopped."
+                                          }
+                                      ],
+                         "verification":  "Loopback flush with a chunked 500 carrying text; observe the stopped reason.",
+                         "remedy":  "Keep a distinct reason for \u0027answer did not come whole\u0027 (as complain_to has) instead of reusing the not-JSON sentence.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/22-muse-last-answers-meta.md",
+                                        "thread":  "01a294e8-6416-75a0-9a3f-a7ea1de3d71e",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:27:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: an answer that is not known to be whole has its own reason now",
+                                             "evidence":  "read post_events after the change",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read post_events after the change",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read post_events after the change",
+                                        "when":  "2026-12-20T20:41:02+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
+                     },
+                     {
+                         "id":  "F22-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  340
+                                           }
+                                       ],
+                         "claim":  "The doc comment on instance_id_in still links [`instance_id`], the function this patch removed, leaving a broken rustdoc link.",
+                         "trigger":  "Build docs for the c3 crate.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:340",
+                                              "observation":  "Doc reads \u0027[`instance_id`] with an explicit directory (for tests)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:387-403",
+                                              "observation":  "instance_id() is gone; instance_to_send is the replacement. Search for \u0027instance_id()\u0027 in src finds no definition."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and look for the unresolved-link warning.",
+                         "remedy":  "Reword the doc to name instance_to_send/instance_id_if_exists_in as the live neighbours.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/22-muse-last-answers-meta.md",
+                                        "thread":  "01a294e8-6416-75a0-9a3f-a7ea1de3d71e",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:27:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the link is gone",
+                                             "evidence":  "read mod.rs",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read mod.rs",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read mod.rs",
+                                        "when":  "2026-12-20T20:41:02+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
+                     },
+                     {
+                         "id":  "F22-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  62
+                                           }
+                                       ],
+                         "claim":  "The new unread() helper reads entire files (fs::read) just to test readability, so --status now reads spool.ndjson and the last-flush record twice, once fully.",
+                         "trigger":  "Run c3 telemetry --status with a large spool.ndjson.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:62-69",
+                                              "observation":  "unread() calls std::fs::read(path) and discards the bytes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:474-499",
+                                              "observation":  "counts() already read the same spool file just above the unread() call."
+                                          }
+                                      ],
+                         "verification":  "Inspect --status I/O or code; no behaviour check needed.",
+                         "remedy":  "Probe readability with File::open (or a 1-byte read) instead of fs::read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/22-muse-last-answers-meta.md",
+                                        "thread":  "01a294e8-6416-75a0-9a3f-a7ea1de3d71e",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:27:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: one byte is read now",
+                                             "evidence":  "read unread() after the change",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read unread() after the change",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read unread() after the change",
+                                        "when":  "2026-12-20T20:41:03+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
+                     },
+                     {
+                         "id":  "F23-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  486
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  495
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1220
+                                           }
+                                       ],
+                         "claim":  "F19-6/F20-4 are only half answered for the spool line of `c3 telemetry --status`: the new \"spool : the file cannot be read now ... so how much it holds is not known\" line is printed after the unconditional counts line, which still asserts \"0 event(s), 0 complaint(s) in 0 file(s)\" for an unreadable spool.ndjson because `Spool::counts` reads with `unwrap_or_default`. The new test asserts only the presence of the warning, never the absence of the 0-count line.",
+                         "trigger":  "telemetry_dir()/spool.ndjson is a directory or read-denied (ACL or Windows sharing denial), and the user runs `c3 telemetry --status`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:473-499",
+                                              "observation":  "the `spool      : ... {events} event(s), {other} complaint(s) ...` line is printed unconditionally; `if let Some(why) = unread(\u0026dir.join(\"spool.ndjson\"))` then adds a second `spool      :` line"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1219-1236",
+                                              "observation":  "counts() does `fs::read_to_string(self.path()).unwrap_or_default()` so an unreadable spool yields (0, 0, 0, None); `files = is_file()` is false for a directory"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:1156-1161",
+                                              "observation":  "the test only asserts the status contains \"how much it holds is not known\"; it never asserts that \"0 event(s)\" is absent"
+                                          }
+                                      ],
+                         "verification":  "In a scratch telemetry home create a directory named spool.ndjson and run `c3 telemetry --status`: both spool lines appear, the 0-count line first.",
+                         "remedy":  "When `unread()` is Some, print only the cannot-be-read line (or make `counts()` report an unreadable state and suppress the counts); probe readability with `File::open`/a one-byte read instead of `fs::read`, which now reads the whole file a second time.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/23-claudecode-last-answers-minimax-claude.md",
+                                        "thread":  "6edbe06c-1e1e-4d4c-b85a-ca7a6f44ce23",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:39:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the same two lines",
+                                             "evidence":  "no_event_is_made_beside_a_salt_that_cannot_be_read",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F22-2",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "same_as":  "F22-2"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F22-2"
+                     },
+                     {
+                         "id":  "F23-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  895
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  317
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1312
+                                           }
+                                       ],
+                         "claim":  "F19-3 is closed only for the cut body: a whole HTTP 400 whose body is not the intake\u0027s JSON refusal still drops an event, because `PostAnswer::answer` puts the raw body into `error` when it is not a JSON object and `event_refusal` matches `events[i]:` in that text with a regex, and the 400 arm of `send_batches` removes `events[i+k]` on that match without requiring the intake\u0027s JSON.",
+                         "trigger":  "POST /v2/events answers a whole HTTP 400 (one Content-Length) with a body that is not a JSON object naming the error, e.g. `text/plain` `events[0]: bogus` or a proxy page containing `events[0]:`; two events are queued.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:292-322",
+                                              "observation":  "`PostAnswer::answer`: when the body does not parse as a JSON object, `json` is None and `error` is set to `body.to_string()`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:894-911",
+                                              "observation":  "status == 400: `event_refusal(\u0026a.error).filter(|(k, _)| *k \u003c n)` removes `events[i + k]` and pushes the line to `remove` and `rejected`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1312-1316",
+                                              "observation":  "`event_refusal` is a regex over the raw text, with no JSON or content-type check"
+                                          }
+                                      ],
+                         "verification":  "Loopback raw mock answering HTTP 400 with `content-length` and the non-JSON body `events[0]: bogus`, two queued events, `spool.flush()`: today event 0 is dropped and `rejected` holds `events[0]: bogus`.",
+                         "remedy":  "Accept the per-event drop only when the whole body parsed as the intake\u0027s JSON object (`ok: false` with a string `error`), as F19-3\u0027s remedy asked; keep the raw text for the stop reason only.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/23-claudecode-last-answers-minimax-claude.md",
+                                        "thread":  "6edbe06c-1e1e-4d4c-b85a-ca7a6f44ce23",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:39:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:03+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "left for the reason given at F22-1",
+                                             "evidence":  "read event_refusal",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:03+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F22-1",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "same_as":  "F22-1"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F22-1"
+                     },
+                     {
+                         "id":  "F23-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1019
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  326
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  894
+                                           }
+                                       ],
+                         "claim":  "Because every `/v2/events` answer now goes through `whole_body`, a non-2xx answer that is chunked or close-delimited (no single Content-Length) becomes an empty text: the flush reports \"HTTP \u003cstatus\u003e (...) is not the intake\u0027s JSON answer\" even though the real reason is that the answer did not come whole, and a chunked 400 no longer names its event, so `send_batches` stops with the spool kept and that event blocks every later event until it expires after 7 days.",
+                         "trigger":  "The intake or a proxy in front of it answers 400 (or 403/5xx) chunked or close-delimited during a flush; e.g. a 400 carrying `{\"ok\":false,\"error\":\"events[0]: too large\"}` in chunks.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1018-1020",
+                                              "observation":  "`whole_body(resp).unwrap_or_default()` for every status; `whole_body` returns None on any transfer-encoding or missing/duplicate Content-Length"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:326-334",
+                                              "observation":  "with empty body `json` is None, so `why` is `HTTP {status}({type}) is not the intake\u0027s JSON answer`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:894-940",
+                                              "observation":  "a 400 with no `event_refusal` match sets `report.stopped` (\"... the spool is kept\"); the same batch is retried on the next flush until the event is older than 7 days"
+                                          }
+                                      ],
+                         "verification":  "Loopback raw mock answering HTTP 400 with `transfer-encoding: chunked` and a complete chunked body `{\"ok\":false,\"error\":\"events[0]: bad\"}`; two queued events; flush: today `report.stopped` says \"is not the intake\u0027s JSON answer - the spool is kept\" and both events stay.",
+                         "remedy":  "Give an answer that did not come whole a reason of its own (as `complain_to` has) instead of reusing the not-JSON sentence, so the report says the answer was cut; the chunked-400 consequence follows ruling R40 (the hub\u0027s answers carry Content-Length) and needs no code change.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/23-claudecode-last-answers-minimax-claude.md",
+                                        "thread":  "6edbe06c-1e1e-4d4c-b85a-ca7a6f44ce23",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:39:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the same reused sentence; the chunked 400 follows from R40",
+                                             "evidence":  "read post_events after the change",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same problem as F22-3",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "same_as":  "F22-3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F22-3"
+                     },
+                     {
+                         "id":  "F23-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  340
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  342
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  423
+                                           }
+                                       ],
+                         "claim":  "The patch removed `instance_id()` but left `instance_id_in` as a `pub` function whose doc still links `[`instance_id`]` (a broken intra-doc link under `cargo doc`), and whose body goes through `read_or_create_salt`, which still takes an unreadable salt for absent, mints a new one and writes it over the path. The F20-3 protection lives only in `instance_to_send`; any future caller of the public `instance_id_in` reopens the defect (no non-test caller remains in `crates/`).",
+                         "trigger":  "`cargo doc -p c3 --no-deps` for the link; or a new caller of `c3::telemetry::instance_id_in` while the salt is read-denied but writable.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:340-344",
+                                              "observation":  "doc: `/// [`instance_id`] with an explicit directory (for tests)` and body `instance_of_salt(\u0026read_or_create_salt(dir))`; no `fn instance_id(` exists in src"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:423-436",
+                                              "observation":  "`if let Ok(existing) = std::fs::read_to_string(\u0026path)` — any read error falls through to minting and `let _ = std::fs::write(\u0026path, \u0026salt)`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep instance_id_in over crates/c3/src",
+                                              "observation":  "only callers are mod.rs:396 (guarded branch of instance_to_send) and tests"
+                                          }
+                                      ],
+                         "verification":  "Run `cargo doc -p c3 --no-deps`; the build warns about the unresolved link `instance_id` at mod.rs:340.",
+                         "remedy":  "Reword the doc to the live neighbours (`instance_to_send`, `instance_id_if_exists_in`); make `instance_id_in` test-only (cfg(test) or doc(hidden)) or have `read_or_create_salt` refuse any read error other than NotFound so a stale caller cannot overwrite an unreadable salt.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/23-claudecode-last-answers-minimax-claude.md",
+                                        "thread":  "6edbe06c-1e1e-4d4c-b85a-ca7a6f44ce23",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:39:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:04+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "the link is answered with F22-4; the function has no caller in the program but instance_to_send, which looks first, and the tests",
+                                             "evidence":  "grep instance_id_in over crates",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:04+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "grep instance_id_in over crates",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "grep instance_id_in over crates",
+                                        "when":  "2026-12-20T20:41:04+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
+                     },
+                     {
+                         "id":  "F23-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  399
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  434
+                                           }
+                                       ],
+                         "claim":  "When a salt cannot be created or overwritten, `instance_to_send` reports only \"the salt \u003cpath\u003e could not be made\" with no OS reason: `read_or_create_salt` discards the write error (`let _ = std::fs::write`), and the `_ =\u003e` arm of the second `salt_identity_in` match discards that read\u0027s `Unreadable(why)` too. The failure is still said and counted (consultation/rating) or returned (complaint), and no event leaves.",
+                         "trigger":  "telemetry_dir() has no salt and cannot be written (read-only directory, quota), telemetry is on, and a consultation or rating runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:423-436",
+                                              "observation":  "`let _ = std::fs::create_dir_all(dir); let _ = std::fs::write(\u0026path, \u0026salt);` — the write error is dropped"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:395-401",
+                                              "observation":  "`_ =\u003e Err(format!(\"the salt {} could not be made\", salt.display()))` ignores the second read\u0027s identity/reason"
+                                          }
+                                      ],
+                         "verification":  "Make the telemetry directory read-only with no salt, run `c3 findings --task t --rate 1 --useful yes`: the warning reads only \"the salt ... could not be made\" with no OS error.",
+                         "remedy":  "Have `read_or_create_salt` return the write result (or capture the second `salt_identity_in`\u0027s `Unreadable(why)`) and include it in the constructed error.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/23-claudecode-last-answers-minimax-claude.md",
+                                        "thread":  "6edbe06c-1e1e-4d4c-b85a-ca7a6f44ce23",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-20T20:39:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:05+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "true and left: the failure is said and nothing goes out, only the system\u0027s reason is missing",
+                                             "evidence":  "read read_or_create_salt",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-20T20:41:05+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read read_or_create_salt",
+                                             "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                             "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read read_or_create_salt",
+                                        "when":  "2026-12-20T20:41:05+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
+                                        "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -5937,6 +6834,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797794510
+                    },
+                    {
+                        "n":  15,
+                        "consult_id":  "3a9bf5e9-0166-4bbe-9ca1-7e6d12d83aa6",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T20:23:06+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with true notes",
+                        "when":  "2026-12-20T20:41:05+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797795665
+                    },
+                    {
+                        "n":  16,
+                        "consult_id":  "80f76982-9c00-49fc-a0a7-a5c9c718c1aa",
+                        "lineage":  "minimax-claude :: DeepSeek-Flash [claude]",
+                        "provider":  "minimax-claude",
+                        "model":  "DeepSeek-Flash",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-20T20:30:17+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with true notes",
+                        "when":  "2026-12-20T20:41:05+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797795666
                     }
                 ]
 }

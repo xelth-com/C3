@@ -154,7 +154,7 @@ pub fn complain_to(
         return Err(Error::new(format!("complaint POST failed: HTTP {code}")));
     }
     let reply = whole_body(resp)
-        .ok_or_else(|| Error::new("the reply to the complaint did not come whole"))?;
+        .ok_or_else(|| Error::new("the reply to the complaint is not known to be whole"))?;
     let value: Value = serde_json::from_slice(&reply)
         .map_err(|e| Error::new(format!("complaint reply was not JSON: {e}")))?;
     if value.get("ok") != Some(&Value::Bool(true)) {

@@ -431,7 +431,9 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
 
 /// Why a file that is there cannot be read now; `None` for one that can, or that is not there.
 fn unread(path: &std::path::Path) -> Option<String> {
-    match std::fs::read(path) {
+    use std::io::Read;
+    let first = std::fs::File::open(path).and_then(|mut f| f.read(&mut [0u8; 1]));
+    match first {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Some(c3_core::one_line(&e.to_string()))
         }
@@ -483,18 +485,20 @@ fn print_status() {
             )
         })
         .unwrap_or_default();
-    println!(
-        "spool      : {} - {events} event(s), {other} complaint(s){} in {files} file(s){oldest}",
-        dir.join("spool.ndjson").display(),
-        if bad > 0 {
-            format!(", {bad} unreadable line(s)")
-        } else {
-            String::new()
-        }
-    );
     if let Some(why) = unread(&dir.join("spool.ndjson")) {
         println!(
-            "spool      : the file cannot be read now ({why}), so how much it holds is not known"
+            "spool      : {} cannot be read now ({why}), so how much it holds is not known",
+            dir.join("spool.ndjson").display()
+        );
+    } else {
+        println!(
+            "spool      : {} - {events} event(s), {other} complaint(s){} in {files} file(s){oldest}",
+            dir.join("spool.ndjson").display(),
+            if bad > 0 {
+                format!(", {bad} unreadable line(s)")
+            } else {
+                String::new()
+            }
         );
     }
     // (wave 3b, E2) the events not spooled since the last flush, summed over every producer's file

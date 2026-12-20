@@ -408,3 +408,7 @@ Every "yes" to it is read by `whole_body` now.
 ones, all true; eight answered, one is debt (an unreadable forgetting marker). None is in the votes' own files but one on words. A refusal
 (`400`) removed an event on a cut answer, too: every answer of the intake is read by `whole_body` now. An event made while the salt could not
 be read went out under a name that no deletion could reach: events and complaints name the instance with one function now.
+
+**Readings of these answers (`votes-b-delta` n=15, 16, brief 21):** Muse contributor and DeepSeek-Flash ACCEPT, ten notes, six different:
+three answered (one line of `--status` instead of two, a reason of its own for an answer that is not known to be whole, a stale link), three
+left with their reason (a whole `400` that is no JSON drops its event as the plugin does; a test-only function; a missing system reason).
