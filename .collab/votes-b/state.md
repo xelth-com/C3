@@ -462,3 +462,9 @@ answer; an approved deletion carried as a value across C4 and checked under the 
 key reads, the R44 and E10 file states and prune on every step (single-step checks, not sequences); eleven new planted spoils are found.
 Known limit: the vectors' generator was extended by the same hand that wrote the code, so for R44 the vectors are not independent; the
 model's adapter is the independent witness there.
+
+## 2026-12-21 - the closure pass on R43-R47 (brief 50, handoff 51): HOLD; the second council
+
+Astra (effort max): nine blockers, two majors, six notes, all true. By kind over her four passes on the code: the sender and its files 5, 2,
+2, 1; the report loses an answer 0, 1, 2, 1; deleting 2, 4, 2, 4; words 9, 4, 2, 5. No patch round. The operator chose the council
+(2026-12-21): `.collab/votes-b-council/handoffs/09-claude-council-2.md`.
