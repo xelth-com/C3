@@ -1,5 +1,5 @@
 """The page .collab/votes-b/deletion.md as a model: its table (section 3), its steps under the locks (section 5) and an
-exhaustive search of its properties A-H (section 6), with the planted spoils. Written from the page, not from the code.
+exhaustive search of its properties A-I (section 6), with the planted spoils. Written from the page, not from the code.
 
     python -X utf8 deletion_model.py            the search, then every spoil (about a minute)
     python -X utf8 deletion_model.py --vectors  writes the table's vectors (crates/c3/tests/deletion_table.json)
@@ -19,7 +19,7 @@ from pathlib import Path
 
 View = namedtuple('View', 'R S P')
 Req = namedtuple('Req', 'cmd typed local')
-Plan = namedtuple('Plan', 'kind X r duty why')   # remote: why 'or-local' = a record is there, --local, no typed reference (section 5)
+Plan = namedtuple('Plan', 'kind X r duty why')   # r: of a remote plan the references, in order
 
 
 def plan_of(kind, X=None, r=None, duty=None, why=None):
@@ -27,25 +27,25 @@ def plan_of(kind, X=None, r=None, duty=None, why=None):
 
 
 # ------------------------------------------------------------------ sections 2 and 3: the table
-def reference(v, q):
-    """(value, typed?) - 'untold': it cannot be told."""
-    inst = v.R[1] if isinstance(v.R, tuple) else (v.S if v.S in ('X', 'Y') else '')
-    if q.typed is not None:
-        return q.typed, inst
-    own = v.R[2] if isinstance(v.R, tuple) and v.R[0] == 'pending' else None
-    if not inst:
-        return None, inst
-    if q.cmd == 'forget-me' and isinstance(v.P, tuple):
-        return v.P, inst
-    if own is not None:
-        return own, inst
-    if q.cmd == 'forget-me' and (v.P == 'unread' or (v.P == 'damaged' and not q.local)):
+def references(v, q):
+    """(the references in the order they are tried | 'untold', the instance)."""
+    rec = v.R if isinstance(v.R, tuple) else None
+    inst = rec[1] if rec else (v.S if v.S in ('X', 'Y') else '')
+    own = rec[2] if rec and rec[0] == 'pending' else None
+    reads_P = q.cmd == 'forget-me' or (rec is not None and rec[0] == 'pending')
+    if reads_P and v.P == 'unread' and q.typed is None:
         return 'untold', inst
-    return None, inst
+    out = [own, q.typed, v.P if reads_P and isinstance(v.P, tuple) else None]
+    if 'typed-first' in SPOIL:
+        out = [q.typed, out[2], own]
+    out = tuple(dict.fromkeys(r for r in out if r is not None and (inst or r == q.typed)))
+    if not out and reads_P and v.P == 'damaged' and not q.local:
+        return 'untold', inst
+    return out, inst
 
 
 @lru_cache(None)
-def plan(v, q):
+def plan(v, q):   # the cache is cleared for every spoil
     if v.R == 'unread':
         return plan_of('refused', why='R')
     if v.S == 'unread':
@@ -55,16 +55,16 @@ def plan(v, q):
         return plan_of('refused', why='two')
     if rec and (rec[0] == 'confirmed' or (rec[0] == 'cleaning' and rec[2] is not None)):
         return plan_of('finish', rec[1])
-    r, inst = reference(v, q)
-    if r == 'untold':
+    refs, inst = references(v, q)
+    if refs == 'untold':
         return plan_of('refused', why='P')
-    local = q.local or q.cmd == 'forget-me'
     cleaning = rec is not None and rec[0] == 'cleaning'
-    if r is not None:
+    if refs:
         if not inst:
             return plan_of('refused', why='none')
-        or_local = rec is not None and q.local and q.typed is None
-        return plan_of('remote', inst, r, True if cleaning else ((rec is not None and rec[3]) or local), 'or-local' if or_local else None)
+        local = q.local or q.cmd == 'forget-me'
+        # why 'way-out': --local and no typed reference (section 5)
+        return plan_of('remote', inst, refs, cleaning or (rec is not None and rec[3]) or local, 'way-out' if q.local and q.typed is None else None)
     if cleaning:
         return plan_of('finish', rec[1])
     if q.local:
@@ -94,6 +94,10 @@ class Check(Exception):
 def need(ok, what, *ctx):
     if not ok:
         raise Check(what + ' ' + ' '.join(map(str, ctx)))
+
+
+def v_ref(R):
+    return R[2] if isinstance(R, tuple) else None
 
 
 def refs_of(P):
@@ -170,28 +174,42 @@ def locked(w, view, q, u, answer):
             yield from cleanup(w, p.X, True, u)
         return
     duty = p.duty and 'duty-not-kept' not in SPOIL
-    before = w
-    w = w._replace(R=('pending', p.X, p.r, duty), owe=p.X if p.duty else w.owe)
-    if 'delete-first' not in SPOIL:
-        yield w, None
-    yes = p.r in w.refs and p.r[0] == p.X
-    gone = w._replace(ev=w.ev - {p.X}, refs=frozenset(r for r in w.refs if r[0] != p.X)) if yes else w
-    if 'delete-first' in SPOIL:
-        yield before._replace(ev=gone.ev, refs=gone.refs), None
-        yield gone, None
-    if not yes and (answer == 'yes' or 'way-out-any' in SPOIL) and p.why == 'or-local' and 'no-way-out' not in SPOIL:
-        # the intake answered that it has no such complaint: the local files go all the same
-        w = w._replace(R=('cleaning', p.X, None, True))
-        yield w, None
-        for x, code in cleanup(w, p.X, True, u):
-            yield x, (3 if code == 0 else code)
-        return
-    if (answer == 'no' or not yes) and 'refused-is-yes' not in SPOIL:
-        yield w, 3
-        return
-    w = gone if answer != 'no' else w
-    yield w, None
-    if answer == 'lost':
+    for i, r in enumerate(p.r):
+        before = w
+        w = w._replace(R=('pending', p.X, r, duty), owe=p.X if p.duty else w.owe)
+        if 'delete-first' not in SPOIL:
+            yield w, None
+        holds = r in w.refs and r[0] == p.X
+        gone = w._replace(ev=w.ev - {p.X}, refs=frozenset(x for x in w.refs if x[0] != p.X)) if holds else w
+        if 'delete-first' in SPOIL:
+            yield before._replace(ev=gone.ev, refs=gone.refs), None
+            yield gone, None
+        if answer == 'no' and 'refused-is-yes' in SPOIL:
+            break
+        if answer == 'no' and 'way-out-any' not in SPOIL:
+            yield w, 3
+            return
+        if answer != 'no' and holds:
+            w = gone
+            yield w, None
+            if answer == 'lost':
+                yield w, 3
+                return
+            break
+        if answer == 'lost':   # the 404 did not arrive
+            yield w, 3
+            return
+        if 'one-404-is-all' in SPOIL:
+            i = len(p.r) - 1
+        if i < len(p.r) - 1:
+            continue
+        # every reference has its 404
+        if p.why == 'way-out' and 'no-way-out' not in SPOIL:
+            w = w._replace(R=('cleaning', p.X, None, True))
+            yield w, None
+            for x, code in cleanup(w, p.X, True, u):
+                yield x, (3 if code == 0 else code)
+            return
         yield w, 3
         return
     if not p.duty:
@@ -204,7 +222,7 @@ def locked(w, view, q, u, answer):
 
 
 # ------------------------------------------------------------------ the search
-REQS = [Req(c, t, l) for c in ('forget-me', 'forget') for t in (None, ('X', 1), ('Y', 1)) for l in (False, True)]
+REQS = [Req(c, t, l) for c in ('forget-me', 'forget') for t in (None, ('X', 1), ('X', 2), ('Y', 1)) for l in (False, True)]
 UNREAD = (None, 'R', 'S', 'P', 'Q')
 
 
@@ -261,9 +279,12 @@ def run(w, view, q, u, a):
         need(not changed and code != 0, 'A: refused and changed', p)
         return seq
     if p.kind == 'remote':
-        held = p.r in w.refs and p.r[0] == p.X
-        confirmed = held and a == 'yes'
-        way_out = not held and a == 'yes' and p.why == 'or-local'
+        live = [r for r in p.r if r in w.refs and r[0] == p.X]
+        confirmed = bool(live) and a == 'yes'
+        way_out = not live and a == 'yes' and p.why == 'way-out'
+        knew = {r for r in (v_ref(w.R), refs_of(w.P)) if r in w.refs and r[0] == p.X}
+        for x, _ in seq:
+            need(not knew or not (knew & x.refs) or v_ref(x.R) in x.refs or refs_of(x.P) in x.refs, 'I: the last reference the intake holds was dropped', x, q)
         need(confirmed or way_out or (end.S, end.P, end.Q) == (w.S, w.P, w.Q), 'D: local files went without a confirmation', p, a)
         need(code != 0 or confirmed, 'G: exit 0 without a confirmation', p, a)
     owed(w, seq)
@@ -328,12 +349,14 @@ def vectors(path):
 
     def ref(r):
         return r if r is None or isinstance(r, str) else f'T-{r[0]}{r[1]}'
-    for R, S, P in itertools.product(Rs, Ss, Ps):
-        for c, t, l in itertools.product(('forget-me', 'forget'), (None, ('X', 3)), (False, True)):
+    grid = [(v, t) for v in itertools.product(Rs, Ss, Ps) for t in (None, ('X', 3))]
+    grid += [((R, 'X', P), t) for R in Rs for P in (r1, r2) for t in (r1, r2)]   # one reference known twice
+    for (R, S, P), t in grid:
+        for c, l in itertools.product(('forget-me', 'forget'), (False, True)):
             p = plan(View(R, S, P), Req(c, t, l))
             rec = R if not isinstance(R, tuple) else [R[0], R[1], ref(R[2]), R[3]]
-            rows.append([rec, S, ref(P), c, ref(t), l, [p.kind] + [ref(x) if isinstance(x, tuple) else x for x in (p.X, p.r, p.duty, p.why)]])
-    head = 'The table of .collab/votes-b/deletion.md, sections 2 and 3, made by .collab/votes-b/tools/deletion_model.py (not by the code): [record [phase, instance, reference, duty], salt, references, command, typed, --local, [plan, instance, reference, duty, why]]'
+            rows.append([rec, S, ref(P), c, ref(t), l, [p.kind, p.X, [ref(x) for x in p.r] if p.r else None, p.duty, p.why]])
+    head = 'The table of .collab/votes-b/deletion.md, sections 2 and 3, made by .collab/votes-b/tools/deletion_model.py (not by the code): [record [phase, instance, reference, duty], salt, references, command, typed, --local, [plan, instance, references, duty, why]]'
     body = ',\n'.join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows)
     path.write_bytes(('{"about": ' + json.dumps(head) + ',\n"rows": [\n' + body + '\n]}\n').encode())
     return len(rows)
@@ -342,16 +365,17 @@ def vectors(path):
 def one(spoil):
     """The search as the page says it, or with one planted fault."""
     SPOIL.clear()
+    plan.cache_clear()
     if spoil:
         SPOIL.update({spoil, 'no-step-1'} if spoil == 'salt-after' else {spoil})
     try:
         states, runs, views = search()
     except Check as e:
         return (spoil is not None, f'spoil {spoil}: found - {str(e)[:150]}' if spoil else f'NOT HELD - {e}')
-    return (spoil is None, f'spoil {spoil}: NOT FOUND' if spoil else f'search: {states} states with {views} views, {runs} commands, A-H hold')
+    return (spoil is None, f'spoil {spoil}: NOT FOUND' if spoil else f'search: {states} states with {views} views, {runs} commands, A-I hold')
 
 
-SPOILS = ['salt-after', 'no-P-in-view', 'duty-not-kept', 'unlisted-is-empty', 'delete-first', 'no-step-1', 'no-way-out', 'way-out-any', 'refused-is-yes', 'late-complaint']
+SPOILS = ['salt-after', 'no-P-in-view', 'duty-not-kept', 'unlisted-is-empty', 'delete-first', 'no-step-1', 'no-way-out', 'way-out-any', 'refused-is-yes', 'late-complaint', 'typed-first', 'one-404-is-all']
 
 if __name__ == '__main__':
     if '--vectors' in sys.argv:

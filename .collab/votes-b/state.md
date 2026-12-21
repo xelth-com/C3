@@ -480,3 +480,8 @@ and the displays that read without a lock, do not hold a release; they are named
 **The deletion's page (2026-12-21):** `.collab/votes-b/deletion.md`, draft 4, with its model `tools/deletion_model.py`. The search showed two dead ends
 (a DELETE whose answer was lost; a dead reference), closed by the way out. Read by GLM-5.4 and Muse (`votes-b-table`, 24 findings: 20 true, 3 wontfix, 1
 rejected). Next: the acceptor's decision pass (brief 52), then the page is frozen.
+
+**The page is FROZEN (2026-12-21 05:35):** Astra's decision pass (handoff 53, ADVISE: "an erratum before freezing", 14 findings, all true) and its one
+erratum: every known reference is tried in the order record, typed, stored, and none is dropped before the intake said it does not know it. The vectors
+`crates/c3/tests/deletion_table.json` are made from the model. The code is written from the page by another hand; a gap in the page gets a numbered
+ruling at its end.
