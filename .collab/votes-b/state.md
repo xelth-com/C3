@@ -476,3 +476,7 @@ approval compared whole, a closed set of lines, the evidence and the acceptor's 
 
 **The operator's decision (2026-12-21, on D5 and the time):** D5 is accepted - files edited, renamed or put back by hand in the telemetry folder,
 and the displays that read without a lock, do not hold a release; they are named under "Not promised". D1-D4 go into 0.2.25.
+
+**The deletion's page (2026-12-21):** `.collab/votes-b/deletion.md`, draft 4, with its model `tools/deletion_model.py`. The search showed two dead ends
+(a DELETE whose answer was lost; a dead reference), closed by the way out. Read by GLM-5.4 and Muse (`votes-b-table`, 24 findings: 20 true, 3 wontfix, 1
+rejected). Next: the acceptor's decision pass (brief 52), then the page is frozen.

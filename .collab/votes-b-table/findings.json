@@ -1,0 +1,2226 @@
+{
+    "task_id":  "votes-b-table",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  124
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  62
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  64
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  73
+                                           }
+                                       ],
+                         "claim":  "del-1 ends \u0027this run asked the intake nothing and removed none of the telemetry files\u0027. In a c3 forget-me run that is false: step 3 (C4) asks the hub the arena key names to forget the votes and then removes that key and its messages, which lie under the telemetry home; whenever the key names the intake C3 is set to (the usual case, because make writes that address) it is the same address as I. del-1 is printed in step 1 before C4 and again for every refusal under the locks after it (a view that differs, a lock not got, the marker or the record not written).",
+                         "trigger":  "c3 forget-me with a key here and a refused plan, C4 confirmed: for example S unread (row 2), or a local-only plan approved and a reference stored while the question waited.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:57-66,124",
+                                              "observation":  "Step 1 says a refusal at once; step 3 runs C4 whatever the plan is; the view is read again under the locks after C4; del-1\u0027s tail says the run asked the intake nothing and removed none of the telemetry files."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:117-130",
+                                              "observation":  "Run::read takes the votes\u0027 intake from crate::telemetry::hub().base, the address section 1 of the page calls I; make names it in the key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:778-872",
+                                              "observation":  "forget() sends a forget for the retiring key and drop(k) removes arena-msg/\u003ck\u003e and the key file; forget-3 then says \u0027this run removed the key and its messages here\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:818-828",
+                                              "observation":  "Today\u0027s words for the same refusals: \u0027no deletion of events or complaints was asked for and none of their files removed\u0027."
+                                          }
+                                      ],
+                         "verification":  "Write the lines of one run from the page alone: a key here, S unread, c3 forget-me --yes. del-1 (step 1) says the intake was asked nothing; forget-3 (step 3) says \u0027forget \u003cname\u003e at \u003cthe same address\u003e: ..., confirmed; this run removed the key and its messages here\u0027.",
+                         "remedy":  "The tail in today\u0027s words: \u0027this run asked nothing about the events and complaints and removed none of their files\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "del-1 speaks of the events and complaints alone",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  154
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  28
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  47
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  81
+                                           }
+                                       ],
+                         "claim":  "The only hint about --local, \u0027--local removes the local files alone\u0027, is false for c3 forget-me whenever P holds a reference (the usual state after any delivered complaint): section 2 takes the reference of P before a pending record\u0027s, so forget-me --local is row 10, a remote plan that asks the intake first; rows 12 and 13 need no reference. In exactly that state --local is the way out of a 404, and no printed line says so: after del-2 \u0027..., not confirmed\u0027 and exit 3 the user has no word that c3 forget-me --local ends the record (the one sentence that says it stands in section 8, which is not printed). The page also gives no rule for which hint is printed with which variant.",
+                         "trigger":  "R pending (X, r, duty), S X, P r, the intake answers 404 with ok false; the user reads the output of c3 forget-me and of c3 forget-me --local.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:28-30,47",
+                                              "observation":  "The reference of forget-me is P\u0027s before a pending record\u0027s; a reference and an instance give remote (X, reference, duty), whatever --local says."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:81-83,164-165",
+                                              "observation":  "The way out needs --local and no typed reference; \u0027c3 forget-me --local then ends the record and the local files\u0027 stands under Not promised."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:121,153-155",
+                                              "observation":  "\u0027There is no other sentence\u0027; five hints are listed without a word on when each is printed, and the one about --local says \u0027removes the local files alone\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:38-39,66-67",
+                                              "observation":  "With P a reference, the plan of Req(\u0027forget-me\u0027, None, True) is remote with why \u0027or-local\u0027."
+                                          }
+                                      ],
+                         "verification":  "Follow the page for R pending (X, r, true), S X, P r and an intake that answers 404 with ok false; write the lines of c3 forget-me and of c3 forget-me --local and mark the one that tells the user which command ends the record.",
+                         "remedy":  "The hint in the page\u0027s own words: \u0027with a stored reference c3 forget-me --local asks the intake first; when the intake answers that it has no such complaint it removes the local files and ends with 3\u0027. One line that says which hint goes with which variant.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the hint says what --local does with a reference, and when each hint is printed",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  136
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  137
+                                           }
+                                       ],
+                         "claim":  "forget-3 introduces its second part with \u0027then\u0027, as always following, but all three of its forms say what drop did after a confirmed answer. After \u0027, not confirmed\u0027 none is true unless a read shows another key: the key is still the retiring one, drop did not run and there is no (e). The most common end of a forget (a 429, a 5xx, no answer, a 200 that does not confirm) has no line that can be made as written.",
+                         "trigger":  "c3 arena --forget; the hub answers 500 to the forget; arena.key.retiring still holds the key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:136-137",
+                                              "observation":  "forget-3: \u0027forget {name} at {intake}: ..., {confirmed, {n} case(s) deleted | not confirmed}\u0027, then one of: \u0027this run removed the key and its messages here\u0027; \u0027the key was not the retiring one any more, this run removed nothing\u0027; \u0027the key was not removed ({e})\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:846-861",
+                                              "observation":  "Today\u0027s line for a forget that was not confirmed adds \u0027This run did not remove the key\u0027 and the read-clause of R46 only when a fresh read shows that key still there."
+                                          }
+                                      ],
+                         "verification":  "Render forget-3 from the page for a forget that was not confirmed with the key unchanged, under each of the three tails; each asserts an act or a read the run does not have.",
+                         "remedy":  "After confirmed: the tail by what drop did (the three forms). After not confirmed: \u0027; this run removed nothing\u0027, with today\u0027s read-clause (R46) when a read was taken under the lock.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the removal clause follows a confirmed forget only",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  95
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  99
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  230
+                                           }
+                                       ],
+                         "claim":  "The page says of a complaint only that it makes nothing while a record is there. It does not keep today\u0027s second decision after the user\u0027s answer (under both locks: no record, and the salt still names the instance of the payload the user approved; else nothing is sent). The order [payload of X shown] - [c3 forget-me --local of X with no reference stored: Q, P, S and the record go] - [a producer makes salt Y] - [the complaint is sent with the payload of X and stores its reference] breaks no sentence of the page: no record is there when it is sent. Afterwards R is absent, S names Y and P holds a reference of X, so every forget-me is row 10 with a reference the intake does not hold for Y: a 404 for ever, exit 3, and the way out is the only end. The model\u0027s complaint delivers and stores in one step, so the order cannot be searched.",
+                         "trigger":  "c3 complain in one terminal (the user reads the payload); c3 forget-me --local in another; the user confirms.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:95",
+                                              "observation":  "The one sentence on producers and complaints: make nothing while a record is there, unread included; a salt is made only after that look, under the spool\u0027s lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:113-142",
+                                              "observation":  "Today: after the confirmation the complaint takes both locks, refuses while a transaction exists and reads the salt again; another instance, gone or unreadable: nothing is sent (F19-1)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:224-232",
+                                              "observation":  "others(): when R is None a complaint is one step that adds a reference to the hub and to P."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the table, sections 2 and 3 of the page",
+                                              "observation":  "R absent, S Y, P a reference of X: forget-me takes P\u0027s reference, the instance is Y, row 10."
+                                          }
+                                      ],
+                         "verification":  "Cut the model\u0027s complaint into two steps (approved under X, sent later, with other actors\u0027 steps allowed between) and search: check whether any property names the state R absent, S Y, P a reference of X.",
+                         "remedy":  "One sentence in section 5: \u0027A complaint is sent only under both locks, with no record there and the salt still naming the instance of the payload the user approved; else nothing is sent and nothing is stored.\u0027 The model\u0027s complaint in two steps.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the second look of a complaint is on the page (section 5), property F, spoil late-complaint",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  161
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  179
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  259
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  105
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  109
+                                           }
+                                       ],
+                         "claim":  "The model checks D for one case only: a forget-me local plan beside a stored reference. Nothing asserts that after a remote plan the local files went only once the intake confirmed or answered 404 (D\u0027s other two ways), and nothing asserts that exit 0 of a remote plan means the intake confirmed (G\u0027s \u0027what was approved is done\u0027). A locked() that goes on after the not-confirmed exit (a refused DELETE taken for confirmed: the cleanup runs, exit 0) or that opens the way out on a refusal passes A-H.",
+                         "trigger":  "RC1 and RC2: two one-line edits of the model.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:153-200",
+                                              "observation":  "The only need() about D is line 161 (p.kind == \u0027local\u0027, forget-me); after the way out and the return at line 188 nothing is asserted about yes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:245-262",
+                                              "observation":  "run() asserts A, owed(), the record before a DELETE, the duty of a pending record and G\u0027s two needs; none of them reads yes or the hub\u0027s ev and refs for a remote plan."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "deletion_model.py:186-200, traced by hand",
+                                              "observation":  "Without the return at line 188 a plan with duty writes confirmed and cleans with exit 0 after answer \u0027no\u0027; with the condition of line 179 cut to \u0027not yes and or-local\u0027 the way out opens on answer \u0027no\u0027; every need() passes in both."
+                                          }
+                                      ],
+                         "verification":  "RC1, then RC2.",
+                         "remedy":  "In run(), for a remote plan: if Q, S or P of X changed, then yes or the way out was taken; if the exit is 0, then yes. Both faults go into SPOILS.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "D and G are checked for every remote plan; two spoils",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  89
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  74
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  95
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  163
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  227
+                                           }
+                                       ],
+                         "claim":  "Step 3\u0027s \u0027list again, remove what came\u0027 and the marker defend against a producer that does not read the record (a build older than the record). The model has no such actor: its producer writes only when R is absent, so a planted \u0027no second listing\u0027 or \u0027no marker\u0027 cannot be found, and the page does not say whether the flush\u0027s cleanup writes the marker (today it does not). Section 8 names one effect of an older C3 on the same folder (it drops the duty) and not the other: a salt it makes while a record is there, in the window between step 3\u0027s S and step 4\u0027s record, is row 3, refused for ever until a hand, where section 6 says only a hand makes it. Section 5 should also say that the look for the record is in the same hold of the spool\u0027s lock as the making of the salt (today it is).",
+                         "trigger":  "A C3 older than forget-pending.json on the same telemetry folder; a crash after the salt\u0027s removal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:224-238",
+                                              "observation":  "others(): a producer appends and a salt is made only when w.R is None; nothing writes during cleanup()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:713",
+                                              "observation":  "The flush calls run_local_cleanup directly; no ForgettingMarker is written on that path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:483-521",
+                                              "observation":  "enqueue_built checks the record and the marker and runs build(), which makes the salt, in one hold of the spool lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:387-403",
+                                              "observation":  "instance_to_send makes a salt whenever the file is missing or blank; it does not look at the record itself."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:112,163",
+                                              "observation":  "\u0027row 3, which only a hand makes\u0027; \u0027An older C3 on the same folder drops the duty from a record it writes\u0027."
+                                          }
+                                      ],
+                         "verification":  "Add to the model a producer that appends one file during a cleanup and ignores the record; delete the second listing from cleanup(); run the search: no check fails.",
+                         "remedy":  "One actor in the model that ignores the record and the marker; two spoils (no second listing, no marker). In section 8: \u0027... and makes a salt while a record is there, which is row 3\u0027. In section 5: \u0027in the same hold\u0027. Say whether the flush\u0027s cleanup writes the marker.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "what takes no lock is named, tests in the code; the older C3 is in section 8",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  25
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  61
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  62
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  68
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  121
+                                           }
+                                       ],
+                         "claim":  "Outcomes of the two commands that have no line on the page, although section 7 says there is no other sentence: a declined question (\u0027No: nothing is done\u0027 gives neither a line nor an exit; today 1 with \u0027Cancelled. Nothing was deleted.\u0027 after a local-only question, 0 otherwise); the usage error of a typed reference that is no public_ref (del-1\u0027s why-list has no form for it, and its tail does not cover \u0027not even the votes\u0027); \u0027nothing\u0027 as a usage error of telemetry --forget (del-5 states a fact and cannot say what to give); forget-me ending in step 1 with no key file, where nothing says why the votes were not touched (today\u0027s line says there is no key).",
+                         "trigger":  "c3 forget-me --local without --yes and the answer n; c3 forget-me --public-ref \u0027a b\u0027; c3 forget-me with no reference and no key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:60-68,121,124-128,132",
+                                              "observation":  "Step 2 ends \u0027No: nothing is done.\u0027 with no exit; step 1 ends with exit 1 and no C4; the twelve forms of del-1\u0027s why have none for a typed reference; del-5 is a statement."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:191-194,201-207,226-229,389-391,402-406",
+                                              "observation":  "Today: the usage-error line; the line that says there is no arena key; \u0027Cancelled. Nothing was deleted.\u0027 with exit 1 for a local-only plan; telemetry --forget says the arena votes are not part of it."
+                                          }
+                                      ],
+                         "verification":  "Write the output of c3 forget-me --local (answer n) and of c3 forget-me --public-ref \u0027a b\u0027 from section 7 alone.",
+                         "remedy":  "Say the exit of a declined question and whether a line is printed; give the usage errors one variant or name them outside the set with the reason; a form for a key that is not there at step 1.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "del-7, the exits of a no, forget-1 at step 1, usage errors outside the set",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  41
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  49
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  83
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  93
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  714
+                                           }
+                                       ],
+                         "claim":  "Four outcomes are carried by no variant. (a) A finish plan prints del-3 or del-4 only: under --yes, and always for telemetry --forget, nothing says the intake is asked nothing, and row 4 silently ignores a typed reference. (b) Local only with a kept pending record (row 12) ends 0 with del-3; \u0027the record was kept\u0027 exists only inside del-4, the line of a stop. (c) The way out prints del-2 \u0027not confirmed\u0027 and then del-3 \u0027removed here\u0027; under --yes nothing says the 404 was taken for \u0027no such complaint\u0027. (d) The flush runs the deletion\u0027s cleanup, but its words for it belong to no variant, although section 7 closes the lines of the deletion.",
+                         "trigger":  "c3 telemetry --forget with R cleaning (X, no r); a flush with R confirmed; c3 forget-me --yes --local on a 404.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:41,49,68,81-83,123-132",
+                                              "observation":  "Row 4 comes before every row that reads the reference; telemetry --forget puts no question for a finish plan; the way out has no line of its own; only del-4 has \u0027the record {path} was kept\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:997-1005,1052-1055",
+                                              "observation":  "Today: \u0027finishing the local deletion of ... - nothing more is asked of the intake\u0027; \u0027the pending deletion of instance ... is kept\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:713-724",
+                                              "observation":  "The flush\u0027s own words: \u0027finished the local deletion of instance ... - nothing was sent\u0027; \u0027the local deletion of instance ... is not finished (...) - nothing was sent\u0027."
+                                          }
+                                      ],
+                         "verification":  "Write the output of the three commands from section 7 alone and mark what tells the user that the intake was not asked.",
+                         "remedy":  "One variant for the plans that ask nothing: \u0027this run asked the intake nothing{ and did not use the typed reference}; {the record is gone | the record stays pending at the intake | the intake answered that it has no such complaint}\u0027. Say that the flush prints del-3 or del-4 with send-3.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "del-3 and del-6 carry them; the flush says del-3 or del-4",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-9",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  83
+                                           }
+                                       ],
+                         "claim":  "The way out writes cleaning (X, no r, duty). If its cleanup is interrupted before P goes, the next forget-me reads the reference of P and is row 6 again: the record becomes pending, a DELETE goes out that is a 404 for ever, the exit is 3, and only forget-me --local opens the way out a second time. With r kept the record is a cleaning record with r, row 4: the next run finishes it and asks nothing.",
+                         "trigger":  "R pending (X, r, duty), S X, P r; c3 forget-me --local; 404 with ok false; a crash after \u0027write cleaning\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:41-45,83",
+                                              "observation":  "Row 4 finishes a cleaning record with r; rows 5-8 take one without r; the way out writes \u0027cleaning (X, no r, duty)\u0027."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "sections 2 and 3 of the page, traced",
+                                              "observation":  "After the crash R is cleaning without r and P still holds r; forget-me takes the reference of P and lands in row 6, remote."
+                                          }
+                                      ],
+                         "verification":  "Trace on paper: pending, cleaning without r (crash), pending again (404, exit 3), cleaning (the way out again).",
+                         "remedy":  "The way out writes cleaning (X, r kept, duty).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "a cleaning record with r says the intake confirmed; after a 404 it did not. An interrupted way out needs --local once more",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-10",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  28
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  45
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  52
+                                           }
+                                       ],
+                         "claim":  "The operator\u0027s decision that an interrupted local-only cleanup which meets a reference asks the intake first holds for forget-me alone: section 2 gives telemetry --forget the typed reference or a pending record\u0027s, never the reference of P. With R cleaning without r and P holding a reference, c3 telemetry --forget is row 8: the cleanup finishes, P and its reference go, the intake is asked nothing and no question is put. Section 3 states the decision without that limit.",
+                         "trigger":  "R cleaning (X, no r), S X, P r; c3 telemetry --forget.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:28-30,45,52-53",
+                                              "observation":  "\u0027for forget-me alone, that of P\u0027; row 8: cleaning without r and no reference: finish X; the note: \u0027a local-only cleanup that did not finish meets a reference - the intake is asked first\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:38-44,161",
+                                              "observation":  "P is read for forget-me alone; D is asserted for forget-me alone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:845-853",
+                                              "observation":  "Today: only a typed reference turns a local-only cleanup into a remote plan."
+                                          }
+                                      ],
+                         "verification":  "The operator says whether the decision of 2026-12-20 meant a typed reference alone.",
+                         "remedy":  "Either the reference of telemetry --forget is the reference of P too when R is cleaning without r, or the note reads \u0027a typed reference - or, for forget-me, a stored one\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the note names the typed reference and, for forget-me, the stored one",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-11",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  82
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  575
+                                           }
+                                       ],
+                         "claim":  "The way out opens on any whole 404 whose JSON says ok: false. The client reads the error member only for its line, so the intake\u0027s answer for an unknown reference and a JSON 404 from anything else (a front door, a moved route, C3_TELEMETRY_HUB, which is taken as given) look alike. On such a 404 the way out removes the salt and the references although the intake that holds the data was never reached.",
+                         "trigger":  "C3_TELEMETRY_HUB names a server that answers 404 {ok: false} to an unknown route; c3 forget-me --local with a stored reference.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:81-83",
+                                              "observation":  "The condition is \u0027the whole answer is a 404 that says ok: false\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:566-581",
+                                              "observation":  "delete_instance: a 2xx that says ok true confirms; otherwise the error member goes into the line and nothing else is read."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:510-518",
+                                              "observation":  "C3_TELEMETRY_HUB is taken as given, with no check of its shape."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "the intake",
+                                              "observation":  "Its bodies for a reference of another instance and for an unknown route, and whether anything answers before it."
+                                          }
+                                      ],
+                         "verification":  "Ask for the intake\u0027s three 404 bodies: an unknown reference, a reference of another instance, an unknown route.",
+                         "remedy":  "Require the error member to be the intake\u0027s words for an unknown reference (one promise of the hub, named in section 8), or name the case under Not promised.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the error must name public_ref; the deployed intake says so, an unknown route has an empty body (asked)",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-12",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  47
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  82
+                                           }
+                                       ],
+                         "claim":  "A pending record without duty (telemetry --forget --public-ref: the intake\u0027s part alone) whose reference is dead - a lost answer, a removal of the record that failed, a complaint deleted at the hub - has no end that keeps the local files. Every command is row 10; the way out needs --local, which makes the duty true and runs the cleanup. Until then nothing is spooled or sent. The user chose not to touch the local files and must give them up to end the record.",
+                         "trigger":  "c3 telemetry --forget --public-ref r; the hub applies it and the answer is lost; then any forget command.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:47,77-83",
+                                              "observation":  "Row 10: duty = R\u0027s duty or local\u0027; the way out: a record, --local given, no typed reference, a 404 with ok false; then \u0027the cleanup, its record its own\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:66-67,179-185",
+                                              "observation":  "\u0027or-local\u0027 needs q.local; p.duty is then true; the way out runs cleanup()."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "sections 3 and 5 of the page",
+                                              "observation":  "telemetry --forget without --local: no way out, exit 3 for ever; with it, or with forget-me --local: the local files go."
+                                          }
+                                      ],
+                         "verification":  "The operator says whether telemetry --forget without --local must be endable without the local files.",
+                         "remedy":  "Either a way out for a record without duty that removes the record alone (exit 3, nothing else touched), or a bullet in section 8 that says such a record ends only with the local files.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "named in section 8",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F02-13",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  153
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  109
+                                           }
+                                       ],
+                         "claim":  "The model ends a \u0027nothing\u0027 plan with exit 1 and checks it under A (exit not 0). The page gives the nothing of forget-me 0 and then the exit of C4 (section 4, step 5), and that of telemetry --forget a usage error. And G says exit 0 leaves no record, with rows 10 and 12 as the exceptions; row 13 with a pending record whose reference is no public_ref (a record only an older build or a hand makes) exits 0 and keeps it. So the model never meets the page\u0027s nothing of forget-me, and G as worded is contradicted for that record.",
+                         "trigger":  "R pending with no public_ref, P none; c3 forget-me without --local.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:153-155,251-252",
+                                              "observation":  "\u0027refused\u0027 and \u0027nothing\u0027 yield 1 together; A is asserted for both."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:50,66,109",
+                                              "observation":  "Row 13: no reference, no --local: nothing; \u00270 for nothing; when it is 0, that of C4\u0027; G: \u0027its record is gone (rows 10 with no duty, 12 with a kept record: as they say)\u0027."
+                                          }
+                                      ],
+                         "verification":  "Read plan() for R pending with r None, P None and Req(\u0027forget-me\u0027, None, False): \u0027nothing\u0027; then the exit section 4 gives it.",
+                         "remedy":  "The model ends the nothing of forget-me with 0 and leaves A to refusals; the exceptions of G gain \u002713 with a pending record\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-table-zai.md",
+                                        "thread":  "sess_a21888f2-f8d4-4136-8eec-f7d8d5fdde01",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T05:02:22+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "exits of nothing said in the model and in G",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  41
+                                           }
+                                       ],
+                         "claim":  "When R is confirmed or cleaning-with-r, row 4 finishes the recorded cleanup and ignores any typed reference, so a user-typed r2 is never sent to the intake while the local proof that could retry it is deleted and the run exits 0.",
+                         "trigger":  "R=confirmed(X,r1) (or cleaning with r1), S names X, P holds r1, I usable, command `c3 forget-me --public-ref r2` with r2 a valid public_ref different from r1.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 3 row 4",
+                                              "observation":  "Row 4 (confirmed; cleaning with r -\u003e finish X) matches before any reference test, so rows 6-13 including typed-reference handling are unreachable."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs approve()",
+                                              "observation":  "A cleanup-due record with non-empty public_ref plus a typed reference falls through to Approved::Finish; the typed value is dropped."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-b/deletion.md section 5 cleanup step 3",
+                                              "observation":  "Finish removes P (the stored proof) and then exits 0, so the typed r2 leaves no trace and no refusal."
+                                          }
+                                      ],
+                         "verification":  "Evaluate the model plan() on View(R=(\u0027confirmed\u0027,\u0027X\u0027,(\u0027X\u0027,1),True), S=\u0027X\u0027, P=(\u0027X\u0027,1)) with Req(\u0027forget-me\u0027,(\u0027X\u0027,2),False) and confirm the plan is finish with r2 absent (see RC1).",
+                         "remedy":  "Split row 4: typed reference plus confirmed/cleaning-with-r becomes remote (X, typed, duty) or an explicit refused (\u0027finish the recorded deletion first\u0027); never silent finish. Add the matching del-1 why.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "that deletion is confirmed and erases everything of X; the line says the typed reference was not used",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:48+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  124
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  61
+                                           }
+                                       ],
+                         "claim":  "del-1\u0027s fixed clause \u0027this run asked the intake nothing\u0027 can be printed in step 1 before C4 sends the votes\u0027 forget to the same hub base in step 3, making the printed line false.",
+                         "trigger":  "`c3 forget-me` with a refused deletion plan (e.g. R unread) and a retiring arena key present, where the hub base equals the intake base.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 4",
+                                              "observation":  "Step 1 says a refused plan now; step 3 runs C4 whatever the plan is, so del-1 precedes the votes\u0027 network request."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs Run::read and forget()",
+                                              "observation":  "The votes intake is telemetry::hub().base and C4/C5 POST the forget to the key\u0027s intake."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs forget_at",
+                                              "observation":  "The telemetry deletion uses crate::telemetry::hub(), the same base the votes use."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 to confirm both request paths derive from telemetry::hub(), then trace one refused-plan run with a retiring key present.",
+                         "remedy":  "Scope the clause to the deletion (\u0027the deletion asked the intake nothing and removed nothing here\u0027) or emit del-1 after C4 with the run\u0027s actual record.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "as F02-1",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "wontfix",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  15
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  89
+                                           }
+                                       ],
+                         "claim":  "Cleanup step 3 deletes the whole refs.ndjson file while the view and property B only consider its last reference line, so X\u0027s deletion destroys Y\u0027s stored proof of ownership.",
+                         "trigger":  "refs.ndjson holds (Y,1) on an earlier line and (X,2) last; R pending or confirmed for X with duty; S names X; remote confirms (or finish runs) and cleanup executes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md sections 1 and 5",
+                                              "observation":  "P is defined as the reference of the last line that gives one, but cleanup step 3 removes P as a whole file; row 3 and step 1 guard only the salt, never P."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py cleanup()",
+                                              "observation":  "The model checks only refs_of(P)[0]==X and then sets P=None, so earlier Y lines are unmodelled and unprotected."
+                                          }
+                                      ],
+                         "verification":  "In a scratch home, create refs.ndjson with two instances\u0027 references, run a confirmed remote deletion with duty, and list which lines survive.",
+                         "remedy":  "Delete only X\u0027s lines from refs.ndjson (rewrite the file) or scope property B explicitly to whole-file removal and record the Y-proof loss in section 8.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "references go before the salt, so two instances in one file need a salt lost by hand (D5)",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  43
+                                           }
+                                       ],
+                         "claim":  "Row 6\u0027s \u0027remote (X, reference, duty)\u0027 does not say whose duty it is, and the model silently forces duty=True for cleaning records, hiding the case where a cleaning-without-r record with duty=false confirms remote and drops its record while the interrupted local-only leftovers remain.",
+                         "trigger":  "R=cleaning(X, none, duty=false) (record without the duty field, or written by an older C3 per section 8), S=X, P=(X,1), `forget-me`; intake confirms the DELETE.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md sections 1, 3, 8",
+                                              "observation":  "Row 6 says bare \u0027duty\u0027 where row 10 gives an explicit formula; a record without the field means no duty, and older C3 drops duty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py plan()",
+                                              "observation":  "Remote duty is computed as True if cleaning else (record duty or local), forcing True for every cleaning record."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-b/deletion.md section 5 remote path",
+                                              "observation":  "Confirmed-without-duty removes the record and never runs cleanup, breaking E\u0027s \u0027a local-only one that began keeps its record until Q, P and S of X are gone\u0027."
+                                          }
+                                      ],
+                         "verification":  "Evaluate plan() on a cleaning-without-r duty=false view (see RC1) and check E\u0027s owed() against a duty=false cleaning record.",
+                         "remedy":  "Give row 6 the same formula as row 10 (R\u0027s duty or local\u0027) with cleaning implying duty stated, or force duty=true in one sentence; align the model.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "row 7 says duty: yes when R is cleaning",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  52
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  73
+                                           }
+                                       ],
+                         "claim":  "A remote plan approved while I is usable is still executed when I is refused under the locks, because section 5 re-reads only R/S/P and never rechecks I, contradicting section 3\u0027s \u0027a remote plan with I refused is refused\u0027.",
+                         "trigger":  "R absent, S=X, P=r, I usable at approval (row 10 remote); the intake becomes refused before or during the locked section.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md sections 3 and 5",
+                                              "observation":  "Section 3 refuses any remote plan with I refused, but the locked steps re-read the view (R, S, P) only and contain no I check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py locked()",
+                                              "observation":  "The locked part recomputes View(R,S,P) only; I appears nowhere in World or View."
+                                          }
+                                      ],
+                         "verification":  "Set the intake refused between approval and locks in a scratch run (or unit-test the locked path with hub.error set after approval) and observe whether the DELETE is attempted.",
+                         "remedy":  "Include I in the locked re-read (refuse on change to refused) or re-resolve hub.error under the locks before writing pending.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the address is read once, at the start; it is no part of the view",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  130
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  119
+                                           }
+                                       ],
+                         "claim":  "Two deletion outcomes today\u0027s code prints have no section 7 variant while section 7 forbids any other sentence: the kept-salt note and the pending-record-kept note after local-only over a pending record.",
+                         "trigger":  "Cleanup where the salt re-read names a new instance Y made after the deletion began; local-only run over R=pending that keeps the record and exits 0.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs run_local_cleanup and forget_locked",
+                                              "observation":  "The code prints \u0027the salt names another instance ...: kept\u0027 and \u0027the pending deletion ... is kept ... until the intake confirms, nothing is spooled or sent\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 7",
+                                              "observation":  "del-3 carries only removed names (or nothing); the section rule states \u0027There is no other sentence\u0027."
+                                          }
+                                      ],
+                         "verification":  "Walk finish_cleanup\u0027s print sites against the section 7 variant list and confirm no kept-salt or pending-kept variant exists.",
+                         "remedy":  "Add del-3b \u0027kept: {what}\u0027 covering the kept salt and the kept pending record, or extend del-3 to carry kept items.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "del-3 carries the kept pending record; another salt is a stop, del-4",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-7",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  132
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  50
+                                           }
+                                       ],
+                         "claim":  "del-5 \u0027this run found no reference of a delivered complaint\u0027 prints for `telemetry --forget` row-13 nothing even when P is unread, although that command never reads P, so the line asserts an absence it never checked.",
+                         "trigger":  "R absent, S=X, P unread (or damaged), no pending record, `c3 telemetry --forget` without --local and without a typed reference, giving reference none and row 13.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 2 and model reference()",
+                                              "observation":  "The cannot-be-told branch is forget-me-only; for cmd \u0027forget\u0027 the model returns None without consulting P."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 3 row 13 and section 7",
+                                              "observation":  "Row 13 yields nothing, whose line is del-5\u0027s found-no-reference claim."
+                                          }
+                                      ],
+                         "verification":  "Evaluate reference()/plan() for cmd \u0027forget\u0027 with P=\u0027unread\u0027 (expect nothing, not refused) and check which section 7 line the renderer selects.",
+                         "remedy":  "Scope del-5 to \u0027no reference was given or read\u0027 or refuse row 13 for `telemetry --forget` when P is unread, mirroring row 9.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "del-5 is said by forget-me alone, which read P",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-8",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  179
+                                           }
+                                       ],
+                         "claim":  "The model opens the way out on any affirmative intake answer while the reference is unheld, without checking the page\u0027s whole-404-with-ok:false condition, so the search verifies a more destructive protocol than the page allows.",
+                         "trigger":  "An or-local remote (record present, --local given, no typed reference) whose DELETE gets a non-404 answer (e.g. 500 with ok:false) while the reference is unheld.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py locked()",
+                                              "observation":  "The way-out branch tests only \u0027not yes and answer==yes and why==or-local\u0027; no status, body, or wholeness test exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 5 way out",
+                                              "observation":  "The page requires the view to have had a record, --local, no typed reference, and the whole answer to be a 404 saying ok:false."
+                                          }
+                                      ],
+                         "verification":  "Add an answer kind \u0027500-ok-false-unheld\u0027 to the model and confirm it currently takes the way-out branch and deletes local files.",
+                         "remedy":  "Model answers as (status, ok, whole), gate the way out on (404, false, whole), and rerun the search (see RC3 for the exact body).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "the model\u0027s answer \u0027no\u0027 is every answer but the intake\u0027s own 404, and it never opens the way out; planted now as way-out-any",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-9",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/tools/deletion_model.py",
+                                               "line":  223
+                                           }
+                                       ],
+                         "claim":  "The model\u0027s producer, complaint, and flush never observe an unread slot and world R is never \u0027unread\u0027, so \u0027any slot unread for a while\u0027 and \u0027producers make nothing while a record is there, unread included\u0027 are asserted but not searched.",
+                         "trigger":  "Any search state with an actually-unreadable R/S/P/Q during others(): a producer making salt or queued data, a complaint storing a reference, or a flush sending.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py others()",
+                                              "observation":  "others() takes no unread parameter and branches only on w.R being None or a tuple; no \u0027unread\u0027 world state exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py search()",
+                                              "observation":  "The UNREAD variations apply only to command views, never to the others() calls."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md sections 5 and 6",
+                                              "observation":  "The page requires producers to make nothing while a record is there, unread included, and the search to cover any slot unread for a while."
+                                          }
+                                      ],
+                         "verification":  "Thread the unread slot through others() (or add World R=\u0027unread\u0027), rerun the search, and confirm new states appear with F still holding.",
+                         "remedy":  "Keep the page; strengthen the model as in verification and re-establish A-H on the wider search.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "an unread slot stops producer, complaint and flush without a change; the one new state (reference sent, not stored) is in the search",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-10",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  42
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "Rows 5+9 (untold reference to refused) and 7+11 (typed reference without instance to refused) are pairwise identical, and rows 6+10 differ only by the duty formula, so the 13-row table carries 3 redundant rows.",
+                         "trigger":  "Any view with an untold reference, or a typed reference without an instance, under cleaning-without-r versus absent/pending.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md section 3 rows 5-13",
+                                              "observation":  "Rows 5 and 9 both read \u0027the reference cannot be told -\u003e refused\u0027; rows 7 and 11 both read \u0027a typed reference, no instance -\u003e refused: no instance\u0027; rows 6 and 10 both yield remote with only the duty expression differing."
+                                          }
+                                      ],
+                         "verification":  "Merge the pairs in plan() with one duty rule and diff the generated vectors before and after.",
+                         "remedy":  "Merge 5+9, 7+11, and 6+10 with a single duty rule (finding #4), shrinking the table from 13 to 10 rows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "ten rows",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                        "when":  "2026-12-21T05:06:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    }
+                     },
+                     {
+                         "id":  "F03-11",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  124
+                                           }
+                                       ],
+                         "claim":  "del-1 lists two R-unread whys (\u0027cannot be read\u0027 versus \u0027holds no record\u0027) for the single view value \u0027unread\u0027, doubling variants with no difference in what the user does next.",
+                         "trigger":  "R unread because of an IO error versus unparsable bytes or an unknown phase.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md sections 1 and 7",
+                                              "observation":  "Section 1 defines one view value \u0027unread\u0027 covering all three causes, while del-1 carries two separate why variants for the record."
+                                          }
+                                      ],
+                         "verification":  "Confirm both whys map from the same plan why \u0027R\u0027 with no downstream branch between them.",
+                         "remedy":  "Keep one why such as \u0027cannot be read as a record ({e})\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-table-meta.md",
+                                        "thread":  "01a296a3-b6c2-78b0-b8ba-bd9150066088",
+                                        "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                        "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T04:32:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T05:06:51+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "the two causes ask different things of the user: try again, or repair by hand",
+                                             "evidence":  "read against the page, the model and the code; page draft 4, search 4112 states, ten planted faults found",
+                                             "base_commit":  "f7d1daad9eb106a6b42e15e33fb30b2bf8c14422",
+                                             "tree_sha256":  "b05cd30512f4fa3921960fae18fe4ece347d51a17b18649c9903da29a207a683",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "8a4109a9-2127-41d9-b739-115201878679",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "framing",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T04:27:57+01:00",
+                        "useful":  "yes",
+                        "note":  "thirteen findings with cases, twelve true, two false lines and the complaint\u0027s second look",
+                        "when":  "2026-12-21T05:06:51+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797826011
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "96f366d0-19d8-44ca-b3db-20d9997c29de",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "framing",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T04:27:19+01:00",
+                        "useful":  "yes",
+                        "note":  "eleven findings, eight true, the table cut to ten rows",
+                        "when":  "2026-12-21T05:06:51+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797826011
+                    }
+                ]
+}

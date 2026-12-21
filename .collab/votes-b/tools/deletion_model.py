@@ -150,6 +150,9 @@ def locked(w, view, q, u, answer):
     if 'no-P-in-view' in SPOIL:
         same = now[:2] == view[:2]
     p = plan(view, q)
+    if p.kind == 'nothing' and q.cmd == 'forget-me':
+        yield w, 0
+        return
     if not same or p.kind in ('refused', 'nothing'):
         yield w, 1
         return
@@ -176,17 +179,17 @@ def locked(w, view, q, u, answer):
     if 'delete-first' in SPOIL:
         yield before._replace(ev=gone.ev, refs=gone.refs), None
         yield gone, None
-    if not yes and answer == 'yes' and p.why == 'or-local' and 'no-way-out' not in SPOIL:
+    if not yes and (answer == 'yes' or 'way-out-any' in SPOIL) and p.why == 'or-local' and 'no-way-out' not in SPOIL:
         # the intake answered that it has no such complaint: the local files go all the same
         w = w._replace(R=('cleaning', p.X, None, True))
         yield w, None
         for x, code in cleanup(w, p.X, True, u):
             yield x, (3 if code == 0 else code)
         return
-    if answer == 'no' or not yes:
+    if (answer == 'no' or not yes) and 'refused-is-yes' not in SPOIL:
         yield w, 3
         return
-    w = gone
+    w = gone if answer != 'no' else w
     yield w, None
     if answer == 'lost':
         yield w, 3
@@ -230,9 +233,12 @@ def others(w):
                 yield w._replace(P=(w.S, n), refs=w.refs | {(w.S, n)})
                 # the store of the reference cut by a crash: an earlier line still serves
                 yield w._replace(P=w.P if refs_of(w.P) else 'damaged', refs=w.refs | {(w.S, n)})
+                yield w._replace(refs=w.refs | {(w.S, n)})   # or not made at all: the file could not be written
         elif w.made < 2:
             s = 'XY'[w.made]
             yield w._replace(S=s, Q=w.Q | {s}, made=w.made + 1)
+        if 'late-complaint' in SPOIL and w.S == 'Y':   # its payload was shown while the salt named X
+            yield w._replace(P=('X', 1), refs=w.refs | {('X', 1)})
         if w.Q:
             yield w._replace(Q=frozenset(), ev=w.ev | w.Q)
         return
@@ -248,8 +254,18 @@ def run(w, view, q, u, a):
     end, code = seq[-1]
     changed = (end.R, end.S, end.P, end.Q) != (w.R, w.S, w.P, w.Q)
     need(code is not None, 'no exit', p)
-    if p.kind in ('refused', 'nothing') or seq[0][1] == 1:
+    if p.kind == 'nothing':
+        need(not changed, 'A: nothing planned and changed', p)
+        return seq
+    if p.kind == 'refused' or seq[0][1] == 1:
         need(not changed and code != 0, 'A: refused and changed', p)
+        return seq
+    if p.kind == 'remote':
+        held = p.r in w.refs and p.r[0] == p.X
+        confirmed = held and a == 'yes'
+        way_out = not held and a == 'yes' and p.why == 'or-local'
+        need(confirmed or way_out or (end.S, end.P, end.Q) == (w.S, w.P, w.Q), 'D: local files went without a confirmation', p, a)
+        need(code != 0 or confirmed, 'G: exit 0 without a confirmation', p, a)
     owed(w, seq)
     for (b, _), (x, _) in zip([(w, None)] + seq, seq):
         need((x.ev, x.refs) == (b.ev, b.refs) or isinstance(x.R, tuple), 'E: a DELETE went out without its record', x)
@@ -280,6 +296,7 @@ def search():
         new = list(others(w))
         v0 = view_of(w)
         views.add(v0)
+        need(not refs_of(w.P) or w.S == w.P[0] or isinstance(w.R, tuple), 'F: a stored reference of another instance', w)
         for q in REQS:
             for u in UNREAD:
                 for v in {v0, view_of(w, u)}:
@@ -334,7 +351,7 @@ def one(spoil):
     return (spoil is None, f'spoil {spoil}: NOT FOUND' if spoil else f'search: {states} states with {views} views, {runs} commands, A-H hold')
 
 
-SPOILS = ['salt-after', 'no-P-in-view', 'duty-not-kept', 'unlisted-is-empty', 'delete-first', 'no-step-1', 'no-way-out']
+SPOILS = ['salt-after', 'no-P-in-view', 'duty-not-kept', 'unlisted-is-empty', 'delete-first', 'no-step-1', 'no-way-out', 'way-out-any', 'refused-is-yes', 'late-complaint']
 
 if __name__ == '__main__':
     if '--vectors' in sys.argv:
