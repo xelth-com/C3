@@ -464,14 +464,14 @@ fn print_status() {
     if fm.there {
         if fm.alive {
             println!(
-                "forgetting : the marker {} is there - its owner pid {} lives (a -Forget -Local runs now{}): events are dropped until it finishes",
+                "forgetting : the marker {} is there - its owner pid {} lives (the local telemetry data is being deleted{}): events are dropped until it finishes",
                 paths.marker.display(),
                 fm.pid,
                 if fm.since.is_empty() { String::new() } else { format!(", since {}", fm.since) }
             );
         } else {
             println!(
-                "forgetting : the marker {} is there - its owner {} (a -Forget -Local that did not finish): the next event or sender removes it; run c3 telemetry --forget --local again to finish the deletion",
+                "forgetting : the marker {} is there - its owner {}: the next event or sender removes it",
                 paths.marker.display(),
                 if fm.pid > 0 { format!("pid {} is gone", fm.pid) } else { "is not named".to_string() }
             );
@@ -484,7 +484,7 @@ fn print_status() {
     }
     let slot = telemetry::read_record(&dir);
     match &slot {
-        RecordSlot::Is(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; the next flush or c3 forget-me finishes it", p.instance_id, p.phase.as_str(), p.since),
+        RecordSlot::Is(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; c3 forget-me finishes it", p.instance_id, p.phase.as_str(), p.since),
         RecordSlot::Is(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s)) - nothing is spooled or sent until it is confirmed; {}", p.instance_id, p.since, p.attempts, telemetry::retry_words(&slot)),
         RecordSlot::Unread(_) => println!("forgetting : {} - nothing is spooled or sent while it is there", telemetry::unread_record(&dir, &slot)),
         RecordSlot::Absent => {}

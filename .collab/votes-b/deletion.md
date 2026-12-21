@@ -201,3 +201,8 @@ The displays (`c3 arena`, `--sent`, `c3 telemetry --status`) read without a lock
 - **T2** (F06-1). P stands for its last reference alone: the intake removes the complaints of an instance only all together, so when it does not know
   the last one stored, it knows none before it. (An intake set back to an older copy of its data is outside.) Property I speaks of that value.
 - **T3** (the code's author). `c3 arena --forget asks again` is said also after a forget-3 whose removal stopped: the key is still here.
+- **T4** (GLM-5.4, on the code, F08-1). Section 5's flush is one that runs: with telemetry off, or the intake's address refused, `--flush` ends before it
+  and finishes no cleanup; `c3 forget-me` does. A flush that finished one sent nothing and ends as a skipped flush does, with 1.
+- **T5** (F08-2). A record without the field `phase` - an older C3 wrote it - is `pending`. That is a rule of reading, no new value of R.
+- **T6** (F08-3). Q also holds the copies of `forget-pending.json` that a cut write of it left beside it: they name an instance and a reference, and
+  nothing reads them. B does not speak of them.

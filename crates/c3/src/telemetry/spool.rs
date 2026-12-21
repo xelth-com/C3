@@ -500,7 +500,7 @@ impl Spool {
             RecordSlot::Absent => {}
             RecordSlot::Is(r) if r.cleanup_due() => {
                 return Err(Error::new(format!(
-                    "the local deletion of this instance is not finished ({}): nothing is spooled until it is - the next flush or c3 forget-me finishes it",
+                    "the local deletion of this instance is not finished ({}): nothing is spooled until it is - c3 forget-me finishes it",
                     self.dir.join(FORGET_PENDING).display()
                 )))
             }

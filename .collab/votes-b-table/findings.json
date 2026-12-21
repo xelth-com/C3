@@ -2394,6 +2394,392 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  306
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  316
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  332
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  711
+                                           }
+                                       ],
+                         "claim":  "`c3 telemetry --flush` returns before the flush when telemetry is off or the intake\u0027s address is refused, so with R confirmed or cleaning the recorded cleanup is not finished, though the page\u0027s flush says it is; and a cleanup the flush does finish is reported `skipped - removed here: ...` with exit 1, where the page\u0027s cleanup ends \u0027Exit 0\u0027.",
+                         "trigger":  "A cleaning or confirmed record is there and `c3 telemetry --flush` runs with telemetry off (exit 0, \u0027the spool stays as it is\u0027) or with a refused address (exit 1, \u0027not delivered\u0027).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:301-320",
+                                              "observation":  "`--flush` returns 0 at \u0027telemetry is off\u0027 (305-312) and 1 at a refused address (315-319), before `flush_now()` is called (320)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:694-716",
+                                              "observation":  "`finish_cleanup` is called only inside `send_locked`, under both locks, after the record is read as confirmed or cleaning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:321-337 and crates/c3/src/telemetry/spool.rs:712-714,1247-1249",
+                                              "observation":  "A non-empty `skipped` is printed as `skipped - \u003ctext\u003e` and ends 1 unless it begins \u0027another flush\u0027; the finished cleanup\u0027s del-3 text is put into `skipped`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:97-101",
+                                              "observation":  "\u0027The flush (c3 telemetry --flush, the sender in the background), under the same locks: ... R confirmed or cleaning: the cleanup\u0027; the cleanup\u0027s steps end \u0027Exit 0\u0027; nothing conditions the flush on the switch or the address."
+                                          }
+                                      ],
+                         "verification":  "In a scratch CODEX_HOME with a cleaning record, a salt, a spool and refs.ndjson: run `c3 telemetry --flush` with telemetry off, then with `--telemetry on`. The claim holds if the first leaves the record and exits 0, and the second prints `skipped - removed here:` and exits 1.",
+                         "remedy":  "Let `--flush` reach the record\u0027s look (and a recorded cleanup) before the switch and the address refuse it, or have the page say the flush is off then; decide by a ruling with which exit a finished cleanup ends.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-code-zai.md",
+                                        "thread":  "sess_0313f511-fb0a-4c8c-8df0-93edf5fc4bb2",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T07:21:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True. Ruling T4: the page\u0027s flush is one that runs; with telemetry off or a refused address it finishes no cleanup, and a flush that finished one ends with 1. The lines no longer name the next flush.",
+                                             "evidence":  "read cli/telemetry.rs:305-335 and spool.rs send_locked",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read cli/telemetry.rs:305-335 and spool.rs send_locked",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read cli/telemetry.rs:305-335 and spool.rs send_locked",
+                                        "when":  "2026-12-21T07:38:16+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834"
+                                    }
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/deletion.rs",
+                                               "line":  47
+                                           }
+                                       ],
+                         "claim":  "A deletion record without the `phase` field is read as `pending`; the page\u0027s R has no value for it - it gives a missing-field rule for duty alone and calls a record whose phase is none of the three unread - and neither the model nor the table\u0027s vectors holds the state.",
+                         "trigger":  "A record written by a C3 before 0.2.25 (no `phase`, no `duty`) is there and either deletion command reads it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion.rs:10-20,47-48",
+                                              "observation":  "`Phase` defaults to `Pending` and carries `#[serde(default)]`, so a record without the field parses as pending; its doc says \u0027A record written before the phases has none: this one\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:14",
+                                              "observation":  "R: \u0027unread (cannot be read, or its bytes are no record, or its phase is none of the three)\u0027; the only missing-field rule is \u0027a record without the field: no\u0027 for duty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/deletion_model.py:7,345",
+                                              "observation":  "R is None, \u0027unread\u0027 or (phase, X, r, duty); the table\u0027s vectors are made from these values, so a record without a phase is in neither."
+                                          }
+                                      ],
+                         "verification":  "A unit test that writes `forget-pending.json` without `phase` and calls `read_record`: today it answers `Is` with `Phase::Pending`, and `forget-me` asks the DELETE for its reference.",
+                         "remedy":  "A ruling (T4) saying which it is; if pending, as the code does, add the state to the model\u0027s R and to the table.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-code-zai.md",
+                                        "thread":  "sess_0313f511-fb0a-4c8c-8df0-93edf5fc4bb2",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T07:21:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True, a gap of the page. Ruling T5: a record without phase is pending.",
+                                             "evidence":  "read deletion.rs:14-60 (serde default)",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read deletion.rs:14-60 (serde default)",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read deletion.rs:14-60 (serde default)",
+                                        "when":  "2026-12-21T07:38:16+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834"
+                                    }
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1514
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  389
+                                           }
+                                       ],
+                         "claim":  "A crash between the creation of `.forget-pending.json.\u003cuuid\u003e.tmp` and its rename leaves a copy of the record - the instance and the reference - that no cleanup lists or removes; the page\u0027s search cuts after every write, not inside one, so no property A-I names it.",
+                         "trigger":  "The process dies while `OwnRecord::write` is inside `replace`, and a later run finishes the deletion.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1509-1531",
+                                              "observation":  "`replace` creates `.{name}.{uuid}.tmp` (1512-1518) and renames it (1519); the temporary file is removed only when the rename fails (1527-1529)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:380-389",
+                                              "observation":  "`queued_files` counts, beside the spool and last-flush.json, only names starting with `.spool.ndjson.` and ending in `.tmp`, and the not-spooled files."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion_tests.rs:117-131",
+                                              "observation":  "`Cutter::step` fails, dies before, or dies after a whole write or removal; nothing cuts inside a write."
+                                          }
+                                      ],
+                         "verification":  "A test that exits between `File::create(\u0026tmp)` and `fs::rename` in `replace` during a `forget-me`, then runs `forget-me --yes` to the end and lists `.forget-pending.json.*.tmp`: the claim holds if one file is left.",
+                         "remedy":  "List `.\u003cFORGET_PENDING\u003e.*.tmp` (and the last flush\u0027s copies) in `queued_files`, so that the cleanup removes them.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-code-zai.md",
+                                        "thread":  "sess_0313f511-fb0a-4c8c-8df0-93edf5fc4bb2",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T07:21:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True and worth the code: the copy names the instance and a reference. Ruling T6, queued_files lists .forget-pending.json.*.tmp.",
+                                             "evidence":  "test a_copy_of_the_record_goes_with_the_cleanup",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "test a_copy_of_the_record_goes_with_the_cleanup",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "test a_copy_of_the_record_goes_with_the_cleanup",
+                                        "when":  "2026-12-21T07:38:17+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834"
+                                    }
+                     },
+                     {
+                         "id":  "F08-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1024
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  642
+                                           }
+                                       ],
+                         "claim":  "The forgetting marker\u0027s sentence names `c3 telemetry --forget --local` as the command deleting the local data, but the marker carries no command and every plan that removes local files writes it - `c3 forget-me`, `forget-me --local`, a finish, a remote plan with duty - so a producer\u0027s refusal, the flush\u0027s `skipped -` text and a complaint\u0027s refusal name a command that is not running.",
+                         "trigger":  "While `c3 forget-me` in any form holds the locks, another process enqueues an event, writes a not-spooled line, flushes or complains.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1023-1032",
+                                              "observation":  "`m.why` is \u0027c3 telemetry --forget --local is deleting the local telemetry data (pid ...; the marker ...)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1084-1101",
+                                              "observation":  "The marker holds pid, start_time, start_ticks and since; no command is written into it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:638-652",
+                                              "observation":  "`act` writes the marker for every plan but a remote one without duty: finish, local only and remote with duty, from both commands."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:482-488,524,720-722 and crates/c3/src/telemetry/complaint.rs:211-214",
+                                              "observation":  "The marker\u0027s `why` is the producer\u0027s refusal, the flush\u0027s `skipped` text and the complaint\u0027s refusal."
+                                          }
+                                      ],
+                         "verification":  "Hold the intake\u0027s DELETE, run `c3 forget-me --yes`, and meanwhile `c3 complain \u0027x\u0027 --yes`: the claim holds if the refusal says \u0027c3 telemetry --forget --local is deleting the local telemetry data\u0027.",
+                         "remedy":  "Word it from what the marker holds (\u0027a deletion of the local telemetry data is running (pid ...; the marker ...)\u0027), or write the command into the marker; section 7 has no producer\u0027s line, so this is a gap of the page too.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-zcode-code-zai.md",
+                                        "thread":  "sess_0313f511-fb0a-4c8c-8df0-93edf5fc4bb2",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T07:21:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "c755a117fc514014b6b4e047fabbc515b9ee53586170b4d57607b51b5b25eaf2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True in four places: the marker holds no command. All four say only what it holds.",
+                                             "evidence":  "read notspooled.rs forgetting_owner, resolve_forgetting; cli/telemetry.rs status",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T07:38:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read notspooled.rs forgetting_owner, resolve_forgetting; cli/telemetry.rs status",
+                                             "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                             "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read notspooled.rs forgetting_owner, resolve_forgetting; cli/telemetry.rs status",
+                                        "when":  "2026-12-21T07:38:17+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
+                                        "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -2488,6 +2874,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797828512
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "5b272408-0780-4ff8-87a7-380e02d4ecca",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T06:45:50+01:00",
+                        "useful":  "yes",
+                        "note":  "Four findings, all true; one is a copy of the record that outlived a deletion.",
+                        "when":  "2026-12-21T07:38:17+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797835097
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "53af34da-9bef-44b7-afbd-fdbfd9e2c30a",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T06:45:48+01:00",
+                        "useful":  "partly",
+                        "note":  "ACCEPT without a finding; the other reader found four true small ones in the same code.",
+                        "when":  "2026-12-21T07:38:18+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797835098
                     }
                 ]
 }

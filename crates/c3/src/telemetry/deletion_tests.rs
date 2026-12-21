@@ -570,6 +570,20 @@ fn a_list_that_failed_stops_the_cleanup() {
     }
 }
 
+// T6: a process that died inside a write of the record left its copy; the cleanup takes it.
+#[test]
+fn a_copy_of_the_record_goes_with_the_cleanup() {
+    let home = Scratch::new();
+    let dir = home.0.as_path();
+    let case = cases().remove(0);
+    set_up(&case, dir);
+    let copy = dir.join(format!(".{FORGET_PENDING}.0123.tmp"));
+    fs::write(&copy, "{\"instance_id\":").unwrap();
+    let (hub, _) = intake(dir, case.mood, case.held);
+    assert_eq!(run(&case, dir, &hub, None).0, Some(0));
+    assert!(!copy.exists());
+}
+
 // Section 4: whatever of the view is another under the locks, nothing is asked, written or removed.
 #[test]
 fn a_view_that_changed_refuses_every_plan() {

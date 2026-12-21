@@ -191,7 +191,7 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
         }
         RecordSlot::Is(r) if r.cleanup_due() => {
             return Err(Error::new(format!(
-                "the local deletion of {} is not finished{began} ({}): no complaint is sent until the next flush or c3 forget-me finishes it; nothing was sent",
+                "the local deletion of {} is not finished{began} ({}): no complaint is sent until it is - c3 forget-me finishes it; nothing was sent",
                 if r.instance_id.is_empty() {
                     "this machine's data".to_string()
                 } else {
@@ -367,7 +367,8 @@ fn gone(disk: &dyn Disk, path: &Path) -> std::result::Result<bool, Stop> {
 }
 
 /// The queued files, in every folder one can lie in: the spool, the copies a rewrite left, the not-spooled
-/// files (wave 3b, E2), the last flush's record (C3's places, and the plugin's under the test hook).
+/// files (wave 3b, E2), the last flush's record (C3's places, and the plugin's under the test hook), the
+/// copies a write of the deletion record left when it was cut (T6; both locks are held: none is in use).
 fn queued_files(dir: &Path, disk: &dyn Disk) -> std::result::Result<Vec<PathBuf>, Stop> {
     let paths = notspooled::local_paths(dir);
     let last = paths.last.parent().unwrap_or(dir);
@@ -377,16 +378,16 @@ fn queued_files(dir: &Path, disk: &dyn Disk) -> std::result::Result<Vec<PathBuf>
             folders.push(folder);
         }
     }
-    let copy = format!(".{SPOOL_FILE}.");
+    let copy = |name: &str| {
+        let of = |file: &str| name.starts_with(&format!(".{file}."));
+        name.ends_with(".tmp") && (of(SPOOL_FILE) || of(FORGET_PENDING))
+    };
     let mut out = Vec::new();
     for folder in folders {
         let names = (disk.list(folder)).map_err(|e| Stop::List(folder.to_path_buf(), why(&e)))?;
         for name in names {
             let path = folder.join(&name);
-            let own = folder == dir
-                && (name == SPOOL_FILE
-                    || name == LAST_FLUSH
-                    || (name.starts_with(&copy) && name.ends_with(".tmp")));
+            let own = folder == dir && (name == SPOOL_FILE || name == LAST_FLUSH || copy(&name));
             let counted = folder == paths.ns_dir && notspooled::is_file_name(&name);
             if own || counted || path == paths.last {
                 out.push(path);

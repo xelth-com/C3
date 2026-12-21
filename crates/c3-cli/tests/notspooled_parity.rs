@@ -892,7 +892,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     assert_eq!(spool.pending(), 1);
     assert_eq!(
         h.notes_like(&format!(
-            r"removed the forgetting marker of pid {me} \(gone\) since 2026-10-07T01:00:00\+02:00 - .*"
+            r"removed the forgetting marker of pid {me} \(gone\) since 2026-10-07T01:00:00\+02:00$"
         )),
         1,
         "{:?}",
@@ -915,7 +915,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     assert!(t0.elapsed() < Duration::from_secs(2), "refused at once");
     assert!(
         refused.starts_with(&format!(
-            "c3 telemetry --forget --local is deleting the local telemetry data (pid {me}, since 2026-10-07T02:00:00+02:00; the marker "
+            "the local telemetry data is being deleted (pid {me}, since 2026-10-07T02:00:00+02:00; the marker "
         )),
         "{refused}"
     );
@@ -930,7 +930,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     let fl = h.flush(&[]);
     assert_eq!(fl.status.code(), Some(1), "{}", text(&fl));
     assert!(
-        text(&fl).contains("skipped - c3 telemetry --forget --local is deleting"),
+        text(&fl).contains("skipped - the local telemetry data is being deleted"),
         "{}",
         text(&fl)
     );
@@ -978,9 +978,9 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     // the sender removes a gone owner's marker and goes on (a closed port: not delivered)
     let fl = h.flush(&[]);
     assert!(!mk.exists(), "{}", text(&fl));
-    assert!(!text(&fl).contains("is deleting"), "{}", text(&fl));
+    assert!(!text(&fl).contains("is being deleted"), "{}", text(&fl));
     assert_eq!(
-        h.notes_like(r"removed the forgetting marker of pid 999999 \(gone\) since x - .*"),
+        h.notes_like(r"removed the forgetting marker of pid 999999 \(gone\) since x$"),
         1,
         "{:?}",
         h.notes()
@@ -1612,7 +1612,7 @@ fn f24_5_the_plugin_home_hook_puts_the_marker_at_the_plugin_place() {
     assert!(re.is_match(&st), "{}", status_line(&st, "forgetting"));
     let fl = text(&h.c3(&["telemetry", "--flush", "--telemetry", "on"], &hook));
     assert!(
-        fl.contains("skipped - c3 telemetry --forget --local is deleting")
+        fl.contains("skipped - the local telemetry data is being deleted")
             && fl.contains(&pmk.display().to_string()),
         "{fl}"
     );
@@ -1623,7 +1623,7 @@ fn f24_5_the_plugin_home_hook_puts_the_marker_at_the_plugin_place() {
     let st = text(&h.c3(&["telemetry", "--status"], &hook));
     assert!(!st.contains("\nforgetting : the marker"), "{st}");
     let fl = text(&h.c3(&["telemetry", "--flush", "--telemetry", "on"], &hook));
-    assert!(!fl.contains("is deleting"), "{fl}");
+    assert!(!fl.contains("is being deleted"), "{fl}");
     std::fs::remove_file(&h.paths.marker).unwrap();
     // a gone owner's marker at the plugin place: the sender removes it, the note in the plugin's .last
     std::fs::write(&pmk, "{\"pid\":999999,\"since\":\"x\"}\n").unwrap();

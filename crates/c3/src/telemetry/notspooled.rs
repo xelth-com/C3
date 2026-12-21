@@ -1021,7 +1021,7 @@ pub fn forgetting_owner(path: &Path) -> MarkerOwner {
         };
     }
     m.why = format!(
-        "c3 telemetry --forget --local is deleting the local telemetry data (pid {}{}; the marker {})",
+        "the local telemetry data is being deleted (pid {}{}; the marker {})",
         m.pid,
         if m.since.is_empty() {
             String::new()
@@ -1056,7 +1056,7 @@ pub(crate) fn resolve_forgetting(paths: &LocalPaths) -> Result<(), String> {
     add_last_note(
         paths,
         &format!(
-            "removed the forgetting marker of {}{} - a -Forget -Local that did not finish; run it again to finish the local deletion",
+            "removed the forgetting marker of {}{}",
             if m.pid > 0 {
                 format!("pid {} (gone)", m.pid)
             } else {
@@ -1456,7 +1456,7 @@ mod tests {
         .unwrap();
         let e = append(&paths, "x").unwrap_err();
         assert!(
-            e.contains("c3 telemetry --forget --local is deleting"),
+            e.contains("the local telemetry data is being deleted"),
             "{e}"
         );
         assert!(!own.exists());

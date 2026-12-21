@@ -1354,7 +1354,7 @@ fn an_event_refused_by_a_living_forget_is_said_dropped() {
     let out = text(&x);
     assert_eq!(x.status.code(), Some(0), "{out}");
     let re = regex::Regex::new(
-        r"(?m)^warning    : telemetry event not spooled \(c3 telemetry --forget --local is deleting .*\) - dropped\r?$",
+        r"(?m)^warning    : telemetry event not spooled \(the local telemetry data is being deleted .*\) - dropped\r?$",
     )
     .unwrap();
     assert!(re.is_match(&out), "{out}");

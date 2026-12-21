@@ -489,3 +489,7 @@ ruling at its end.
 **The code from the page (2026-12-21 06:45):** written by a worker from the frozen page alone, read by me against it. Three rulings after the freeze (T1-T3 at the
 page's end); besides T3 I corrected one false line the page does not name (a flush and an event said "pending at the intake" of a record that cannot be read) and
 README, CHANGELOG, `docs/votes-client.md`. Next: two readings (`votes-b-table`, brief 07), a live turn, then one closure pass with the three closed questions.
+
+**Two readings of that code (2026-12-21 07:21):** Muse ACCEPT without a finding, GLM-5.4 HOLD on one minor and three notes, no property broken, all true
+(`votes-b-table` F08-1 to F08-4): rulings T4-T6, one more file in the cleanup's list, four lines. Live turn `live8` on 547d246 green. Next: the closure pass,
+brief 54.
