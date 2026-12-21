@@ -1,0 +1,594 @@
+//! Every line of [`super::lines`] word for word, the question, how lines are joined and said once, and
+//! that the code of the deletions and of the votes' client holds no other sentence.
+
+use std::path::{Path, PathBuf};
+
+use c3_votes_client::rows::Slot;
+
+use super::deletion::{Change, Fault, Phase, Plan, Record, RecordSlot, Refs, Refusal, Salt};
+use super::lines::*;
+
+const RECORD: &str = "forget-pending.json";
+
+fn at(name: &str) -> PathBuf {
+    Path::new("D").join(name)
+}
+
+fn shown(name: &str) -> String {
+    at(name).display().to_string()
+}
+
+/// How a command says a line, without its hints.
+fn said(line: Line) -> String {
+    let mut s = Said::default();
+    s.say(line);
+    s.lines.remove(0)
+}
+
+/// The hints a command ends with after `line`.
+fn hinted(line: Line) -> Vec<String> {
+    let mut s = Said::default();
+    s.say(line);
+    s.end();
+    s.lines.split_off(1)
+}
+
+fn refused(why: Why) -> Line {
+    Line::Refused {
+        dir: "D".into(),
+        why,
+    }
+}
+
+fn changed(change: Change) -> Why {
+    Why::Changed(Box::new(change))
+}
+
+fn status(status: u16, words: &str) -> Heard {
+    Heard::Status(status, words.into())
+}
+
+fn asked(heard: Heard, confirmed: bool) -> Line {
+    Line::Asked {
+        instance: "X".into(),
+        reference: "T-1".into(),
+        intake: "I".into(),
+        heard,
+        confirmed,
+    }
+}
+
+fn sent(heard: Heard, confirmed: bool, act: Act, signer: Option<Signer>) -> Line {
+    Line::Sent {
+        name: "n".into(),
+        intake: "I".into(),
+        heard,
+        confirmed,
+        act,
+        signer,
+    }
+}
+
+fn forget(heard: Heard, confirmed: Option<(u64, Dropped)>) -> Line {
+    Line::Forget {
+        name: "n".into(),
+        intake: "I".into(),
+        heard,
+        confirmed,
+    }
+}
+
+fn record(reference: &str, duty: bool) -> RecordSlot {
+    RecordSlot::Is(Record {
+        instance_id: "X".into(),
+        public_ref: reference.into(),
+        since: "S".into(),
+        attempts: 1,
+        last_error: String::new(),
+        phase: Phase::Pending,
+        duty,
+    })
+}
+
+// ------------------------------------------------------------- the deletion of events and complaints
+
+// del-1, one for each reason.
+#[test]
+fn a_refusal_names_its_reason() {
+    let (rec, salt, refs) = (shown(RECORD), shown("salt"), shown("refs.ndjson"));
+    let whys = [
+        (
+            Why::Plan(Refusal::Record(Fault::Unreadable("e".into()))),
+            format!("the deletion record {rec} cannot be read (e)"),
+        ),
+        (
+            Why::Plan(Refusal::Record(Fault::NoRecord("e".into()))),
+            format!("the deletion record {rec} holds no record (e)"),
+        ),
+        (
+            Why::Plan(Refusal::Salt("e".into())),
+            format!("the salt {salt} cannot be read (e)"),
+        ),
+        (
+            Why::Plan(Refusal::References(Some("e".into()))),
+            format!("the references {refs} cannot be read (e)"),
+        ),
+        (
+            Why::Plan(Refusal::References(None)),
+            format!("no line of {refs} holds a reference"),
+        ),
+        (
+            Why::Plan(Refusal::TwoInstances {
+                record: "X".into(),
+                salt: "Y".into(),
+            }),
+            "the record names X, the salt Y".into(),
+        ),
+        (
+            Why::Plan(Refusal::NoInstance),
+            "there is no instance here to name in a DELETE".into(),
+        ),
+        (
+            Why::Plan(Refusal::Address("the address's reason".into())),
+            "the address's reason".into(),
+        ),
+        (
+            changed(Change::Record(RecordSlot::Absent, record("T-1", true))),
+            format!("the deletion record {rec} was absent at the first look and is \"pending\" for X with T-1 since S, the local files owed under the locks"),
+        ),
+        (
+            changed(Change::Record(
+                record("", false),
+                RecordSlot::Unread(Fault::Unreadable("e".into())),
+            )),
+            format!("the deletion record {rec} was \"pending\" for X with no reference since S, the local files not owed at the first look and is unread under the locks"),
+        ),
+        (
+            changed(Change::Salt(Salt::Names("X".into()), Salt::Blank)),
+            format!("the salt {salt} was that of instance X at the first look and is blank under the locks"),
+        ),
+        (
+            changed(Change::Refs(Refs::Newest("T-1".into()), Refs::Damaged)),
+            format!("the last reference in {refs} was T-1 at the first look and is in no line under the locks"),
+        ),
+        (
+            Why::LockHeld { path: "L".into(), secs: 15 },
+            "the lock L was held for 15 s".into(),
+        ),
+        (
+            Why::LockFailed { path: "L".into(), e: "e".into() },
+            "the lock L could not be taken (e)".into(),
+        ),
+        (
+            Why::MarkerNotWritten { path: "M".into(), e: "e".into() },
+            "the marker M could not be written (e)".into(),
+        ),
+        (
+            Why::RecordNotWritten { e: "e".into() },
+            format!("the record {rec} could not be written (e)"),
+        ),
+    ];
+    for (why, words) in whys {
+        assert_eq!(
+            said(refused(why)),
+            format!("codex-telemetry: refused: {words}; no deletion of events and complaints was asked for, and nothing of their salt, spool and references removed.")
+        );
+    }
+}
+
+// del-2.
+#[test]
+fn a_delete_says_what_was_heard() {
+    let start = "codex-telemetry: DELETE of instance X with T-1 at I:";
+    for (line, end) in [
+        (asked(status(200, ""), true), "HTTP 200, confirmed."),
+        (
+            asked(status(404, "unknown"), false),
+            "HTTP 404: unknown, not confirmed.",
+        ),
+        (
+            asked(Heard::Nothing("e".into()), false),
+            "no answer (e), not confirmed.",
+        ),
+    ] {
+        assert_eq!(said(line), format!("{start} {end}"));
+    }
+}
+
+// del-3.
+#[test]
+fn a_removal_names_what_was_removed() {
+    let removed = |names: &[&str], way_out, kept| Line::Removed {
+        names: names.iter().map(|n| n.to_string()).collect(),
+        way_out,
+        kept,
+    };
+    for (line, words) in [
+        (removed(&["a", "b"], false, None), "removed here: a, b."),
+        (
+            removed(&["a"], true, None),
+            "removed here without the intake's confirmation, as --local asks: a.",
+        ),
+        (
+            removed(&[], false, Some("R".into())),
+            "removed here: nothing; the record R of a pending deletion was kept.",
+        ),
+    ] {
+        assert_eq!(said(line), format!("codex-telemetry: {words}"));
+    }
+}
+
+// del-4, one for each reason.
+#[test]
+fn a_stop_says_where_and_what_is_left() {
+    let e = || ("F".into(), "e".into());
+    let stops = [
+        (Stop::Read(e().0, e().1), "F cannot be read (e)"),
+        (Stop::List(e().0, e().1), "F cannot be listed (e)"),
+        (Stop::Write(e().0, e().1), "F cannot be written (e)"),
+        (Stop::Remove(e().0, e().1), "F cannot be removed (e)"),
+        (
+            Stop::TwoInstances {
+                record: String::new(),
+                salt: "Y".into(),
+            },
+            "the record names no instance, the salt Y",
+        ),
+    ];
+    for (why, words) in stops {
+        let line = Line::Stopped {
+            why,
+            removed: vec!["a".into()],
+            record: Left::As("R".into(), Phase::Cleaning),
+        };
+        assert_eq!(
+            said(line),
+            format!("codex-telemetry: stopped: {words}; removed before that: a; this run left the record R as \"cleaning\".")
+        );
+    }
+    let kept = Line::Stopped {
+        why: Stop::Read(e().0, e().1),
+        removed: Vec::new(),
+        record: Left::Kept("R".into()),
+    };
+    assert_eq!(
+        said(kept),
+        "codex-telemetry: stopped: F cannot be read (e); removed before that: nothing; the record R was kept."
+    );
+}
+
+// del-5, del-6, del-7.
+#[test]
+fn a_run_that_asks_nothing_says_so() {
+    let nothing = |confirmed: Option<&str>, unused| Line::AskedNothing {
+        confirmed: confirmed.map(str::to_string),
+        unused,
+    };
+    let start = "about events and complaints this run asked the intake nothing";
+    let says = "the record says it confirmed the deletion of instance X";
+    for (line, words) in [
+        (Line::NoReference, "this run found no reference of a delivered complaint, so it asks for no deletion of events and complaints.".to_string()),
+        (nothing(None, false), format!("{start}.")),
+        (nothing(Some("X"), false), format!("{start}: {says}.")),
+        (nothing(Some("X"), true), format!("{start}: {says}; the reference given was not used.")),
+        (Line::AnsweredNo, "nothing was asked and nothing removed.".to_string()),
+    ] {
+        assert_eq!(said(line), format!("codex-telemetry: {words}"));
+    }
+}
+
+// ------------------------------------------------------------------------------------ the votes
+
+// forget-1 to forget-5.
+#[test]
+fn a_forget_of_the_votes_in_words() {
+    let none = |intake: Option<&str>, why| Line::NoForget {
+        intake: intake.map(str::to_string),
+        why,
+    };
+    let stopped = Dropped::Stopped {
+        path: "K".into(),
+        e: "e".into(),
+    };
+    for (line, words) in [
+        (Line::NoKey, "there is no key here; what a lost key sent stays at the hub as it is: C3 cannot delete it."),
+        (Line::LostFiles { n: 2, dir: "M".into() }, "2 file(s) under M when this run read the keys; it removed none of them."),
+        (forget(status(500, "w"), None), "forget n at I: HTTP 500: w, not confirmed"),
+        (forget(Heard::Nothing("e".into()), None), "forget n at I: no answer (e), not confirmed"),
+        (forget(status(200, ""), Some((3, Dropped::Removed))), "forget n at I: HTTP 200, confirmed, 3 case(s) deleted; this run removed the key and its messages here"),
+        (forget(status(200, ""), Some((0, Dropped::NotRetiring))), "forget n at I: HTTP 200, confirmed, 0 case(s) deleted; the key was not the retiring one any more, this run removed nothing"),
+        (forget(status(200, ""), Some((1, stopped))), "forget n at I: HTTP 200, confirmed, 1 case(s) deleted; the removal of the key and its messages stopped (K: e)"),
+        (none(Some("I"), NoForget::NoTime { secs: 10 }), "this step asked no forget at I: the 10 s of a run are over"),
+        (none(None, NoForget::KeyUnread("e".into())), "this step asked no forget: the key could not be read (e)"),
+        (none(Some("I"), NoForget::NotRetired("e".into())), "this step asked no forget at I: the key could not be retired (e)"),
+        (none(None, NoForget::NotRetiring), "this step asked no forget: the key was not the retiring one any more"),
+        (Line::StillAKey { rounds: 8 }, "after 8 rounds there was still a key here."),
+    ] {
+        assert_eq!(said(line), format!("arena votes: {words}"));
+    }
+}
+
+// send-1: each act, and what became of a key the hub refused.
+#[test]
+fn an_answer_to_a_message_is_one_clause() {
+    let left = |queued, ok| Act::Left { queued, ok };
+    let acts = [
+        (Act::RenamedOk, "renamed to .ok"),
+        (
+            Act::DueSet(1_800_000_000),
+            "due set to 2027-01-15 08:00 UTC",
+        ),
+        (Act::QueuedRemoved, "the queued copy removed"),
+        (Act::Gone, "its file was gone"),
+        (
+            left(Slot::Message, Slot::Absent),
+            "left: a message, .ok absent",
+        ),
+        (
+            left(Slot::NoMessage, Slot::Unreadable),
+            "left: no message, .ok unread",
+        ),
+        (
+            Act::Failed(Box::new(Act::RenamedOk), "e".into()),
+            "renamed to .ok failed (e)",
+        ),
+        (Act::NoLock("e".into()), "the lock was not got (e)"),
+    ];
+    for (act, words) in acts {
+        assert_eq!(
+            said(sent(status(503, ""), false, act, None)),
+            format!("arena votes: n at I: HTTP 503, not confirmed; {words}")
+        );
+    }
+    for (signer, words) in [
+        (Signer::Retired, "retired here"),
+        (Signer::NotHere, "not the one here any more"),
+        (Signer::NotRetired("e".into()), "not retired (e)"),
+    ] {
+        assert_eq!(
+            said(sent(status(410, ""), false, Act::Gone, Some(signer))),
+            format!("arena votes: n at I: HTTP 410, not confirmed; its file was gone; the key that signed it was {words}")
+        );
+    }
+    assert_eq!(
+        said(sent(status(200, ""), true, Act::RenamedOk, None)),
+        "arena votes: n at I: HTTP 200, confirmed; renamed to .ok"
+    );
+}
+
+// send-2 to send-7, mark-1 to mark-4.
+#[test]
+fn the_other_clauses_of_a_run() {
+    let unmade = |what| Line::Unmade { n: 2, what };
+    for (line, words) in [
+        (
+            Line::NotSent {
+                n: 2,
+                why: Unsent::NoTime { secs: 10 },
+            },
+            "2 due message(s) not sent (the 10 s of a run are over)",
+        ),
+        (
+            Line::NotSent {
+                n: 1,
+                why: Unsent::After(status(503, "")),
+            },
+            "1 due message(s) not sent (HTTP 503)",
+        ),
+        (
+            Line::NothingSent(NoSender::KeyUnread("e".into())),
+            "nothing was sent: the key could not be read (e)",
+        ),
+        (
+            Line::NothingSent(NoSender::NoLock("e".into())),
+            "nothing was sent: the lock was not got (e)",
+        ),
+        (
+            Line::NotListed("e".into()),
+            "the messages could not be listed (e)",
+        ),
+        (
+            Line::NotRemoved {
+                n: 2,
+                e: "e".into(),
+            },
+            "2 file(s) could not be removed (e)",
+        ),
+        (
+            Line::LostKeyRemoved,
+            "the messages of a lost key were removed",
+        ),
+        (
+            Line::FilesUnread(2),
+            "2 message file(s) could not be read and were left",
+        ),
+        (
+            unmade(Unmade::NotQueued("e".into())),
+            "2 case(s): could not be queued (e)",
+        ),
+        (
+            unmade(Unmade::Withheld),
+            "2 case(s): withheld: a file of the case cannot be read",
+        ),
+        (
+            unmade(Unmade::CopyNotRemoved("e".into())),
+            "2 case(s): a queued copy beside its .ok could not be removed (e)",
+        ),
+        (
+            unmade(Unmade::OlderNotRemoved("e".into())),
+            "2 case(s): an older message of the case could not be removed (e)",
+        ),
+        (
+            Line::RecordsUnread(vec!["a".into(), "b".into()]),
+            "the records of a, b could not be read",
+        ),
+        (
+            Line::NoMark("e".into()),
+            "no mark for this consultation (e)",
+        ),
+        (Line::NoSnapshot("e".into()), "no snapshot was made (e)"),
+    ] {
+        assert_eq!(said(line), format!("arena votes: {words}"));
+    }
+}
+
+// The words of an answer are its `error`, on one line; an answer without one has none.
+#[test]
+fn the_words_of_an_answer_are_its_error() {
+    for (body, words) in [
+        (
+            r#"{"ok":false,"error":"bad key\nand more"}"#,
+            ": bad key and more",
+        ),
+        (r#"{"ok":true,"deleted":1}"#, ""),
+        (r#"{"error":7}"#, ""),
+        ("<html>", ""),
+        ("", ""),
+    ] {
+        let heard = Heard::answer(400, body.as_bytes());
+        assert_eq!(heard.to_string(), format!("HTTP 400{words}"), "{body}");
+    }
+    let long = format!(r#"{{"error":"{}"}}"#, "w".repeat(5000));
+    assert!(Heard::answer(400, long.as_bytes()).to_string().len() < 220);
+}
+
+// --------------------------------------------------------------------- the hints and the question
+
+const RECORDED: &str =
+    "while a deletion record is there C3 queues and sends no events and complaints";
+const AGAIN: &str = "c3 forget-me asks again, or finishes what the record says";
+const LOCAL: &str = "c3 forget-me --local without --public-ref asks the intake first when C3 has a reference, and removes the local files also when it answers to each that it has no such complaint; without a reference it removes the local files alone";
+const REFERENCE: &str = "--public-ref <ref> names a reference";
+const ARENA: &str = "c3 arena --forget asks again";
+const BACKUPS: &str = "the nightly backups there keep what was deleted for up to 14 days";
+
+#[test]
+fn a_line_has_the_hints_of_the_page() {
+    let ok = || Some((1, Dropped::Removed));
+    let retired = || NoForget::NotRetired("e".into());
+    for (line, hints) in [
+        (
+            refused(Why::Plan(Refusal::NoInstance)),
+            vec![LOCAL, REFERENCE],
+        ),
+        (Line::NoReference, vec![LOCAL, REFERENCE]),
+        (asked(status(404, ""), false), vec![LOCAL, REFERENCE]),
+        (asked(status(200, ""), true), vec![BACKUPS]),
+        (forget(status(200, ""), ok()), vec![BACKUPS]),
+        (forget(status(500, ""), None), vec![ARENA]),
+        (
+            Line::NoForget {
+                intake: None,
+                why: retired(),
+            },
+            vec![ARENA],
+        ),
+        (Line::StillAKey { rounds: 8 }, vec![ARENA]),
+        (Line::NoKey, vec![]),
+        (Line::AnsweredNo, vec![]),
+        (sent(status(503, ""), false, Act::Gone, None), vec![]),
+    ] {
+        let expected: Vec<String> = hints.iter().map(|h| format!("hint: {h}")).collect();
+        assert_eq!(hinted(line), expected);
+    }
+}
+
+// Each at most once, at the end, and no line twice.
+#[test]
+fn a_command_says_each_line_and_each_hint_once() {
+    let mut s = Said::default();
+    s.say(forget(status(200, ""), Some((1, Dropped::Removed))));
+    s.record_left();
+    s.say(asked(status(503, ""), false));
+    s.say(asked(status(503, ""), false));
+    s.say(asked(status(200, ""), true));
+    s.say(Line::NoReference);
+    s.record_left();
+    s.end();
+    s.end();
+    let hints = [RECORDED, AGAIN, LOCAL, REFERENCE, BACKUPS];
+    assert_eq!(s.lines.len(), 4 + hints.len(), "{s:?}");
+    for (line, hint) in s.lines[4..].iter().zip(hints) {
+        assert_eq!(*line, format!("hint: {hint}"));
+    }
+}
+
+// The clauses of a run are one line; a clause equal to one of the same run is not said again.
+#[test]
+fn the_clauses_of_a_run_are_one_line() {
+    assert_eq!(one_line(&[]), None);
+    let line = one_line(&[
+        Line::NotListed("e".into()),
+        Line::NotListed("e".into()),
+        forget(status(200, ""), Some((1, Dropped::Removed))),
+        forget(status(500, ""), None),
+        sent(status(503, ""), false, Act::Gone, None),
+    ]);
+    assert_eq!(
+        line.unwrap(),
+        format!("arena votes: the messages could not be listed (e); forget n at I: HTTP 200, confirmed, 1 case(s) deleted; this run removed the key and its messages here; forget n at I: HTTP 500, not confirmed; n at I: HTTP 503, not confirmed; its file was gone; {ARENA}; {BACKUPS}")
+    );
+}
+
+// The votes' sentence first, then what is asked and removed of the events and complaints - or nothing more.
+#[test]
+fn the_question_names_the_votes_first() {
+    let votes = "This asks the hub that the arena key here names, if there is a key by then, to delete the votes sent with it, and then - once the hub confirmed it - removes the key and its messages here (what a lost key sent stays at the hub)";
+    let files = "the telemetry salt, spool and references";
+    let remote = |way_out| Plan::Remote {
+        instance: "X".into(),
+        references: vec!["T-1".into(), "T-2".into()],
+        duty: true,
+        way_out,
+    };
+    let finish = |instance: &str| Plan::Finish {
+        instance: instance.into(),
+        confirmed: true,
+    };
+    let local = Plan::LocalOnly {
+        instance: "X".into(),
+        keep: false,
+    };
+    let erase = "asks I to erase every event and complaint of instance X (T-1, T-2), and once that is confirmed";
+    let plans = [
+        (remote(false), format!("{erase} removes {files} under D")),
+        (remote(true), format!("{erase} or, as --local asks, once it answers that it has no such complaint removes {files} under D")),
+        (finish("X"), format!("finishes the recorded deletion of instance X: it removes {files} of instance X under D and asks the intake nothing")),
+        (finish(""), format!("finishes the recorded deletion of this machine's data: it removes {files} of this machine's data under D and asks the intake nothing")),
+        (local, format!("removes {files} of instance X under D and asks the intake nothing")),
+    ];
+    for (plan, then) in plans {
+        let ask = |v| question(v, &plan, "I", Path::new("D"));
+        assert_eq!(ask(true), format!("{votes}; then it {then}."));
+        assert_eq!(ask(false), format!("This {then}."));
+    }
+    for plan in [Plan::Refused(Refusal::NoInstance), Plan::Nothing] {
+        let ask = question(true, &plan, "I", Path::new("D"));
+        assert_eq!(ask, format!("{votes}."));
+    }
+}
+
+// ------------------------------------------------------------------------------ no other sentence
+
+// No file of the client, of the deletion or of their commands makes such a line of its own.
+#[test]
+fn no_other_sentence_is_printed() {
+    let sources = [
+        ("votes/client.rs", include_str!("votes/client.rs")),
+        ("complaint.rs", include_str!("complaint.rs")),
+        ("cli/telemetry.rs", include_str!("../cli/telemetry.rs")),
+        ("cli/arena.rs", include_str!("../cli/arena.rs")),
+    ];
+    for (file, source) in sources {
+        for topic in ["codex-telemetry:", "arena votes:", "hint:"] {
+            assert!(!source.contains(&format!("\"{topic}")), "{file}: {topic}");
+        }
+    }
+    // the two that act print nothing themselves
+    for (file, source) in &sources[..2] {
+        assert!(
+            !source.contains("print!(") && !source.contains("println!("),
+            "{file}"
+        );
+    }
+}

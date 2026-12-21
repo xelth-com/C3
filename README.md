@@ -618,15 +618,15 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   them, no reference is needed). Then it (or `c3 telemetry --forget --public-ref <ref> [--local]`, which
   leaves the votes alone, or `DELETE https://xelth.com/T/v2/instances/<instance_id>?public_ref=<ref>`)
   asks the intake to remove every event and complaint of this instance id - proved by a complaint's public
-  reference - and removes the local salt, outbox and references only AFTER the intake confirmed
-  it. A DELETE the intake does not confirm deletes nothing locally: the instance id and the
-  reference stay, the pending deletion is recorded (`forget-pending.json`) and nothing is
-  spooled or sent until `c3 forget-me` retries it with the same identity and the intake
-  confirms. Without any public reference the intake cannot verify ownership:
-  `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the events' local data only, and
-  says that the intake keeps the events and complaints; the arena votes `c3 forget-me --local` deletes at the hub
-  all the same. The hub's nightly backups keep what was deleted there for up
-  to 14 days.
+  reference: that of a recorded deletion, the one you typed, the last one stored, in that order until one is
+  confirmed - and removes the local salt, outbox and references only AFTER the intake confirmed it. It shows
+  what it will do and asks first; if anything of that changed by the time the files are locked, it removes
+  nothing. A DELETE the intake does not confirm removes nothing locally: the deletion stays recorded
+  (`forget-pending.json`), and no event or complaint is queued or sent until `c3 forget-me` retried it.
+  `c3 forget-me --local` asks the intake first, too, when C3 has a reference, and removes the local files also
+  when the intake answers that it has no such complaint; without a reference it removes the local files alone.
+  The arena votes it deletes at the hub all the same. The hub's nightly backups keep what was deleted there for
+  up to 14 days.
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
   the instance id, the arena votes queued and acknowledged),

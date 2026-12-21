@@ -112,11 +112,12 @@ fn read_key_file(path: &Path) -> FileRead {
     }
 }
 
-/// `NotFound` is done: the file is gone.
-fn gone_is_done(r: io::Result<()>) -> io::Result<()> {
+/// Whether the file was there: one that is gone already (`NotFound`) is done, too.
+fn gone_is_done(r: io::Result<()>) -> io::Result<bool> {
     match r {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        r => r,
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -160,6 +161,13 @@ pub struct KeyRead {
 pub struct Made {
     pub answered: Option<KeyRef>,
     pub failed: Option<String>,
+}
+
+/// Why older messages of a case may still be there.
+#[derive(Debug)]
+pub enum Pruned {
+    NotListed(String),
+    NotRemoved(String),
 }
 
 /// The telemetry home as the votes use it.
@@ -211,20 +219,25 @@ impl Home {
     // ------------------------------------------------------------------------- the key files
 
     pub(crate) fn lock(&self) -> Result<FileLock, String> {
+        (self.lock_here()).map_err(|(path, e)| format!("{}: {e}", path.display()))
+    }
+
+    /// [`Home::lock`], or its file and why not.
+    fn lock_here(&self) -> Result<FileLock, (PathBuf, String)> {
         let path = self.dir.join(LOCK_FILE);
         let until = *self.until.lock().unwrap_or_else(PoisonError::into_inner);
         let wait = until.map_or(LOCK_WAIT, |end| {
             LOCK_WAIT.min(end.saturating_duration_since(Instant::now()))
         });
-        match lock_within(&path, wait) {
-            Ok(Some(l)) => Ok(l),
-            Ok(None) => Err(format!(
-                "another c3 holds {} for longer than {:.1} s",
-                path.display(),
+        let e = match lock_within(&path, wait) {
+            Ok(Some(l)) => return Ok(l),
+            Ok(None) => format!(
+                "another c3 holds it for longer than {:.1} s",
                 wait.as_secs_f64()
-            )),
-            Err(e) => Err(format!("no lock at {} ({})", path.display(), why(&e))),
-        }
+            ),
+            Err(e) => why(&e),
+        };
+        Err((path, e))
     }
 
     /// Both names, looked at in one step (the caller holds the lock, or says that it does not).
@@ -274,10 +287,7 @@ impl Home {
                 "{} holds no key, or cannot be read now",
                 self.key_path(*f).display()
             ),
-            _ => format!(
-                "the key could not be read: {} could not be locked",
-                self.dir.join(LOCK_FILE).display()
-            ),
+            _ => format!("{} could not be locked", self.dir.join(LOCK_FILE).display()),
         }
     }
 
@@ -366,34 +376,27 @@ impl Home {
         }
     }
 
-    /// `drop(k)` (section 4): the folder of k's messages first, then the retiring file; what it did,
-    /// and why it failed.
-    pub fn drop_key(&self, k: &KeyRef) -> (DropOp, String) {
-        let _lock = match self.lock() {
-            Ok(l) => l,
-            Err(why) => return (DropOp::Failed, why),
-        };
+    /// `drop(k)` (section 4): the folder of k's messages first, then the retiring file; what it did, or
+    /// the file it stopped at and why.
+    pub fn drop_key(&self, k: &KeyRef) -> Result<DropOp, (PathBuf, String)> {
+        let _lock = self.lock_here()?;
         let view = self.look(true).view;
-        match rows::drop(k, &view) {
-            DropOp::RemoveFolderThenFile => {
+        let op = rows::drop(k, &view);
+        match (op, &view) {
+            (DropOp::RemoveFolderThenFile, _) => {
                 let folder = self.folder(&k.voter);
                 let file = self.key_path(KeyFileName::Retiring);
-                let removed = gone_is_done(self.disk.remove_folder(&folder))
-                    .map_err(|e| (&folder, e))
-                    .and_then(|()| {
-                        gone_is_done(self.disk.remove_file(&file)).map_err(|e| (&file, e))
-                    });
-                match removed {
-                    Ok(()) => (DropOp::RemoveFolderThenFile, String::new()),
-                    Err((path, e)) => (
-                        DropOp::Failed,
-                        format!("{} could not be removed ({})", path.display(), why(&e)),
-                    ),
-                }
+                (gone_is_done(self.disk.remove_folder(&folder))).map_err(|e| (folder, why(&e)))?;
+                (gone_is_done(self.disk.remove_file(&file))).map_err(|e| (file, why(&e)))?;
             }
-            DropOp::NoChange => (DropOp::NoChange, String::new()),
-            DropOp::Failed => (DropOp::Failed, self.failed_read(&view)),
+            (DropOp::Failed, KeyView::NoKey(f)) => {
+                let e = "it holds no key, or cannot be read now".to_string();
+                return Err((self.key_path(*f), e));
+            }
+            (DropOp::Failed, _) => return Err((self.dir.join(LOCK_FILE), "not locked".into())),
+            (DropOp::NoChange, _) => {}
         }
+        Ok(op)
     }
 
     // --------------------------------------------------------------------- the message files
@@ -467,7 +470,7 @@ impl Home {
         for folder in self.listing()? {
             let voter = VoterId::from_hex(&folder.name);
             for (file, _) in &folder.files {
-                match voter.and_then(|v| Some((v, self.message_at(&v, file)?))) {
+                match voter.and_then(|v| Some((v, self.message_at(&v, file).ok()?))) {
                     Some(m) => messages.push(m),
                     None => others += 1,
                 }
@@ -476,11 +479,14 @@ impl Home {
         Ok((messages, others))
     }
 
-    /// One message file, as it is now.
-    pub fn message_at(&self, voter: &VoterId, file: &str) -> Option<rows::MessageFile> {
+    /// One message file, as it is now, or what is there instead.
+    pub fn message_at(&self, voter: &VoterId, file: &str) -> Result<rows::MessageFile, Slot> {
         match read_file(&self.folder(voter).join(file)) {
-            FileRead::Bytes(b) => decode_message_file(file, &voter.to_hex(), &b).ok(),
-            _ => None,
+            FileRead::Bytes(b) => {
+                decode_message_file(file, &voter.to_hex(), &b).map_err(|_| Slot::NoMessage)
+            }
+            FileRead::Absent => Err(Slot::Absent),
+            FileRead::Unreadable => Err(Slot::Unreadable),
         }
     }
 
@@ -507,35 +513,35 @@ impl Home {
         )
     }
 
-    /// Rewrite the due time of a queued message that is still there.
-    pub fn set_due(&self, voter: &VoterId, name: &Name, due: u64) -> io::Result<()> {
+    /// Rewrite the due time of a queued message; whether it was still there.
+    pub fn set_due(&self, voter: &VoterId, name: &Name, due: u64) -> io::Result<bool> {
         let path = self.message(voter, name, false);
         let bytes = match fs::read(&path) {
             Ok(b) => b,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e),
         };
         match with_due(&bytes, due) {
-            Some(b) => self.put(&path, &b),
-            None => Ok(()),
+            Some(b) => self.put(&path, &b).map(|()| true),
+            None => Err(io::Error::other("it holds no message")),
         }
     }
 
-    /// `<name>` becomes `<name>.ok`; a file that is gone meanwhile is skipped.
-    pub fn acknowledge(&self, voter: &VoterId, name: &Name) -> io::Result<()> {
+    /// `<name>` becomes `<name>.ok`; whether it was still there.
+    pub fn acknowledge(&self, voter: &VoterId, name: &Name) -> io::Result<bool> {
         gone_is_done(self.disk.rename(
             &self.message(voter, name, false),
             &self.message(voter, name, true),
         ))
     }
 
-    /// Remove the queued `<name>`.
-    pub fn unqueue(&self, voter: &VoterId, name: &Name) -> io::Result<()> {
+    /// Remove the queued `<name>`; whether it was there.
+    pub fn unqueue(&self, voter: &VoterId, name: &Name) -> io::Result<bool> {
         gone_is_done(self.disk.remove_file(&self.message(voter, name, false)))
     }
 
     /// Remove a file of a folder under `arena-msg/`, by the names the listing gave.
-    pub fn remove_listed(&self, folder: &str, file: &str) -> io::Result<()> {
+    pub fn remove_listed(&self, folder: &str, file: &str) -> io::Result<bool> {
         gone_is_done(
             self.disk
                 .remove_file(&self.message_dir().join(folder).join(file)),
@@ -543,18 +549,17 @@ impl Home {
     }
 
     /// Remove a folder under `arena-msg/`, by the name the listing gave.
-    pub fn remove_listed_folder(&self, folder: &str) -> io::Result<()> {
+    pub fn remove_listed_folder(&self, folder: &str) -> io::Result<bool> {
         gone_is_done(self.disk.remove_folder(&self.message_dir().join(folder)))
     }
 
     /// After `new` was queued, in the same hold: remove the acknowledged snapshots it stands for
     /// ([`rows::prune`]), decided over every file the folder lists, whatever it holds (R44). Nothing
-    /// depends on it, so a file that cannot be removed simply stays.
-    pub fn prune(&self, voter: &VoterId, new: &CaseMessage) {
+    /// depends on it: a file that cannot be removed stays, and it is said.
+    pub fn prune(&self, voter: &VoterId, new: &CaseMessage) -> Result<(), Pruned> {
         let folder = voter.to_hex();
-        let Ok(files) = self.files_of(&self.folder(voter)) else {
-            return;
-        };
+        let files = self.files_of(&self.folder(voter));
+        let files = files.map_err(|e| Pruned::NotListed(why(&e)))?;
         let entries: Vec<PruneEntry> = files
             .into_iter()
             .map(|(file, read)| {
@@ -568,15 +573,18 @@ impl Home {
             })
             .collect();
         let remove: BTreeSet<String> = rows::prune(new, &entries);
+        let mut done = Ok(());
         for file in remove {
-            let _ = self.remove_listed(&voter.to_hex(), &file);
+            if let Err(e) = self.remove_listed(&folder, &file) {
+                done = Err(Pruned::NotRemoved(why(&e)));
+            }
         }
+        done
     }
 
     /// The sender's try-lock: `None` when another sender holds it, or why it cannot be taken.
     pub(crate) fn sender_lock(&self) -> Result<Option<FileLock>, String> {
         let path = self.dir.join(SENDER_LOCK);
-        lock_within(&path, Duration::ZERO)
-            .map_err(|e| format!("no lock at {} ({})", path.display(), why(&e)))
+        lock_within(&path, Duration::ZERO).map_err(|e| format!("{}: {}", path.display(), why(&e)))
     }
 }

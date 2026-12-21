@@ -75,7 +75,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 
 use crate::telemetry::classes;
-use crate::telemetry::complaint::{deletion_state, run_local_cleanup, DeletionState};
+use crate::telemetry::complaint::{finish_cleanup, read_record, unread_record, Disk, RealDisk};
+use crate::telemetry::deletion::{Record, RecordSlot};
 use crate::telemetry::event::Event;
 use crate::telemetry::notspooled::{self, LocalPaths};
 use crate::telemetry::{debug_log, default_hub, telemetry_dir, Error, Result};
@@ -383,6 +384,8 @@ pub struct FlushHooks<'a> {
     pub after_check: Option<&'a dyn Fn()>,
     /// Reads the CURRENT spool for the rewrite after a send (F09-4: a failing reread).
     pub reread: Option<&'a Reread>,
+    /// Finishes a recorded cleanup.
+    pub disk: Option<&'a dyn Disk>,
 }
 
 /// How the sender reads the current spool for its rewrite ([`FlushHooks::reread`]).
@@ -491,21 +494,27 @@ impl Spool {
                 )))
             }
         };
-        // a deletion transaction in ANY phase (or an unreadable one) refuses: pending at the
-        // intake, or confirmed with its local cleanup not finished (F09-3)
-        match deletion_state(&self.dir) {
-            DeletionState::None => {}
-            DeletionState::Pending => {
-                return Err(Error::new(format!(
-                    "a deletion of this instance is pending at the intake ({}): nothing is spooled until it is confirmed - {}",
-                    self.dir.join(FORGET_PENDING).display(),
-                    super::retry_words(&self.dir)
-                )))
-            }
-            DeletionState::Cleanup(_) => {
+        // a deletion record in ANY phase (or an unreadable one) refuses: pending at the intake, or
+        // confirmed with its local cleanup not finished (F09-3)
+        match read_record(&self.dir) {
+            RecordSlot::Absent => {}
+            RecordSlot::Is(r) if r.cleanup_due() => {
                 return Err(Error::new(format!(
                     "the local deletion of this instance is not finished ({}): nothing is spooled until it is - the next flush or c3 forget-me finishes it",
                     self.dir.join(FORGET_PENDING).display()
+                )))
+            }
+            slot @ RecordSlot::Unread(_) => {
+                return Err(Error::new(format!(
+                    "{}: nothing is spooled while it is there",
+                    unread_record(&self.dir, &slot)
+                )))
+            }
+            slot => {
+                return Err(Error::new(format!(
+                    "a deletion of this instance is pending at the intake ({}): nothing is spooled until it is confirmed - {}",
+                    self.dir.join(FORGET_PENDING).display(),
+                    super::retry_words(&slot)
                 )))
             }
         }
@@ -520,26 +529,7 @@ impl Spool {
             "body": build()?,
         })
         .to_string();
-        let mut f = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(self.path())?;
-        // a torn append (a crash mid-write) left a line without its newline: end it first, so the
-        // new line stays whole (the torn one is dropped as unreadable by the sender)
-        let len = f.metadata()?.len();
-        let mut prefix = "";
-        if len > 0 {
-            let mut last = [0u8; 1];
-            f.seek(SeekFrom::Start(len - 1))?;
-            f.read_exact(&mut last)?;
-            if last[0] != b'\n' {
-                prefix = "\n";
-            }
-        }
-        f.write_all(format!("{prefix}{line}\n").as_bytes())?;
-        f.flush()?;
-        Ok(())
+        append_line(&self.path(), &line)
     }
 
     /// Send the spool once (see the module docs for the rule): under the sender lock, a snapshot
@@ -605,6 +595,16 @@ impl Spool {
         self.flush_inner(&p, &FlushHooks::default(), true)
     }
 
+    /// What the deletion record says to a sender.
+    fn deletion(&self) -> Recorded {
+        match read_record(&self.dir) {
+            RecordSlot::Absent => Recorded::Nothing,
+            RecordSlot::Is(r) if r.cleanup_due() => Recorded::Cleanup(r),
+            RecordSlot::Is(_) => Recorded::Held(DELETION_PENDING.into()),
+            slot => Recorded::Held(unread_record(&self.dir, &slot)),
+        }
+    }
+
     fn flush_inner(
         &self,
         post: &Post<'_>,
@@ -614,10 +614,10 @@ impl Spool {
         // (wave 28c, D5) the deadline covers the WHOLE flush: the lock, the reads, every request
         let started = Instant::now();
         let mut report = FlushReport::default();
-        // a cheap early skip without any lock; NOT the decision - the deletion state is decided
-        // below, under the sender lock and the spool lock (F09-2)
-        if matches!(deletion_state(&self.dir), DeletionState::Pending) {
-            report.skipped = "a deletion of this instance is pending at the intake".into();
+        // a cheap early skip without any lock; NOT the decision - that is made below, under the
+        // sender lock and the spool lock (F09-2)
+        if let Recorded::Held(why) = self.deletion() {
+            report.skipped = why;
             let r = Ok(report);
             if record {
                 self.record_skip(&r);
@@ -701,27 +701,16 @@ impl Spool {
             // or clears it (a forget, a cleanup) holds the same two, so it cannot change before
             // this flush releases the sender lock - a forget that failed its DELETE while this
             // flush waited is seen here, and nothing is posted
-            match deletion_state(&self.dir) {
-                DeletionState::None => {}
-                DeletionState::Pending => {
-                    report.skipped = "a deletion of this instance is pending at the intake".into();
+            match self.deletion() {
+                Recorded::Nothing => {}
+                Recorded::Held(why) => {
+                    report.skipped = why;
                     return Ok(report);
                 }
-                DeletionState::Cleanup(txn) => {
-                    // (F09-3) a confirmed deletion whose local cleanup did not finish: it is
-                    // finished now, with the transaction's identity - and nothing is sent
-                    let c = run_local_cleanup(&self.dir, &txn, true, &|p| fs::remove_file(p));
-                    report.skipped = match &c.error {
-                        None => format!(
-                            "finished the local deletion of instance {} (removed {}) - nothing was sent",
-                            txn.instance_id,
-                            if c.removed.is_empty() { "nothing".to_string() } else { c.removed.join(", ") }
-                        ),
-                        Some(e) => format!(
-                            "the local deletion of instance {} is not finished ({e}) - nothing was sent",
-                            txn.instance_id
-                        ),
-                    };
+                // (F09-3) a cleanup that did not finish: it is finished now - and nothing is sent
+                Recorded::Cleanup(record) => {
+                    let did = finish_cleanup(&self.dir, &record, hooks.disk.unwrap_or(&RealDisk));
+                    report.skipped = did.to_string();
                     return Ok(report);
                 }
             }
@@ -1475,9 +1464,49 @@ fn parse_line(line: &str) -> Option<SpoolLine> {
     })
 }
 
+/// What the deletion record says to a sender: go on, send nothing (why: pending at the intake, or a
+/// record that cannot be read), or finish the cleanup it is about.
+enum Recorded {
+    Nothing,
+    Held(String),
+    Cleanup(Record),
+}
+
+const DELETION_PENDING: &str = "a deletion of this instance is pending at the intake";
+
+/// Append one line. A torn append (a crash mid-write) left a line without its newline: it is ended
+/// first, so that the new one stays whole.
+pub(crate) fn append_line(path: &Path, line: &str) -> Result<()> {
+    let mut f = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(path)?;
+    let len = f.metadata()?.len();
+    let mut last = *b"\n";
+    if len > 0 {
+        f.seek(SeekFrom::Start(len - 1))?;
+        f.read_exact(&mut last)?;
+    }
+    let end = if last == *b"\n" { "" } else { "\n" };
+    f.write_all(format!("{end}{line}\n").as_bytes())?;
+    f.flush()?;
+    Ok(())
+}
+
+/// [`replace`], a failure in words.
+pub(crate) fn replace_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    replace(path, bytes).map_err(|e| {
+        Error::new(format!(
+            "{} could not be replaced ({e}); it is kept as it was",
+            path.display()
+        ))
+    })
+}
+
 /// Write `bytes` to a temporary file beside `path` and rename it over `path` (atomic; a reader
 /// that holds the file open without delete sharing is waited for briefly).
-pub(crate) fn replace_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("spool");
     let tmp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
@@ -1487,22 +1516,18 @@ pub(crate) fn replace_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         f.flush()?;
         f.sync_all()?;
     }
-    let mut last = None;
-    for _ in 0..8 {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(e) => {
-                last = Some(e);
-                thread::sleep(Duration::from_millis(100));
-            }
+    let mut renamed = fs::rename(&tmp, path);
+    for _ in 0..7 {
+        if renamed.is_ok() {
+            return renamed;
         }
+        thread::sleep(Duration::from_millis(100));
+        renamed = fs::rename(&tmp, path);
     }
-    let _ = fs::remove_file(&tmp);
-    Err(Error::new(format!(
-        "{} could not be replaced ({}); it is kept as it was",
-        path.display(),
-        last.map(|e| e.to_string()).unwrap_or_default()
-    )))
+    if renamed.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    renamed
 }
 
 /// Run the default spool's sender once, synchronously (`c3 telemetry --flush` - and so the

@@ -1,6 +1,6 @@
 //! The steps of the votes (`docs/votes-client.md`): each reads the key state, asks
 //! [`c3_votes_client::rows`] (and `cases`) what to do, and does it. Nothing here fails a run: what did
-//! not go through is one line.
+//! not go through is a clause of the run's one line ([`crate::telemetry::lines`]).
 //!
 //! Every C5 reads the key state anew, right before the request, and signs with the key
 //! `arena.key.retiring` holds in THAT read (K17, G6) - never with one carried over from the step
@@ -13,14 +13,18 @@ use std::time::{Duration, Instant};
 use c3_votes::{classify, AnswerClass, Confirmed, Limits, Payload, RequestKind};
 use c3_votes_client::cases::{read_task, snapshot, RecordsError, Snapshot};
 use c3_votes_client::rows::{
-    self, By, C1e as Mark, C2Write, C4After, C4Failure, C4Step, FileNow, FileStep, KeyFileName,
-    KeyRef, KeyStep, KeyView, Next, RetireOp, RunContext, RunFacts, Sent, C1, C2, C4, C7,
+    self, By, C1e as Mark, C2Write, C4After, C4Failure, C4Step, DropOp, FileNow, FileStep, KeyRef,
+    KeyStep, KeyView, Listed, Next, RetireOp, RunContext, RunFacts, Sent, Slot, C1, C2, C4, C7,
 };
 use c3_votes_client::RULES;
 use serde_json::Value;
 
-use super::files::{Home, KeyRead};
+use super::files::{Home, KeyRead, Pruned};
 use super::{names, wire};
+use crate::telemetry::lines::{
+    one_line, utc, votes_display, Act, Dropped, Line, NoForget, NoSender, Said, Signer, Unmade,
+    Unsent, READ_JUST_NOW,
+};
 
 /// This build has the votes on.
 pub const BUILD_ON: bool = true;
@@ -28,10 +32,6 @@ pub const BUILD_ON: bool = true;
 const SENDER_BOUND: Duration = Duration::from_secs(10);
 /// Less than this left: the sender stops instead of starting a request it must cut.
 const LEFT_MIN: Duration = Duration::from_millis(200);
-
-/// Said once wherever something was deleted at the hub (R24).
-pub const BACKUPS: &str =
-    "The hub's nightly backups keep what was deleted there for up to 14 days.";
 
 /// One request: the intake, the body, the time left for it ([`wire::post`]).
 type Post = dyn Fn(&str, &[u8], Duration) -> wire::Reply + Send + Sync;
@@ -65,11 +65,6 @@ impl Tools {
             }),
             bound: SENDER_BOUND,
         }
-    }
-
-    /// Why a sender stops before its next request.
-    fn over(&self) -> String {
-        format!("the {} s of a run are over", self.bound.as_secs())
     }
 
     fn random<const N: usize>(&self) -> Result<[u8; N], String> {
@@ -163,9 +158,7 @@ impl Run {
             C1::Remember(k) => Some(k),
             C1::Nothing => None,
         };
-        let line = made
-            .failed
-            .map(|why| format!("arena votes: this consultation gets no mark: {why}"));
+        let line = made.failed.and_then(|e| one_line(&[Line::NoMark(e)]));
         (remembered, line)
     }
 
@@ -184,12 +177,8 @@ impl Run {
             (Mark::Mark(_), Some(file)) => (Some(file.key().mark(consult_id)), None),
             _ => {
                 let failed = matches!(read.view, KeyView::NoKey(_) | KeyView::Failed);
-                let line = failed.then(|| {
-                    format!(
-                        "arena votes: this consultation gets no mark: {}",
-                        self.home.failed_read(&read.view)
-                    )
-                });
+                let line = failed.then(|| Line::NoMark(self.home.failed_read(&read.view)));
+                let line = line.and_then(|l| one_line(&[l]));
                 (None, line)
             }
         }
@@ -200,32 +189,28 @@ impl Run {
     /// C2: the run read these tasks under `collab_root` (names as typed or as listed). A line when
     /// something could not be read or queued.
     pub fn after_records(&self, collab_root: &Path, tasks: &[String]) -> Option<String> {
-        self.c2(collab_root, tasks).0
+        one_line(&self.c2(collab_root, tasks))
     }
 
-    /// [`Run::after_records`], and the reason of a failed key read when that is what it said.
-    fn c2(&self, collab_root: &Path, tasks: &[String]) -> (Option<String>, Option<String>) {
+    /// [`Run::after_records`], its clauses.
+    fn c2(&self, collab_root: &Path, tasks: &[String]) -> Vec<Line> {
         if !self.allowed || tasks.is_empty() {
-            return (None, None);
+            return Vec::new();
         }
         let read = self.home.read_keys();
         let k = match rows::c2(&read.view, &self.intake) {
             C2::Snapshots(k) => k,
-            C2::Nothing => return (None, None),
-            C2::Failed => {
-                let why = self.home.failed_read(&read.view);
-                return (
-                    Some(format!("arena votes: no snapshot was made: {why}")),
-                    Some(why),
-                );
-            }
+            C2::Nothing => return Vec::new(),
+            C2::Failed => return vec![Line::NoSnapshot(self.home.failed_read(&read.view))],
         };
         let Some(key) = read.file.as_ref().map(|f| f.key()) else {
-            return (None, None);
+            return Vec::new();
         };
         let tables = names::tables();
         let mut unread: Vec<String> = Vec::new();
-        let (mut unqueued, mut why) = (0usize, String::new());
+        let mut unlisted: Option<String> = None;
+        // each outcome with the number of its cases
+        let mut unmade: Vec<(usize, Unmade)> = Vec::new();
         // once the lock was not to be had, it is not waited for again
         let mut locked_out: Option<String> = None;
         for typed in tasks {
@@ -269,62 +254,62 @@ impl Run {
                     continue;
                 };
                 let signed = key.sign(&Payload::Case(message.clone()));
-                let mut step = || -> Result<(), String> {
-                    if let Some(why) = &locked_out {
-                        return Err(why.clone());
+                let mut step = || -> Result<(), Unmade> {
+                    if let Some(e) = &locked_out {
+                        return Err(Unmade::NotQueued(e.clone()));
                     }
                     let held = self.home.lock();
-                    if let Err(why) = &held {
-                        locked_out = Some(why.clone());
-                        return Err(why.clone());
+                    if let Err(e) = &held {
+                        locked_out = Some(e.clone());
+                        return Err(Unmade::NotQueued(e.clone()));
                     }
                     // R43 (b): decided on a read in this hold - signed with the key of the run's
                     // read, written only while that key is still the usable one
                     let now = self.home.read_in(&held);
                     let same = rows::usable(&now.view, &self.intake) == Some(&k);
                     let at = self.home.file_now(&k.voter, &signed.name);
-                    let unread =
-                        at.queued == rows::Slot::Unreadable || at.ok == rows::Slot::Unreadable;
+                    let unread = at.queued == Slot::Unreadable || at.ok == Slot::Unreadable;
                     match rows::c2_write(&now.view, &self.intake, same, at) {
                         C2Write::Write => {
-                            let random = u64::from_be_bytes(self.tools.random()?);
-                            let due = rows::due_time((self.tools.now)(), random);
-                            self.home
+                            let random = self.tools.random().map_err(Unmade::NotQueued)?;
+                            let due =
+                                rows::due_time((self.tools.now)(), u64::from_be_bytes(random));
+                            (self.home)
                                 .queue(&k.voter, &signed.name, due, &signed.body)
-                                .map_err(|e| e.to_string())?;
-                            self.home.prune(&k.voter, &message);
-                            Ok(())
+                                .map_err(|e| Unmade::NotQueued(why(&e)))?;
+                            match self.home.prune(&k.voter, &message) {
+                                Ok(()) => Ok(()),
+                                Err(Pruned::NotRemoved(e)) => Err(Unmade::OlderNotRemoved(e)),
+                                Err(Pruned::NotListed(e)) => {
+                                    unlisted = Some(e);
+                                    Ok(())
+                                }
+                            }
                         }
-                        C2Write::RemoveQueued => self
-                            .home
-                            .unqueue(&k.voter, &signed.name)
-                            .map_err(|e| e.to_string()),
+                        C2Write::RemoveQueued => (self.home.unqueue(&k.voter, &signed.name))
+                            .map(|_| ())
+                            .map_err(|e| Unmade::CopyNotRemoved(why(&e))),
                         // R44: withheld while a file of the case cannot be read - said, not silent
-                        C2Write::Skip if unread => Err(
-                            "a file of the case cannot be read now, so nothing was written".into(),
-                        ),
+                        C2Write::Skip if unread => Err(Unmade::Withheld),
                         C2Write::Skip | C2Write::Nothing => Ok(()),
-                        C2Write::Failed => Err(self.home.failed_read(&now.view)),
+                        C2Write::Failed => Err(Unmade::NotQueued(self.home.failed_read(&now.view))),
                     }
                 };
-                if let Err(e) = step() {
-                    unqueued += 1;
-                    why = c3_core::one_line(&e);
+                if let Err(what) = step() {
+                    match unmade.iter_mut().find(|(_, w)| *w == what) {
+                        Some((n, _)) => *n += 1,
+                        None => unmade.push((1, what)),
+                    }
                 }
             }
         }
         let mut said = Vec::new();
         if !unread.is_empty() {
-            said.push(format!(
-                "the records of {} could not be read, so nothing was made of them",
-                unread.join(", ")
-            ));
+            said.push(Line::RecordsUnread(unread));
         }
-        if unqueued > 0 {
-            said.push(format!("{unqueued} could not be queued ({why})"));
-        }
-        let line = (!said.is_empty()).then(|| format!("arena votes: {}", said.join("; ")));
-        (line, None)
+        said.extend(unmade.into_iter().map(|(n, what)| Line::Unmade { n, what }));
+        said.extend(unlisted.map(Line::NotListed));
+        said
     }
 
     // ------------------------------------------------------------------------------- the sender
@@ -332,18 +317,18 @@ impl Run {
     /// C0: the sender of this run, once, at its end. A line when it sent, or when something did not
     /// go through. It never changes the run's exit code.
     pub fn sender(&self) -> Option<String> {
-        self.sender_said().0
+        one_line(&self.send())
     }
 
-    /// [`Run::sender`], and the reason of a failed key read when that is all it did.
-    fn sender_said(&self) -> (Option<String>, Option<String>) {
+    /// [`Run::sender`], its clauses.
+    fn send(&self) -> Vec<Line> {
         if !self.allowed {
-            return (None, None);
+            return Vec::new();
         }
         let _one = match self.home.sender_lock() {
             Ok(Some(lock)) => lock,
-            Ok(None) => return (None, None),
-            Err(why) => return (Some(format!("arena votes: nothing was sent: {why}")), None),
+            Ok(None) => return Vec::new(),
+            Err(e) => return vec![Line::NothingSent(NoSender::NoLock(e))],
         };
         let end = Instant::now() + self.tools.bound;
         self.home.wait_until(Some(end));
@@ -357,17 +342,11 @@ impl Run {
     fn local_phase(&self) -> Local {
         let held = self.home.lock();
         let read = self.home.read_in(&held);
-        let mut said: Vec<String> = Vec::new();
-        let listing = match self.home.listing() {
-            Ok(l) => l,
-            Err(e) => {
-                said.push(format!(
-                    "the messages could not be listed ({})",
-                    c3_core::one_line(&e.to_string())
-                ));
-                Vec::new()
-            }
-        };
+        let mut said = Vec::new();
+        let listing = self.home.listing().unwrap_or_else(|e| {
+            said.push(Line::NotListed(why(&e)));
+            Vec::new()
+        });
         let plan = rows::c0(
             true,
             true,
@@ -384,31 +363,33 @@ impl Run {
                 said,
             };
         }
-        let mut unremoved = None;
-        for folder in &plan.remove_folders {
-            if let Err(e) = self.home.remove_listed_folder(folder) {
-                unremoved = Some(e);
+        let folders = (plan.remove_folders.iter()).map(|f| self.home.remove_listed_folder(f));
+        let files = (plan.remove_files.iter()).map(|(f, file)| self.home.remove_listed(f, file));
+        let (removed, unremoved): (Vec<_>, Vec<_>) = folders.chain(files).partition(Result::is_ok);
+        if let Some(Err(e)) = unremoved.last() {
+            let (n, e) = (unremoved.len(), why(e));
+            said.push(Line::NotRemoved { n, e });
+        } else if read.view == KeyView::None && removed.iter().any(|r| matches!(r, Ok(true))) {
+            said.push(Line::LostKeyRemoved);
+        }
+        let mut due: Vec<rows::MessageFile> = Vec::new();
+        if let Some(k) = rows::usable(&read.view, &self.intake) {
+            let own = k.voter.to_hex();
+            let mut unread = (listing.iter().filter(|f| f.name == own))
+                .flat_map(|f| &f.files)
+                .filter(|(_, l)| *l == Listed::Unreadable)
+                .count();
+            for (_, file) in &plan.send {
+                match self.home.message_at(&k.voter, file) {
+                    Ok(m) => due.push(m),
+                    Err(Slot::Unreadable) => unread += 1,
+                    Err(_) => {}
+                }
+            }
+            if unread > 0 {
+                said.push(Line::FilesUnread(unread));
             }
         }
-        for (folder, file) in &plan.remove_files {
-            if let Err(e) = self.home.remove_listed(folder, file) {
-                unremoved = Some(e);
-            }
-        }
-        if let Some(e) = unremoved {
-            said.push(format!(
-                "a file could not be removed ({})",
-                c3_core::one_line(&e.to_string())
-            ));
-        } else if read.view == KeyView::None && !plan.remove_folders.is_empty() {
-            said.push("there was no key here, so the messages of a lost key were removed".into());
-        }
-        let mut due: Vec<rows::MessageFile> = match rows::usable(&read.view, &self.intake) {
-            Some(k) => (plan.send.iter())
-                .filter_map(|(_, file)| self.home.message_at(&k.voter, file))
-                .collect(),
-            None => Vec::new(),
-        };
         due.sort_by_key(|m| (m.due, m.name));
         drop(held);
         Local {
@@ -420,7 +401,7 @@ impl Run {
     }
 
     /// [`Run::sender`] under its lock, until `end`.
-    fn send_until(&self, end: Instant) -> (Option<String>, Option<String>) {
+    fn send_until(&self, end: Instant) -> Vec<Line> {
         let left = || end.saturating_duration_since(Instant::now());
         let Local {
             read,
@@ -429,22 +410,18 @@ impl Run {
             mut said,
         } = self.local_phase();
         if plan.failed {
-            let why = self.home.failed_read(&read.view);
             // what the local phase read is said, too (F26-4)
-            let line = std::iter::once(format!("nothing was sent: {why}"))
-                .chain(said)
-                .collect::<Vec<_>>()
-                .join("; ");
-            return (Some(format!("arena votes: {line}")), Some(why));
+            let e = self.home.failed_read(&read.view);
+            said.insert(0, Line::NothingSent(NoSender::KeyUnread(e)));
+            return said;
         }
         if plan.c5.is_some() {
-            said.extend(self.c5(By::Sender, &left).words());
+            said.push(self.c5(&left));
         }
         if let Some(k) = rows::usable(&read.view, &self.intake) {
             said.extend(self.send_due(k, due, &left));
         }
-        let line = (!said.is_empty()).then(|| format!("arena votes: {}", said.join("; ")));
-        (line, None)
+        said
     }
 
     /// C3 for the due messages of `k`, read in C0's hold and sorted by due time, then name: one
@@ -454,14 +431,15 @@ impl Run {
         k: &KeyRef,
         due: Vec<rows::MessageFile>,
         left: &dyn Fn() -> Duration,
-    ) -> Vec<String> {
+    ) -> Vec<Line> {
         let total = due.len();
-        let mut records: Vec<String> = Vec::new();
+        let mut records = Vec::new();
         let mut unsent = None;
         for (i, m) in due.into_iter().enumerate() {
             let now_left = left();
             if now_left < LEFT_MIN {
-                unsent = Some((total - i, self.tools.over()));
+                let secs = self.tools.bound.as_secs();
+                unsent = Some((total - i, Unsent::NoTime { secs }));
                 break;
             }
             let reply = (self.tools.post)(&k.intake, &m.body, now_left);
@@ -473,12 +451,11 @@ impl Run {
                 reply.retry_after.as_deref(),
                 &Limits::V2,
             );
-            let mut record = Record::new(&m.name, &reply, &class);
             // R43: the file is acted on from what it holds, read in the hold it changes under
             let held = self.home.lock();
             let at = match &held {
                 Ok(_) => Ok(self.home.file_now(&k.voter, &m.name)),
-                Err(why) => Err(why.clone()),
+                Err(e) => Err(e.clone()),
             };
             // a `410` goes to C7 whatever became of the file (section 4)
             let reaction = rows::on_answer(
@@ -487,72 +464,98 @@ impl Run {
                 (self.tools.now)(),
                 at.as_ref().copied().unwrap_or_default(),
             );
-            record.file = match at {
-                Ok(at) => {
-                    let done = match reaction.file {
-                        Some(FileStep::RenameOk) => self.home.acknowledge(&k.voter, &m.name),
-                        Some(FileStep::DueAt(t)) => self.home.set_due(&k.voter, &m.name, t),
-                        Some(FileStep::RemoveQueued) => self.home.unqueue(&k.voter, &m.name),
-                        Some(FileStep::Keep) | None => Ok(()),
-                    };
-                    file_words(reaction.file, at, done)
-                }
-                Err(why) => format!("its file was not read ({why})"),
+            let act = match at {
+                Ok(at) => self.after_answer(&k.voter, &m.name, reaction.file, at),
+                Err(e) => Act::NoLock(e),
             };
             drop(held);
-            if let Some(KeyStep::C7(j)) = reaction.key {
-                record.after = self.c7(&j, left);
-            }
-            records.push(record.words());
+            let (signer, forget) = match reaction.key {
+                Some(KeyStep::C7(j)) => {
+                    let (signer, forget) = self.c7(&j, left);
+                    (Some(signer), forget)
+                }
+                _ => (None, None),
+            };
+            records.push(Line::Sent {
+                name: m.name.to_hex(),
+                intake: k.intake.clone(),
+                heard: reply.heard(),
+                confirmed: matches!(class, AnswerClass::Confirmed(_)),
+                act,
+                signer,
+            });
+            records.extend(forget);
             if rows::stops(reply.status) == Next::Stop {
                 if i + 1 < total {
-                    unsent = Some((total - i - 1, reply.words()));
+                    unsent = Some((total - i - 1, Unsent::After(reply.heard())));
                 }
                 break;
             }
         }
-        if let Some((n, why)) = unsent {
-            records.push(format!("{n} more due message(s) were not sent ({why})"));
-        }
+        records.extend(unsent.map(|(n, why)| Line::NotSent { n, why }));
         records
     }
 
-    /// C7: the hub answered `410` to a request that `j` signed.
-    fn c7(&self, j: &KeyRef, left: &dyn Fn() -> Duration) -> Vec<String> {
-        let view = self.home.read_keys().view;
-        let retired = "the hub has deleted this voter before, so its key is retired".to_string();
-        match rows::c7(&view, j) {
-            C7::RetireThenC5(j) => match self.home.retire(&j) {
-                (RetireOp::Failed, why) => vec![format!(
-                    "the hub has deleted this voter before, but its key could not be retired: {why}"
-                )],
-                _ => [retired]
-                    .into_iter()
-                    .chain(self.c5(By::Sender, left).words())
-                    .collect(),
+    /// The file of a message after its answer, in the hold of the read `at`: what was done (R46).
+    fn after_answer(
+        &self,
+        voter: &c3_votes::VoterId,
+        name: &c3_votes::Name,
+        step: Option<FileStep>,
+        at: FileNow,
+    ) -> Act {
+        let (act, done) = match step {
+            Some(FileStep::RenameOk) => (Act::RenamedOk, self.home.acknowledge(voter, name)),
+            Some(FileStep::DueAt(t)) => (Act::DueSet(t), self.home.set_due(voter, name, t)),
+            Some(FileStep::RemoveQueued) => (Act::QueuedRemoved, self.home.unqueue(voter, name)),
+            Some(FileStep::Keep) | None => match (at.queued, at.ok) {
+                (Slot::Absent, Slot::Absent) => (Act::Gone, Ok(true)),
+                (queued, ok) => (Act::Left { queued, ok }, Ok(true)),
             },
-            C7::C5(_) => self.c5(By::Sender, left).words().into_iter().collect(),
-            C7::Nothing => Vec::new(),
-            C7::Failed => vec![self.home.failed_read(&view)],
+        };
+        match done {
+            Ok(true) => act,
+            Ok(false) => Act::Gone,
+            Err(e) => Act::Failed(Box::new(act), why(&e)),
         }
     }
 
+    /// C7: the hub answered `410` to a request that `j` signed: what became of j, and its forget when
+    /// that was tried.
+    fn c7(&self, j: &KeyRef, left: &dyn Fn() -> Duration) -> (Signer, Option<Line>) {
+        let view = self.home.read_keys().view;
+        let signer = match rows::c7(&view, j) {
+            C7::RetireThenC5(j) => match self.home.retire(&j) {
+                (RetireOp::Failed, e) => return (Signer::NotRetired(e), None),
+                (RetireOp::Rename, _) => Signer::Retired,
+                // another process was there first
+                (RetireOp::NoChange, _) => match self.home.read_keys().view {
+                    KeyView::Retiring(now) if now == j => Signer::Retired,
+                    v @ (KeyView::NoKey(_) | KeyView::Failed) => {
+                        return (Signer::NotRetired(self.home.failed_read(&v)), None)
+                    }
+                    _ => Signer::NotHere,
+                },
+            },
+            C7::C5(_) => Signer::Retired,
+            C7::Nothing => return (Signer::NotHere, None),
+            C7::Failed => return (Signer::NotRetired(self.home.failed_read(&view)), None),
+        };
+        (signer, Some(self.c5(left)))
+    }
+
     /// C5 of a sender: the key state is read again here, and the key of this read signs.
-    fn c5(&self, by: By, left: &dyn Fn() -> Duration) -> Forget {
-        forget_once(&self.home, &self.tools, &self.home.read_keys(), by, left)
+    fn c5(&self, left: &dyn Fn() -> Duration) -> Line {
+        let read = self.home.read_keys();
+        forget_once(&self.home, &self.tools, &read, By::Sender, left).0
     }
 
     /// The end of a run that read `tasks`, after its own output and with no lock of a task held: C2,
-    /// then the sender. The lines to say.
-    pub fn end(&self, collab_root: &Path, tasks: &[String]) -> Vec<String> {
-        let (made, c2_failed) = self.c2(collab_root, tasks);
-        let (sent, sender_failed) = self.sender_said();
-        let mut lines: Vec<String> = made.into_iter().collect();
-        // one failed read of the key is said once, not by both steps: the sender's line goes only
-        // when that read is all it did and its reason is C2's (R45: no clause dropped by its tail)
-        let once = c2_failed.is_some() && c2_failed == sender_failed;
-        lines.extend(sent.filter(|_| !once));
-        lines
+    /// then the sender. The line to say.
+    pub fn end(&self, collab_root: &Path, tasks: &[String]) -> Option<String> {
+        let mut said = self.c2(collab_root, tasks);
+        said.extend(self.send());
+        one_line(&said)
     }
 }
 
@@ -563,70 +566,12 @@ struct Local {
     /// The due messages of the usable key, read in the hold, by due time and name.
     due: Vec<rows::MessageFile>,
     /// What it says.
-    said: Vec<String>,
+    said: Vec<Line>,
 }
 
-/// One answer a sender received, and what it did after it (R45): a clause of the run's line.
-struct Record {
-    name: String,
-    /// The answer received.
-    heard: String,
-    /// What was done to the message file.
-    file: String,
-    /// What C7 did after a `410`.
-    after: Vec<String>,
-}
-
-impl Record {
-    fn new(name: &c3_votes::Name, reply: &wire::Reply, class: &AnswerClass) -> Record {
-        let heard = match (class, reply.status) {
-            (AnswerClass::Confirmed(_), _) => format!("{}, confirmed", reply.words()),
-            (_, Some(200)) => format!("{}, not confirmed", reply.words()),
-            _ => reply.words(),
-        };
-        Record {
-            name: name.to_hex(),
-            heard,
-            file: String::new(),
-            after: Vec::new(),
-        }
-    }
-
-    fn words(self) -> String {
-        let mut w = format!("{}: {}; {}", self.name, self.heard, self.file);
-        for a in self.after {
-            w.push_str("; ");
-            w.push_str(&a);
-        }
-        w
-    }
-}
-
-/// What was done to a message file after its answer, in the past tense, from the slots read in the
-/// hold and what the step did (R46).
-fn file_words(step: Option<FileStep>, at: FileNow, done: std::io::Result<()>) -> String {
-    use rows::Slot;
-    if let Err(e) = done {
-        return format!(
-            "its file could not be changed ({})",
-            c3_core::one_line(&e.to_string())
-        );
-    }
-    match step {
-        Some(FileStep::RenameOk) => "its file was renamed to .ok".into(),
-        Some(FileStep::DueAt(t)) => format!("its due time was set to {}", utc(t)),
-        Some(FileStep::RemoveQueued) => "its queued file was removed beside its .ok".into(),
-        Some(FileStep::Keep) | None => match (at.queued, at.ok) {
-            (Slot::Message, Slot::Unreadable) => {
-                "its file was left as it was, beside an .ok that could not be read".into()
-            }
-            (Slot::Message, _) => "its file was left as it was".into(),
-            (Slot::Absent, Slot::Message) => "no queued file of it was there, only its .ok".into(),
-            (Slot::Absent, _) => "no file of it was there".into(),
-            (Slot::NoMessage, _) => "its file held no message and was left".into(),
-            (Slot::Unreadable, _) => "its file could not be read and was left".into(),
-        },
-    }
+/// One line of an error.
+fn why(e: &std::io::Error) -> String {
+    c3_core::one_line(&e.to_string())
 }
 
 /// The task's name as its directory entry spells it (section 1), whatever was typed: `None` when there
@@ -665,65 +610,31 @@ fn read_json(path: &Path) -> Result<Option<Value>, ()> {
 
 // --------------------------------------------------------------------------------------- C5, C4
 
-/// What one C5 did.
-enum Forget {
-    /// The read shows no retiring key: nothing was asked.
-    NothingRetiring,
-    /// Confirmed, and the key and its messages are gone here.
-    Done { intake: String, deleted: u64 },
-    /// Confirmed, but the key file or its messages could not be removed.
-    NotDropped { intake: String, why: String },
-    /// Not confirmed.
-    NotConfirmed { intake: String, why: String },
-    /// The key could not be read.
-    Failed(String),
-}
-
-impl Forget {
-    /// What a sender says.
-    fn words(self) -> Option<String> {
-        Some(match self {
-            Forget::NothingRetiring => return None,
-            Forget::Done { intake, .. } => {
-                format!("the votes sent with the retired key are deleted at {intake}. {BACKUPS}")
-            }
-            Forget::NotDropped { intake, why } => {
-                format!("the votes sent with the retired key are deleted at {intake}, but {why}. {BACKUPS}")
-            }
-            Forget::NotConfirmed { intake, why } => {
-                format!("the deletion at {intake} was not confirmed ({why})")
-            }
-            Forget::Failed(why) => why,
-        })
-    }
-}
-
 /// C5 on one read: `forget`, signed with the retiring key of THIS read, to the intake that key names;
-/// confirmed - `drop(k)`. `left`: the time there is for the request, asked right before it.
+/// confirmed - `drop(k)`. Its clause, and whether that key is done with here. `left`: the time there is
+/// for the request, asked right before it.
 fn forget_once(
     home: &Home,
     tools: &Tools,
     read: &KeyRead,
     by: By,
     left: &dyn Fn() -> Duration,
-) -> Forget {
+) -> (Line, bool) {
+    let none = |intake: Option<String>, why| (Line::NoForget { intake, why }, false);
     let (k, file) = match (&read.view, &read.file) {
         (KeyView::Retiring(k), Some(file)) => (k, file),
         (KeyView::NoKey(_) | KeyView::Failed, _) => {
-            return Forget::Failed(home.failed_read(&read.view))
+            return none(None, NoForget::KeyUnread(home.failed_read(&read.view)))
         }
-        _ => return Forget::NothingRetiring,
+        _ => return none(None, NoForget::NotRetiring),
     };
-    let intake = k.intake.clone();
     let left = left();
     if left < LEFT_MIN {
-        return Forget::NotConfirmed {
-            intake,
-            why: tools.over(),
-        };
+        let secs = tools.bound.as_secs();
+        return none(Some(k.intake.clone()), NoForget::NoTime { secs });
     }
     let signed = file.key().sign(&Payload::Forget);
-    let reply = (tools.post)(&intake, &signed.body, left);
+    let reply = (tools.post)(&k.intake, &signed.body, left);
     let class = classify(
         RequestKind::Forget,
         &signed.name,
@@ -743,48 +654,35 @@ fn forget_once(
         FileNow::default(),
     );
     let confirmed = matches!(reaction.key, Some(KeyStep::Drop(_)));
-    match rows::c4_after(C4Step::Forget { confirmed }, k) {
-        C4After::Drop(k) => {
-            let (op, why) = home.drop_key(&k);
-            match rows::c4_after(C4Step::Drop(op), &k) {
-                C4After::ReadAgain => Forget::Done { intake, deleted },
-                _ => Forget::NotDropped { intake, why },
-            }
-        }
-        _ => Forget::NotConfirmed {
-            intake,
-            why: if reply.status == Some(200) {
-                "its answer does not confirm it".into()
-            } else {
-                reply.words()
-            },
-        },
-    }
-}
-
-/// What C4 ended with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Forgotten {
-    /// No key file is left: C4 ends zero.
-    pub done: bool,
-    /// Something was deleted at the hub ([`BACKUPS`] goes with it).
-    pub deleted: bool,
-    /// What to say, in order.
-    pub lines: Vec<String>,
+    let dropped = match rows::c4_after(C4Step::Forget { confirmed }, k) {
+        C4After::Drop(k) => Some(home.drop_key(&k)),
+        _ => None,
+    };
+    let done = dropped.as_ref().is_some_and(|d| {
+        let op = d.as_ref().copied().unwrap_or(DropOp::Failed);
+        rows::c4_after(C4Step::Drop(op), k) == C4After::ReadAgain
+    });
+    let line = Line::Forget {
+        name: signed.name.to_hex(),
+        intake: k.intake.clone(),
+        heard: reply.heard(),
+        confirmed: dropped.map(|d| {
+            let did = match d {
+                Ok(DropOp::RemoveFolderThenFile) => Dropped::Removed,
+                Ok(_) => Dropped::NotRetiring,
+                Err((path, e)) => Dropped::Stopped { path, e },
+            };
+            (deleted, did)
+        }),
+    };
+    (line, done)
 }
 
 /// C4: `c3 arena --forget`, and the first step of `c3 forget-me` - whatever the switches say, with no
-/// precondition before `retire`, until the files show no key.
-pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
-    let mut out = Forgotten {
-        done: false,
-        deleted: false,
-        lines: Vec::new(),
-    };
-    let mut say = |l: String| out.lines.push(format!("arena votes: {l}"));
-    let again = "run the command again";
+/// precondition before `retire`, until the files show no key: then it ends zero (`true`).
+pub fn forget(home: &Home, tools: &Tools, said: &mut Said) -> bool {
     let mut round = 0;
-    let mut acted = false;
+    let mut asked = false;
     loop {
         round += 1;
         // R46: the files of a lost key are counted in the hold of the read that shows no key
@@ -795,78 +693,44 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
                 .then(|| home.shown().map_or(0, |(m, others)| m.len() + others));
             (read, lost.unwrap_or(0))
         };
-        match rows::c4(&read.view, round) {
+        let (line, done) = match rows::c4(&read.view, round) {
             C4::EndZero => {
-                if !acted {
-                    say("there is no key here, so this run asked the hub nothing; what a lost key sent stays at the hub as it is: C3 cannot delete it.".into());
+                if !asked {
+                    said.say(Line::NoKey);
                 }
                 if lost > 0 {
-                    say(format!("{lost} message file(s) of a lost key were under {} when this run read the keys; it removed none of them.", home.message_dir().display()));
+                    let dir = home.message_dir();
+                    said.say(Line::LostFiles { n: lost, dir });
                 }
-                out.done = true;
-                return out;
+                return true;
             }
-            C4::Nonzero(C4Failure::File(f)) => {
-                say(format!(
-                    "NOT finished: {}. Only that key can ask the hub to delete what it sent; if the file is beyond repair and you remove it, no command here can ask that any more.",
-                    home.failed_read(&KeyView::NoKey(f))
-                ));
-                return out;
-            }
-            C4::Nonzero(C4Failure::Read) => {
-                say(format!(
-                    "NOT finished: {}; {again}.",
-                    home.failed_read(&KeyView::Failed)
-                ));
-                return out;
+            C4::Nonzero(C4Failure::File(_) | C4Failure::Read) => {
+                let why = NoForget::KeyUnread(home.failed_read(&read.view));
+                (Line::NoForget { intake: None, why }, false)
             }
             C4::Nonzero(C4Failure::Rounds) => {
-                say(format!("NOT finished: after {} rounds there is still a key here - something puts it back; {again}.", rows::MAX_ROUNDS));
-                return out;
+                let rounds = rows::MAX_ROUNDS;
+                (Line::StillAKey { rounds }, false)
             }
             C4::Retire(k) => {
-                let (op, why) = home.retire(&k);
-                if rows::c4_after(C4Step::Retire(op), &k) != C4After::ReadAgain {
-                    say(format!("NOT finished: {why}; {again}."));
-                    return out;
+                let (op, e) = home.retire(&k);
+                if rows::c4_after(C4Step::Retire(op), &k) == C4After::ReadAgain {
+                    continue;
                 }
-                acted = true;
+                let line = Line::NoForget {
+                    intake: Some(k.intake),
+                    why: NoForget::NotRetired(e),
+                };
+                (line, false)
             }
             C4::C5(_) => {
-                match forget_once(home, tools, &read, By::C4, &|| wire::REQUEST_TIMEOUT) {
-                    Forget::Done { intake, deleted } => {
-                        say(format!("deleted at {intake} ({deleted} {}), and the key and its messages here are gone.", if deleted == 1 { "case" } else { "cases" }));
-                        out.deleted = true;
-                    }
-                    Forget::NotDropped { intake, why } => {
-                        say(format!("deleted at {intake}, but {why}; {again}."));
-                        out.deleted = true;
-                        return out;
-                    }
-                    Forget::NotConfirmed { intake, why } => {
-                        // R46: what the file holds now is said from a read taken for it
-                        let kept = match (&read.view, home.read_keys().view) {
-                            (KeyView::Retiring(k), KeyView::Retiring(now)) if *k == now => {
-                                format!(
-                                    " This run did not remove the key: {} held it when this run read it again.",
-                                    home.key_path(KeyFileName::Retiring).display()
-                                )
-                            }
-                            _ => String::new(),
-                        };
-                        say(format!(
-                            "the deletion at {intake} was NOT confirmed: {why}.{kept} To ask again, {again}."
-                        ));
-                        return out;
-                    }
-                    Forget::Failed(why) => {
-                        say(format!("NOT finished: {why}; {again}."));
-                        return out;
-                    }
-                    Forget::NothingRetiring => {}
-                }
-                acted = true;
+                asked = true;
+                forget_once(home, tools, &read, By::C4, &|| wire::REQUEST_TIMEOUT)
             }
+        };
+        said.say(line);
+        if !done {
+            return false;
         }
     }
 }
@@ -911,7 +775,7 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
     let shown = home.shown();
     let some = !matches!(&shown, Ok((m, 0)) if m.is_empty());
     let mut out = vec![format!(
-        "Arena votes, word for word as the files under {} hold them ({}).",
+        "Arena votes, word for word as the files under {} hold them ({}), {READ_JUST_NOW}.",
         home.message_dir().display(),
         key_words(home, &view, some, intake)
     )];
@@ -960,23 +824,12 @@ pub fn sent(home: &Home, intake: &str) -> Vec<String> {
     out
 }
 
-/// A time of a message file, for people.
-fn utc(secs: u64) -> String {
-    i64::try_from(secs)
-        .ok()
-        .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-        .map_or_else(
-            || secs.to_string(),
-            |t| t.format("%Y-%m-%d %H:%M UTC").to_string(),
-        )
-}
-
 /// The votes' line of `c3 telemetry --status`. Reads only.
 pub fn status_line(home: &Home, intake: &str) -> String {
-    status_of(home, intake).0
+    votes_display(&status_of(home, intake).0)
 }
 
-/// [`status_line`], and whether there is any message file.
+/// What [`status_line`] says, and whether there is any message file.
 fn status_of(home: &Home, intake: &str) -> (String, bool) {
     let (counts, some) = match home.shown() {
         Ok((messages, others)) => {
@@ -995,7 +848,7 @@ fn status_of(home: &Home, intake: &str) -> (String, bool) {
         Err(_) => ("the messages could not be listed".into(), true),
     };
     let words = key_words(home, &home.peek_keys().view, some, intake);
-    (format!("arena votes: {counts} ({words})"), some)
+    (format!("{counts} ({words})"), some)
 }
 
 /// What `c3 arena` says when its run itself said nothing (it may not be an allowed one): the key file
@@ -1003,14 +856,14 @@ fn status_of(home: &Home, intake: &str) -> (String, bool) {
 /// Reads only.
 pub fn key_trouble(home: &Home, intake: &str) -> Option<String> {
     let view = home.peek_keys().view;
-    let (line, some) = status_of(home, intake);
+    let (words, some) = status_of(home, intake);
     let trouble = match &view {
         KeyView::NoKey(_) => true,
         KeyView::None => some,
         KeyView::Active(_) => rows::usable(&view, intake).is_none(),
         KeyView::Retiring(_) | KeyView::Failed => false,
     };
-    trouble.then_some(line)
+    trouble.then(|| votes_display(&format!("{words}, {READ_JUST_NOW}")))
 }
 
 /// Whether a key file is there at all - one that holds no key included. Reads only.

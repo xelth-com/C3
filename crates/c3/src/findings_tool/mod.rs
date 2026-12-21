@@ -1649,7 +1649,7 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
         || !ctx.args.severity.is_empty()
         || !ctx.args.same_as.trim().is_empty()
     {
-        for line in ctx
+        if let Some(line) = ctx
             .votes
             .end(&ctx.collab_root, std::slice::from_ref(&ctx.args.task))
         {

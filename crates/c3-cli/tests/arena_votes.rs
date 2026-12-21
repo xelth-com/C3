@@ -446,7 +446,9 @@ fn ok(o: &Output) -> String {
     text(o)
 }
 
-const BACKUPS: &str = "The hub's nightly backups keep what was deleted there for up to 14 days.";
+const BACKUPS: &str = "hint: the nightly backups there keep what was deleted for up to 14 days";
+/// What a confirmed deletion of the votes says.
+const DELETED: &str = "; this run removed the key and its messages here";
 
 // K1, K9, K10, K12, K14, K15, K16, K20, K21, K22: a decision queues the snapshot and sends nothing yet;
 // neither the flush, the status nor `--sent` sends; the next `c3 arena` sends it once, the file becomes
@@ -502,8 +504,9 @@ fn a_decision_is_queued_sent_shown_and_deleted() {
     // R45: one clause per answer, named
     assert!(
         said.contains(&format!(
-            "arena votes: {}: the hub answered 200, confirmed; its file was renamed to .ok",
-            signed.name.to_hex()
+            "arena votes: {} at {}: HTTP 200, confirmed; renamed to .ok",
+            signed.name.to_hex(),
+            hub.url
         )),
         "{said}"
     );
@@ -532,7 +535,8 @@ fn a_decision_is_queued_sent_shown_and_deleted() {
 
     let out = ok(&e.c3("on", &["arena", "--forget"]));
     let deleted = format!(
-        "arena votes: deleted at {} (1 case), and the key and its messages here are gone.",
+        "arena votes: forget {} at {}: HTTP 200, confirmed, 1 case(s) deleted{DELETED}",
+        key.sign(&Payload::Forget).name.to_hex(),
         hub.url
     );
     assert!(out.contains(&deleted), "{out}");
@@ -565,7 +569,8 @@ fn a_410_from_the_hub_retires_the_key() {
     ok(&e.decide("on", "F02-1"));
     e.make_due();
     let out = ok(&e.c3("on", &["arena"]));
-    assert!(out.contains("its key is retired"), "{out}");
+    let retired = "; the key that signed it was retired here; forget ";
+    assert!(out.contains(retired), "{out}");
     assert_eq!(hub.asked(), 2, "the case message, then the forget");
     assert!(!e.tel().join("arena.key").exists());
     assert!(!e.tel().join("arena.key.retiring").exists());
@@ -603,15 +608,12 @@ fn an_answer_spoiled_by(tag: &str) {
     let o = e.c3("on", &["arena", "--forget"]);
     let out = text(&o);
     assert_ne!(o.status.code(), Some(0), "{out}");
-    assert!(out.contains("was NOT confirmed"), "{out}");
-    assert!(
-        !out.contains("deleted at ") && !out.contains(BACKUPS),
-        "{out}"
-    );
+    assert!(out.contains(", not confirmed"), "{out}");
+    assert!(!out.contains(DELETED) && !out.contains(BACKUPS), "{out}");
     assert!(e.tel().join("arena.key.retiring").exists(), "{out}");
     *spoiled.lock().unwrap() = false;
     let out = ok(&e.c3("on", &["arena", "--forget"]));
-    assert!(out.contains("deleted at "), "{out}");
+    assert!(out.contains(DELETED), "{out}");
     assert!(!e.tel().join("arena.key.retiring").exists(), "{out}");
 }
 
@@ -654,7 +656,7 @@ fn a_run_that_is_not_allowed_makes_and_sends_nothing() {
 
     // `c3 arena --forget` needs no switch and no notice
     let out = ok(&e.c3("off", &["arena", "--forget"]));
-    assert!(out.contains("(0 cases)"), "{out}");
+    assert!(out.contains(", confirmed, 0 case(s) deleted; "), "{out}");
     assert_eq!(hub.asked(), 1);
     assert!(!e.tel().join("arena.key").exists());
 }
@@ -698,7 +700,7 @@ fn a_hub_that_does_not_answer_costs_at_most_the_bound() {
     let cost = t0.elapsed().saturating_sub(without);
     assert!(
         out.contains(
-            "; its file was left as it was; 2 more due message(s) were not sent (no answer"
+            ", not confirmed; left: a message, .ok absent; 2 due message(s) not sent (no answer ("
         ),
         "{out}"
     );
@@ -709,8 +711,9 @@ fn a_hub_that_does_not_answer_costs_at_most_the_bound() {
     let o = e.c3("on", &["arena", "--forget"]);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
-    let said = format!("the deletion at {url} was NOT confirmed: no answer");
+    let said = format!(" at {url}: no answer (");
     assert!(out.contains(&said), "{out}");
+    assert!(out.contains("hint: c3 arena --forget asks again"), "{out}");
     assert!(!out.contains(BACKUPS), "{out}");
     assert!(e.tel().join("arena.key.retiring").exists());
     assert_eq!(e.messages(), before, "nothing goes before it is confirmed");
@@ -741,7 +744,10 @@ fn forget_me_deletes_the_votes_first() {
         out.contains("This asks the hub that the arena key here names, if there is a key by then"),
         "{out}"
     );
-    assert!(out.contains("Cancelled. Nothing was deleted."), "{out}");
+    assert!(
+        out.contains("codex-telemetry: nothing was asked and nothing removed."),
+        "{out}"
+    );
     assert_eq!(files(&e.tel()), before);
     assert!(hub.log.lock().unwrap().is_empty());
     let out = ok(&e.c3_answering("on", &["forget-me"], "y\n"));
@@ -756,7 +762,7 @@ fn forget_me_deletes_the_votes_first() {
     let e = Env::seeded("me-local", &hub.url);
     let salt_file = salt(&e);
     let out = ok(&e.c3("on", &["forget-me", "--local", "--yes"]));
-    assert!(out.contains("arena votes: deleted at "), "{out}");
+    assert!(out.contains(DELETED), "{out}");
     assert!(out.contains(BACKUPS), "{out}");
     assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
 
@@ -769,7 +775,7 @@ fn forget_me_deletes_the_votes_first() {
     )
     .unwrap();
     let out = ok(&e.c3("on", &["forget-me", "--local", "--yes"]));
-    assert!(out.contains("arena votes: deleted at "), "{out}");
+    assert!(out.contains(DELETED), "{out}");
     assert!(!e.tel().join("arena.key").exists() && !salt_file.exists());
 
     // (R41) a typed one that is none is a usage error, also while an earlier cleanup is due
@@ -806,10 +812,16 @@ fn forget_me_deletes_the_votes_first() {
             let o = e.c3("on", args);
             let out = text(&o);
             assert_eq!(o.status.code(), Some(1), "{args:?} {out}");
-            assert!(out.contains("a stored reference cannot be read"), "{out}");
-            assert!(!out.contains("no public reference is stored"), "{out}");
-            assert!(!out.contains("--public-ref"), "{out}");
-            assert_eq!(out.contains("arena votes: deleted at "), deleted, "{out}");
+            let refs = e.tel().join("refs.ndjson");
+            let why = format!(
+                "refused: the references {} cannot be read (",
+                refs.display()
+            );
+            assert_eq!(out.matches(&why).count(), 1, "{out}");
+            let hint = "hint: --public-ref <ref> names a reference";
+            assert_eq!(out.matches(hint).count(), 1, "{out}");
+            assert_eq!(out.contains(DELETED), deleted, "{out}");
+            assert_eq!(out.contains("there is no key here"), !deleted, "{out}");
             assert!(salt_file.exists() && !e.tel().join("arena.key").exists());
         }
     }
@@ -818,16 +830,13 @@ fn forget_me_deletes_the_votes_first() {
     let e = Env::seeded("me-votes", &hub.url);
     let salt_file = salt(&e);
     let out = ok(&e.c3("on", &["forget-me", "--yes"]));
-    assert!(out.contains("arena votes: deleted at "), "{out}");
-    assert!(out.contains("at the intake are not touched"), "{out}");
+    assert!(out.contains(DELETED), "{out}");
+    let none = "codex-telemetry: this run found no reference of a delivered complaint";
+    assert!(out.contains(none), "{out}");
     assert!(!e.tel().join("arena.key").exists() && salt_file.exists());
     let o = e.c3("on", &["forget-me", "--yes"]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(
-        text(&o).contains("there is no arena key here"),
-        "{}",
-        text(&o)
-    );
+    assert!(text(&o).contains("there is no key here"), "{}", text(&o));
 
     // the votes cannot be deleted - no hub, or a file that holds no key: the rest goes on, the votes'
     // files stay, the exit is not zero
@@ -841,9 +850,14 @@ fn forget_me_deletes_the_votes_first() {
         }
         let o = e.c3("on", &["forget-me", "--local", "--yes"]);
         let out = text(&o);
-        assert_eq!(o.status.code(), Some(3), "{out}");
-        assert!(out.contains("arena votes: "), "{out}");
-        assert!(out.contains(kept), "{out}");
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        let why = if bad_file {
+            "arena votes: this step asked no forget: the key could not be read ("
+        } else {
+            " at http://127.0.0.1:9/T: no answer ("
+        };
+        assert!(out.contains(why), "{out}");
+        assert!(out.contains("hint: c3 arena --forget asks again"), "{out}");
         assert!(!out.contains(BACKUPS), "{out}");
         assert!(e.tel().join(kept).exists(), "{out}");
         assert!(!salt_file.exists(), "the rest went on: {out}");
@@ -862,14 +876,21 @@ fn a_key_file_that_holds_no_key_is_said() {
     std::fs::write(&file, "garbage").unwrap();
     let before = e.messages();
     let said = format!("{} holds no key", file.display());
-    for (telemetry, args) in [
-        ("on", &["arena"][..]),
-        ("off", &["arena"]),
-        ("on", &["arena", "--sent"]),
-        ("on", &["telemetry", "--status"]),
+    // an allowed run says it of its snapshot and of its sender; a display, that it read without a lock
+    for (telemetry, args, times) in [
+        ("on", &["arena"][..], 2),
+        ("off", &["arena"], 1),
+        ("on", &["arena", "--sent"], 1),
+        ("on", &["telemetry", "--status"], 1),
     ] {
         let out = ok(&e.c3(telemetry, args));
-        assert_eq!(out.matches(&said).count(), 1, "{telemetry} {args:?}: {out}");
+        assert_eq!(
+            out.matches(&said).count(),
+            times,
+            "{telemetry} {args:?}: {out}"
+        );
+        let read = out.matches("as read just now, without the lock").count();
+        assert_eq!(read, times % 2, "{telemetry} {args:?}: {out}");
     }
     let o = e.c3("on", &["arena", "--forget"]);
     assert_eq!(o.status.code(), Some(1));
@@ -1064,7 +1085,7 @@ exit 0
         let out = ok(&consult(&e, &panel));
         assert_eq!(hub.asked(), 1, "once per panel: {out}");
         assert_eq!(out.matches("arena votes: ").count(), 1, "{out}");
-        let said = "the hub answered 200, confirmed; its file was renamed to .ok";
+        let said = ": HTTP 200, confirmed; renamed to .ok";
         assert!(out.contains(said), "{out}");
         e.hub_has(&hub, &key, &snapshots);
         let all = entries(&e);

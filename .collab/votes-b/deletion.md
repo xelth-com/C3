@@ -192,3 +192,12 @@ The displays (`c3 arena`, `--sent`, `c3 telemetry --status`) read without a lock
 - What the intake holds without a complaint it still knows cannot be deleted from here; `c3 forget-me --local` then ends the record and the local
   files - also for a record without duty: no command ends that one and keeps them.
 - What the hub's and the intake's nightly backups keep, up to 14 days.
+
+## Rulings after the freeze
+
+- **T1** (F05-1). The hint about `--local` reads: `c3 forget-me --local without --public-ref asks the intake first when C3 has a reference, and removes the
+  local files also when it answers to each that it has no such complaint; without a reference it removes the local files alone`. The question has the
+  clause `or, as --local asks, once ...` only when the way out is open: `--local` given and no reference typed.
+- **T2** (F06-1). P stands for its last reference alone: the intake removes the complaints of an instance only all together, so when it does not know
+  the last one stored, it knows none before it. (An intake set back to an older copy of its data is outside.) Property I speaks of that value.
+- **T3** (the code's author). `c3 arena --forget asks again` is said also after a forget-3 whose removal stopped: the key is still here.

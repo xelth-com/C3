@@ -298,20 +298,14 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     let (collab_root, tasks) = show(collab_dir, task, json, show_cases)?;
     // after the command's own output: what was read becomes votes, and what is due goes out. It never
     // fails this command; with --json its lines stay off the standard output
-    let mut lines = votes.end(&collab_root, &tasks);
-    if lines.is_empty() {
+    let said = votes.end(&collab_root, &tasks).or_else(|| {
         let home = crate::telemetry::votes::home();
-        lines.extend(crate::telemetry::votes::key_trouble(
-            &home,
-            &crate::telemetry::hub().base,
-        ));
-    }
-    for l in lines {
-        if json {
-            eprintln!("{l}");
-        } else {
-            println!("{l}");
-        }
+        crate::telemetry::votes::key_trouble(&home, &crate::telemetry::hub().base)
+    });
+    match said {
+        Some(l) if json => eprintln!("{l}"),
+        Some(l) => println!("{l}"),
+        None => {}
     }
     Ok(0)
 }

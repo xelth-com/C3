@@ -1436,7 +1436,7 @@ fn run_normal(mut o: Options, votes: Votes) -> i32 {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let repo_root = providers::resolve_repo_root(&cwd);
         let collab_root = providers::resolve_collab_root(&repo_root, &collab_dir);
-        for line in votes.end(&collab_root, &[task]) {
+        if let Some(line) = votes.end(&collab_root, &[task]) {
             println!("{line}");
         }
     }

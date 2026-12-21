@@ -5,6 +5,7 @@ use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use crate::telemetry::answer::whole_body;
+use crate::telemetry::lines::Heard;
 
 /// The connect bound of a request.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -32,11 +33,11 @@ impl Reply {
         }
     }
 
-    /// The answer in a few words, for a line: its status, or why there is none.
-    pub fn words(&self) -> String {
+    /// The answer, for a line.
+    pub fn heard(&self) -> Heard {
         match self.status {
-            Some(s) => format!("the hub answered {s}"),
-            None => self.why.clone(),
+            Some(status) => Heard::answer(status, &self.body),
+            None => Heard::Nothing(self.why.clone()),
         }
     }
 }
@@ -99,9 +100,10 @@ fn post_by(intake: &str, body: &[u8], left: Duration, look_up: LookUp) -> Reply 
             let lower = m.to_ascii_lowercase();
             return Reply::none(
                 if lower.contains("timed out") || lower.contains("timeout") {
-                    format!("no answer within {:.1} s", timeout.as_secs_f64())
+                    format!("none within {:.1} s", timeout.as_secs_f64())
                 } else {
-                    format!("no answer ({m})")
+                    let unnamed = m.strip_prefix(&format!("{url}: "));
+                    unnamed.unwrap_or(&m).to_string()
                 },
             );
         }
@@ -201,7 +203,7 @@ mod tests {
         let t0 = std::time::Instant::now();
         let r = post(&base, b"{}", Duration::from_millis(400));
         assert_eq!(r.status, None);
-        assert!(r.why.starts_with("no answer"), "{}", r.why);
+        assert!(!r.why.is_empty() && !r.why.contains(&base), "{}", r.why);
         assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
     }
 

@@ -1328,6 +1328,7 @@ fn telemetry_status_and_the_form_refusals() {
     // forget-me without any stored reference: nothing sent, nothing removed
     let fm = e.c3(&["forget-me", "--yes"], &[]);
     assert_eq!(fm.status.code(), Some(1), "{}", text(&fm));
-    assert!(text(&fm).contains("no public reference is stored"));
+    assert!(text(&fm).contains("this run found no reference of a delivered complaint"));
+    assert!(text(&fm).contains("there is no key here"));
     let _ = std::fs::remove_dir_all(&e.work);
 }

@@ -485,3 +485,7 @@ rejected). Next: the acceptor's decision pass (brief 52), then the page is froze
 erratum: every known reference is tried in the order record, typed, stored, and none is dropped before the intake said it does not know it. The vectors
 `crates/c3/tests/deletion_table.json` are made from the model. The code is written from the page by another hand; a gap in the page gets a numbered
 ruling at its end.
+
+**The code from the page (2026-12-21 06:45):** written by a worker from the frozen page alone, read by me against it. Three rulings after the freeze (T1-T3 at the
+page's end); besides T3 I corrected one false line the page does not name (a flush and an event said "pending at the intake" of a record that cannot be read) and
+README, CHANGELOG, `docs/votes-client.md`. Next: two readings (`votes-b-table`, brief 07), a live turn, then one closure pass with the three closed questions.

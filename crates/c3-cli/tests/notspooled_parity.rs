@@ -491,7 +491,7 @@ fn e2_forget_local_removes_every_not_spooled_file_and_leaves_a_foreign_name() {
     let fg = h.c3(&["telemetry", "--forget", "--local", "--yes"], &[]);
     let out = text(&fg);
     assert_eq!(fg.status.code(), Some(0), "{out}");
-    assert!(out.contains("removed locally - "), "{out}");
+    assert!(out.contains("removed here: "), "{out}");
     for n in [
         h.own().file_name().unwrap().to_string_lossy().to_string(),
         "telemetry-not-spooled.ndjson".to_string(),
@@ -992,35 +992,32 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
 fn e3_a_local_forget_holds_a_marker_with_its_start_ticks_and_removes_it_last() {
     let h = setup("forget-marker");
     notspooled::append(&h.paths, "own").unwrap();
-    let seen = std::cell::RefCell::new(None::<Value>);
-    let remove = |p: &Path| {
-        if seen.borrow().is_none() {
-            let t = std::fs::read_to_string(&h.paths.marker).unwrap_or_default();
-            *seen.borrow_mut() = serde_json::from_str(&t).ok();
+    // what the marker says at the first removal
+    struct Seen<'a>(&'a Path, std::cell::OnceCell<Option<Value>>);
+    impl c3::telemetry::Disk for Seen<'_> {
+        fn remove(&self, p: &Path) -> std::io::Result<()> {
+            self.1.get_or_init(|| {
+                let t = std::fs::read_to_string(self.0).unwrap_or_default();
+                serde_json::from_str(&t).ok()
+            });
+            std::fs::remove_file(p)
         }
-        std::fs::remove_file(p)
-    };
+    }
+    let seen = Seen(&h.paths.marker, Default::default());
     let hub = c3::telemetry::Hub {
         base: "http://127.0.0.1:9/T".into(),
         source: "test".into(),
         error: String::new(),
     };
-    let out = c3::telemetry::forget_with(
-        &hub,
-        &h.dir,
-        &c3::telemetry::ForgetRequest {
-            public_ref: None,
-            local: true,
-            yes: true,
-        },
-        |_| true,
-        &remove,
-    );
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    let m = seen
-        .borrow()
-        .clone()
-        .expect("the marker was there during the cleanup");
+    let request = c3::telemetry::deletion::Request {
+        command: c3::telemetry::deletion::Command::Forget,
+        typed: None,
+        local: true,
+    };
+    let mut said = c3::telemetry::lines::Said::default();
+    let exit = c3::telemetry::Deletion::read(&hub, &h.dir, request).act(&seen, &mut said);
+    assert_eq!(exit, 0, "{said:?}");
+    let m = (seen.1.get().cloned().flatten()).expect("the marker was there during the cleanup");
     assert_eq!(m["pid"], std::process::id());
     assert_eq!(m["start_ticks"], notspooled::own_start_ticks());
     assert!(m["start_time"].as_str().is_some_and(|s| !s.is_empty()));
@@ -1553,7 +1550,7 @@ fn f24_3_a_count_made_during_a_local_forget_never_survives_it() {
     h.write(late, &line("2026-10-09T10:00:00+02:00", "late"));
     let (code, out) = open_the_gate(child, &gate);
     assert_eq!(code, Some(0), "{out}");
-    assert!(out.contains("removed locally - "), "{out}");
+    assert!(out.contains("removed here: "), "{out}");
     assert!(out.contains(late), "the late file is named: {out}");
     assert!(h.ns_names().is_empty(), "{:?}", h.ns_names());
     assert!(!h.paths.marker.exists());

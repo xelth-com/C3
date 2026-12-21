@@ -69,17 +69,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   `"ok": true` and a reference.
 - While the salt that names this installation could not be read, an event went out under a new name that no deletion could
   reach, and the salt could be replaced. No event is made then, and `c3 telemetry --status` says so.
-- `c3 forget-me` stopped at a stored complaint reference that is malformed; such a line counts as none now. A stored
-  reference that could not be read counted as none, too, and `--local` then removed it; the command says so now and
-  leaves the rest alone. Its yes to
-  finish an earlier deletion holds for that deletion alone. When the intake does not confirm a deletion, it no longer
-  says that nothing was deleted there.
-- `c3 forget-me` and `c3 telemetry --forget` do what was approved, or nothing: when the deletion record or the salt
-  shows something else by the time the files are locked - another instance, a deletion that came or went meanwhile -
-  the command changes none of its files and ends nonzero; what the arena step did before stands and is said. A
-  reference typed for an interrupted local-only deletion asks the intake first and finishes the cleanup once the intake
-  confirmed. A deletion record that cannot be read refuses the deletion; a new one used to go past it and remove it.
-  `-Local` and a deletion without a salt no longer say what the intake holds.
+- `c3 forget-me` and `c3 telemetry --forget` decide by one table what they may delete, from one look at the deletion
+  record, the salt and the stored references, taken again when the files are locked. If anything differs by then, the
+  command removes nothing of the events and complaints and ends nonzero. `c3 forget-me` always asks, unless `--yes`,
+  and names the instance. Every reference C3 knows is tried - of a recorded deletion, typed, stored - and none is
+  dropped before the intake answered that it does not know it. A file that is there and cannot be read refuses the
+  deletion; it used to count as missing, and so could a folder that cannot be listed. A deletion whose answer was
+  lost, or whose reference the intake no longer knows, could not be finished; `c3 forget-me --local` finishes it.
+- What the votes' sender, `c3 arena --forget`, `c3 forget-me` and the deletion say is a closed set of lines, each made
+  from an answer, an act of the run or a read; they no longer say what the intake holds, what will happen later, or
+  that something is absent when it could not be read.
 - One `c3_status` call of the MCP server may wait up to 7000 s (it was 3600, less than a default run may take).
 - `c3 consult --detach` ran its background with telemetry switched off, whatever `CODEX_CONSULT_TELEMETRY` or
   `--telemetry` said, so a background run or panel never sent its event. It follows the switch of the run that started

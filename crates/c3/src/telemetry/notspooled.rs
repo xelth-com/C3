@@ -60,7 +60,8 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
-use crate::telemetry::complaint::{deletion_state, DeletionState};
+use crate::telemetry::complaint::{read_record, unread_record};
+use crate::telemetry::deletion::RecordSlot;
 use crate::telemetry::spool::{replace_atomic, FORGET_PENDING, LAST_FLUSH};
 
 /// The producers' files: `telemetry-not-spooled-<pid>-<start ticks>.ndjson`.
@@ -338,80 +339,74 @@ pub(crate) struct NsFile {
 }
 
 /// The not-spooled files of `dir`: the producers' files, the legacy single files and their staged
-/// generations, sorted by name (case-insensitively). Another name that starts the same way is not
-/// one of them.
+/// generations, sorted by name (case-insensitively).
 pub(crate) fn list_files(dir: &Path) -> Vec<NsFile> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(dir) else {
         return out;
     };
     for e in rd.flatten() {
-        if !e.file_type().map(|t| t.is_file()).unwrap_or(false) {
-            continue;
+        if e.file_type().is_ok_and(|t| t.is_file()) {
+            out.extend(e.file_name().to_str().and_then(|n| ns_file(dir, n)));
         }
-        let Some(name) = e.file_name().to_str().map(str::to_string) else {
-            continue;
-        };
-        let lower = name.to_ascii_lowercase();
-        let path = e.path();
-        if lower == LEGACY_FILE || lower == C3_LEGACY_FILE {
-            out.push(NsFile {
-                path,
-                name,
-                pid: 0,
-                ticks: 0,
-                legacy: true,
-                staged: false,
-            });
-            continue;
-        }
-        let Some(rest) = lower
-            .strip_prefix(NS_PREFIX)
-            .and_then(|r| r.strip_suffix(".ndjson"))
-        else {
-            continue;
-        };
-        let digits = |s: &str, max: usize| {
-            !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_digit())
-        };
-        if let Some(t) = rest.strip_prefix("legacy-") {
-            if digits(t, 19) {
-                if let Ok(ticks) = t.parse::<i64>() {
-                    out.push(NsFile {
-                        path,
-                        name,
-                        pid: 0,
-                        ticks,
-                        legacy: false,
-                        staged: true,
-                    });
-                }
-            }
-            continue;
-        }
-        let Some((p, t)) = rest.split_once('-') else {
-            continue;
-        };
-        if !digits(p, 10) || !digits(t, 19) {
-            continue;
-        }
-        let (Ok(pid), Ok(ticks)) = (p.parse::<u64>(), t.parse::<i64>()) else {
-            continue;
-        };
-        if pid > i32::MAX as u64 {
-            continue;
-        }
-        out.push(NsFile {
-            path,
-            name,
-            pid: pid as u32,
-            ticks,
-            legacy: false,
-            staged: false,
-        });
     }
     out.sort_by_key(|f| f.name.to_ascii_lowercase());
     out
+}
+
+/// The names in a folder, sorted; none in one that is not there. An error is no empty list.
+pub(crate) fn names_in(folder: &Path) -> std::io::Result<Vec<String>> {
+    let rd = match fs::read_dir(folder) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        rd => rd?,
+    };
+    let mut out = Vec::new();
+    for e in rd {
+        out.push(e?.file_name().to_string_lossy().into_owned());
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Whether a file of this name is a not-spooled file.
+pub(crate) fn is_file_name(name: &str) -> bool {
+    ns_file(Path::new(""), name).is_some()
+}
+
+/// The not-spooled file of a name; `None` for another name, also one that only starts the same way.
+fn ns_file(dir: &Path, name: &str) -> Option<NsFile> {
+    let lower = name.to_ascii_lowercase();
+    let file = |pid: u32, ticks: i64| NsFile {
+        path: dir.join(name),
+        name: name.to_string(),
+        pid,
+        ticks,
+        legacy: false,
+        staged: false,
+    };
+    if lower == LEGACY_FILE || lower == C3_LEGACY_FILE {
+        return Some(NsFile {
+            legacy: true,
+            ..file(0, 0)
+        });
+    }
+    let rest = (lower.strip_prefix(NS_PREFIX)?).strip_suffix(".ndjson")?;
+    let digits = |s: &str, max: usize| {
+        !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    if let Some(t) = rest.strip_prefix("legacy-") {
+        let ticks = Some(t).filter(|t| digits(t, 19))?.parse::<i64>().ok()?;
+        return Some(NsFile {
+            staged: true,
+            ..file(0, ticks)
+        });
+    }
+    let (p, t) = rest.split_once('-')?;
+    if !digits(p, 10) || !digits(t, 19) {
+        return None;
+    }
+    let pid = i32::try_from(p.parse::<u64>().ok()?).ok()?;
+    Some(file(pid as u32, t.parse::<i64>().ok()?))
 }
 
 /// `Add-TelemetryNotSpooled`: one `{time, why}` line appended to THIS process's own file - no lock
@@ -470,18 +465,20 @@ pub fn append(paths: &LocalPaths, why: &str) -> Result<(), String> {
 /// instance in ANY phase (or one that cannot be read - fail closed: pending at the intake, confirmed,
 /// cleaning) or a forgetting marker whose owner lives (a local deletion runs). `None`: write.
 pub(crate) fn deletion_refusal(paths: &LocalPaths) -> Option<String> {
-    match deletion_state(&paths.root) {
-        DeletionState::None => {}
-        DeletionState::Pending => {
-            return Some(format!(
-                "a deletion of this instance is pending at the intake ({})",
-                paths.root.join(FORGET_PENDING).display()
-            ))
-        }
-        DeletionState::Cleanup(_) => {
+    let record = paths.root.join(FORGET_PENDING);
+    match read_record(&paths.root) {
+        RecordSlot::Absent => {}
+        slot @ RecordSlot::Unread(_) => return Some(unread_record(&paths.root, &slot)),
+        RecordSlot::Is(r) if r.cleanup_due() => {
             return Some(format!(
                 "the local deletion of this instance is not finished ({})",
-                paths.root.join(FORGET_PENDING).display()
+                record.display()
+            ))
+        }
+        _ => {
+            return Some(format!(
+                "a deletion of this instance is pending at the intake ({})",
+                record.display()
             ))
         }
     }

@@ -13,9 +13,7 @@ mod files;
 mod names;
 mod wire;
 
-pub use client::{
-    forget, key_here, key_trouble, sent, status_line, Forgotten, Run, Tools, BACKUPS, BUILD_ON,
-};
+pub use client::{forget, key_here, key_trouble, sent, status_line, Run, Tools, BUILD_ON};
 pub use files::{Disk, Home, RealDisk};
 pub use names::tables;
 pub use wire::Reply;

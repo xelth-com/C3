@@ -12,10 +12,12 @@ use std::time::{Duration, Instant};
 
 use c3_votes::{CaseMessage, Limits, Name, Outcome, Payload, Token, VoterId};
 use c3_votes_client::rows::{
-    encode_key_file, encode_message_file, DropOp, KeyFileName, KeyRef, RetireOp, DAY, MAX_ROUNDS,
+    encode_key_file, encode_message_file, KeyFileName, KeyRef, RetireOp, DAY, MAX_ROUNDS,
 };
 use c3_votes_client::{Key, KeyView};
 use serde_json::{json, Value};
+
+use crate::telemetry::lines::Said;
 
 use super::test_hub::{asked, MemHub};
 use super::*;
@@ -191,8 +193,34 @@ fn status(s: u16) -> Reply {
 
 fn no_answer() -> Reply {
     Reply {
-        why: "no answer (a test)".into(),
+        why: "a test".into(),
         ..Default::default()
+    }
+}
+
+/// What C4 did and said.
+#[derive(Debug)]
+struct Out {
+    done: bool,
+    /// Whether something was deleted at the hub: then the backups there are named.
+    deleted: bool,
+    lines: Vec<String>,
+}
+
+/// C4, as `c3 arena --forget` runs it.
+fn forget(home: &Home, tools: &Tools) -> Out {
+    let mut said = Said::default();
+    let done = super::forget(home, tools, &mut said);
+    let lines = said.lines.clone();
+    said.end();
+    let hints = &said.lines[lines.len()..];
+    // what is not finished is finished by the same command
+    let again = "hint: c3 arena --forget asks again".to_string();
+    assert_eq!(hints.contains(&again), !done, "{said:?}");
+    Out {
+        done,
+        deleted: (hints.iter()).any(|h| h.starts_with("hint: the nightly backups there keep")),
+        lines,
     }
 }
 
@@ -378,7 +406,7 @@ fn a_life_from_the_first_key_to_the_forget() {
     assert_eq!(
         said,
         format!(
-            "arena votes: {}: the hub answered 200, confirmed; its file was renamed to .ok",
+            "arena votes: {} at {INTAKE}: HTTP 200, confirmed; renamed to .ok",
             queued[0].name.to_hex()
         )
     );
@@ -394,7 +422,7 @@ fn a_life_from_the_first_key_to_the_forget() {
         assert_eq!(stored[0].state, alone, "the hub's case is the snapshot");
     }
     // sent: nothing is made or asked again
-    assert_eq!(run.end(&records.0, &tasks(&["t"])), Vec::<String>::new());
+    assert_eq!(run.end(&records.0, &tasks(&["t"])), None);
     assert_eq!(posts.lock().unwrap().len(), 1);
 
     // a further decision: a new snapshot with more tokens; the older `.ok` goes (prune, K6)
@@ -405,10 +433,10 @@ fn a_life_from_the_first_key_to_the_forget() {
     assert_ne!(now[0].name, acknowledged[0].name);
     assert_eq!(
         said,
-        [format!(
-            "arena votes: {}: the hub answered 200, confirmed; its file was renamed to .ok",
+        Some(format!(
+            "arena votes: {} at {INTAKE}: HTTP 200, confirmed; renamed to .ok",
             now[0].name.to_hex()
-        )]
+        ))
     );
 
     let shown = sent(&d.home(), INTAKE).join("\n");
@@ -426,7 +454,8 @@ fn a_life_from_the_first_key_to_the_forget() {
     assert_eq!(
         out.lines,
         [format!(
-            "arena votes: deleted at {INTAKE} (1 case), and the key and its messages here are gone."
+            "arena votes: forget {} at {INTAKE}: HTTP 200, confirmed, 1 case(s) deleted; this run removed the key and its messages here",
+            key(1).sign(&Payload::Forget).name.to_hex()
         )]
     );
     assert!(d.kept().iter().all(|f| f == "arena-msg/"), "{:?}", d.kept());
@@ -454,7 +483,7 @@ fn a_run_not_allowed_changes_nothing() {
     let run = Run::with(false, INTAKE, d.home(), t);
     assert_eq!(run.start(), (None, None));
     assert_eq!(run.mark_for_entry(Some(&k), "c1"), (None, None));
-    assert!(run.end(&records.0, &tasks(&["t"])).is_empty());
+    assert_eq!(run.end(&records.0, &tasks(&["t"])), None);
     assert_eq!(d.files(), before);
     assert!(posts.lock().unwrap().is_empty());
     // and a member is not allowed where the panel's run was not
@@ -492,7 +521,7 @@ fn no_mark_once_the_remembered_key_is_not_the_active_one() {
     let (t, posts) = tools(|_, _| no_answer());
     let run = Run::with(true, INTAKE, d.home(), t);
     assert_eq!(run.start(), (None, None));
-    assert!(run.end(&records.0, &tasks(&["t"])).is_empty());
+    assert_eq!(run.end(&records.0, &tasks(&["t"])), None);
     assert_eq!(d.kept(), before);
     assert!(posts.lock().unwrap().is_empty());
 }
@@ -548,7 +577,8 @@ fn a_read_without_the_lock_is_a_failed_step() {
                 let (op, why) = home.home().retire(k);
                 assert_eq!(op, RetireOp::Failed);
                 assert!(why.contains("arena.key.lock"), "{why}");
-                assert_eq!(home.home().drop_key(k).0, DropOp::Failed);
+                let (path, _) = home.home().drop_key(k).unwrap_err();
+                assert!(path.ends_with("arena.key.lock"), "{path:?}");
             });
             s.spawn(move || {
                 let (t, posts) = tools(|_, _| panic!("nothing may be sent"));
@@ -614,7 +644,7 @@ fn a_sender_lock_that_cannot_be_opened_is_said() {
     let (t, posts) = tools(|_, _| no_answer());
     let line = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
     assert!(
-        line.starts_with("arena votes: nothing was sent: no lock at "),
+        line.starts_with("arena votes: nothing was sent: the lock was not got ("),
         "{line}"
     );
     assert!(line.contains("arena-send.lock"), "{line}");
@@ -650,15 +680,18 @@ fn a_key_file_that_holds_no_key_stops_every_step_and_is_named() {
             assert!(line.unwrap().contains(&name));
             let said = run.sender().unwrap();
             assert!(said.contains(&name), "{said}");
-            // both steps of a run's end meet it, and it is said once
-            assert_eq!(run.end(&d.0, &tasks(&["t"])).len(), 1);
+            // both steps of a run's end meet it: a clause of each, in one line
+            let said = run.end(&d.0, &tasks(&["t"])).unwrap();
+            assert_eq!(said.matches("no snapshot was made (").count(), 1, "{said}");
+            assert_eq!(said.matches("nothing was sent: ").count(), 1, "{said}");
             assert!(key_trouble(&d.home(), INTAKE).unwrap().contains(&name));
             assert!(sent(&d.home(), INTAKE)[0].contains(&name));
             assert!(key_here(&d.home()));
             let out = forget(&d.home(), &run_tools(&posts));
             assert!(!out.done && !out.deleted, "{out:?}");
             assert!(out.lines[0].contains(&name), "{out:?}");
-            assert!(out.lines[0].contains("NOT finished"), "{out:?}");
+            let why = "arena votes: this step asked no forget: the key could not be read (";
+            assert!(out.lines[0].starts_with(why), "{out:?}");
             assert_eq!(d.kept(), before);
             assert!(posts.lock().unwrap().is_empty());
             let _ = std::fs::remove_file(&path);
@@ -742,9 +775,9 @@ fn a_refusal_that_was_not_noted_is_not_put_off() {
         });
         t.bound = Duration::from_secs(1);
         let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-        assert!(said.contains("the hub answered 413"), "{said}");
-        assert_eq!(said.contains("its file was not read"), held, "{said}");
-        assert_eq!(said.contains("its due time was set to"), !held, "{said}");
+        assert!(said.contains("HTTP 413, not confirmed; "), "{said}");
+        assert_eq!(said.contains("the lock was not got ("), held, "{said}");
+        assert_eq!(said.contains("due set to "), !held, "{said}");
         let due = d.home().messages_of(&k.voter).unwrap()[0].due;
         assert_eq!(due == 0, held, "{due} {said}");
         std::thread::sleep(Duration::from_millis(if held { 1200 } else { 0 }));
@@ -770,17 +803,10 @@ fn a_refusal_of_a_message_that_is_gone_is_said_and_not_put_off() {
     assert_eq!(posts.lock().unwrap().len(), 3);
     let said = said.expect("what the hub answered is said");
     // R45: one clause per answer
-    assert_eq!(
-        said.matches("; no file of it was there").count(),
-        3,
-        "{said}"
-    );
-    assert_eq!(said.matches("the hub answered 413").count(), 2, "{said}");
-    assert!(said.contains("the hub answered 403"), "{said}");
-    assert!(
-        !said.contains("in a day") && !said.contains("kept") && !said.contains("due time"),
-        "{said}"
-    );
+    assert_eq!(said.matches("; its file was gone").count(), 3, "{said}");
+    assert_eq!(said.matches("HTTP 413").count(), 2, "{said}");
+    assert!(said.contains("HTTP 403"), "{said}");
+    assert!(!said.contains("due set to"), "{said}");
 }
 
 // K19, R45 (F06-6): what a `410` did is said in its own clause, not as the reason why an earlier
@@ -796,12 +822,13 @@ fn a_410_is_no_reason_of_an_earlier_refusal() {
     let (t, _) = tools(move |_, _| status(answers.lock().unwrap().pop().unwrap_or(500)));
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
     let refused = said
-        .find("the hub answered 413; its due time was set to ")
+        .find("HTTP 413, not confirmed; due set to ")
         .expect(&said);
-    let gone = said.find("the hub answered 410; ").expect(&said);
-    let deleted = said.find("the hub has deleted this voter").expect(&said);
-    assert!(refused < gone && gone < deleted, "{said}");
-    assert!(!said.contains("tried again"), "{said}");
+    let gone = said
+        .find("HTTP 410, not confirmed; left: a message, .ok absent; the key that signed it was retired here; ")
+        .expect(&said);
+    let deletion = said.find("; forget ").expect(&said);
+    assert!(refused < gone && gone < deletion, "{said}");
 }
 
 // K20 (F19-4 of votes-b-delta), R45: each answer has its own clause.
@@ -816,11 +843,11 @@ fn a_refused_and_a_kept_message_have_their_own_reasons() {
     let (t, _) = tools(move |_, _| status(answers.lock().unwrap().pop().unwrap()));
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
     assert!(
-        said.contains("the hub answered 413; its due time was set to "),
+        said.contains("HTTP 413, not confirmed; due set to "),
         "{said}"
     );
     assert!(
-        said.contains("the hub answered 503; its file was left as it was"),
+        said.contains("HTTP 503, not confirmed; left: a message, .ok absent"),
         "{said}"
     );
 }
@@ -841,8 +868,8 @@ fn a_leftover_that_cannot_be_removed_is_still_here() {
     });
     let said = Run::with(true, INTAKE, home, t).sender().unwrap();
     assert!(!*armed.lock().unwrap() && queued.exists());
-    assert!(said.contains("could not be changed"), "{said}");
-    assert!(!said.contains("no longer queued here"), "{said}");
+    let act = "; the queued copy removed failed (planted)";
+    assert!(said.contains(act), "{said}");
 }
 
 // K20: an intake that is refused has no name to show.
@@ -889,7 +916,7 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     d.put_message(2, &message(1, &[1]), 0, true);
     assert_eq!(
         key_trouble(&d.home(), INTAKE).unwrap(),
-        "arena votes: 1 queued, 1 acknowledged by the hub (no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub as it is: C3 cannot delete it)"
+        "arena votes: 1 queued, 1 acknowledged by the hub (no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub as it is: C3 cannot delete it), as read just now, without the lock"
     );
     assert!(!key_here(&d.home()));
     let (t, posts) = tools(|_, _| panic!("nothing may be sent"));
@@ -913,7 +940,7 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     let out = forget(&d.home(), &t);
     assert!(out.done && !out.deleted, "{out:?}");
     assert!(
-        out.lines[1].contains("1 message file(s) of a lost key were under"),
+        out.lines[1].starts_with("arena votes: 1 file(s) under "),
         "{out:?}"
     );
 }
@@ -988,7 +1015,8 @@ fn the_sender_cleans_up_before_it_sends() {
 
     let (t, posts) = tools(|_, _| panic!("nothing here is due"));
     let run = Run::with(true, INTAKE, d.home(), t);
-    assert_eq!(run.sender(), None);
+    let unread = "arena votes: 1 message file(s) could not be read and were left";
+    assert_eq!(run.sender().as_deref(), Some(unread));
     let v = k.voter.to_hex();
     assert_eq!(
         d.kept(),
@@ -1013,7 +1041,7 @@ fn prune_removes_acknowledged_subsets_alone() {
     let other_case = d.put_message(1, &message(2, &[1]), 0, true);
     let new = message(1, &[1, 2, 3]);
     let name = d.put_message(1, &new, 0, false);
-    d.home().prune(&key(1).voter(), &new);
+    d.home().prune(&key(1).voter(), &new).unwrap();
     let left: BTreeSet<Name> = d
         .home()
         .messages_of(&key(1).voter())
@@ -1083,7 +1111,7 @@ fn snapshots_are_made_of_what_the_records_hold() {
     let typed = ["Task-A", "undecided", "foreign", "broken", "unread"];
     assert_eq!(
         run.after_records(&r.0, &tasks(&typed)).unwrap(),
-        "arena votes: the records of broken, unread could not be read, so nothing was made of them"
+        "arena votes: the records of broken, unread could not be read"
     );
     let made = d.home().messages_of(&k.voter).unwrap();
     assert_eq!(made.len(), 1, "Task-A alone");
@@ -1198,7 +1226,7 @@ fn the_bound_is_the_whole_senders() {
         if let [a, b] = &posts[..] {
             assert!(b.2 + slow <= a.2 + Duration::from_millis(1), "{:?}", b.2);
         }
-        assert!(said.contains("more due message(s) were not sent"), "{said}");
+        assert!(said.contains(" due message(s) not sent (the "), "{said}");
     }
     // the forget after a 410 has what is left then, not what was left before the answer
     let (mut t, posts) = tools(move |_, _| {
@@ -1379,8 +1407,12 @@ fn a_410_retires_the_key_and_deletes() {
         .map(|p| signer(&p.1).1)
         .collect();
     assert_eq!(kinds, [false, true], "one case message, then the forget");
-    assert!(said.contains("its key is retired"), "{said}");
-    assert!(!said.contains("later run"), "nothing is kept: {said}");
+    let retired = "; the key that signed it was retired here; forget ";
+    assert!(said.contains(retired), "{said}");
+    assert!(
+        said.contains(" due message(s) not sent (HTTP 410"),
+        "{said}"
+    );
     assert!(d.kept().iter().all(|f| f == "arena-msg/"), "{:?}", d.kept());
 }
 
@@ -1455,11 +1487,8 @@ fn every_forget_is_signed_with_the_key_of_the_read_before_it() {
     assert!(d.0.join("arena.key").exists());
     // R45 (F06-6): a `410` whose C7 does nothing still has its clause
     let said = said.expect("the 410 is said");
-    assert!(said.contains("the hub answered 410; "), "{said}");
-    assert!(
-        !said.contains("retired") && !said.contains("deletion"),
-        "{said}"
-    );
+    let clause = "HTTP 410, not confirmed; left: a message, .ok absent; the key that signed it was not the one here any more";
+    assert!(said.ends_with(clause), "{said}");
 }
 
 /// After the rename of `retire`, the retiring file holds these bytes.
@@ -1494,14 +1523,14 @@ fn a_forget_that_is_not_confirmed_stays_to_be_repeated() {
         let (t, _) = tools(move |_, _| reply.clone());
         let out = forget(&d.home(), &t);
         assert!(!out.done && !out.deleted, "{out:?}");
-        assert!(out.lines[0].contains("was NOT confirmed: "), "{out:?}");
-        assert!(out.lines[0].contains("arena.key.retiring"), "{out:?}");
+        assert!(out.lines[0].ends_with(", not confirmed"), "{out:?}");
         assert_eq!(d.home().read_keys().view, KeyView::Retiring(k.clone()));
     }
     assert_eq!(d.home().messages_of(&k.voter).unwrap().len(), 1);
     let (t, posts, _) = hub();
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-    assert!(said.contains(&format!("are deleted at {INTAKE}")), "{said}");
+    let deleted = format!(" at {INTAKE}: HTTP 200, confirmed, 0 case(s) deleted; ");
+    assert!(said.contains(&deleted), "{said}");
     assert_eq!(posts.lock().unwrap().len(), 1, "the forget alone");
     assert_eq!(d.home().read_keys().view, KeyView::None);
 }
@@ -1543,9 +1572,41 @@ fn a_put_back_key_ends_at_the_next_message() {
     d.put_message(1, &message(1, &[1]), 0, false);
     let run = Run::with(true, INTAKE, d.home(), t);
     let said = run.sender().unwrap();
-    assert!(said.contains("its key is retired"), "{said}");
+    let retired = "; the key that signed it was retired here; forget ";
+    assert!(said.contains(retired), "{said}");
     assert!(!key_here(&d.home()));
     assert!(hub.lock().unwrap().cases.is_empty());
+}
+
+/// Another c3 finishes the deletion right after this one renamed the key.
+struct GoneAfterRetire;
+
+impl Disk for GoneAfterRetire {
+    fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealDisk.write_new(path, bytes)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealDisk.rename(from, to)?;
+        std::fs::remove_file(to)
+    }
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        RealDisk.remove_file(path)
+    }
+    fn remove_folder(&self, path: &Path) -> io::Result<()> {
+        RealDisk.remove_folder(path)
+    }
+}
+
+// forget-1: a deletion that found a key, and then none, asked nothing: it ends zero and says so.
+#[test]
+fn a_key_that_is_gone_before_the_forget_is_said() {
+    let d = Scratch::new("gone-before");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (t, posts) = tools(|_, _| panic!("nothing may be sent"));
+    let out = forget(&Home::with_disk(&d.0, Box::new(GoneAfterRetire)), &t);
+    assert!(out.done && !out.deleted, "{out:?}");
+    assert!(out.lines[0].contains("there is no key here"), "{out:?}");
+    assert!(posts.lock().unwrap().is_empty());
 }
 
 /// Puts a new key back after each of the first `left` removals of the retiring file.
@@ -1708,7 +1769,8 @@ fn a_failure_while_the_key_is_made() {
             assert!(!*armed.lock().unwrap(), "{what}: the step was reached");
             assert_eq!(k, None, "{what}");
             let line = line.unwrap();
-            assert!(line.contains("gets no mark"), "{what}: {line}");
+            let none = "arena votes: no mark for this consultation (";
+            assert!(line.starts_with(none), "{what}: {line}");
             assert!(line.contains("planted"), "{what}: {line}");
             nothing_beside(&d, &what);
             let view = d.home().read_keys().view;
@@ -1744,7 +1806,10 @@ fn a_failure_while_a_snapshot_is_queued() {
             let run = Run::with(true, INTAKE, home, t);
             let line = run.after_records(&records.0, &tasks(&["t"])).unwrap();
             assert!(!*armed.lock().unwrap(), "{what}");
-            assert!(line.contains("1 could not be queued (planted)"), "{line}");
+            assert_eq!(
+                line,
+                "arena votes: 1 case(s): could not be queued (planted)"
+            );
             nothing_beside(&d, &what);
             let there = (op, when) == (Op::Rename, When::After);
             let made = d.home().messages_of(&k.voter).unwrap().len();
@@ -1761,7 +1826,45 @@ fn a_failure_while_a_snapshot_is_queued() {
     let line = Run::with(true, INTAKE, d.home(), t)
         .after_records(&records.0, &tasks(&["t"]))
         .unwrap();
-    assert!(line.contains("1 could not be queued"), "{line}");
+    assert!(line.contains("1 case(s): could not be queued ("), "{line}");
+}
+
+// mark-1: what C2 did not do for a case is said - a queued copy beside its `.ok` and an older message that
+// cannot be removed, a file of the case that cannot be read.
+#[test]
+fn what_c2_did_not_do_is_said() {
+    let records = Scratch::new("undone-records");
+    let d = Scratch::new("undone");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let run = |home: Home| {
+        let (t, _) = tools(|_, _| no_answer());
+        Run::with(true, INTAKE, home, t).after_records(&records.0, &tasks(&["t"]))
+    };
+    let failed = || run(failing(&d, Op::RemoveFile, When::Before).0);
+    let said = |what: &str| Some(format!("arena votes: 1 case(s): {what}"));
+    write_task(&records.0, "t", 1, true, &[]);
+    assert_eq!(run(d.home()), None);
+    let first = queued_file(&d, 1);
+    let ok = first.with_extension("ok");
+    std::fs::copy(&first, &ok).unwrap();
+    let copy = "a queued copy beside its .ok could not be removed (planted)";
+    assert_eq!(failed(), said(copy));
+    assert_eq!(run(d.home()), None);
+    assert!(!first.exists() && ok.exists(), "{:?}", d.kept());
+
+    write_task(&records.0, "t", 1, true, &["again"]);
+    let older = "an older message of the case could not be removed (planted)";
+    assert_eq!(failed(), said(older));
+    assert!(ok.exists(), "{:?}", d.kept());
+
+    let second = (std::fs::read_dir(d.folder(1)).unwrap().flatten())
+        .map(|e| e.path())
+        .find(|p| *p != ok)
+        .unwrap();
+    std::fs::remove_file(&second).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let unread = "withheld: a file of the case cannot be read";
+    assert_eq!(run(d.home()), said(unread));
 }
 
 // K4, K15: the change after an answer fails: the sender says it and goes on; the message is sent again
@@ -1790,7 +1893,7 @@ fn a_failure_after_an_answer() {
             let run = Run::with(true, INTAKE, home, t);
             let said = run.sender().unwrap();
             assert!(!*armed.lock().unwrap(), "{what}");
-            assert!(said.contains("could not be changed"), "{what}: {said}");
+            assert!(said.contains(" failed (planted)"), "{what}: {said}");
             assert_eq!(posts.lock().unwrap().len(), 2, "{what}: it goes on");
             nothing_beside(&d, &what);
             let files = d.home().messages_of(&k.voter).unwrap();
@@ -1820,7 +1923,10 @@ fn a_failure_while_the_sender_cleans_up() {
             let (t, posts, _) = hub();
             let run = Run::with(true, INTAKE, home, t);
             let said = run.sender().unwrap();
-            assert!(said.contains("could not be removed (planted)"), "{said}");
+            assert!(
+                said.contains("1 file(s) could not be removed (planted)"),
+                "{said}"
+            );
             assert_eq!(posts.lock().unwrap().len(), 1, "{what}: the due one goes");
             run.sender();
             assert!(!d.folder(2).exists(), "{what}");
@@ -1874,7 +1980,8 @@ fn a_failure_while_a_410_retires() {
     let (home, _) = failing(&d, Op::Rename, When::Before);
     let (t, posts) = tools(|_, _| status(410));
     let said = Run::with(true, INTAKE, home, t).sender().unwrap();
-    assert!(said.contains("could not be retired"), "{said}");
+    let failed = "; the key that signed it was not retired (";
+    assert!(said.contains(failed), "{said}");
     assert_eq!(posts.lock().unwrap().len(), 1);
     assert_eq!(d.home().read_keys().view, KeyView::Active(k));
 }
@@ -1914,7 +2021,7 @@ fn looking_creates_nothing() {
         sent(&home, INTAKE),
         [
             format!(
-                "Arena votes, word for word as the files under {} hold them (no key here).",
+                "Arena votes, word for word as the files under {} hold them (no key here), as read just now, without the lock.",
                 home.message_dir().display()
             ),
             "There is none.".to_string()
@@ -2419,7 +2526,11 @@ fn r44_an_ok_that_cannot_be_read_withholds_its_queued_copy() {
     };
     let before = d.kept();
     let (t, posts, _) = hub();
-    Run::with(true, INTAKE, d.home(), t).sender();
+    let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
+    assert_eq!(
+        said,
+        "arena votes: 1 message file(s) could not be read and were left"
+    );
     assert!(
         case_bodies(&posts).is_empty(),
         "sent beside an `.ok` that cannot be read"
@@ -2496,8 +2607,10 @@ fn r45_a_410_whose_c7_does_nothing_has_its_clause() {
     let said = Run::with(true, INTAKE, d.home(), t).sender();
     assert_eq!(posts.lock().unwrap().len(), 1);
     let said = said.expect("no line for the hub's 410");
-    assert!(said.contains("the hub answered 410"), "{said}");
-    assert!(said.contains(&name), "{said}");
+    assert!(
+        said.starts_with(&format!("arena votes: {name} at {INTAKE}: HTTP 410, ")),
+        "{said}"
+    );
 }
 
 // R45 (F47-3): a refusal whose due time could not be rewritten keeps its clause beside a later `410`.
@@ -2519,8 +2632,8 @@ fn r45_a_refusal_keeps_its_clause_beside_a_later_410() {
         }
     });
     let said = Run::with(true, INTAKE, home, t).sender().unwrap();
-    assert!(said.contains("the hub answered 403"), "{said}");
-    assert!(said.contains("the hub answered 410"), "{said}");
+    assert!(said.contains("HTTP 403"), "{said}");
+    assert!(said.contains("HTTP 410"), "{said}");
 }
 
 // R45 (F04-7, F47-2, F47-3): the run's one line holds one clause per answer - for every answer of
@@ -2601,8 +2714,8 @@ fn r45_every_answer_has_its_clause() {
                 .count();
             assert_eq!(clauses, sent.len(), "{at}");
             match first {
-                Some(r) => assert!(said.contains(&r.words()), "{at}"),
-                None => assert!(said.contains("the hub answered 200"), "{at}"),
+                Some(r) => assert!(said.contains(&r.heard().to_string()), "{at}"),
+                None => assert!(said.contains("HTTP 200, confirmed; "), "{at}"),
             }
         }
     }
@@ -2628,7 +2741,7 @@ fn r46_a_refusal_before_a_410_promises_no_retry() {
         })
     });
     let said = Run::with(true, INTAKE, d.home(), t).sender().unwrap();
-    assert!(said.contains("the hub answered 413"), "{said}");
+    assert!(said.contains("HTTP 413"), "{said}");
     assert!(!said.contains("tried again"), "{said}");
     assert!(!d.folder(1).exists(), "{:?}", d.kept());
 }
@@ -2667,7 +2780,7 @@ fn r46_c4_says_what_it_received_did_and_read() {
         !said.contains("later c3 consult") && !said.contains("no run that starts now"),
         "{said}"
     );
-    assert!(said.contains("was NOT confirmed"), "{said}");
+    assert!(said.ends_with(", not confirmed"), "{said}");
 
     let d = Scratch::new("c4-lost");
     d.put_message(2, &message(1, &[1]), 0, false);
@@ -2676,5 +2789,5 @@ fn r46_c4_says_what_it_received_did_and_read() {
     let said = out.lines.join("\n");
     assert!(out.done, "{said}");
     assert!(!said.contains("later c3 consult"), "{said}");
-    assert!(said.contains("1 message file(s)"), "{said}");
+    assert!(said.contains("1 file(s) under "), "{said}");
 }

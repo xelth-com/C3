@@ -16,7 +16,13 @@ mod answer;
 pub mod backfill;
 pub mod classes;
 mod complaint;
+pub mod deletion;
+#[cfg(test)]
+mod deletion_tests;
 mod event;
+pub mod lines;
+#[cfg(test)]
+mod lines_tests;
 pub mod notspooled;
 pub mod sender;
 mod spool;
@@ -32,12 +38,12 @@ use c3_core::ledger::{LedgerEntry, SessionsFile};
 pub use classes::{
     close_judge, closed_judge, consult_ref_of, mark_judge, rating_actor, resolve_judge, Judge,
 };
-pub(crate) use complaint::is_public_ref;
 pub use complaint::{
-    approve, complain, complain_to, deletion_record, finish_forget, forget, forget_approved,
-    forget_at, forget_with, pending_deletion_in, retry_words, stored_reference, Approved,
-    ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING, PHASE_CONFIRMED, PHASE_PENDING,
+    complain, complain_to, read_record, read_view, retry_words, unread_record, Deletion, Disk,
+    RealDisk,
 };
+pub(crate) use deletion::is_public_ref;
+use deletion::Salt;
 pub(crate) use event::topic_slug;
 pub use event::{Details, Event, RatingDetails, RatingEvent, RatingInput};
 pub use notspooled::{local_paths, LocalPaths};
@@ -352,31 +358,16 @@ fn instance_of_salt(salt: &str) -> String {
     to_hex(&hasher.finalize())
 }
 
-/// What the salt file says about this installation's identity, read without creating anything
-/// (wave 2g, F19-2): a deletion and a complaint must tell a salt that is not there from one that is
-/// there but cannot be read - the second may still name the deleted instance.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SaltIdentity {
-    /// No salt file.
-    Missing,
-    /// A salt file that names no instance (empty, or not UTF-8): a producer replaces it with a new
-    /// salt, so no identity can come back from it.
-    Blank,
-    /// The salt file exists but could not be read (another handle denies sharing, permissions,
-    /// ...): its identity is UNKNOWN - neither absent nor another instance. The why, one line.
-    Unreadable(String),
-    /// The instance id the salt names.
-    Id(String),
-}
-
-/// The [`SaltIdentity`] of `dir`'s salt.
-pub(crate) fn salt_identity_in(dir: &Path) -> SaltIdentity {
+/// What the salt of `dir` says about this installation's identity, read without creating anything (wave
+/// 2g, F19-2): one that is there and cannot be read may still name a deleted instance. One that is empty
+/// or not UTF-8 names none, and a producer replaces it.
+pub(crate) fn read_salt(dir: &Path) -> Salt {
     match std::fs::read(dir.join("salt")) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => SaltIdentity::Missing,
-        Err(e) => SaltIdentity::Unreadable(c3_core::one_line(&e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Salt::Absent,
+        Err(e) => Salt::Unread(c3_core::one_line(&e.to_string())),
         Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(s) if !s.trim().is_empty() => SaltIdentity::Id(instance_of_salt(s.trim())),
-            _ => SaltIdentity::Blank,
+            Ok(s) if !s.trim().is_empty() => Salt::Names(instance_of_salt(s.trim())),
+            _ => Salt::Blank,
         },
     }
 }
@@ -386,16 +377,16 @@ pub(crate) fn salt_identity_in(dir: &Path) -> SaltIdentity {
 /// could not be stored: nobody could ask for the deletion of what went out under such an id.
 pub(crate) fn instance_to_send(dir: &Path) -> std::result::Result<String, String> {
     let salt = dir.join("salt");
-    match salt_identity_in(dir) {
-        SaltIdentity::Id(id) => Ok(id),
-        SaltIdentity::Unreadable(why) => Err(format!(
+    match read_salt(dir) {
+        Salt::Names(id) => Ok(id),
+        Salt::Unread(why) => Err(format!(
             "the salt {} exists but cannot be read ({why})",
             salt.display()
         )),
-        SaltIdentity::Missing | SaltIdentity::Blank => {
+        Salt::Absent | Salt::Blank => {
             let made = instance_id_in(dir);
-            match salt_identity_in(dir) {
-                SaltIdentity::Id(id) if id == made => Ok(id),
+            match read_salt(dir) {
+                Salt::Names(id) if id == made => Ok(id),
                 _ => Err(format!("the salt {} could not be made", salt.display())),
             }
         }
@@ -411,10 +402,10 @@ pub fn instance_id_if_exists() -> Option<String> {
 
 /// [`instance_id_if_exists`] with an explicit directory (for tests).
 /// `None` also for a salt that cannot be read: a caller that must tell that one from a missing salt
-/// reads `salt_identity_in` (F19-2).
+/// reads `read_salt` (F19-2).
 pub fn instance_id_if_exists_in(dir: &Path) -> Option<String> {
-    match salt_identity_in(dir) {
-        SaltIdentity::Id(id) => Some(id),
+    match read_salt(dir) {
+        Salt::Names(id) => Some(id),
         _ => None,
     }
 }

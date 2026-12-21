@@ -11,6 +11,9 @@ Falsifiers: **[L]**/**[B]**/**[A]** a vector of `ledger.json`/`base.json`/`answe
 step of the model (`votes_model.rs`); **[P]** a planted fault; **[FS]** a real file system; **[I]** `c3` against a
 loopback hub.
 
+Since 2026-12-21 the page `.collab/votes-b/deletion.md` (frozen) decides the deletion of events and complaints and every line the client says; where an
+obligation below words a line otherwise, that page stands.
+
 ## The client's obligations
 
 What it keeps on disk

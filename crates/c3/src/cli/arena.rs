@@ -60,14 +60,10 @@ pub fn run(args: ArenaArgs) -> i32 {
         return 0;
     }
     if args.forget {
-        let out = votes::forget(&votes::home(), &votes::Tools::real());
-        for l in &out.lines {
-            println!("{l}");
-        }
-        if out.deleted {
-            println!("{}", votes::BACKUPS);
-        }
-        return i32::from(!out.done);
+        let mut said = crate::telemetry::lines::Said::aloud();
+        let done = votes::forget(&votes::home(), &votes::Tools::real(), &mut said);
+        said.end();
+        return i32::from(!done);
     }
     crate::arena::run(&args.collab_dir, &args.task, args.json, args.cases)
 }

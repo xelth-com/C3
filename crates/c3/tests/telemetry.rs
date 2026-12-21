@@ -3,9 +3,10 @@
 //! Nothing here reaches xelth.com: every network test points the client at a local
 //! [`TcpListener`] mock. The mock answers the T-hub event/complaint/delete shapes.
 
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
@@ -13,7 +14,11 @@ use std::time::Duration;
 
 use c3_core::ledger::{FindingCounts, FormatRetry, LedgerEntry, Reviewer, Usage};
 
-use c3::telemetry::{self, Config, Event, RatingEvent, RatingInput, Spool};
+use c3::telemetry::deletion::{Command, Phase, Plan, Record, RecordSlot, Request};
+use c3::telemetry::lines::Said;
+use c3::telemetry::{
+    self, Config, Deletion, Disk, Event, RatingEvent, RatingInput, RealDisk, Spool,
+};
 
 // --------------------------------------------------------------------------- helpers
 
@@ -558,6 +563,76 @@ fn hub_at(base: &str) -> telemetry::Hub {
     }
 }
 
+/// What `c3 telemetry --forget` asks.
+fn request(typed: Option<&str>, local: bool) -> Request {
+    Request {
+        command: Command::Forget,
+        typed: typed.map(str::to_string),
+        local,
+    }
+}
+
+/// `c3 telemetry --forget` from its first look to its end: the exit and what it said.
+fn forget(hub: &str, dir: &Path, typed: Option<&str>, local: bool) -> (i32, String) {
+    forget_on(hub, dir, typed, local, &RealDisk)
+}
+
+fn forget_on(
+    hub: &str,
+    dir: &Path,
+    typed: Option<&str>,
+    local: bool,
+    disk: &dyn Disk,
+) -> (i32, String) {
+    let hub = hub_at(hub);
+    carry_out(&Deletion::read(&hub, dir, request(typed, local)), disk)
+}
+
+fn carry_out(deletion: &Deletion<'_>, disk: &dyn Disk) -> (i32, String) {
+    let mut said = Said::default();
+    let exit = deletion.act(disk, &mut said);
+    said.end();
+    (exit, said.lines.join("\n"))
+}
+
+/// The deletion record; one that cannot be read is no answer here.
+fn record_of(dir: &Path) -> Option<Record> {
+    match telemetry::read_record(dir) {
+        RecordSlot::Absent => None,
+        RecordSlot::Is(r) => Some(r),
+        RecordSlot::Unread(why) => panic!("{why:?}"),
+    }
+}
+
+/// Notes every removal with the record's phase at that moment, and fails at one file.
+struct Watched {
+    dir: PathBuf,
+    fails_at: &'static str,
+    seen: RefCell<Vec<(String, Option<Phase>)>>,
+}
+
+impl Watched {
+    fn new(dir: &Path, fails_at: &'static str) -> Watched {
+        Watched {
+            dir: dir.to_path_buf(),
+            fails_at,
+            seen: RefCell::default(),
+        }
+    }
+}
+
+impl Disk for Watched {
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let phase = record_of(&self.dir).map(|r| r.phase);
+        self.seen.borrow_mut().push((name.clone(), phase));
+        if name == self.fails_at {
+            return Err(std::io::Error::other("injected: the process died here"));
+        }
+        RealDisk.remove(path)
+    }
+}
+
 /// (F02-3) A failed DELETE keeps the identity and the proof: nothing local is removed, the pending
 /// deletion records the instance id and the reference, producers spool nothing and the sender
 /// sends nothing meanwhile; the retry - even after the salt is gone - names the SAME instance and
@@ -573,31 +648,23 @@ fn forget_failed_delete_keeps_the_identity_and_the_retry_uses_it() {
         (503, r#"{"ok":false,"error":"maintenance"}"#),
         (200, r#"{"ok":true,"deleted":3}"#),
     ]);
-    let req = telemetry::ForgetRequest {
-        public_ref: Some("CC-7Q".into()),
-        local: true,
-        yes: true,
-    };
-    let first = telemetry::forget_at(&hub_at(&hub), &dir, &req, |_| true);
-    assert_eq!(first.exit, 3, "{:?}", first.lines);
-    assert!(!first.server_deleted);
-    let text = first.lines.join("\n");
+    let (exit, text) = forget(&hub, &dir, Some("CC-7Q"), true);
+    assert_eq!(exit, 3, "{text}");
     assert!(
-        text.contains("did not confirm the deletion (HTTP 503: maintenance)"),
+        text.contains(&format!(
+            "DELETE of instance {iid} with CC-7Q at {hub}: HTTP 503: maintenance, not confirmed."
+        )),
         "{text}"
     );
-    assert!(
-        text.contains("whether the events and complaints there are deleted is not known; this run removed nothing here"),
-        "{text}"
-    );
-    assert!(!text.contains("drops it on the next successful DELETE"));
+    assert!(!text.contains("removed here"), "{text}");
     // nothing local was removed
     assert!(dir.join("salt").is_file() && dir.join("refs.ndjson").is_file());
     assert_eq!(spool.pending(), 1);
-    let pending = telemetry::pending_deletion_in(&dir).expect("pending deletion recorded");
+    let pending = record_of(&dir).expect("pending deletion recorded");
     assert_eq!(pending.instance_id, iid);
     assert_eq!(pending.public_ref, "CC-7Q");
     assert_eq!(pending.attempts, 1);
+    assert!(pending.duty, "the local files are owed");
     // meanwhile: a producer spools nothing, the sender sends nothing
     let entry = LedgerEntry {
         purpose: "framing".into(),
@@ -610,18 +677,8 @@ fn forget_failed_delete_keeps_the_identity_and_the_retry_uses_it() {
     assert!(!r.attempted && r.skipped.contains("deletion"), "{r:?}");
     // the salt is gone (a local-only deletion, a crash): the pending record still identifies it
     std::fs::remove_file(dir.join("salt")).unwrap();
-    let retry = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &telemetry::ForgetRequest {
-            public_ref: None,
-            local: true,
-            yes: true,
-        },
-        |_| true,
-    );
-    assert_eq!(retry.exit, 0, "{:?}", retry.lines);
-    assert!(retry.server_deleted);
+    let (exit, text) = forget(&hub, &dir, None, true);
+    assert_eq!(exit, 0, "{text}");
     let reqs = log.lock().unwrap().clone();
     let want = format!("DELETE /T/v2/instances/{iid}?public_ref=CC-7Q");
     assert_eq!(
@@ -631,68 +688,47 @@ fn forget_failed_delete_keeps_the_identity_and_the_retry_uses_it() {
     );
     // confirmed: now the local files go, and the pending record with them
     assert!(!dir.join("refs.ndjson").exists() && !dir.join("spool.ndjson").exists());
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
-    assert!(retry.lines.join("\n").contains("removed locally - "));
+    assert!(record_of(&dir).is_none());
+    assert!(
+        text.contains("removed here: spool.ndjson, refs.ndjson."),
+        "{text}"
+    );
 }
 
-/// The plugin's -Forget refusals and -Local alone (asks; the intake keeps the data).
+/// A reference without an instance is refused; `--local` alone asks the intake nothing, and its question
+/// says so; without either there is nothing to do.
 #[test]
 fn forget_refusals_and_local_alone() {
     let dir = temp_dir("forget-local");
     let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let none = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &telemetry::ForgetRequest::default(),
-        |_| true,
-    );
-    assert_eq!(none.exit, 1);
-    assert!(none.lines.join("\n").contains("needs -PublicRef <ref>"));
+    let at = hub_at(&hub);
+    let none = Deletion::read(&at, &dir, request(None, false));
+    assert_eq!(none.plan, Plan::Nothing);
     // a reference without a salt: no instance id, no request
-    let nosalt = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &telemetry::ForgetRequest {
-            public_ref: Some("CC-7Q".into()),
-            ..Default::default()
-        },
-        |_| true,
-    );
-    assert_eq!(nosalt.exit, 1);
-    assert!(nosalt.lines.join("\n").contains("no instance id"));
-    assert!(log.lock().unwrap().is_empty());
-    // -Local alone: says the intake keeps what was sent, asks; no -> nothing removed
-    let iid = telemetry::instance_id_in(&dir);
-    let no = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &telemetry::ForgetRequest {
-            local: true,
-            ..Default::default()
-        },
-        |_| false,
-    );
-    assert_eq!(no.exit, 1);
-    let t = no.lines.join("\n");
-    // R46: it says what this command asks, nothing of what the intake holds
+    let (exit, text) = forget(&hub, &dir, Some("CC-7Q"), false);
+    assert_eq!(exit, 1, "{text}");
     assert!(
-        t.contains(&format!("asks the intake nothing (instance {iid})")),
-        "{t}"
+        text.contains("there is no instance here to name in a DELETE"),
+        "{text}"
     );
-    assert!(!t.contains("still holds"), "{t}");
-    assert!(t.contains("-Forget -PublicRef <ref> BEFORE -Local"));
-    assert!(t.contains("nothing removed (no confirmation"));
+    assert!(log.lock().unwrap().is_empty() && record_of(&dir).is_none());
+    // --local alone
+    let iid = telemetry::instance_id_in(&dir);
+    let local = Deletion::read(&at, &dir, request(None, true));
+    assert_eq!(
+        local.question(false),
+        format!(
+            "This removes the telemetry salt, spool and references of instance {iid} under {} and asks the intake nothing.",
+            dir.display()
+        )
+    );
     assert!(dir.join("salt").is_file());
-    let yes = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &telemetry::ForgetRequest {
-            local: true,
-            ..Default::default()
-        },
-        |_| true,
+    let (exit, text) = carry_out(&local, &RealDisk);
+    assert_eq!(exit, 0, "{text}");
+    assert!(
+        text.contains("about events and complaints this run asked the intake nothing."),
+        "{text}"
     );
-    assert_eq!(yes.exit, 0);
     assert!(!dir.join("salt").exists());
     assert!(log.lock().unwrap().is_empty(), "-Local alone sends nothing");
 }
@@ -820,75 +856,55 @@ fn outbox_line_shape_legacy_lines_torn_lines_and_queue_time() {
 /// meanwhile and a new instance stands there, or another deletion does, nothing is removed.
 #[test]
 fn finishing_an_earlier_deletion_never_starts_another() {
-    let dir = temp_dir("finish-earlier");
-    let earlier = telemetry::PendingDeletion {
-        instance_id: "an-earlier-instance".into(),
-        public_ref: "CC-7Q".into(),
-        since: "2026-12-20T10:00:00Z".into(),
-        attempts: 1,
-        last_error: String::new(),
-        phase: telemetry::PHASE_CLEANING.into(),
-    };
+    let (dir, old, _spool) = local_state("finish-earlier");
+    let record = dir.join("forget-pending.json");
+    std::fs::write(&record, pending_record(&old, "CC-7Q", "cleaning")).unwrap();
+    let hub = hub_at("http://unused.invalid/T");
+    let earlier = Deletion::read(&hub, &dir, request(None, false));
+    assert!(matches!(&earlier.plan, Plan::Finish { instance, .. } if *instance == old));
+    std::fs::remove_file(&record).unwrap();
+    std::fs::remove_file(dir.join("salt")).unwrap();
     let new = telemetry::instance_id_in(&dir);
     std::fs::write(dir.join("refs.ndjson"), "{\"public_ref\":\"CC-8R\"}\n").unwrap();
-    let out = telemetry::finish_forget(&dir, &earlier);
-    // R43: what was approved cannot be done - nonzero, nothing changed
-    assert_eq!(out.exit, 1, "{:?}", out.lines);
+    let before = deletion_files(&dir);
+    let (exit, said) = carry_out(&earlier, &RealDisk);
+    assert_eq!(exit, 1, "{said}");
     assert!(
-        out.lines.join("\n").contains("no longer on record here"),
-        "{:?}",
-        out.lines
-    );
-    let refs = std::fs::read_to_string(dir.join("refs.ndjson")).unwrap();
-    assert_eq!(refs, "{\"public_ref\":\"CC-8R\"}\n");
-    assert_eq!(telemetry::instance_id_in(&dir), new);
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
-    // another deletion stands there: it is said and left alone
-    let other = serde_json::json!({
-        "instance_id": new, "public_ref": "CC-8R", "since": "2026-12-20T11:00:00Z", "attempts": 1,
-        "last_error": "", "phase": telemetry::PHASE_PENDING
-    });
-    std::fs::write(dir.join("forget-pending.json"), other.to_string()).unwrap();
-    let out = telemetry::finish_forget(&dir, &earlier);
-    let said = out.lines.join("\n");
-    assert!(
-        said.contains("another deletion stands there now and was not touched"),
+        said.contains(&format!("was \"cleaning\" for {old}"))
+            && said.contains("and is absent under the locks"),
         "{said}"
     );
-    assert!(!said.contains("nothing left to do"), "{said}");
-    let refs = std::fs::read_to_string(dir.join("refs.ndjson")).unwrap();
-    assert_eq!(refs, "{\"public_ref\":\"CC-8R\"}\n");
-    assert_eq!(
-        telemetry::pending_deletion_in(&dir).unwrap().instance_id,
-        new
+    assert_eq!(deletion_files(&dir), before);
+    // another deletion stands there: it is said and left alone
+    std::fs::write(&record, pending_record(&new, "CC-8R", "pending")).unwrap();
+    let before = deletion_files(&dir);
+    let (exit, said) = carry_out(&earlier, &RealDisk);
+    assert_eq!(exit, 1, "{said}");
+    assert!(
+        said.contains(&format!("and is \"pending\" for {new} with CC-8R")),
+        "{said}"
     );
-    // what is said about it is what `c3 forget-me` does with that record
+    assert_eq!(deletion_files(&dir), before);
+}
+
+/// What is said about a record is what `c3 forget-me` does with it.
+#[test]
+fn a_record_says_how_it_ends() {
+    let dir = temp_dir("retry-words");
     for (reference, phase, words) in [
-        ("CC-8R", telemetry::PHASE_PENDING, "c3 forget-me retries it"),
+        ("CC-8R", "pending", "c3 forget-me retries it"),
         (
             "no/ref",
-            telemetry::PHASE_PENDING,
+            "pending",
             "c3 forget-me --public-ref <ref> asks for it",
         ),
-        (
-            "CC-8R",
-            telemetry::PHASE_CLEANING,
-            "c3 forget-me finishes it here",
-        ),
+        ("CC-8R", "cleaning", "c3 forget-me finishes it here"),
+        ("CC-8R", "done", "cannot be read"),
     ] {
-        let mut record = other.clone();
-        record["public_ref"] = reference.into();
-        record["phase"] = phase.into();
-        let text = record.to_string();
-        std::fs::write(dir.join("forget-pending.json"), &text).unwrap();
-        let out = telemetry::finish_forget(&dir, &earlier);
-        let said = out.lines.join("\n");
-        assert!(
-            said.contains("was not touched: ") && said.contains(words),
-            "{said}"
-        );
-        let kept = std::fs::read_to_string(dir.join("forget-pending.json")).unwrap();
-        assert_eq!(kept, text);
+        let text = pending_record("i", reference, phase);
+        std::fs::write(dir.join("forget-pending.json"), text).unwrap();
+        let said = telemetry::retry_words(&telemetry::read_record(&dir));
+        assert!(said.contains(words), "{said}");
     }
 }
 
@@ -964,22 +980,20 @@ fn only_a_whole_yes_confirms_a_deletion() {
     for (what, answers) in cases {
         let dir = temp_dir("forget-yes");
         let iid = telemetry::instance_id_in(&dir);
-        let hub = hub_at(&raw_mock(answers));
-        let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), true), |_| true);
-        let said = out.lines.join("\n");
-        assert_eq!(out.exit, 3, "{what}: {said}");
-        assert!(!out.server_deleted, "{what}: {said}");
-        assert!(!said.contains("the intake deleted"), "{what}: {said}");
+        let (exit, said) = forget(&raw_mock(answers), &dir, Some("CC-7Q"), true);
+        assert_eq!(exit, 3, "{what}: {said}");
+        assert!(said.contains(", not confirmed."), "{what}: {said}");
         assert!(dir.join("salt").is_file(), "{what}");
-        let kept = telemetry::pending_deletion_in(&dir).unwrap();
+        let kept = record_of(&dir).unwrap();
         assert_eq!(kept.instance_id, iid, "{what}");
     }
     let dir = temp_dir("forget-yes");
     telemetry::instance_id_in(&dir);
-    let hub = hub_at(&raw_mock(vec![page(200, "", yes)]));
-    let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), true), |_| true);
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    assert!(out.server_deleted && !dir.join("salt").exists());
+    let hub = raw_mock(vec![page(200, "", yes)]);
+    let (exit, said) = forget(&hub, &dir, Some("CC-7Q"), true);
+    assert_eq!(exit, 0, "{said}");
+    assert!(said.contains("HTTP 200, confirmed."), "{said}");
+    assert!(!dir.join("salt").exists());
 }
 
 /// (F14-4, F16-1 of votes-b-delta) A complaint is delivered by a 2xx answer of the intake itself: after a
@@ -1063,111 +1077,74 @@ fn a_complaint_needs_the_intakes_yes() {
     }
 }
 
-/// (F17-6, F17-8) A blank reference is refused by the function, too, and a salt that is there and names
-/// nothing is not called missing.
+/// (F17-8, F20-2) A salt that is there and names nothing is no instance; a record that names none beside a
+/// salt that does is another instance's; a record that is none refuses before either.
 #[test]
-fn a_blank_reference_is_none_of_the_stored_ones() {
-    let hub = hub_at("http://127.0.0.1:9/T");
-    let dir = temp_dir("blank-ref");
-    telemetry::instance_id_in(&dir);
-    let out = telemetry::forget_at(&hub, &dir, &forget_req(Some("   "), true), |_| true);
-    let kept = dir.join("salt").is_file();
+fn a_blank_salt_names_no_instance() {
+    let hub = "http://127.0.0.1:9/T";
     let dir = temp_dir("blank-salt");
     std::fs::write(dir.join("salt"), "").unwrap();
-    let no = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), false), |_| true);
-    let said = no.lines.join("\n");
-    assert!(out.exit == 1 && kept, "{:?} | {said}", out.lines);
-    assert_eq!(no.exit, 1, "{said}");
-    assert!(
-        said.contains("cannot be named") && !said.contains("no salt"),
-        "{said}"
-    );
-    // R44: beside a record that cannot be parsed, the record refuses it
+    let (exit, said) = forget(hub, &dir, Some("CC-7Q"), false);
+    assert_eq!(exit, 1, "{said}");
+    assert!(said.contains("there is no instance here"), "{said}");
     std::fs::write(dir.join("forget-pending.json"), "x").unwrap();
-    let no = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), false), |_| true);
-    let said = no.lines.join("\n");
-    assert_eq!(no.exit, 1, "{said}");
-    assert!(
-        said.contains("cannot be read") && !said.contains("no salt"),
-        "{said}"
-    );
-    // a record that names no instance beside a salt that does (F20-2)
+    let (exit, said) = forget(hub, &dir, Some("CC-7Q"), false);
+    assert_eq!(exit, 1, "{said}");
+    assert!(said.contains("holds no record ("), "{said}");
     let dir = temp_dir("blank-record");
-    telemetry::instance_id_in(&dir);
-    let record = serde_json::json!({
-        "instance_id": "", "public_ref": "CC-7Q", "since": "2026-12-20T11:00:00Z", "attempts": 1,
-        "last_error": "", "phase": telemetry::PHASE_PENDING
-    });
-    std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
-    let no = telemetry::forget_at(&hub, &dir, &forget_req(Some("CC-7Q"), false), |_| true);
-    let said = no.lines.join("\n");
+    let iid = telemetry::instance_id_in(&dir);
+    let record = pending_record("", "CC-7Q", "pending");
+    std::fs::write(dir.join("forget-pending.json"), record).unwrap();
+    let (exit, said) = forget(hub, &dir, Some("CC-7Q"), false);
+    assert_eq!(exit, 1, "{said}");
     assert!(
-        said.contains("cannot be named") && !said.contains("no salt"),
+        said.contains(&format!("the record names no instance, the salt {iid}")),
         "{said}"
     );
 }
 
-/// (F41-2, F41-11) A deletion record that cannot be read is not one that is gone: no deletion is called
-/// finished, none is begun over one that a later read may bring back, and no instance is called unknown to
-/// the intake.
+/// (F41-2, F41-11, R44) A deletion record that cannot be read is not one that is gone: no deletion is
+/// called finished, none is begun over it, nothing is written over it and nothing removed; the same for
+/// bytes that are no record.
 #[test]
 fn a_record_that_cannot_be_read_is_not_a_finished_deletion() {
-    let dir = temp_dir("unread-record");
-    telemetry::instance_id_in(&dir);
-    let earlier = telemetry::PendingDeletion {
-        instance_id: "an-earlier-instance".into(),
-        public_ref: "CC-7Q".into(),
-        since: "2026-12-20T10:00:00Z".into(),
-        attempts: 1,
-        last_error: String::new(),
-        phase: telemetry::PHASE_CLEANING.into(),
-    };
+    let (dir, iid, _spool) = local_state("unread-record");
     let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true,"deleted":3}"#)]);
-    let hub = hub_at(&hub);
-    let ask = |r, local| {
-        let out = telemetry::forget_at(&hub, &dir, &forget_req(r, local), |_| true);
-        (out.exit, out.lines.join("\n"))
+    let at = hub_at(&hub);
+    let record = dir.join("forget-pending.json");
+    let ask = |r, local, words: &str| {
+        let before = deletion_files(&dir);
+        let (exit, said) = forget(&hub, &dir, r, local);
+        assert_eq!(exit, 1, "{said}");
+        assert!(said.contains(words), "{said}");
+        assert_eq!(deletion_files(&dir), before, "{said}");
     };
+    std::fs::write(&record, pending_record(&iid, "CC-7Q", "cleaning")).unwrap();
+    let earlier = Deletion::read(&at, &dir, request(None, false));
     let unfinished = || {
-        let out = telemetry::finish_forget(&dir, &earlier);
-        let said = out.lines.join("\n");
-        assert_eq!(out.exit, 1, "{said}");
-        assert!(said.contains("cannot be read"), "{said}");
-        assert!(!said.contains("meanwhile"), "{said}");
-        assert!(!said.contains("nothing left to do"), "{said}");
+        let (exit, said) = carry_out(&earlier, &RealDisk);
+        assert_eq!(exit, 1, "{said}");
+        assert!(said.contains("and is unread under the locks"), "{said}");
     };
     // a folder of its name: no read gets through
-    let record = dir.join("forget-pending.json");
+    std::fs::remove_file(&record).unwrap();
     std::fs::create_dir(&record).unwrap();
     unfinished();
     for (reference, local) in [(Some("CC-7Q"), true), (Some("CC-7Q"), false), (None, true)] {
-        let (exit, said) = ask(reference, local);
-        assert_eq!(exit, 1, "{said}");
-        assert!(said.contains("cannot be read"), "{said}");
-        assert!(dir.join("salt").is_file(), "{said}");
+        ask(reference, local, "forget-pending.json cannot be read (");
     }
-    // a file that is no record, and no salt that names an instance
+    // a file that is no record: another text, none, a cut one, one of an unknown phase
     std::fs::remove_dir(&record).unwrap();
-    std::fs::write(&record, "no record").unwrap();
-    unfinished();
-    std::fs::remove_file(dir.join("salt")).unwrap();
-    let (exit, said) = ask(Some("CC-7Q"), false);
-    assert_eq!(exit, 1, "{said}");
-    assert!(said.contains("cannot be read"), "{said}");
-    assert!(!said.contains("holds no event"), "{said}");
-    assert!(log.lock().unwrap().is_empty(), "the intake was asked");
-    assert_eq!(std::fs::read_to_string(&record).unwrap(), "no record");
-    // R44: such a file refuses a new deletion, also an empty or a cut one - nothing is written over it
-    // and nothing removed
-    for text in ["no record", "", "{\"instance_id\":"] {
+    let unknown = pending_record(&iid, "CC-7Q", "done");
+    for text in ["no record", "", "{\"instance_id\":", unknown.as_str()] {
         std::fs::write(&record, text).unwrap();
-        telemetry::instance_id_in(&dir);
-        assert!(dir.join("salt").is_file());
-        let (exit, said) = ask(None, true);
-        assert_eq!(exit, 1, "{text}: {said}");
+        unfinished();
+        for (reference, local) in [(Some("CC-7Q"), true), (Some("CC-7Q"), false), (None, true)] {
+            ask(reference, local, "forget-pending.json holds no record (");
+        }
         assert_eq!(std::fs::read_to_string(&record).unwrap(), text);
-        assert!(dir.join("salt").is_file(), "{said}");
     }
+    assert!(log.lock().unwrap().is_empty(), "the intake was asked");
 }
 
 /// (F06-3 of votes-b-delta, R41) A stored reference that is none - here the one of a pending deletion -
@@ -1176,49 +1153,31 @@ fn a_record_that_cannot_be_read_is_not_a_finished_deletion() {
 fn a_malformed_stored_reference_stops_nothing() {
     let dir = temp_dir("malformed-pending-ref");
     let iid = telemetry::instance_id_in(&dir);
-    let record = serde_json::json!({
-        "instance_id": iid, "public_ref": "no/ref", "since": "2026-12-20T10:00:00Z", "attempts": 1,
-        "last_error": "", "phase": telemetry::PHASE_PENDING
-    });
-    std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
+    let record = dir.join("forget-pending.json");
+    std::fs::write(&record, pending_record(&iid, "no/ref", "pending")).unwrap();
     let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true,"deleted":3}"#)]);
-    let alone = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, false), |_| true);
-    assert_eq!(alone.exit, 1, "{:?}", alone.lines);
-    assert!(
-        alone.lines.join("\n").contains("needs -PublicRef"),
-        "{:?}",
-        alone.lines
-    );
-    let local = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, true), |_| true);
-    assert_eq!(local.exit, 0, "{:?}", local.lines);
-    assert!(!dir.join("salt").exists(), "{:?}", local.lines);
+    let at = hub_at(&hub);
+    let alone = Deletion::read(&at, &dir, request(None, false));
+    assert_eq!(alone.plan, Plan::Nothing);
+    let (exit, said) = forget(&hub, &dir, None, true);
+    assert_eq!(exit, 0, "{said}");
+    assert!(!dir.join("salt").exists(), "{said}");
     assert!(log.lock().unwrap().is_empty(), "the intake was asked");
-    // the record is kept; nobody retries it with that reference
-    let said = local.lines.join("\n");
+    // the record is kept
     assert!(
-        said.contains("c3 forget-me --public-ref <ref> asks for it"),
+        said.contains(&format!(
+            "; the record {} of a pending deletion was kept.",
+            record.display()
+        )),
         "{said}"
     );
-    assert!(!said.contains("retries it"), "{said}");
-    let again = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(Some("CC-7Q"), false),
-        |_| true,
-    );
-    assert!(again.server_deleted, "{:?}", again.lines);
+    assert!(record.is_file());
+    let (exit, said) = forget(&hub, &dir, Some("CC-7Q"), false);
+    assert_eq!(exit, 0, "{said}");
     assert_eq!(log.lock().unwrap().len(), 1);
 }
 
 // --------------------------------------------------------------------------- wave 2d (F09-2..F09-5)
-
-fn forget_req(public_ref: Option<&str>, local: bool) -> telemetry::ForgetRequest {
-    telemetry::ForgetRequest {
-        public_ref: public_ref.map(str::to_string),
-        local,
-        yes: true,
-    }
-}
 
 fn consultation_of(instance: &str, purpose: &str) -> Event {
     let entry = LedgerEntry {
@@ -1272,15 +1231,10 @@ fn a_forget_failing_while_a_flush_waits_never_lets_the_flush_post_rc2() {
                 .unwrap()
         });
         checked.recv_timeout(Duration::from_secs(10)).unwrap();
-        let out = telemetry::forget_at(
-            &hub_at(&hub),
-            &dir,
-            &forget_req(Some("CC-7Q"), local),
-            |_| true,
-        );
-        assert_eq!(out.exit, 3, "{:?}", out.lines);
-        let txn = telemetry::pending_deletion_in(&dir).expect("the pending deletion");
-        assert_eq!(txn.phase, telemetry::PHASE_PENDING);
+        let (exit, said) = forget(&hub, &dir, Some("CC-7Q"), local);
+        assert_eq!(exit, 3, "{said}");
+        let txn = record_of(&dir).expect("the pending deletion");
+        assert_eq!((txn.phase, txn.duty), (Phase::Pending, local));
         assert_eq!(txn.instance_id, iid);
         release.send(()).unwrap();
         let report = sender.join().unwrap();
@@ -1318,33 +1272,20 @@ fn a_confirmed_delete_with_an_interrupted_cleanup_resumes_and_never_posts_the_ol
     std::fs::write(dir.join("refs.ndjson"), "{\"public_ref\":\"CC-7Q\"}\n").unwrap();
     let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true,"deleted":3}"#)]);
     let spool_path = dir.join("spool.ndjson");
-    let phases = std::sync::Mutex::new(Vec::<String>::new());
-    let interrupted = telemetry::forget_with(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(Some("CC-7Q"), true),
-        |_| true,
-        &|p: &std::path::Path| {
-            phases.lock().unwrap().push(
-                telemetry::pending_deletion_in(&dir)
-                    .map(|t| t.phase)
-                    .unwrap_or_default(),
-            );
-            if p == spool_path {
-                Err(std::io::Error::other("injected: the process died here"))
-            } else {
-                std::fs::remove_file(p)
-            }
-        },
+    let disk = Watched::new(&dir, "spool.ndjson");
+    let (exit, t) = forget_on(&hub, &dir, Some("CC-7Q"), true, &disk);
+    assert_eq!(exit, 1, "{t}");
+    assert!(
+        t.contains("HTTP 200, confirmed.") && t.contains("stopped: "),
+        "{t}"
     );
-    assert!(interrupted.server_deleted);
-    assert_eq!(interrupted.exit, 1, "{:?}", interrupted.lines);
-    let t = interrupted.lines.join("\n");
-    assert!(t.contains("the local deletion did not finish"), "{t}");
-    assert!(t.contains(&format!("keeps instance {old_iid}")), "{t}");
-    assert_eq!(phases.lock().unwrap().clone(), ["cleaning"]);
-    let txn = telemetry::pending_deletion_in(&dir).expect("the transaction survives");
-    assert_eq!(txn.phase, telemetry::PHASE_CLEANING);
+    assert!(t.contains("as \"cleaning\"."), "{t}");
+    assert_eq!(
+        *disk.seen.borrow(),
+        [("spool.ndjson".to_string(), Some(Phase::Cleaning))]
+    );
+    let txn = record_of(&dir).expect("the transaction survives");
+    assert_eq!(txn.phase, Phase::Cleaning);
     assert_eq!(txn.instance_id, old_iid);
     assert_eq!(
         spool.pending(),
@@ -1366,12 +1307,7 @@ fn a_confirmed_delete_with_an_interrupted_cleanup_resumes_and_never_posts_the_ol
         .flush_with(|b| panic!("posted while a deletion's cleanup was due: {b}"))
         .unwrap();
     assert!(!r.attempted, "{r:?}");
-    assert!(
-        r.skipped.contains(&format!(
-            "finished the local deletion of instance {old_iid}"
-        )),
-        "{r:?}"
-    );
+    assert_eq!(r.skipped, "removed here: spool.ndjson, refs.ndjson.");
     assert!(!spool_path.exists() && !dir.join("refs.ndjson").exists());
     assert!(!dir.join("forget-pending.json").exists());
     assert_eq!(
@@ -1402,8 +1338,8 @@ fn a_confirmed_delete_with_an_interrupted_cleanup_resumes_and_never_posts_the_ol
 
 /// (F09-3) A `confirmed` transaction left by a process that died right after the intake confirmed
 /// (no cleanup started): the next forget - even one without a reference - finishes the cleanup
-/// with the transaction's identity, asks the intake nothing more and asks the user nothing; a salt
-/// made meanwhile by ANOTHER instance stays.
+/// with the transaction's identity and asks the intake nothing more; beside a salt of ANOTHER instance
+/// nothing is removed.
 #[test]
 fn a_confirmed_transaction_is_finished_by_the_next_forget() {
     let dir = temp_dir("rc2-forget-resume");
@@ -1415,43 +1351,33 @@ fn a_confirmed_transaction_is_finished_by_the_next_forget() {
     let record = serde_json::json!({"instance_id": old_iid, "public_ref": "CC-7Q", "since": "2026-10-09T10:00:00Z", "attempts": 1, "last_error": "", "phase": "confirmed"});
     std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
     let (hub, log) = scripted_mock(vec![(500, "{}")]);
-    let out = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, false), |_| {
-        panic!("a confirmed deletion asks nothing")
-    });
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    let t = out.lines.join("\n");
+    let (exit, t) = forget(&hub, &dir, None, false);
+    assert_eq!(exit, 0, "{t}");
+    assert!(t.contains("removed here: spool.ndjson, salt."), "{t}");
     assert!(
         t.contains(&format!(
-            "finishing the local deletion of instance {old_iid}"
+            "asked the intake nothing: the record says it confirmed the deletion of instance {old_iid}."
         )),
         "{t}"
     );
-    assert!(t.contains("removed locally - spool.ndjson, salt"), "{t}");
     assert!(!dir.join("salt").exists() && spool.pending() == 0);
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
+    assert!(record_of(&dir).is_none());
     assert!(
         log.lock().unwrap().is_empty(),
         "nothing more asked of the intake"
     );
-    // a salt of ANOTHER instance (made after the deletion began) is not the transaction's: kept
+    // the salt of another instance beside the record
     let other_iid = telemetry::instance_id_in(&dir);
-    let record = serde_json::json!({"instance_id": old_iid, "public_ref": "CC-7Q", "since": "2026-10-09T10:00:00Z", "attempts": 1, "last_error": "", "phase": "cleaning"});
-    std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
-    let again = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, true), |_| true);
-    assert_eq!(again.exit, 0, "{:?}", again.lines);
+    let record = pending_record(&old_iid, "CC-7Q", "cleaning");
+    std::fs::write(dir.join("forget-pending.json"), record).unwrap();
+    let before = deletion_files(&dir);
+    let (exit, t) = forget(&hub, &dir, None, true);
+    assert_eq!(exit, 1, "{t}");
     assert!(
-        again
-            .lines
-            .join("\n")
-            .contains(&format!("another instance ({other_iid})")),
-        "{:?}",
-        again.lines
+        t.contains(&format!("the record names {old_iid}, the salt {other_iid}")),
+        "{t}"
     );
-    assert_eq!(
-        telemetry::instance_id_if_exists_in(&dir).as_deref(),
-        Some(other_iid.as_str())
-    );
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
+    assert_eq!(deletion_files(&dir), before);
 }
 
 // --------------------------------------------------------------------------- wave 2f (F14-1)
@@ -1482,42 +1408,20 @@ fn a_local_only_forget_interrupted_keeps_its_record_and_resumes_rc1() {
         });
         let (hub, log) = scripted_mock(vec![(500, "{}")]);
         let spool_path = dir.join("spool.ndjson");
-        let phases = std::sync::Mutex::new(Vec::<String>::new());
-        let out = telemetry::forget_with(
-            &hub_at(&hub),
-            &dir,
-            &forget_req(None, true),
-            |_| panic!("-Yes asks nothing"),
-            &|p: &std::path::Path| {
-                phases.lock().unwrap().push(
-                    telemetry::pending_deletion_in(&dir)
-                        .map(|t| t.phase)
-                        .unwrap_or_default(),
-                );
-                if p == spool_path {
-                    Err(std::io::Error::other("injected: the process died here"))
-                } else {
-                    std::fs::remove_file(p)
-                }
-            },
-        );
-        assert_eq!(out.exit, 1, "{:?}", out.lines);
-        assert!(!out.server_requested && out.pending);
-        let t = out.lines.join("\n");
-        assert!(t.contains("the local deletion did not finish"), "{t}");
+        let disk = Watched::new(&dir, "spool.ndjson");
+        let (exit, t) = forget_on(&hub, &dir, None, true, &disk);
+        assert_eq!(exit, 1, "{t}");
         assert!(
-            t.contains(&format!(
-                "forget-pending.json keeps instance {iid} - nothing is spooled or sent"
-            )),
+            t.contains("stopped: ") && t.contains("forget-pending.json as \"cleaning\"."),
             "{t}"
         );
         assert_eq!(
-            phases.lock().unwrap().clone(),
-            ["cleaning"],
+            *disk.seen.borrow(),
+            [("spool.ndjson".to_string(), Some(Phase::Cleaning))],
             "the transaction is recorded before the first removal"
         );
-        let txn = telemetry::pending_deletion_in(&dir).expect("the local-only transaction");
-        assert_eq!(txn.phase, telemetry::PHASE_CLEANING);
+        let txn = record_of(&dir).expect("the local-only transaction");
+        assert_eq!(txn.phase, Phase::Cleaning);
         assert_eq!(
             (txn.instance_id.as_str(), txn.public_ref.as_str()),
             (iid.as_str(), "")
@@ -1526,35 +1430,22 @@ fn a_local_only_forget_interrupted_keeps_its_record_and_resumes_rc1() {
         assert!(dir.join("salt").is_file() && dir.join("refs.ndjson").is_file());
         // a producer spools nothing
         assert!(spool.enqueue(&consultation_of(&iid, "decision")).is_err());
-        if resume_by_flush {
+        let did = if resume_by_flush {
             // the sender posts nothing - it finishes the cleanup instead
             let r = Spool::new(&dir, hub.clone())
                 .flush_with(|b| panic!("posted while a local deletion's cleanup was due: {b}"))
                 .unwrap();
             assert!(!r.attempted, "{r:?}");
-            assert!(
-                r.skipped
-                    .contains(&format!("finished the local deletion of instance {iid}")),
-                "{r:?}"
-            );
+            r.skipped
         } else {
-            let again = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, true), |_| {
-                panic!("a resumed cleanup asks nothing")
-            });
-            assert_eq!(again.exit, 0, "{:?}", again.lines);
-            assert!(!again.pending);
-            let t = again.lines.join("\n");
-            assert!(
-                t.contains(&format!(
-                    "finishing the local deletion of instance {iid} (a local-only deletion that did not finish)"
-                )),
-                "{t}"
-            );
-            assert!(
-                t.contains("removed locally - spool.ndjson, refs.ndjson, salt"),
-                "{t}"
-            );
-        }
+            let (exit, t) = forget(&hub, &dir, None, true);
+            assert_eq!(exit, 0, "{t}");
+            t
+        };
+        assert!(
+            did.contains("removed here: spool.ndjson, refs.ndjson, salt."),
+            "{did}"
+        );
         assert!(!spool_path.exists() && !dir.join("refs.ndjson").exists());
         assert!(!dir.join("salt").exists());
         assert!(
@@ -1575,31 +1466,20 @@ fn a_local_only_forget_interrupted_keeps_its_record_and_resumes_rc1() {
 fn a_local_only_forget_leaves_no_record_behind() {
     let (dir, iid, spool) = local_state("f14-local-done");
     let (hub, log) = scripted_mock(vec![(500, "{}")]);
-    let phases = std::sync::Mutex::new(Vec::<String>::new());
-    let out = telemetry::forget_with(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(None, true),
-        |_| true,
-        &|p: &std::path::Path| {
-            phases.lock().unwrap().push(
-                telemetry::pending_deletion_in(&dir)
-                    .map(|t| t.phase)
-                    .unwrap_or_default(),
-            );
-            std::fs::remove_file(p)
-        },
-    );
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    assert!(!out.pending);
-    assert_eq!(out.instance_id, iid);
-    assert_eq!(out.removed, ["spool.ndjson", "refs.ndjson", "salt"]);
+    let disk = Watched::new(&dir, "");
+    let (exit, t) = forget_on(&hub, &dir, None, true, &disk);
+    assert_eq!(exit, 0, "{t}");
+    let seen: Vec<String> = disk.seen.borrow().iter().map(|(n, _)| n.clone()).collect();
     assert_eq!(
-        phases.lock().unwrap().clone(),
-        ["cleaning", "cleaning", "cleaning"]
+        seen,
+        ["spool.ndjson", "refs.ndjson", "salt", "forget-pending.json"]
     );
-    assert!(!dir.join("forget-pending.json").exists());
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
+    assert!(disk
+        .seen
+        .borrow()
+        .iter()
+        .all(|(_, phase)| *phase == Some(Phase::Cleaning)));
+    assert!(record_of(&dir).is_none());
     // the next event: a new instance, spooled and sent
     let new_iid = telemetry::instance_id_in(&dir);
     assert_ne!(new_iid, iid);
@@ -1609,43 +1489,35 @@ fn a_local_only_forget_leaves_no_record_behind() {
     assert_eq!(spool.flush_with(|_| true).unwrap().sent, 1);
     // nothing local at all: no instance id, nothing removed, no record left
     let empty = temp_dir("f14-local-empty");
-    let none = telemetry::forget_at(&hub_at(&hub), &empty, &forget_req(None, true), |_| true);
-    assert_eq!(none.exit, 0, "{:?}", none.lines);
-    assert!(none.instance_id.is_empty() && none.removed.is_empty() && !none.pending);
-    assert!(none
-        .lines
-        .join("\n")
-        .contains("removed locally - nothing (there was no spool and no salt)"));
+    let (exit, t) = forget(&hub, &empty, None, true);
+    assert_eq!(exit, 0, "{t}");
+    assert!(t.contains("removed here: nothing."), "{t}");
     assert!(!empty.join("forget-pending.json").exists());
     assert!(log.lock().unwrap().is_empty());
 }
 
-/// (F14-1, F41-2) A local-only forget that cannot read the record's place, let alone write it (a
-/// directory stands there), removes NOTHING - a cleanup without its record could be interrupted
-/// with nothing to block or resume it.
+/// (F14-1) A local-only forget that cannot write its record removes NOTHING - a cleanup without its
+/// record could be interrupted with nothing to block or resume it.
 #[test]
 fn a_local_only_forget_that_cannot_record_removes_nothing() {
-    let (dir, _iid, spool) = local_state("f14-local-norecord");
-    std::fs::create_dir(dir.join("forget-pending.json")).unwrap();
-    let (hub, _log) = scripted_mock(vec![(500, "{}")]);
-    let out = telemetry::forget_with(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(None, true),
-        |_| true,
-        &|p: &std::path::Path| panic!("removed {} without a record", p.display()),
-    );
-    assert_eq!(out.exit, 1, "{:?}", out.lines);
+    struct NoWrite;
+    impl Disk for NoWrite {
+        fn write(&self, _: &Path, _: &[u8]) -> std::io::Result<()> {
+            Err(std::io::Error::other("no room"))
+        }
+        fn remove(&self, path: &Path) -> std::io::Result<()> {
+            panic!("removed {} without a record", path.display())
+        }
+    }
+    let (dir, _iid, _spool) = local_state("f14-local-norecord");
+    let before = deletion_files(&dir);
+    let (exit, t) = forget_on("http://unused.invalid/T", &dir, None, true, &NoWrite);
+    assert_eq!(exit, 1, "{t}");
     assert!(
-        out.lines
-            .join("\n")
-            .contains("forget-pending.json cannot be read"),
-        "{:?}",
-        out.lines
+        t.contains("refused: the record ") && t.contains("could not be written (no room)"),
+        "{t}"
     );
-    assert!(out.removed.is_empty());
-    assert!(dir.join("salt").is_file() && dir.join("refs.ndjson").is_file());
-    assert_eq!(spool.pending(), 1);
+    assert_eq!(deletion_files(&dir), before);
 }
 
 /// (F09-4 / RC3) The sender delivered A; B was appended during the POST; the reread of the
@@ -1822,13 +1694,8 @@ fn a_complaint_confirmed_after_a_forget_never_posts_the_old_instance_rc1() {
     let (complaint, payload, answer) = complaint_at_barrier(&hub, &dir);
     let shown = payload.recv_timeout(Duration::from_secs(10)).unwrap();
     assert!(shown.contains(&iid), "{shown}");
-    let out = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(Some("CC-7Q"), true),
-        |_| true,
-    );
-    assert!(out.server_deleted && out.exit == 0, "{:?}", out.lines);
+    let (exit, said) = forget(&hub, &dir, Some("CC-7Q"), true);
+    assert_eq!(exit, 0, "{said}");
     assert!(!dir.join("salt").exists() && !dir.join("refs.ndjson").exists());
     answer.send(true).unwrap();
     let e = complaint
@@ -1852,7 +1719,7 @@ fn a_complaint_confirmed_after_a_forget_never_posts_the_old_instance_rc1() {
         "no reference written into the cleared directory"
     );
     assert!(!dir.join("salt").exists(), "the refusal makes no instance");
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
+    assert!(record_of(&dir).is_none());
 
     // schedule 2: the forget's DELETE fails while the complaint waits - a pending deletion
     let (dir, iid, spool) = local_state("rc1-complaint-pending");
@@ -1863,13 +1730,8 @@ fn a_complaint_confirmed_after_a_forget_never_posts_the_old_instance_rc1() {
     let (complaint, payload, answer) = complaint_at_barrier(&hub, &dir);
     let shown = payload.recv_timeout(Duration::from_secs(10)).unwrap();
     assert!(shown.contains(&iid), "{shown}");
-    let out = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(Some("CC-7Q"), true),
-        |_| true,
-    );
-    assert_eq!(out.exit, 3, "{:?}", out.lines);
+    let (exit, said) = forget(&hub, &dir, Some("CC-7Q"), true);
+    assert_eq!(exit, 3, "{said}");
     answer.send(true).unwrap();
     let e = complaint
         .join()
@@ -1957,11 +1819,11 @@ fn deny_reading(path: &std::path::Path) -> Option<DenyRead> {
 }
 
 /// (F19-2 / RC2) A confirmed deletion's cleanup resumed while another handle denies reading the
-/// salt (its metadata visible): the salt is neither removed nor kept as "another instance" - the
-/// cleanup FAILS and the transaction stays (spooling and sending blocked), by the sender and by a
-/// forget alike; a local-only forget begun then is refused before it records or removes anything.
-/// Once the handle is released the cleanup removes the old salt - the record still blocking - and
-/// only then the record; the next event is a new instance.
+/// salt (its metadata visible): the salt may be another instance's - nothing is removed and the
+/// transaction stays (spooling and sending blocked), by the sender and by a forget alike; a local-only
+/// forget begun then is refused before it records or removes anything. Once the handle is released the
+/// cleanup removes the old salt - the record still blocking - and only then the record; the next event is
+/// a new instance.
 #[test]
 fn a_cleanup_never_clears_its_transaction_while_the_salt_cannot_be_read_rc2() {
     let (dir, iid, spool) = local_state("rc2-unreadable-salt");
@@ -1971,73 +1833,58 @@ fn a_cleanup_never_clears_its_transaction_while_the_salt_cannot_be_read_rc2() {
         return;
     };
     assert!(salt.exists(), "the salt's metadata stays visible");
-    let nowhere = hub_at("http://unused.invalid/T");
+    let nowhere = "http://unused.invalid/T";
+    let refused = |local| {
+        let (exit, t) = forget(nowhere, &dir, None, local);
+        assert_eq!(exit, 1, "{t}");
+        assert!(
+            t.contains("refused: the salt ") && t.contains("cannot be read ("),
+            "{t}"
+        );
+        assert_eq!(spool.pending(), 1);
+    };
     // a local-only forget cannot name the instance now: refused, nothing recorded or removed
-    let out = telemetry::forget_at(&nowhere, &dir, &forget_req(None, true), |_| true);
-    assert_eq!(out.exit, 1, "{:?}", out.lines);
-    assert!(
-        out.lines.join("\n").contains("exists but cannot be read"),
-        "{:?}",
-        out.lines
-    );
-    assert!(telemetry::pending_deletion_in(&dir).is_none());
-    assert_eq!(spool.pending(), 1);
+    refused(true);
+    assert!(record_of(&dir).is_none());
     // the intake confirmed the deletion of this instance; its local cleanup is due
-    let record = serde_json::json!({"instance_id": iid, "public_ref": "CC-7Q", "since": "2026-10-09T10:00:00Z", "attempts": 1, "last_error": "", "phase": "confirmed"});
-    std::fs::write(dir.join("forget-pending.json"), record.to_string()).unwrap();
-    // resumed by the sender: the cleanup fails at the salt, nothing is posted, the record stays
-    let r = Spool::new(&dir, "http://unused.invalid/T")
+    let record = pending_record(&iid, "CC-7Q", "confirmed");
+    std::fs::write(dir.join("forget-pending.json"), record).unwrap();
+    // resumed by the sender: the cleanup stops at the salt, nothing is posted, the record stays
+    let r = Spool::new(&dir, nowhere)
         .flush_with(|b| panic!("posted during a deletion: {b}"))
         .unwrap();
     assert!(!r.attempted, "{r:?}");
     assert!(
-        r.skipped.contains(&format!(
-            "the local deletion of instance {iid} is not finished"
-        )) && r.skipped.contains("cannot be read"),
+        r.skipped.starts_with("stopped: ")
+            && r.skipped.contains("cannot be read")
+            && r.skipped.contains("removed before that: nothing"),
         "{r:?}"
     );
-    let txn = telemetry::pending_deletion_in(&dir).expect("the transaction is retained");
-    assert_eq!(txn.phase, telemetry::PHASE_CLEANING);
-    assert_eq!(txn.instance_id, iid);
+    let txn = record_of(&dir).expect("the transaction is retained");
+    assert_eq!(
+        (txn.phase, txn.instance_id),
+        (Phase::Confirmed, iid.clone())
+    );
     assert!(salt.exists(), "an unreadable salt is not removed");
-    assert_eq!(spool.pending(), 0, "the queued data went first");
+    assert_eq!(spool.pending(), 1);
     assert!(spool.enqueue(&consultation_of(&iid, "decision")).is_err());
     // resumed by a forget: the same
-    let out = telemetry::forget_at(&nowhere, &dir, &forget_req(None, false), |_| {
-        panic!("a cleanup that is due asks nothing")
-    });
-    assert_eq!(out.exit, 1, "{:?}", out.lines);
-    let t = out.lines.join("\n");
-    assert!(
-        t.contains("cannot be read") && t.contains(&format!("keeps instance {iid}")),
-        "{t}"
-    );
-    assert!(!t.contains("the salt names another instance"), "{t}");
-    assert!(telemetry::pending_deletion_in(&dir).is_some());
+    refused(false);
+    assert!(record_of(&dir).is_some());
     // the handle released: the old salt goes while the record still blocks, then the record
     drop(handle);
-    let removals = std::sync::Mutex::new(Vec::<(String, bool)>::new());
-    let pending_path = dir.join("forget-pending.json");
-    let out = telemetry::forget_with(
-        &nowhere,
-        &dir,
-        &forget_req(None, false),
-        |_| panic!("a cleanup that is due asks nothing"),
-        &|p: &std::path::Path| {
-            removals.lock().unwrap().push((
-                p.file_name().unwrap().to_string_lossy().to_string(),
-                pending_path.exists(),
-            ));
-            std::fs::remove_file(p)
-        },
-    );
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
+    let disk = Watched::new(&dir, "");
+    let (exit, t) = forget_on(nowhere, &dir, None, false, &disk);
+    assert_eq!(exit, 0, "{t}");
     assert_eq!(
-        removals.lock().unwrap().last().cloned(),
-        Some(("salt".to_string(), true)),
+        disk.seen.borrow()[2..],
+        [
+            ("salt".to_string(), Some(Phase::Cleaning)),
+            ("forget-pending.json".to_string(), Some(Phase::Cleaning))
+        ],
         "the salt is removed before the record that blocks telemetry"
     );
-    assert!(!salt.exists() && !pending_path.exists());
+    assert!(!salt.exists() && record_of(&dir).is_none());
     // unblocked: the next event is a new instance
     let new_iid = telemetry::instance_id_in(&dir);
     assert_ne!(new_iid, iid);
@@ -2579,52 +2426,7 @@ fn sender_stuck_for_30_minutes_is_noted_once_and_dropped_when_free() {
     );
 }
 
-// ------------------------------------------------------------- R43, R44, R46 (handoffs 47-49)
-
-/// Run `during` while a flush holds the sender lock (it waits in its spool rewrite, F09-4's hook): a
-/// forget started in `during` makes its unlocked read and then waits for that lock.
-fn while_a_flush_holds_its_lock<T>(dir: &std::path::Path, during: impl FnOnce() -> T) -> T {
-    let spool = Spool::new(dir, "http://unused.invalid/T");
-    spool
-        .enqueue(&consultation_of("i-flush", "framing"))
-        .unwrap();
-    let (held_tx, held) = channel::<()>();
-    let (go_tx, go) = channel::<()>();
-    let d = dir.to_path_buf();
-    let flush = thread::spawn(move || {
-        let reread = move |p: &std::path::Path| {
-            held_tx.send(()).unwrap();
-            go.recv().unwrap();
-            std::fs::read_to_string(p)
-        };
-        Spool::new(&d, "http://unused.invalid/T")
-            .flush_hooked(
-                |_| true,
-                &telemetry::FlushHooks {
-                    reread: Some(&reread),
-                    ..Default::default()
-                },
-            )
-            .unwrap()
-    });
-    held.recv_timeout(Duration::from_secs(10)).unwrap();
-    let r = during();
-    go_tx.send(()).unwrap();
-    flush.join().unwrap();
-    r
-}
-
-/// A forget in its own thread, given time to make its unlocked read and wait for the locks.
-fn forget_waiting(
-    hub: &str,
-    dir: &std::path::Path,
-    req: telemetry::ForgetRequest,
-) -> thread::JoinHandle<telemetry::ForgetOutcome> {
-    let (hub, dir) = (hub.to_string(), dir.to_path_buf());
-    let h = thread::spawn(move || telemetry::forget_at(&hub_at(&hub), &dir, &req, |_| true));
-    thread::sleep(Duration::from_millis(500));
-    h
-}
+// ------------------------------------------------------------- what is approved (deletion.md, 4)
 
 /// The bytes of every file of the telemetry deletion: the record, the salt, the spool, the references.
 fn deletion_files(dir: &std::path::Path) -> Vec<Option<Vec<u8>>> {
@@ -2640,336 +2442,89 @@ fn pending_record(instance: &str, public_ref: &str, phase: &str) -> String {
     )
 }
 
-/// R43, the operator's decision (F47-1, F02-10): a deletion approved with a reference that meets an
-/// interrupted local-only cleanup of the SAME instance asks the intake first, with the approved
-/// reference, and finishes the cleanup once it confirmed.
+/// The operator's decision (F47-1, F02-10): a local-only cleanup that did not finish meets a reference -
+/// typed, or for `forget-me` the stored one, which that cleanup would remove (F25-2 of votes-b-delta): the
+/// intake is asked first; unconfirmed, nothing here is removed.
 #[test]
-fn r43_an_approved_deletion_meets_a_local_only_cleanup_of_its_instance() {
-    let (dir, iid, _spool) = local_state("r43-operator");
-    let spool_path = dir.join("spool.ndjson");
-    let (unused, _) = scripted_mock(vec![(500, "{}")]);
-    let interrupted = telemetry::forget_with(
-        &hub_at(&unused),
-        &dir,
-        &forget_req(None, true),
-        |_| true,
-        &|p: &std::path::Path| {
-            if p == spool_path {
-                Err(std::io::Error::other("injected: the process died here"))
-            } else {
-                std::fs::remove_file(p)
-            }
+fn a_local_only_cleanup_meets_a_reference() {
+    let commands = [
+        request(Some("CC-7Q"), true),
+        Request {
+            command: Command::ForgetMe,
+            ..request(None, false)
         },
-    );
-    assert_eq!(interrupted.exit, 1, "{:?}", interrupted.lines);
-    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let out = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(Some("CC-7Q"), true),
-        |_| true,
-    );
-    assert_eq!(
-        log.lock().unwrap().clone(),
-        [format!("DELETE /T/v2/instances/{iid}?public_ref=CC-7Q")],
-        "the approved deletion was not asked: {:?}",
-        out.lines
-    );
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    assert!(out.server_deleted, "{out:?}");
-    assert!(!dir.join("forget-pending.json").exists());
-    assert!(!dir.join("salt").exists() && !dir.join("refs.ndjson").exists());
-}
-
-/// F25-2 of votes-b-delta, the operator's decision (F02-10): a local-only cleanup that did not finish
-/// and a STORED reference - forget-me asks the intake first, as with a typed one; the cleanup alone
-/// would remove the reference.
-#[test]
-fn r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance() {
-    let (dir, iid, _spool) = local_state("r43-operator-stored");
-    let spool_path = dir.join("spool.ndjson");
-    let (unused, _) = scripted_mock(vec![(500, "{}")]);
-    let interrupted = telemetry::forget_with(
-        &hub_at(&unused),
-        &dir,
-        &forget_req(None, true),
-        |_| true,
-        &|p: &std::path::Path| {
-            if p == spool_path {
-                Err(std::io::Error::other("injected: the process died here"))
-            } else {
-                std::fs::remove_file(p)
-            }
-        },
-    );
-    assert_eq!(interrupted.exit, 1, "{:?}", interrupted.lines);
-    assert!(dir.join("refs.ndjson").exists(), "{:?}", interrupted.lines);
-    let approved = telemetry::approve(&dir, None, false).unwrap().unwrap();
-    assert!(
-        matches!(&approved, telemetry::Approved::Remote { instance, local: true, .. } if *instance == iid),
-        "{approved:?}"
-    );
-    // the DELETE goes first, with the stored reference; unconfirmed, nothing here is removed, and the
-    // line says no more than that (F25-1, R46)
-    let (hub, log) = scripted_mock(vec![(503, "maintenance")]);
-    let out = telemetry::forget_approved(&hub_at(&hub), &dir, &approved, &|p: &std::path::Path| {
-        panic!("removed {} unconfirmed", p.display())
-    });
-    assert_eq!(
-        log.lock().unwrap().clone(),
-        [format!("DELETE /T/v2/instances/{iid}?public_ref=CC-7Q")]
-    );
-    assert_ne!(out.exit, 0, "{:?}", out.lines);
-    let said = out.lines.join("\n");
-    assert!(said.contains("this run removed nothing here"), "{said}");
-    assert!(!said.contains("are kept"), "{said}");
-    assert!(dir.join("refs.ndjson").exists() && dir.join("salt").exists());
-}
-
-/// R43 (F47-1, F02-10): the cleanup names another instance than the one approved - refused, nothing of
-/// its own files changed, nonzero.
-#[test]
-fn r43_an_approved_deletion_meets_a_cleanup_of_another_instance() {
-    let (dir, iid, _spool) = local_state("r43-other-cleanup");
-    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let (out, before) = while_a_flush_holds_its_lock(&dir, || {
-        let h = forget_waiting(&hub, &dir, forget_req(Some("CC-7Q"), true));
-        std::fs::write(
-            dir.join("forget-pending.json"),
-            pending_record("i-other", "", "cleaning"),
-        )
-        .unwrap();
-        (h, deletion_files(&dir))
-    });
-    let out = out.join().unwrap();
-    assert_ne!(out.exit, 0, "{:?}", out.lines);
-    assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
-    let mut after = deletion_files(&dir);
-    // the flush rewrote the spool in between: the rest is compared
-    after[2] = before[2].clone();
-    assert_eq!(after, before, "{:?}", out.lines);
-    assert!(dir.join("salt").exists(), "instance {iid}");
-}
-
-/// R43 (F47-8): a deletion asked without --local whose pending record is gone when it holds the locks
-/// removes nothing here.
-#[test]
-fn r43_a_remote_deletion_never_becomes_a_local_one() {
-    let (dir, iid, _spool) = local_state("r43-remote-only");
-    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let out = while_a_flush_holds_its_lock(&dir, || {
-        std::fs::write(
-            dir.join("forget-pending.json"),
-            pending_record(&iid, "CC-7Q", "pending"),
-        )
-        .unwrap();
-        let h = forget_waiting(&hub, &dir, forget_req(None, false));
-        std::fs::remove_file(dir.join("forget-pending.json")).unwrap();
-        h
-    });
-    let out = out.join().unwrap();
-    assert!(
-        dir.join("salt").exists() && dir.join("refs.ndjson").exists(),
-        "a deletion without --local removed local files: {:?}",
-        out.lines
-    );
-    assert_ne!(out.exit, 0, "{:?}", out.lines);
-    assert!(log.lock().unwrap().is_empty());
-}
-
-/// R43 (F02-4): the instance approved is the one acted on - a salt of another instance under the locks
-/// refuses the deletion, with a reference and without, and changes nothing.
-#[test]
-fn r43_another_instance_under_the_locks_is_refused() {
-    // with a reference: the salt is made anew while the forget waits for the locks
-    let (dir, iid, _spool) = local_state("r43-other-salt");
-    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let (out, before) = while_a_flush_holds_its_lock(&dir, || {
-        let h = forget_waiting(&hub, &dir, forget_req(Some("CC-7Q"), true));
-        std::fs::remove_file(dir.join("salt")).unwrap();
-        let other = telemetry::instance_id_in(&dir);
-        assert_ne!(other, iid);
-        (h, deletion_files(&dir))
-    });
-    let out = out.join().unwrap();
-    assert!(
-        log.lock().unwrap().is_empty(),
-        "a DELETE for an instance nobody approved: {:?}",
-        log.lock().unwrap()
-    );
-    assert_ne!(out.exit, 0, "{:?}", out.lines);
-    let mut after = deletion_files(&dir);
-    after[2] = before[2].clone();
-    assert_eq!(after, before);
-
-    // local only: the salt is made anew while the question is asked
-    let (dir, _iid, _spool) = local_state("r43-other-salt-local");
-    let before = std::cell::RefCell::new(Vec::new());
-    let out = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &telemetry::ForgetRequest {
-            public_ref: None,
-            local: true,
-            yes: false,
-        },
-        |_| {
-            std::fs::remove_file(dir.join("salt")).unwrap();
-            telemetry::instance_id_in(&dir);
-            *before.borrow_mut() = deletion_files(&dir);
-            true
-        },
-    );
-    assert_ne!(out.exit, 0, "{:?}", out.lines);
-    assert_eq!(
-        deletion_files(&dir),
-        *before.borrow(),
-        "the local files of an instance nobody approved: {:?}",
-        out.lines
-    );
-}
-
-/// R44 (F07-2, F02-8): a deletion record that cannot be parsed is unreadable, never absent - no
-/// reference is taken past it, the deletion is refused, nothing is written over it, nothing removed.
-#[test]
-fn r44_a_record_that_cannot_be_parsed_refuses_the_deletion() {
-    for record in ["", "no record", "{\"instance_id\":"] {
-        let (dir, _iid, _spool) = local_state("r44-record");
-        std::fs::write(dir.join("forget-pending.json"), record).unwrap();
-        assert!(
-            telemetry::stored_reference(&dir).is_err(),
-            "{record:?}: a reference taken past a record that cannot be read"
+    ];
+    for asked in commands {
+        let (dir, iid, _spool) = local_state("r43-operator");
+        let disk = Watched::new(&dir, "spool.ndjson");
+        let (exit, said) = forget_on("http://unused.invalid/T", &dir, None, true, &disk);
+        assert_eq!(exit, 1, "{said}");
+        let (hub, log) = scripted_mock(vec![(503, "maintenance"), (200, r#"{"ok":true}"#)]);
+        let hub = hub_at(&hub);
+        let before = deletion_files(&dir);
+        let (exit, said) = carry_out(&Deletion::read(&hub, &dir, asked.clone()), &RealDisk);
+        assert_eq!(exit, 3, "{said}");
+        assert_eq!(deletion_files(&dir)[1..], before[1..], "{said}");
+        let record = record_of(&dir).unwrap();
+        assert_eq!(
+            (record.phase, record.reference(), record.duty),
+            (Phase::Pending, Some("CC-7Q"), true)
         );
-        let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-        for (r, local) in [(Some("CC-7Q"), true), (Some("CC-7Q"), false), (None, true)] {
-            let before = deletion_files(&dir);
-            let out = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(r, local), |_| true);
-            assert_ne!(out.exit, 0, "{record:?} {r:?} {local}: {:?}", out.lines);
-            assert_eq!(deletion_files(&dir), before, "{record:?} {r:?} {local}");
-        }
-        assert!(log.lock().unwrap().is_empty(), "{record:?}");
+        let (exit, said) = carry_out(&Deletion::read(&hub, &dir, asked), &RealDisk);
+        assert_eq!(exit, 0, "{said}");
+        let delete = format!("DELETE /T/v2/instances/{iid}?public_ref=CC-7Q");
+        assert_eq!(*log.lock().unwrap(), [delete.clone(), delete]);
+        assert!(record_of(&dir).is_none());
+        assert!(!dir.join("salt").exists() && !dir.join("refs.ndjson").exists());
     }
 }
 
-/// R46 (F47-6, F02-5 (b)): a deletion's lines say what this run asked and did, nothing of what the
-/// intake holds.
+/// R43 (F47-1, F47-8, F02-4, F06-5): what is approved before the question is the view and the request. A
+/// record or a salt that appears, goes or changes until the locks are held refuses it with nothing asked
+/// and none of the files changed - also where the new view would allow the same or more.
 #[test]
-fn r46_a_deletion_says_nothing_of_what_the_intake_holds() {
-    let dir = temp_dir("r46-no-salt");
-    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let out = telemetry::forget_at(
-        &hub_at(&hub),
-        &dir,
-        &forget_req(Some("CC-7Q"), false),
-        |_| true,
-    );
-    let t = out.lines.join("\n");
-    assert_ne!(out.exit, 0, "{t}");
-    assert!(log.lock().unwrap().is_empty());
-    assert!(!t.contains("the intake holds"), "{t}");
-    assert!(t.contains("no DELETE was sent"), "{t}");
-
-    let (dir, _iid, _spool) = local_state("r46-local");
-    let out = telemetry::forget_at(&hub_at(&hub), &dir, &forget_req(None, true), |_| true);
-    let t = out.lines.join("\n");
-    assert_eq!(out.exit, 0, "{t}");
-    assert!(!t.contains("still holds"), "{t}");
-    assert!(t.contains("asks the intake nothing"), "{t}");
-}
-
-/// R43 (F47-1, F02-4, F06-5): what `c3 forget-me` approved before its question travels across C4 to the
-/// locked part. A record that appears meanwhile and does not allow exactly that refuses it with none of
-/// its own files changed; the operator's case asks the intake with the approved reference first; a
-/// record that cannot be parsed approves nothing (R44).
-#[test]
-fn r43_what_forget_me_approved_travels_across_c4() {
-    let remove = |p: &std::path::Path| std::fs::remove_file(p);
-    // approved: the intake with a reference; meanwhile a cleanup of another instance stands there
-    let (dir, iid, _spool) = local_state("r43-across-other");
-    let approved = telemetry::approve(&dir, Some("CC-7Q"), true)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        approved,
-        telemetry::Approved::Remote {
-            instance: iid.clone(),
-            reference: "CC-7Q".into(),
-            since: None,
-            local: true
-        }
-    );
-    std::fs::write(
-        dir.join("forget-pending.json"),
-        pending_record("i-other", "", "cleaning"),
-    )
-    .unwrap();
-    let before = deletion_files(&dir);
-    let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
-    let out = telemetry::forget_approved(&hub_at(&hub), &dir, &approved, &remove);
-    assert_eq!(out.exit, 1, "{:?}", out.lines);
-    assert!(log.lock().unwrap().is_empty(), "{:?}", out.lines);
-    assert_eq!(deletion_files(&dir), before, "{:?}", out.lines);
-
-    // approved: local only; meanwhile a pending deletion of the instance stands there
-    let (dir, iid, _spool) = local_state("r43-across-local");
-    std::fs::remove_file(dir.join("refs.ndjson")).unwrap();
-    let approved = telemetry::approve(&dir, None, true).unwrap().unwrap();
-    assert_eq!(
-        approved,
-        telemetry::Approved::LocalOnly {
-            instance: iid.clone(),
-            since: None
-        }
-    );
-    std::fs::write(
-        dir.join("forget-pending.json"),
-        pending_record(&iid, "CC-7Q", "pending"),
-    )
-    .unwrap();
-    let before = deletion_files(&dir);
-    let out = telemetry::forget_approved(&hub_at(&hub), &dir, &approved, &remove);
-    assert_eq!(out.exit, 1, "{:?}", out.lines);
-    assert_eq!(deletion_files(&dir), before, "{:?}", out.lines);
-
-    // the operator's case across C4: a local-only cleanup of the SAME instance was interrupted
-    // meanwhile - the intake is asked first with the approved reference; the record is the pending
-    // deletion until it confirmed, then the cleanup is finished
-    let (dir, iid, _spool) = local_state("r43-across-operator");
-    let approved = telemetry::approve(&dir, Some("CC-7Q"), true)
-        .unwrap()
-        .unwrap();
-    std::fs::write(
-        dir.join("forget-pending.json"),
-        pending_record(&iid, "", "cleaning"),
-    )
-    .unwrap();
-    let (hub, log) = scripted_mock(vec![(503, "{}"), (200, r#"{"ok":true}"#)]);
-    let out = telemetry::forget_approved(&hub_at(&hub), &dir, &approved, &remove);
-    assert_eq!(out.exit, 3, "{:?}", out.lines);
-    let asked = format!("DELETE /T/v2/instances/{iid}?public_ref=CC-7Q");
-    assert_eq!(log.lock().unwrap().clone(), std::slice::from_ref(&asked));
-    let record = telemetry::pending_deletion_in(&dir).unwrap();
-    assert_eq!(
-        (
-            record.phase.as_str(),
-            record.public_ref.as_str(),
-            record.since.as_str()
-        ),
-        (telemetry::PHASE_PENDING, "CC-7Q", "2026-12-20T10:00:00Z")
-    );
-    assert!(dir.join("salt").is_file() && dir.join("refs.ndjson").is_file());
-    let again = telemetry::approve(&dir, None, true).unwrap().unwrap();
-    let out = telemetry::forget_approved(&hub_at(&hub), &dir, &again, &remove);
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    assert_eq!(log.lock().unwrap().clone(), [asked.clone(), asked]);
-    assert!(!dir.join("forget-pending.json").exists());
-    assert!(!dir.join("salt").exists() && !dir.join("refs.ndjson").exists());
-
-    // R44: a record that cannot be parsed approves nothing
-    let dir = temp_dir("r43-across-unparsable");
-    telemetry::instance_id_in(&dir);
-    std::fs::write(dir.join("forget-pending.json"), "{\"instance_id\":").unwrap();
-    for (reference, local) in [(Some("CC-7Q"), true), (None, true), (None, false)] {
-        assert!(telemetry::approve(&dir, reference, local).is_err());
+fn r43_what_was_approved_is_done_or_refused() {
+    fn record(d: &Path, text: String) {
+        std::fs::write(d.join("forget-pending.json"), text).unwrap();
+    }
+    fn nothing(_: &Path, _: &str) {}
+    fn another_cleanup(d: &Path, _: &str) {
+        record(d, pending_record("i-other", "", "cleaning"));
+    }
+    fn own_cleanup(d: &Path, iid: &str) {
+        record(d, pending_record(iid, "", "cleaning"));
+    }
+    fn own_pending(d: &Path, iid: &str) {
+        record(d, pending_record(iid, "CC-7Q", "pending"));
+    }
+    fn record_gone(d: &Path, _: &str) {
+        std::fs::remove_file(d.join("forget-pending.json")).unwrap();
+    }
+    fn another_salt(d: &Path, iid: &str) {
+        std::fs::remove_file(d.join("salt")).unwrap();
+        assert_ne!(telemetry::instance_id_in(d), iid);
+    }
+    type Change = fn(&Path, &str);
+    let cases: [(Change, Option<&str>, bool, Change); 6] = [
+        (nothing, Some("CC-7Q"), true, another_cleanup),
+        (nothing, Some("CC-7Q"), true, own_cleanup),
+        (nothing, None, true, own_pending),
+        (own_pending, None, false, record_gone),
+        (nothing, Some("CC-7Q"), true, another_salt),
+        (nothing, None, true, another_salt),
+    ];
+    for (first, typed, local, meanwhile) in cases {
+        let (dir, iid, _spool) = local_state("r43-meanwhile");
+        let (hub, log) = scripted_mock(vec![(200, r#"{"ok":true}"#)]);
+        let hub = hub_at(&hub);
+        first(&dir, &iid);
+        let approved = Deletion::read(&hub, &dir, request(typed, local));
+        meanwhile(&dir, &iid);
+        let before = deletion_files(&dir);
+        let (exit, said) = carry_out(&approved, &RealDisk);
+        assert_eq!(exit, 1, "{said}");
+        assert!(said.contains("at the first look and is"), "{said}");
+        assert!(log.lock().unwrap().is_empty(), "{said}");
+        assert_eq!(deletion_files(&dir), before, "{said}");
     }
 }
