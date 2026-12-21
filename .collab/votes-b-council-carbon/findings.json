@@ -1,0 +1,345 @@
+{
+    "task_id":  "votes-b-council-carbon",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  197
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  238
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  759
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1026
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  429
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  495
+                                           }
+                                       ],
+                         "claim":  "In `c3 forget-me --local`, `telemetry::approve` selects `Approved::LocalOnly` from an unlocked pre-prompt and pre-C4 read showing no valid stored `public_ref`, and `forget_locked` executes local-only cleanup under `FLUSH_LOCK` + `SPOOL_LOCK` without re-reading `stored_reference(dir)` (`refs.ndjson`). If a concurrent `c3 complain` for the same instance `X` stores a `public_ref` in `refs.ndjson` (or `refs.ndjson` is created/restored unreadable with mode `0000` on Unix) while `forget-me` waits at its prompt or in C4\u0027s arena `POST`, `forget_locked` checks only `current == None` and `salt_names(dir, instance)`, writes `PHASE_CLEANING`, and runs `run_local_cleanup`, deleting `refs.ndjson` and `salt` and returning exit `0` without asking the intake to delete `X` — violating R43, R44, and R47 and permanently destroying both ownership proof and instance identity.",
+                         "trigger":  "Start with active `arena.key`, `salt` naming instance `X`, and no `refs.ndjson`. Run `c3 forget-me --local` (pausing at the prompt, or with `--yes` while holding the loopback `/v2/arena` `forget` response). In a second process, complete `c3 complain --yes \"text\"` for `X` so `store_ref` writes `refs.ndjson` (or on Unix create `refs.ndjson` with mode `0000`). Confirm/release C4 so `forget_approved` runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:197-238",
+                                              "observation":  "`run_forget_me` calls `telemetry::approve(\u0026dir, explicit, args.local)` unlocked before the prompt (`:223`) and before `votes::forget` (`:231`), then passes `approved` to `telemetry::forget_approved` (`:238`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:757-775",
+                                              "observation":  "When `--local` is true, `approve` reads `stored_reference(dir)` (`:759`); had a valid reference been present it would return `Approved::Remote { local: true }` (`:769`) so the intake is asked first, returning `Approved::LocalOnly { instance, since: None }` (`:774`) only because `stored_reference(dir)` was `Ok(None)` at that unlocked moment."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:146-191",
+                                              "observation":  "`complain_to` posts under `FLUSH_LOCK` (after releasing `SPOOL_LOCK`) and appends the returned `public_ref` to `refs.ndjson` via `store_ref(dir, reference)` while an unrelated arena C4 `POST` (which holds neither telemetry lock) is in flight."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1022-1046,429,459,495",
+                                              "observation":  "Under `FLUSH_LOCK` and `SPOOL_LOCK`, the `Approved::LocalOnly` `(None, None)` arm checks `salt_names(dir, instance)` (`:1026`) and never calls `stored_reference(dir)` before recording `PHASE_CLEANING` and invoking `finish_cleanup` -\u003e `run_local_cleanup`, which unlinks `refs.ndjson` (`:429, :459`, without opening it, so Unix `0000` permissions do not stop `unlink`) and `salt` (`:495`)."
+                                          }
+                                      ],
+                         "verification":  "Run RC1: in `crates/c3/tests/telemetry.rs`, hold `c3 forget-me --local --yes`\u0027s arena `POST`, store a valid `public_ref` for `X` in `refs.ndjson` (and in a second case on Unix chmod `refs.ndjson` `0000`), release the arena response, and assert nonzero exit with `refs.ndjson`, `salt`, and zero intake `DELETE` requests preserved.",
+                         "remedy":  "Under P1 + P2, include the `refs.ndjson` observation (`Absent | Unreadable | Empty | LatestRef(r)`) in the approved snapshot token and re-read it under `FLUSH_LOCK` + `SPOOL_LOCK` before any transaction write or file removal; refuse nonzero without mutating telemetry files whenever `refs.ndjson` became unreadable or gained a valid `public_ref` after `LocalOnly` was approved.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-council2.md",
+                                        "thread":  "36096b60-1018-4e26-997b-59e05a2150fa",
+                                        "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                        "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:48:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T04:08:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a reference stored while forget-me --local waits is removed unasked",
+                                             "evidence":  "read complaint.rs LocalOnly arm and salt_names",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T04:08:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read complaint.rs LocalOnly arm and salt_names",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read complaint.rs LocalOnly arm and salt_names",
+                                        "when":  "2026-12-21T04:08:34+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                        "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6"
+                                    }
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1265
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1267
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  483
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1055
+                                           }
+                                       ],
+                         "claim":  "`finish_cleanup` unconditionally emits `\"codex-telemetry: removed locally - ...; the next event makes a new instance id.\"` (and when `c.removed.is_empty()`, `\"nothing (there was no spool and no salt)\"`), directly contradicting what the same hold of `FLUSH_LOCK` + `SPOOL_LOCK` just read and left on disk in two reachable `c3 forget-me` paths (violating R46 and R47): (1) when `run_local_cleanup` reads a newer instance `Y`\u0027s `salt` (`c.kept = Some(...)`) with no `spool.ndjson` or `refs.ndjson`, it prints `\"nothing (there was no spool and no salt); the next event makes a new instance id.\"` immediately above `\"the salt names another instance (Y) ...: kept.\"` (whereas `salt` was present and kept, and `instance_to_send` reuses `Y`); and (2) when `c3 forget-me --local` cleans local files beside a `PHASE_PENDING` record without a valid reference (`own_record = false`), `forget-pending.json` stays on disk and `Spool::enqueue_built` refuses the next event before any new instance id can be made.",
+                         "trigger":  "(a) Have `salt` for instance `Y` on disk with no `spool.ndjson` or `refs.ndjson`, restore a `PHASE_CLEANING` `forget-pending.json` for `X`, and run `c3 forget-me --yes`; or (b) place a `PHASE_PENDING` `forget-pending.json` for `X` with `public_ref: \"\"` alongside `X`\u0027s `salt` and `spool.ndjson` (no `refs.ndjson`) and run `c3 forget-me --local --yes`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:483-491",
+                                              "observation":  "When `salt_identity_in(dir)` returns `SaltIdentity::Id(current)` with `current != txn.instance_id`, `run_local_cleanup` sets `c.kept = Some(\"the salt names another instance ...\")` and `delete_salt = false`; with no `spool.ndjson` or `refs.ndjson` present, `c.removed` remains empty while `Y`\u0027s `salt` stays on disk."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1265-1274",
+                                              "observation":  "`finish_cleanup` unconditionally pushes `\"removed locally - nothing (there was no spool and no salt); the next event makes a new instance id.\"` when `c.removed.is_empty()` (`:1265-1271`) before pushing `c.kept` (`:1272-1274`), and `instance_to_send` (`crates/c3/src/telemetry/mod.rs:510`) reuses an existing `SaltIdentity::Id` rather than creating a new instance id."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1052-1060",
+                                              "observation":  "In the `Approved::LocalOnly` arm over a `PHASE_PENDING` record (`:1052-1060`, reached by `c3 forget-me --local` when `forget-pending.json` holds an empty/invalid `public_ref` and `refs.ndjson` is absent), `finish_cleanup` runs with `own_record = false` (printing `\"the next event makes a new instance id.\"`) and `:1058` then keeps `forget-pending.json` and prints `\"until the intake confirms, nothing is spooled or sent\"`, matching `Spool::enqueue_built` (`crates/c3/src/telemetry/spool.rs:491`), which aborts before `instance_to_send`."
+                                          }
+                                      ],
+                         "verification":  "Run RC2: in `crates/c3/src/telemetry/complaint.rs` unit tests, invoke `forget_approved` with `Approved::Finish(X)` against a scratch dir holding only `salt(Y)` and `X`\u0027s `cleaning` record (and separately `Approved::LocalOnly` against a `pending` record with `public_ref: \"\"`), asserting no line claims `\"no salt\"` when `salt` was read or `\"the next event makes a new instance id\"` when `salt` or `forget-pending.json` remains.",
+                         "remedy":  "Under P1 protects-Y-before-cleanup, `(record(X), salt(Y))` is refused before `finish_cleanup` runs; under P3, delete the `\"there was no spool and no salt\"` inference and the `\"the next event makes a new instance id\"` prediction, rendering only the exact list of files removed by this hold (`\"removed locally: none\"` when `c.removed` is empty).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-council2.md",
+                                        "thread":  "36096b60-1018-4e26-997b-59e05a2150fa",
+                                        "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                        "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:48:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T04:08:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, seen by five members",
+                                             "evidence":  "read complaint.rs 1279-1290",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T04:08:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs 1279-1290",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs 1279-1290",
+                                        "when":  "2026-12-21T04:08:35+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                        "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6"
+                                    }
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  274
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  285
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  290
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  302
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  310
+                                           }
+                                       ],
+                         "claim":  "`Run::c2` misreports already-acknowledged or already-queued snapshots as `\"{unqueued} could not be queued ({why})\"` (and clobbers multi-case reasons into a single `why` string), violating R46\u0027s rule that a line says what this run did and read under its lock. When `Home::file_now` under `arena.key.lock` reads `(Slot::Unreadable, Slot::Message)` (`\u003cname\u003e.ok` is already a valid acknowledged message while `\u003cname\u003e` is unreadable) or `(Slot::Message, Slot::Unreadable)` (`\u003cname\u003e` is already a valid queued message while `\u003cname\u003e.ok` is unreadable), `rows::c2_write` returns `C2Write::Skip`, `unread` is true, and `c2` reports `\"1 could not be queued (a file of the case cannot be read now, so nothing was written)\"`; likewise, when `file_now` reads `(Slot::Message, Slot::Message)` and `C2Write::RemoveQueued` (`Home::unqueue`) fails to delete the redundant queued copy beside valid `\u003cname\u003e.ok`, `c2` reports `\"1 could not be queued (\u003cremove error\u003e)\"` even though `\u003cname\u003e.ok` is already acknowledged and C2 never attempted to queue `\u003cname\u003e`.",
+                         "trigger":  "In an allowed home with a usable `arena.key` and one decided, contested, marked case `\u003cname\u003e`, place valid `\u003cname\u003e.ok` and valid `\u003cname\u003e` under `arena-msg/\u003cvoter\u003e/`, deny delete (or read) sharing on `\u003cname\u003e` on Windows (or inject a `Disk::remove_file` error in `Home::with_disk`), and run `c3 arena` (`Run::end` -\u003e `c2`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:427-433",
+                                              "observation":  "`rows::c2_write` maps `(Slot::Message, Slot::Message)` to `C2Write::RemoveQueued`, `(_, Slot::Message | Slot::Unreadable)` (including `(Slot::Unreadable, Slot::Message)`) to `C2Write::Skip`, and `(Slot::Message | Slot::Unreadable, _)` (including `(Slot::Message, Slot::Unreadable)`) to `C2Write::Skip`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:273-311",
+                                              "observation":  "`Run::c2` sets `unread = at.queued == Slot::Unreadable || at.ok == Slot::Unreadable` (`:274-275`), returns `Err(...)` on both `C2Write::RemoveQueued` failure (`:285-288`) and `C2Write::Skip if unread` (`:290-292`), overwrites the single `why` string (`:300-303`), and formats all of them as `\"{unqueued} could not be queued ({why})\"` (`:310`)."
+                                          }
+                                      ],
+                         "verification":  "Run RC3: in `crates/c3/src/telemetry/votes/tests.rs`, place valid `\u003cname\u003e` and `\u003cname\u003e.ok` for a decided task, inject a `Disk::remove_file` failure (and in a second case deny reading `\u003cname\u003e` beside readable `\u003cname\u003e.ok`), call `Run::after_records`, and assert the diagnostic does not claim the already-acknowledged case `\"could not be queued\"`.",
+                         "remedy":  "Under P3, give each `C2` outcome its own typed variant rendered per case (or grouped by exact variant): report `\"could not be queued\"` only when `C2Write::Write` or `C2Write::Failed` prevented queueing an unqueued/unacknowledged snapshot, report a failed `C2Write::RemoveQueued` as a failed cleanup of a queued copy beside `.ok`, and stay silent (or report withheld E10 cleanup) when `at.ok == Slot::Message` already acknowledges the case.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-council2.md",
+                                        "thread":  "36096b60-1018-4e26-997b-59e05a2150fa",
+                                        "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                        "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:48:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T04:08:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, partly made by my fix of 2ccf59c",
+                                             "evidence":  "read client.rs c2 285-315",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T04:08:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs c2 285-315",
+                                             "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                             "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs c2 285-315",
+                                        "when":  "2026-12-21T04:08:35+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f0d0fa76f8dde9734461832c7b1ea60509c06d8b",
+                                        "tree_sha256":  "446a835932b48a135c44d3708bd462f147b6de4a358b5c79f2ec5a837ba032c6"
+                                    }
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "a94cff53-9aa7-409b-a576-bdb35d04b16f",
+                        "lineage":  "gemini :: gemini-4-carbon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-carbon-high",
+                        "engine":  "agy",
+                        "purpose":  "decision",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T03:28:15+01:00",
+                        "useful":  "yes",
+                        "note":  "a loss of the ownership proof nobody else saw, and the leanest design",
+                        "when":  "2026-12-21T04:08:35+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797822515
+                    }
+                ]
+}

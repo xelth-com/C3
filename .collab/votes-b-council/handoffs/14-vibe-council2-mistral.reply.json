@@ -1,0 +1,94 @@
+{
+  "schema_version": "1",
+  "verdict": "ADVISE",
+  "verdict_reason": "Decision consultation: I endorse P1+P2+P3 gated by P5 and reject P4; three counterexamples to R43-R46 not named in handoff 51 (findings #1-#3) are reported with file, line and sequence, and the non-convergence of the last two rows has a structural cause (finding #4).",
+  "reply_markdown": "**1. Sorting; why the last two rows do not run out.** Right: it reproduces the acceptor's by-kind counts in `.collab/votes-b/state.md` (sender 5/2/2/1, report 0/1/2/1, deleting 2/4/2/4, words 9/4/2/5 = 46) and covers every id of passes 39/41/47/51 (16/11/8/11). The cause is in the code: the deletion has no enumerated state space and no closed sentence set — `complaint.rs:1099-1147` decides in a hand-written match whose arms validate different subsets, and act sites word themselves inline (`complaint.rs:1281`; `votes/client.rs:607-630`), while `c3-votes-client/src/rows.rs` is pure functions over enumerated inputs that the model's search closed. No search covers complaint.rs, no finite list closes free sentences; each reading finds a new arm or sentence.\n\n**2. P1-P5.** End it with P1+P2+P3 gated by P5; reject P4. P1 costs making implicit states explicit (Finish meeting another instance's salt) and building the search (two commands, producer, crash, put-back); without it the deleting row regenerates per arm. P2 costs refusals on benign drift and an always-asking forget-me; without it consent rests on stale unlocked reads (F51-2). P3 costs deleting unfit sentences, not rewording; without it the words row never closes (20 findings, growing). P5 costs a maintained known-limits list; without it nothing ships. P4 rejected: ships 0.2.24's deletion with F51-1/F51-10 standing, removes the only remote telemetry deletion, contradicts row C4. DELETE: P4; the predictive sentences failing P3 (complaint.rs:1281, the F51-6 displays); the per-arm validation duplicates. Better: reuse `crates/c3-votes/tests/votes_model/`; do P3 first.\n\n**3. What I would sign.** Neither 0.2.25 as it stands nor P4. Under P5 the holding class is data removed or counted against approval (F51-1, -2, -3, -10) and a deletion said done that is not (F51-5; finding #1 if classed as a deletion report). Sign after those are fixed, with known limits: F51-4, F51-6..9, findings #2-#3, F51-12..17, the R44 vectors limit, rubs R13/C0 and R23/C6. With no patch round, the signable alternative is withdrawing `forget-me` until P1-P3 land, not shipping it known-broken.\n\n**4. Stop criterion.** Structural, not one more reading: (a) one pure table over the enumerated state (record phase x salt x references x spool x arena key x approval), exhaustive search over the named actors with zero disagreement and every planted spoil found — the evidence that closed c3-votes; (b) every shipped line a variant of one closed enum, enforced by construction (one renderer; a free `format!` does not compile); (c) the acceptor is then asked a finite question — any state disagreeing with the table, any sentence outside the enum, any R43-R47 clause without a variant — and new counterexamples become tracked bugs with failing tests against the frozen reference, not a new round. A HOLD names its falsifier (H4).\n\n**5. Not named in handoff 51** (deleting and words rows):\n- Finding #1 (R46/R45): `votes/client.rs:719-724` returns NotConfirmed before any POST when under 200 ms remain; `:693-695` words it as a refused deletion. No races: active key, two due messages; POST 1 hangs 8 s, confirms; POST 2 answers 410 at the bound; C7 retires; C5 finds no time — nothing is sent, yet the line says the deletion was not confirmed. F51-4 names this function for a different claim.\n- Finding #2 (R46): `complaint.rs:1281`,`:1283` print the new-instance-id and no-salt sentences even when another instance's salt was kept (`:500-510`). Record for X plus live salt Y at the locked read (F51-1's world or a put-back) → Finish → spool/refs removed, salt kept, exit 0 (`:1279`) with a false sentence. F51-1 names the removal, not these sentences.\n- Finding #3 (R46, put-back window only): `votes/client.rs:616-618` assert rename/due-set/removal on Ok, but `files.rs:515`,`:520`,`:526`,`:534` map NotFound and with_due failure to Ok; a writer ignoring `arena.key.lock` between read and act yields a line claiming an act not done. P5 would note it; against frozen R46 it counts. F51-9 names the Keep arms.\n\n**Requested checks**\n- RC1 (finding #1): repo root, workspace-write, scratch home + loopback hub; two due messages, POST 1 delayed 8 s then confirmed, POST 2 answered 410 at the bound; settles if the sender line claims a not-confirmed deletion while the hub log shows no forget POST. Minutes.\n- RC2 (finding #2): repo root, workspace-write, scratch home; restore a cleaning record for X beside Y's live salt, spool, refs; run `c3 forget-me`; settles if exit 0 prints the new-instance-id sentence beside the kept-salt line. Minutes.\n- RC3 (finding #3): repo root, workspace-write, scratch home; hold a case POST, remove the queued file with a writer ignoring `arena.key.lock` before the file step; settles if the record line claims the rename or due-set happened. Minutes.",
+  "findings": [
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 719 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 694 }
+      ],
+      "claim": "A sender C5 that starts with less than 200 ms of the run bound left returns Forget::NotConfirmed without sending any request (client.rs:719-724; the return precedes the sign and tools.post at :725-726), and Forget::words renders that variant as 'the deletion at {intake} was not confirmed ({why})' (client.rs:693-695) — a line that claims a deletion was asked and refused when no request was made, violating R46 and the clause-per-answer shape of R45.",
+      "trigger": "An allowed run whose sender has an active key and two due messages: POST 1 consumes the 8 s request bound and is confirmed (GoOn); POST 2 is answered 410 as the 10 s sender bound expires; C7 retires the key and tries C5 with left under LEFT_MIN (200 ms).",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:717-726", "observation": "forget_once computes left, returns Forget::NotConfirmed{why: tools.over()} when left < LEFT_MIN, and only afterwards signs and calls tools.post — no request exists on that path." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:693-695", "observation": "Forget::words renders NotConfirmed as 'the deletion at {intake} was not confirmed ({why})'." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/wire.rs:14-16,60-62 and client.rs:26-28,486-500", "observation": "REQUEST_TIMEOUT is 8 s, SENDER_BOUND 10 s, LEFT_MIN 200 ms, so two requests can exhaust the bound; send_due runs c7 (with its c5) before the stops check, so C7's C5 can start with no time left." },
+        { "kind": "inferred", "reference": ".collab/votes-b/handoffs/51-codex-rules-closure.md", "observation": "F51-1..F51-17 name client.rs:684/725/750/756 only for the claim that arriving C5 answers lose their name and status (F51-4); the no-request wording is not named." }
+      ],
+      "verification": "RC1: loopback hub delaying POST 1 by 8 s (confirmed) and answering POST 2 with 410 at the bound; compare the sender line with the hub's request log — no forget POST should exist while the line claims a not-confirmed deletion.",
+      "remedy": "Add a distinct variant (e.g. NotAsked{why}) for the left < LEFT_MIN early return, worded as what happened ('no deletion was asked: the 10 s of a run are over'), rendered once in the sender line.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/telemetry/complaint.rs", "line": 1281 },
+        { "path": "crates/c3/src/telemetry/complaint.rs", "line": 1283 },
+        { "path": "crates/c3/src/telemetry/complaint.rs", "line": 501 }
+      ],
+      "claim": "finish_cleanup prints 'removed locally - …; the next event makes a new instance id.' (complaint.rs:1281) and, when nothing was removed, 'nothing (there was no spool and no salt)' (:1283), unconditionally when c.error is None — even when run_local_cleanup kept another instance's salt (c.kept set at :500-510, no error). With a kept salt the next event reuses that instance's id and a salt exists, so both sentences are false while the exit is 0 (:1279); this violates R46.",
+      "trigger": "A cleaning or confirmed record for instance X stands while the live salt names Y at the locked read (F51-1's restored-record state, or a salt put back from backup during the cleanup window); c3 forget-me takes the Finish branch and runs the cleanup.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/complaint.rs:1278-1289", "observation": "out.exit = 0 and the success line are pushed whenever c.error is None; the kept line is pushed afterwards, so both appear together." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/complaint.rs:500-510", "observation": "SaltIdentity::Id(current) if current != txn.instance_id sets c.kept and delete_salt = false without setting c.error." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/complaint.rs:975-1010", "observation": "the Finish branch invokes finish_cleanup without any prior salt_names check (F51-1's observation). " },
+        { "kind": "inferred", "reference": ".collab/votes-b/handoffs/51-codex-rules-closure.md", "observation": "F51-1 names the removal and the zero exit (its locations include :1279) and F51-8 names other refusal sentences; neither names :1281/:1283." }
+      ],
+      "verification": "RC2: restore a cleaning record for X beside Y's live salt, spool and references; run c3 forget-me; observe exit 0 and whether :1281's sentence prints beside the kept-salt line.",
+      "remedy": "Build the success line from (removed, kept): when kept is Some, say what was removed and that the salt was kept, with no new-instance-id claim; when removed is empty and kept is Some, do not say there was no salt.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 616 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 617 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 618 },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 515 },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 520 },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 526 },
+        { "path": "crates/c3/src/telemetry/votes/files.rs", "line": 534 }
+      ],
+      "claim": "file_words renders FileStep::RenameOk/DueAt/RemoveQueued as completed acts ('its file was renamed to .ok', 'its due time was set to T', 'its queued file was removed beside its .ok') whenever done is Ok (client.rs:616-618), but set_due maps a missing file and a with_due failure to Ok (files.rs:515, :520) and acknowledge/unqueue map NotFound to Ok via gone_is_done (files.rs:526, :534). A writer that ignores arena.key.lock between the in-hold read (file_now) and the act produces a line claiming an act this run did not do — an R46 counterexample, reachable only outside the cooperating world (put-back window), which P5 would class as a known limit.",
+      "trigger": "A case answer whose reaction is RenameOk, DueAt or RemoveQueued; between the file_now read and the act (same lock hold) a hand or backup restore removes or replaces the file.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:607-630", "observation": "file_words returns the act sentences on done = Ok; only Err produces the honest 'could not be changed' line." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/files.rs:511-535", "observation": "set_due returns Ok(()) on NotFound and on with_due = None; acknowledge and unqueue wrap the disk call in gone_is_done, which maps NotFound to Ok." },
+        { "kind": "inferred", "reference": ".collab/votes-b/handoffs/51-codex-rules-closure.md", "observation": "F51-9 names client.rs:619/625 (the Keep arms' absence claims) and F51-5 the drop NoChange; the act-assertion arms are not named." }
+      ],
+      "verification": "RC3: hold a case POST, remove the queued file with a writer that ignores arena.key.lock before the answer's file step, deliver the answer; compare the record line with the directory listing.",
+      "remedy": "Return a distinct outcome (not Ok) when the file is gone or unwritable at act time and word it as observed ('its file was gone when the step ran'), or accept it explicitly as a P5 known limit.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/telemetry/complaint.rs", "line": 1099 },
+        { "path": "crates/c3/src/telemetry/votes/client.rs", "line": 607 }
+      ],
+      "claim": "The two non-converging rows have a structural cause: the deletion decides in a hand-written match over (&current, since) whose arms each validate a different subset (complaint.rs:1099-1147), and sentences are inline format! strings at each act site (complaint.rs:1281; client.rs:607-630 file_words; client.rs:684-699 Forget::words). No enumerated state space and no closed sentence set exist, so successive readings keep finding new instances (46 contract findings over four passes and counting), unlike crates/c3-votes, whose pure rows over enumerated inputs the model's exhaustive search closed.",
+      "trigger": "Any further reading of complaint.rs or of the sentence sites in votes/client.rs and cli/telemetry.rs.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/complaint.rs:1099-1147", "observation": "four match arms with per-arm guards (different phase/since/instance subsets); no table, no model." },
+        { "kind": "read-code", "reference": "crates/c3/src/telemetry/votes/client.rs:607-630 and 684-699", "observation": "sentences assembled inline per site rather than rendered from a closed enum." },
+        { "kind": "read-code", "reference": "crates/c3-votes-client/src/rows.rs (on_answer, c0, c4, c2_write)", "observation": "pure functions over enumerated inputs (KeyView, FileNow, AnswerClass, Slot). " },
+        { "kind": "inferred", "reference": ".collab/votes-b/state.md", "observation": "records the model's exhaustive searches and planted spoils closing crates/c3-votes (ACCEPT) and the 46 findings by kind over four passes on the code." }
+      ],
+      "verification": "Enumerate the validation subsets of the forget_locked arms and the inline sentence sites; compare with the enumerated inputs of rows.rs — the gap measures what P1+P3 must close.",
+      "remedy": "P1 (one pure decide(state, approved) -> steps with an exhaustive search over two commands, a producer, a crash and a put-back) and P3 (one closed sentence enum with one renderer) for the deletion, reusing the existing model adapter.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "All sequences are source-derived: this was a read-only consultation with no shell; I ran nothing and changed nothing.",
+    "Whether the acceptor classes findings #2 and #3 as P5 known-limit notes rather than holding counterexamples; #3 is reachable only outside the cooperating world.",
+    "Whether newest_in's lossy UTF-8 read of refs.ndjson (complaint.rs, stored_reference) was already ruled on; state.md records that this kind was examined once before.",
+    "Finding #1's timing arithmetic rests on the wire.rs constants (8 s request, 10 s sender, 200 ms floor) read in source, not on a measured run.",
+    "I did not read notspooled.rs, spool.rs, event.rs, sender.rs, answer.rs or crates/c3-votes in full; further instances may exist there."
+  ],
+  "first_run_checklist": []
+}

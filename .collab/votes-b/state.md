@@ -468,3 +468,8 @@ model's adapter is the independent witness there.
 Astra (effort max): nine blockers, two majors, six notes, all true. By kind over her four passes on the code: the sender and its files 5, 2,
 2, 1; the report loses an answer 0, 1, 2, 1; deleting 2, 4, 2, 4; words 9, 4, 2, 5. No patch round. The operator chose the council
 (2026-12-21): `.collab/votes-b-council/handoffs/09-claude-council-2.md`.
+
+**The second council (six members, 2026-12-21):** one cause, named by all - the deletion has no decision over its whole state, the sentences are
+tied to no read. Fourteen new counterexamples, two of them seen by more than one member. The decision D1-D5 (a pure table for the deletion, the
+approval compared whole, a closed set of lines, the evidence and the acceptor's three closed questions, the boundary) is
+`.collab/votes-b-council/handoffs/15-claude-council-2-decision.md`; D5 and the time (0.2.25 or 0.2.26) are the operator's.
