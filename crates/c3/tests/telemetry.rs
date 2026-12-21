@@ -587,7 +587,7 @@ fn forget_failed_delete_keeps_the_identity_and_the_retry_uses_it() {
         "{text}"
     );
     assert!(
-        text.contains("whether the events and complaints there are deleted is not known; NOTHING of them was deleted here"),
+        text.contains("whether the events and complaints there are deleted is not known; this run removed nothing here"),
         "{text}"
     );
     assert!(!text.contains("drops it on the next successful DELETE"));
@@ -2679,6 +2679,51 @@ fn r43_an_approved_deletion_meets_a_local_only_cleanup_of_its_instance() {
     assert!(out.server_deleted, "{out:?}");
     assert!(!dir.join("forget-pending.json").exists());
     assert!(!dir.join("salt").exists() && !dir.join("refs.ndjson").exists());
+}
+
+/// F25-2 of votes-b-delta, the operator's decision (F02-10): a local-only cleanup that did not finish
+/// and a STORED reference - forget-me asks the intake first, as with a typed one; the cleanup alone
+/// would remove the reference.
+#[test]
+fn r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance() {
+    let (dir, iid, _spool) = local_state("r43-operator-stored");
+    let spool_path = dir.join("spool.ndjson");
+    let (unused, _) = scripted_mock(vec![(500, "{}")]);
+    let interrupted = telemetry::forget_with(
+        &hub_at(&unused),
+        &dir,
+        &forget_req(None, true),
+        |_| true,
+        &|p: &std::path::Path| {
+            if p == spool_path {
+                Err(std::io::Error::other("injected: the process died here"))
+            } else {
+                std::fs::remove_file(p)
+            }
+        },
+    );
+    assert_eq!(interrupted.exit, 1, "{:?}", interrupted.lines);
+    assert!(dir.join("refs.ndjson").exists(), "{:?}", interrupted.lines);
+    let approved = telemetry::approve(&dir, None, false).unwrap().unwrap();
+    assert!(
+        matches!(&approved, telemetry::Approved::Remote { instance, local: true, .. } if *instance == iid),
+        "{approved:?}"
+    );
+    // the DELETE goes first, with the stored reference; unconfirmed, nothing here is removed, and the
+    // line says no more than that (F25-1, R46)
+    let (hub, log) = scripted_mock(vec![(503, "maintenance")]);
+    let out = telemetry::forget_approved(&hub_at(&hub), &dir, &approved, &|p: &std::path::Path| {
+        panic!("removed {} unconfirmed", p.display())
+    });
+    assert_eq!(
+        log.lock().unwrap().clone(),
+        [format!("DELETE /T/v2/instances/{iid}?public_ref=CC-7Q")]
+    );
+    assert_ne!(out.exit, 0, "{:?}", out.lines);
+    let said = out.lines.join("\n");
+    assert!(said.contains("this run removed nothing here"), "{said}");
+    assert!(!said.contains("are kept"), "{said}");
+    assert!(dir.join("refs.ndjson").exists() && dir.join("salt").exists());
 }
 
 /// R43 (F47-1, F02-10): the cleanup names another instance than the one approved - refused, nothing of

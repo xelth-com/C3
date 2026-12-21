@@ -196,7 +196,7 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     // intake, and --local would remove the proof (R44)
     let (approved, unread) = match telemetry::approve(&dir, explicit, args.local) {
         Ok(a) => (a, None),
-        Err(why) => (None, Some(format!("{why}, so the events and complaints are touched neither at the intake nor here; nothing was written over it - run the command again once it can be read"))),
+        Err(why) => (None, Some(format!("{why}, so the events and complaints are touched neither at the intake nor here; nothing was written over it"))),
     };
     if approved.is_none() && !votes::key_here(&votes::home()) {
         if let Some(why) = unread {

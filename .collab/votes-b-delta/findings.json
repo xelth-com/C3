@@ -6556,6 +6556,942 @@
                                         "base_commit":  "6423ef01a6ddd9740e4475434c41daacc6d6ca0e",
                                         "tree_sha256":  "19607f7a889a5dff78213bb7a73d7000b3900a75847c573292bde6ef9883a887"
                                     }
+                     },
+                     {
+                         "id":  "F25-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1157
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1103
+                                           }
+                                       ],
+                         "claim":  "On the operator\u0027s path an unconfirmed DELETE makes the run say \u0027NOTHING of them was deleted here: the salt (instance X), the spool and the references are kept\u0027. That is a sentence about the files\u0027 present state that no read under the locks supports, and it is false when the interrupted cleanup had already removed the spool or the references (R46: such a sentence comes from a read under the lock taken for it, or is not said). The path is new: before the patch this sentence was reached only where nothing had touched the local files.",
+                         "trigger":  "c3 telemetry --forget --local --yes removes spool.ndjson, then fails or is killed on a later target (a not-spooled file, the last flush record), leaving a cleaning record with an empty public_ref. Then c3 forget-me --public-ref R (or c3 telemetry --forget --public-ref R); the intake answers 503.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1103-1120",
+                                              "observation":  "A CLEANING record with an empty public_ref of the approved instance returns (txn, true): cleanup_after is true whatever was asked."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1144-1161",
+                                              "observation":  "The Err arm of delete_instance, with cleanup_after, names the salt, the spool and the references as kept, unconditionally, after only write_transaction."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:394-479",
+                                              "observation":  "run_local_cleanup removes spool.ndjson first and stops at the first failing target, the record kept."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:394-479",
+                                              "observation":  "A cleaning record therefore does not imply that the spool or refs.ndjson are there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 6141-6176 and 6386-6415 (crates/c3/tests/telemetry.rs)",
+                                              "observation":  "Both tests of the operator\u0027s path leave the spool and the references in place; none reads this sentence."
+                                          }
+                                      ],
+                         "verification":  "RC4.",
+                         "remedy":  "In that arm say what this run did and what it read: \u0027this run removed nothing here\u0027, and name the salt only from salt_identity_in(dir) read under the locks (or drop the list of kept files). Add RC4 as a test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the list of kept files came from no read; the line now says \u0027this run removed nothing here\u0027",
+                                             "evidence":  "read complaint.rs; r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance, forget_failed_delete tests: tests/telemetry 56 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs; r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance, forget_failed_delete tests: tests/telemetry 56 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs; r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance, forget_failed_delete tests: tests/telemetry 56 passed",
+                                        "when":  "2026-12-21T01:55:11+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b"
+                                    }
+                     },
+                     {
+                         "id":  "F25-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  704
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  158
+                                           }
+                                       ],
+                         "claim":  "The operator\u0027s cell is open to a typed reference only. With a stored reference and a cleaning local-only record of the same instance, approve answers Finish: the question offers the cleanup alone and does not mention the intake, and the yes removes the salt and refs.ndjson, so the deletion at the intake can no longer be asked from this machine - the outcome F02-10 named. The same state met after the question (F47-1) sends the DELETE first.",
+                         "trigger":  "A delivered complaint (a stored reference). c3 telemetry --forget --local --yes is interrupted. c3 forget-me is run with no --public-ref.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:703-714",
+                                              "observation":  "A cleanup-due record gives Remote only when typed is Some and the record\u0027s public_ref is empty; otherwise Finish."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:157-163",
+                                              "observation":  "The resume question names the votes and the local files; it says nothing of the intake or of the stored reference."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:981, 439, 508-518",
+                                              "observation":  "Finish runs the cleanup, which removes refs.ndjson and the salt."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:1103-1120",
+                                              "observation":  "The operator\u0027s branch exists only under Approved::Remote."
+                                          }
+                                      ],
+                         "verification":  "RC5.",
+                         "remedy":  "When the record is a local-only cleanup and no reference is typed, take stored_reference(dir) when there is one, so that the question is the remote one and the operator\u0027s path is taken; or make the Finish question say that nothing is asked of the intake and that the stored reference goes with the files.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a stored reference takes the operator\u0027s path as a typed one does (approve)",
+                                             "evidence":  "r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance: approved Remote, the DELETE goes out with the stored reference, nothing removed on 503",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance: approved Remote, the DELETE goes out with the stored reference, nothing removed on 503",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "r43_a_stored_reference_meets_a_local_only_cleanup_of_its_instance: approved Remote, the DELETE goes out with the stored reference, nothing removed on 503",
+                                        "when":  "2026-12-21T01:55:12+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b"
+                                    }
+                     },
+                     {
+                         "id":  "F25-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  943
+                                           }
+                                       ],
+                         "claim":  "The forgetting marker is written before the approved operation is checked against the record under the locks. A run refused right after holds the marker for a moment, and a producer that meets it while its owner lives drops its event. R43 lists the record, the salt, the spool and the references, so this is not a break; the order could be the other way round.",
+                         "trigger":  "Finish approved, the record gone by the locks (or any refusal after line 943) while a producer runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:943-959",
+                                              "observation":  "_marker is written when local is set or the record is cleanup due."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:960-1122",
+                                              "observation":  "Every refusal (984-992, 1032, 1077, 1121) comes after it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1078-1080",
+                                              "observation":  "A producer that meets the marker while its owner lives drops its event at once."
+                                          }
+                                      ],
+                         "verification":  "In a test, run a producer at the moment a forget with Approved::Finish meets no record; observe whether the producer\u0027s event is dropped.",
+                         "remedy":  "Match on approved first and take the marker on the paths that remove.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:13+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "no rule broken: the marker makes a producer drop one event while a refusal runs; an event is telemetry that may be lost",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  352
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  28
+                                           }
+                                       ],
+                         "claim":  "R43 (a) puts the whole listing, every file read, inside the hold of arena.key.lock. That hold now lasts as long as the listing (brief 38\u0027s rub: 0.9 s per 1000 files, 8 s per 5000), while another process waits at most LOCK_WAIT, 2 s, for the same lock. Past about 2000 files a concurrent run\u0027s make, key read or C2 step fails with \u0027another c3 holds arena.key.lock for longer than 2.0 s\u0027 - a failed step by K4: no mark, no snapshot - where before the patch the listing ran outside any hold. Not a break of R43, which asks for the one hold; a cost the patch brings that no test measures.",
+                         "trigger":  "A voter\u0027s folder with thousands of message files; a sender listing it while another c3 starts or ends.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk @@ -332,13 +346,21 @@ (crates/c3/src/telemetry/votes/client.rs)",
+                                              "observation":  "Before: read_keys() and listing() outside any hold. Now: local_phase takes home.lock() first and lists under it (client.rs:352-355)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:394-410",
+                                              "observation":  "files_of reads every file\u0027s bytes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:28, 205-220",
+                                              "observation":  "LOCK_WAIT is 2 s; the wait for the lock is capped there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/handoffs/38-claude-client-acceptance.md:33",
+                                              "observation":  "1000 files cost 0.9 s, 5000 cost 8 s."
+                                          }
+                                      ],
+                         "verification":  "Put 3000 message files under arena-msg/\u003cvoter\u003e/; start one c3 arena and, half a second later, a second; read the second\u0027s line for the lock\u0027s name.",
+                         "remedy":  "None is owed by R43-R47; name it among the known rubs of the page.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:14+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "true cost of R43\u0027s one hold; named among the known limits of brief 50",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  669
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  199
+                                           }
+                                       ],
+                         "claim":  "A record whose bytes are no record now refuses every deletion, as R44 says. Nothing repairs or removes it, and deletion_state counts it as pending, so nothing is spooled or sent until a hand removes the file; the lines end \u0027run the command again once it can be read\u0027, which such a file never is. Before the patch --local --yes went past it.",
+                         "trigger":  "forget-pending.json cut or edited; then any flush, c3 forget-me or c3 telemetry --forget.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:294-303",
+                                              "observation":  "A file that is no record is InvalidData."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:669-678",
+                                              "observation":  "Every error is worded \u0027cannot be read\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:199",
+                                              "observation":  "\u0027run the command again once it can be read\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:338-344",
+                                              "observation":  "An error counts as Pending: nothing is spooled or sent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk @@ -1148,14 +1157,16 @@ (crates/c3/tests/telemetry.rs)",
+                                              "observation":  "The test now expects exit 1 and the file left as it is."
+                                          }
+                                      ],
+                         "verification":  "In a scratch home write \u0027{\u0027 into forget-pending.json; run c3 telemetry --flush and c3 forget-me --local --yes; read the lines and the exit codes.",
+                         "remedy":  "When the bytes were read and are no record (InvalidData), say so and that the file must be removed or repaired by hand, nothing else being written over it; keep \u0027try again\u0027 for a sharing error.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:14+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a record that is none is said to stay until repaired or removed by hand; no \u0027run it again once it can be read\u0027",
+                                             "evidence":  "read deletion_record; tests/telemetry a_record_that_cannot_be_read_is_not_a_finished_deletion passes",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:14+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read deletion_record; tests/telemetry a_record_that_cannot_be_read_is_not_a_finished_deletion passes",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read deletion_record; tests/telemetry a_record_that_cannot_be_read_is_not_a_finished_deletion passes",
+                                        "when":  "2026-12-21T01:55:14+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b"
+                                    }
+                     },
+                     {
+                         "id":  "F25-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  191
+                                           }
+                                       ],
+                         "claim":  "c3 complain, with a record that cannot be read, says \u0027a deletion of this instance is pending at the intake ... - its record cannot be read\u0027: the unreadable record is taken for a pending deletion in words. An instance of the second class the patch leaves; the refusal itself is right, and it lies outside R47\u0027s count.",
+                         "trigger":  "forget-pending.json unreadable; c3 complain.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:338-344",
+                                              "observation":  "Every read error becomes Pending."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:188-196",
+                                              "observation":  "The Pending arm\u0027s words assert a deletion pending at the intake; retry_words adds that the record cannot be read."
+                                          }
+                                      ],
+                         "verification":  "Write bytes that are no record into forget-pending.json of a scratch home and run c3 complain \u0027x\u0027 --yes against a loopback intake; read the line.",
+                         "remedy":  "A third arm of DeletionState for a record that cannot be read, with its own words.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:15+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: complain now says it is not known whether a deletion is pending",
+                                             "evidence":  "read complaint.rs, the Pending arm; tests/telemetry 56 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:15+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs, the Pending arm; tests/telemetry 56 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs, the Pending arm; tests/telemetry 56 passed",
+                                        "when":  "2026-12-21T01:55:15+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b"
+                                    }
+                     },
+                     {
+                         "id":  "F25-7",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/votes-client.md",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "K9 on the page still says C2 writes \u0027unless \u003cname\u003e or \u003cname\u003e.ok is there\u0027. By R44 the code writes over a queued file that is no message and beside an .ok that is none. The page did not get the erratum (the vectors\u0027 README did), so the sentence a reader checks the code against is narrower than the code.",
+                         "trigger":  "Any reading of K9 against c2_write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/votes-client.md:45-48",
+                                              "observation":  "K9 as quoted; the patch does not touch the page."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:417",
+                                              "observation":  "c2_write gives Write for (Absent | NoMessage, Absent | NoMessage)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch, test r44_c2_replaces_what_is_no_message",
+                                              "observation":  "A queued file that is no message is replaced; writing beside an .ok that is none is asserted."
+                                          }
+                                      ],
+                         "verification":  "Read K9 beside rows::c2_write.",
+                         "remedy":  "Amend K9 with R44\u0027s words, or name R44 beside it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/25-zcode-rules-code-zai.md",
+                                        "thread":  "sess_1a2718c9-7827-4c8f-8520-6202e11e2274",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:16+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "the page is frozen for the closure pass; R44 is the later ruling and wins over K9\u0027s words; the pointer goes in when the page is next opened",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F26-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  793
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  872
+                                           }
+                                       ],
+                         "claim":  "R46 is not kept on three report lines that still assert, in the present tense, what the hub holds with no answer received: C4\u0027s EndZero line says \u0027what a lost key sent stays there\u0027 (client.rs:793), the C4 key-file-failure line says \u0027the votes then stay there\u0027 (client.rs:803), and key_words says \u0027what a lost key sent stays at the hub\u0027 (client.rs:872, shown by c3 arena --sent, c3 telemetry --status and key_trouble). The frozen R46 allows nothing about what the hub or the intake holds beyond the answer received; the patch itself removed the identical claim from the sender\u0027s line under R46 and pinned its absence in tests, but left these three. The claims can be false: an earlier confirmed deletion may already have removed the data at the hub.",
+                         "trigger":  "Run c3 arena --forget or c3 forget-me with no key file and message files of a lost key present (EndZero path); or with a key file that holds no key (File path); or run c3 arena --sent / c3 telemetry --status with no key and messages present (key_words path).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:786-815",
+                                              "observation":  "Saw the EndZero say(...) containing \u0027what a lost key sent stays there\u0027 at line 793 and the C4Failure::File line containing \u0027the votes then stay there\u0027 at line 803."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:870-872",
+                                              "observation":  "Saw key_words\u0027 KeyView::None-if-messages arm: \u0027no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunks for client.rs (local_phase), tests.rs (r46_the_senders_words_are_of_what_it_received_and_did, without_a_key_the_messages_go_and_nothing_is_sent) and crates/c3-cli/tests/arena_votes.rs (a_key_file_that_holds_no_key_is_said)",
+                                              "observation":  "The sender-line claim \u0027what it sent stays at the hub\u0027 was deleted and its absence asserted in tests under R46 — showing the intended reading that this claim class violates R46."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for tests.rs, r46_c4_says_what_it_received_did_and_read",
+                                              "observation":  "The c4-lost case drives the EndZero path and asserts \u00271 message file(s)\u0027 and the absence of \u0027later c3 consult\u0027, but never asserts the absence of \u0027stays there\u0027 — the test passes while the claim stands."
+                                          }
+                                      ],
+                         "verification":  "In an isolated home with arena-msg/\u003cvoter\u003e/ message files and no key file, run c3 arena --forget and c3 arena --sent and read the output for \u0027stays there\u0027 / \u0027stays at the hub\u0027; after the remedy, re-run and observe the claims gone (RC1, RC2).",
+                         "remedy":  "Narrow the three sentences to what the run did and read (e.g. EndZero: \u0027there is no key here, so this run asked the hub nothing and removed none of these files\u0027), and extend r46_c4_says_what_it_received_did_and_read to assert the absence of \u0027stays there\u0027 and \u0027stays at the hub\u0027 on the c4-lost path.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/26-vibe-rules-code-mistral.md",
+                                        "thread":  "4dcdba51-f38b-4bc3-d0cc-4400bb2d470c",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:03:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "partly: the contract itself asks for these words (section 4 row C4; \u0027Not promised\u0027 2 for --sent). Kept there as \u0027stays at the hub as it is: C3 cannot delete it\u0027, true whatever the hub holds; the third sentence is narrowed",
+                                             "evidence":  "read votes-b.md rows C4 and Not promised 2; c3 lib votes filters 124 passed, arena_votes 13 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read votes-b.md rows C4 and Not promised 2; c3 lib votes filters 124 passed, arena_votes 13 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read votes-b.md rows C4 and Not promised 2; c3 lib votes filters 124 passed, arena_votes 13 passed",
+                                        "when":  "2026-12-21T01:55:17+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b"
+                                    }
+                     },
+                     {
+                         "id":  "F26-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  702
+                                           }
+                                       ],
+                         "claim":  "c0\u0027s KeyView::None row removes every listed folder without reading any file\u0027s slot, so R44\u0027s pair veto (\u0027an .ok that cannot be read vetoes ... every removal or rewrite of either file\u0027) is not applied on the lost-key path: a folder holding a queued message beside an unreadable .ok is removed whole. The row is pre-existing and frozen in section 4, so this may be an accepted reading — but nothing pins it: the new pair vectors and the model adapter\u0027s c0_slots only exercise the pair rules under a usable key.",
+                         "trigger":  "No key file, and arena-msg/\u003cvoter\u003e/ holding \u003cname\u003e (a message) beside \u003cname\u003e.ok that cannot be read; an allowed run\u0027s sender plans and executes the removals.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:700-740",
+                                              "observation":  "The KeyView::None arm sets remove_folders to every listed folder with no slot read; the pair arms (ok_of, the unreadable veto) exist only inside the KeyView::Active-usable branch."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunks for vectors/rows.json (rows-c0-ok-unreadable-withholds uses view Active k1) and votes_model/client.rs (c0_slots gated on Cell::C0Usable)",
+                                              "observation":  "Every new pair vector and adapter cell runs under a usable active key; none covers the None row with a pair."
+                                          }
+                                      ],
+                         "verification":  "Add a rows.json c0 vector with view None and a folder holding a message beside an unreadable .ok, and put the expected plan to the council: either the None row wins (folder removed) or R44\u0027s veto wins (pair withheld) — then pin it with a vector and an adapter cell.",
+                         "remedy":  "Either carve the lost-key row out of R44\u0027s veto sentence in the rule text, or make c0 withhold a folder whose .ok is unreadable beside its queued copy; pin the decision with a vector.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/26-vibe-rules-code-mistral.md",
+                                        "thread":  "4dcdba51-f38b-4bc3-d0cc-4400bb2d470c",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:03:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:17+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "row C0 of the frozen contract: with no key every folder under arena-msg/ is removed; a folder is not decided file by file. Put to the acceptor as a judgement call in brief 50",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F26-3",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/vectors/README.md",
+                                               "line":  213
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/vectors/README.md",
+                                               "line":  214
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/vectors/README.md",
+                                               "line":  217
+                                           }
+                                       ],
+                         "claim":  "The R44 rows of the vectors\u0027 rule index are truncated mid-sentence: \u0027R44\u0027 ends \u0027...reads one of four slots from its content in the\u0027, \u0027R44 pair\u0027 ends \u0027...every removal or rewrite of either\u0027, \u0027R44 prune\u0027 ends \u0027prune never removes an .ok while a\u0027 — the index does not carry the frozen rule text it cites.",
+                         "trigger":  "A reader checks an R44 vector against the README\u0027s rule table and cannot read the rule the vector is judged by.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/vectors/README.md:206-222",
+                                              "observation":  "Saw the five R44 rows; three end mid-sentence with no ellipsis or pointer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/state.md, the R44 paragraph",
+                                              "observation":  "The full frozen text exists there (\u0027...in the hold: absent, unreadable, no message, message\u0027, \u0027...of either file\u0027, \u0027...while a file named \u003cname\u003e is listed in any state\u0027), so the README rows are cut, not paraphrased."
+                                          }
+                                      ],
+                         "verification":  "Read the README table beside state.md\u0027s R44 paragraph and compare each row word by word.",
+                         "remedy":  "Complete the three rows from the frozen text, or end them with an explicit ellipsis and a pointer to state.md.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/26-vibe-rules-code-mistral.md",
+                                        "thread":  "4dcdba51-f38b-4bc3-d0cc-4400bb2d470c",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:03:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:20+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "a note on an instrument (H1): the table quotes one line of its source, as for R36; the text is state.md",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F26-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  425
+                                           }
+                                       ],
+                         "claim":  "When the key read fails and the message listing also fails, send_until\u0027s plan.failed branch returns \u0027arena votes: nothing was sent: {key reason}\u0027 and discards local_phase\u0027s said, which holds \u0027the messages could not be listed ({e})\u0027 — the run\u0027s line does not say what it read. Pre-existing shape (the old code also returned before pushing the listing words), left by the patch.",
+                         "trigger":  "arena.key.lock not got (or the key file unreadable) at the same time as arena-msg/ cannot be listed, in an allowed run\u0027s sender.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:350-365",
+                                              "observation":  "local_phase pushes \u0027the messages could not be listed ({e})\u0027 into said when listing() errs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:425-431",
+                                              "observation":  "The plan.failed branch returns a line built only from failed_read(\u0026read.view); said is dropped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for client.rs send_until (old code)",
+                                              "observation":  "The old code also returned on plan.failed before pushing the unlisted words — the behavior is left, not brought."
+                                          }
+                                      ],
+                         "verification":  "Inject both failures in a sender test (lock failure plus an unlistable arena-msg) and observe that the line names only the key reason.",
+                         "remedy":  "Extend the returned line with local_phase\u0027s said before the failed-read reason.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/26-vibe-rules-code-mistral.md",
+                                        "thread":  "4dcdba51-f38b-4bc3-d0cc-4400bb2d470c",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T01:03:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "30d54b38ebd3013d5f544beece5f86da1d72c1546f0aefac6dc1ad3cb8436313",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the failed-read line now also says what the local phase read",
+                                             "evidence":  "read client.rs send_until; c3 lib votes filters 124 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T01:55:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs send_until; c3 lib votes filters 124 passed",
+                                             "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                             "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs send_until; c3 lib votes filters 124 passed",
+                                        "when":  "2026-12-21T01:55:23+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "d504a0f53d3719a3cb0056509eee556b91209359",
+                                        "tree_sha256":  "3773e64dc85d9f0aad4f8f9445b6a1865c938a2ea3e92f042f7155cb689bbc7b"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -6880,6 +7816,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797795666
+                    },
+                    {
+                        "n":  17,
+                        "consult_id":  "771a3b29-53e3-4c15-a712-7b5b92785278",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T00:52:10+01:00",
+                        "useful":  "yes",
+                        "note":  "found the stored reference on the operator\u0027s path and three sentences beyond what was read",
+                        "when":  "2026-12-21T01:55:23+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797814523
+                    },
+                    {
+                        "n":  18,
+                        "consult_id":  "d618d666-159c-4d8a-abcd-21d549594c94",
+                        "lineage":  "mistral :: mistral-5-flash [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-5-flash",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T00:52:10+01:00",
+                        "useful":  "yes",
+                        "note":  "found the dropped listing words and the lost-key sentences; the HOLD itself rested on words the contract asks for",
+                        "when":  "2026-12-21T01:55:24+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797814524
                     }
                 ]
 }

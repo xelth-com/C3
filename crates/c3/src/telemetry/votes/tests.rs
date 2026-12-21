@@ -889,7 +889,7 @@ fn without_a_key_the_messages_go_and_nothing_is_sent() {
     d.put_message(2, &message(1, &[1]), 0, true);
     assert_eq!(
         key_trouble(&d.home(), INTAKE).unwrap(),
-        "arena votes: 1 queued, 1 acknowledged by the hub (no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub)"
+        "arena votes: 1 queued, 1 acknowledged by the hub (no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub as it is: C3 cannot delete it)"
     );
     assert!(!key_here(&d.home()));
     let (t, posts) = tools(|_, _| panic!("nothing may be sent"));

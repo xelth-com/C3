@@ -91,7 +91,15 @@ fn read_file(path: &Path) -> FileRead {
     };
     match read() {
         Ok(b) => FileRead::Bytes(b),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => FileRead::Absent,
+        // a path under a file that is no folder names no file: absent, as on Windows
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            FileRead::Absent
+        }
         Err(_) => FileRead::Unreadable,
     }
 }

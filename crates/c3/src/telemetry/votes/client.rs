@@ -283,6 +283,8 @@ impl Run {
                     let now = self.home.read_in(&held);
                     let same = rows::usable(&now.view, &self.intake) == Some(&k);
                     let at = self.home.file_now(&k.voter, &signed.name);
+                    let unread =
+                        at.queued == rows::Slot::Unreadable || at.ok == rows::Slot::Unreadable;
                     match rows::c2_write(&now.view, &self.intake, same, at) {
                         C2Write::Write => {
                             let random = u64::from_be_bytes(self.tools.random()?);
@@ -297,6 +299,10 @@ impl Run {
                             .home
                             .unqueue(&k.voter, &signed.name)
                             .map_err(|e| e.to_string()),
+                        // R44: withheld while a file of the case cannot be read - said, not silent
+                        C2Write::Skip if unread => Err(
+                            "a file of the case cannot be read now, so nothing was written".into(),
+                        ),
                         C2Write::Skip | C2Write::Nothing => Ok(()),
                         C2Write::Failed => Err(self.home.failed_read(&now.view)),
                     }
@@ -424,10 +430,12 @@ impl Run {
         } = self.local_phase();
         if plan.failed {
             let why = self.home.failed_read(&read.view);
-            return (
-                Some(format!("arena votes: nothing was sent: {why}")),
-                Some(why),
-            );
+            // what the local phase read is said, too (F26-4)
+            let line = std::iter::once(format!("nothing was sent: {why}"))
+                .chain(said)
+                .collect::<Vec<_>>()
+                .join("; ");
+            return (Some(format!("arena votes: {line}")), Some(why));
         }
         if plan.c5.is_some() {
             said.extend(self.c5(By::Sender, &left).words());
@@ -790,7 +798,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
         match rows::c4(&read.view, round) {
             C4::EndZero => {
                 if !acted {
-                    say("there is no key here, so nothing can be deleted at the hub; what a lost key sent stays there.".into());
+                    say("there is no key here, so this run asked the hub nothing; what a lost key sent stays at the hub as it is: C3 cannot delete it.".into());
                 }
                 if lost > 0 {
                     say(format!("{lost} message file(s) of a lost key were under {} when this run read the keys; it removed none of them.", home.message_dir().display()));
@@ -800,7 +808,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
             }
             C4::Nonzero(C4Failure::File(f)) => {
                 say(format!(
-                    "NOT finished: {}. What its key sent can be deleted at the hub only with that key; if the file is beyond repair, remove it yourself - the votes then stay there.",
+                    "NOT finished: {}. Only that key can ask the hub to delete what it sent; if the file is beyond repair and you remove it, no command here can ask that any more.",
                     home.failed_read(&KeyView::NoKey(f))
                 ));
                 return out;
@@ -869,7 +877,7 @@ pub fn forget(home: &Home, tools: &Tools) -> Forgotten {
 fn key_words(home: &Home, view: &KeyView, messages: bool, intake: &str) -> String {
     match view {
         KeyView::None if messages => {
-            "no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub".into()
+            "no key here, and a run that finds none sends none of them; what a lost key sent stays at the hub as it is: C3 cannot delete it".into()
         }
         KeyView::None => "no key here".into(),
         KeyView::Active(k) if rows::usable(view, intake).is_none() => {

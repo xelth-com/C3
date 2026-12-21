@@ -187,6 +187,12 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
     };
     match deletion_state(dir) {
         DeletionState::None => {}
+        DeletionState::Pending if read_record(dir).is_err() => {
+            return Err(Error::new(format!(
+                "{}: whether a deletion of this instance is pending is not known, so no complaint is sent; nothing was sent",
+                deletion_record(dir).err().unwrap_or_default()
+            )))
+        }
         DeletionState::Pending => {
             return Err(Error::new(format!(
                 "a deletion of this instance is pending at the intake{began} ({}): no complaint is sent until it is confirmed - {}; nothing was sent",
@@ -667,12 +673,18 @@ impl Approved {
 /// The deletion record of `dir`, three-valued (R44): `Ok(None)` when there is none, `Err` with a line's
 /// words when one is there that cannot be read or parsed - never taken for absent.
 pub fn deletion_record(dir: &Path) -> std::result::Result<Option<PendingDeletion>, String> {
-    read_record(dir).map_err(|e| {
-        format!(
+    read_record(dir).map_err(|e| match e.kind() {
+        // read, and no record (F25-5): no later run reads it either - only a hand repairs it
+        ErrorKind::InvalidData => format!(
+            "the deletion record {} cannot be read as one ({}); it stays until it is repaired or removed by hand",
+            dir.join(FORGET_PENDING).display(),
+            c3_core::one_line(&e.to_string())
+        ),
+        _ => format!(
             "the deletion record {} cannot be read ({})",
             dir.join(FORGET_PENDING).display(),
             c3_core::one_line(&e.to_string())
-        )
+        ),
     })
 }
 
@@ -702,10 +714,23 @@ pub fn approve(
 ) -> std::result::Result<Option<Approved>, String> {
     let record = deletion_record(dir)?;
     if let Some(p) = record.as_ref().filter(|r| r.cleanup_due()) {
-        return Ok(Some(match typed {
+        // the operator's decision (F02-10): a local-only cleanup that did not finish meets a
+        // reference - typed, or stored here (F25-2) - so the intake is asked first; the cleanup
+        // would remove the stored one
+        let reference = match typed {
+            Some(r) => Some(r.to_string()),
+            None if p.public_ref.is_empty() => stored_reference(dir).map_err(|e| {
+                format!(
+                    "a stored reference cannot be read ({})",
+                    c3_core::one_line(&e.to_string())
+                )
+            })?,
+            None => None,
+        };
+        return Ok(Some(match reference {
             Some(r) if p.public_ref.is_empty() => Approved::Remote {
                 instance: p.instance_id.clone(),
-                reference: r.to_string(),
+                reference: r,
                 since: Some(p.since.clone()),
                 local: true,
             },
@@ -1154,7 +1179,7 @@ fn forget_locked(
             };
             out.exit = 3;
             if cleanup_after {
-                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether the events and complaints there are deleted is not known; NOTHING of them was deleted here: the salt (instance {instance}), the spool and the references are kept; {kept}."));
+                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether the events and complaints there are deleted is not known; this run removed nothing here; {kept}."));
             } else {
                 out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}), so whether anything is deleted there is not known - try again later (with the right -PublicRef); {kept}."));
             }
