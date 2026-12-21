@@ -17894,6 +17894,1701 @@
                                         "base_commit":  "6396cb4dbcff62c3629de81250ffe87064256140",
                                         "tree_sha256":  "ad19a3e19b008f68f8dac70fdc3e3809a3db96c95f625973d88977274029595b"
                                     }
+                     },
+                     {
+                         "id":  "F51-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  986
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1006
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  400
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  445
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  476
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  490
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1279
+                                           }
+                                       ],
+                         "claim":  "A recorded cleanup for instance X can remove instance Y\u0027s spool and complaint references and return zero. The identity check protects the newer salt only after the other files have been removed. This violates R43\u0027s approved-instance boundary through forget-me.",
+                         "trigger":  "Save a genuine cleaning or confirmed record for X. Complete that deletion, create instance Y, spool an event and deliver a complaint for Y. Restore just X\u0027s record and run c3 forget-me. The same state can be restored while an approved finish waits in C4.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:715-738,986-1007",
+                                              "observation":  "Finish is selected from the record and validated against its instance and since. The matching branch invokes finish_cleanup without checking the current salt."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:383-400,445-512,1279-1290",
+                                              "observation":  "The spool and references are removal targets before salt_identity_in is called. A differing salt is kept without setting an error, and completion reports success."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/tests/telemetry.rs:1436-1454",
+                                              "observation":  "The existing different-instance test verifies that the newer salt survives, but supplies no newer spool or references."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and compare all four protected files before and after the attempted finish.",
+                         "remedy":  "Validate the identity of the protected local data under both locks before changing the transaction or removing anything. Refuse an incompatible live instance without touching its proof. Preserve recovery when the approved instance\u0027s salt was already removed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, and it stands in 0.2.24 already: the files go before the salt is compared; needs one old deletion record put back from a backup",
+                                             "evidence":  "read complaint.rs run_local_cleanup and the Finish arm; v0.2.24 complaint.rs 363-480",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read complaint.rs run_local_cleanup and the Finish arm; v0.2.24 complaint.rs 363-480",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read complaint.rs run_local_cleanup and the Finish arm; v0.2.24 complaint.rs 363-480",
+                                        "when":  "2026-12-21T03:17:04+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  209
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  231
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  1017
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  791
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  299
+                                           }
+                                       ],
+                         "claim":  "An invocation of forget-me without --yes can retire and delete an arena key without presenting the arena deletion question. The decision to skip consent uses an unlocked observation that can become obsolete before C4.",
+                         "trigger":  "Leave an interrupted telemetry-only cleanup and no arena key. Begin an allowed consultation\u0027s make, pausing before publication while it holds arena.key.lock. Run forget-me without --yes. Its resume check sees no key and skips the prompt. Publish the new key before C4 acquires the lock. C4 now retires and sends forget for that key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:147-157,209-231",
+                                              "observation":  "The question explicitly covers a key that may appear by the time deletion runs. For Finish, ask is false when key_here is false, yet votes::forget is always called afterwards."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:1016-1019 and crates/c3/src/telemetry/votes/files.rs:259-268,299-335",
+                                              "observation":  "key_here uses peek_keys without acquiring the key lock. An ordinary make can publish a key between that observation and C4."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:789-837",
+                                              "observation":  "C4 reads the new state under its lock, retires an active key and proceeds to C5 without receiving any indication of whether arena deletion was approved."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with the publication synchronized on the two reads. Capture the prompt, rename and POST order.",
+                         "remedy":  "Carry authorization for the arena operation separately from permission to finish an old telemetry cleanup. If the first locked C4 observation discovers a key without authorization, release the lock and obtain consent before starting deletion. Preserve automatic completion when no arena action is needed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the question is skipped on a read taken without the lock, and C4 runs whatever it then finds",
+                                             "evidence":  "read cli/telemetry.rs run_forget_me, client.rs key_here and forget",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read cli/telemetry.rs run_forget_me, client.rs key_here and forget",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read cli/telemetry.rs run_forget_me, client.rs key_here and forget",
+                                        "when":  "2026-12-21T03:17:04+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  489
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  412
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  438
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  422
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  559
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  730
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  298
+                                           }
+                                       ],
+                         "claim":  "On a case-insensitive filesystem, C2 and C0 can disagree about the identity of an acknowledgement. C2 can discard a genuine unsent message on the authority of a wrong-name file that C0 then deletes as NoMessage. This leaves an R44 and F49-2 counterexample.",
+                         "trigger":  "In the usable voter\u0027s folder, place a valid queued A and an unacknowledged copy of its bytes named A.OK with uppercase extension. Read the decided case in an allowed run on Windows. The lowercase lookup opens A.OK, C2 removes A, and C0 removes the remaining uppercase entry without posting A.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "PowerShell case-variant lookup and Get-FileHash on crates/c3/src/telemetry/votes/files.rs",
+                                              "observation":  "Directory enumeration returned files.rs. Opening files.RS succeeded with identical contents despite the different exact spelling."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:207-209,489-498",
+                                              "observation":  "The slot reader supplies the constructed lowercase name to Slot::of instead of the directory entry\u0027s actual spelling."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:421-425,554-564,624-637,728-735 and crates/c3-votes/src/lib.rs:32-35",
+                                              "observation":  "Two Message slots authorize RemoveQueued. The listing decoder strips only lowercase .ok and otherwise requires an exact lowercase hex name. A.OK therefore becomes NoMessage when enumerated."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:285-300,387-397 and crates/c3/src/telemetry/votes/files.rs:402-415,433-441",
+                                              "observation":  "C2 executes removal before the sender classifies the actual listed names and removes invalid files."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 and inspect the directory immediately after C2 and again after C0, together with the POST log.",
+                         "remedy":  "Use the actual enumerated spelling and one consistent name-to-slot interpretation for C2, answers, C0 and prune. Resolve aliases conservatively on case-insensitive filesystems. Add wrong-case extension and stem cases to the real-filesystem tests.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true on Windows: file_now opens the lowercase name, the listing takes the entry\u0027s own spelling; needs a file renamed to .OK by hand; loses one unsent message",
+                                             "evidence":  "read files.rs file_now and listing, rows.rs Slot::of",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read files.rs file_now and listing, rows.rs Slot::of",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read files.rs file_now and listing, rows.rs Slot::of",
+                                        "when":  "2026-12-21T03:17:04+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-4",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  440
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  476
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  521
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  684
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  725
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  750
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  756
+                                           }
+                                       ],
+                         "claim":  "Sender C5 answers never enter the per-answer record mechanism. A confirmed forget loses its name and HTTP status, and an unconfirmed 200 also loses its status. R45 requires a named clause for every classified sender outcome, including C5.",
+                         "trigger":  "Run an allowed sender with arena.key.retiring and return a confirmed 200. Alternatively, return 410 to a due case and then a confirmed 200 to the resulting C5. In the latter execution two replies yield only one named status record.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/handoffs/48-claude-council-decision.md:42-47 and .collab/votes-b/handoffs/49-codex-council-decision.md:28",
+                                              "observation":  "The frozen rule requires one record per answer with name and status. The decision pass explicitly includes C5 and no-answer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:440-446,467-476,521-542,684-697,725-761",
+                                              "observation":  "Only the case path creates Record. C5 has signed.name and reply.status available, but converts the result to Forget and then to a summary that discards them."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:559-574",
+                                              "observation":  "The existing 410 integration case expects two requests and checks retirement words, without requiring both reply identities and statuses."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and compare decoded request names and recorded HTTP statuses against the single sender output line.",
+                         "remedy":  "Create the sender\u0027s forget record immediately after classification. Carry its name, status or no-answer reason, confirmation and drop outcome through both direct and C7-triggered C5. Render that record once in the same sender line.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true and reached without a race: a sender\u0027s C5 answer has no name and no status in the line",
+                                             "evidence":  "read client.rs send_until, forget_once, Forget::words",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read client.rs send_until, forget_once, Forget::words",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read client.rs send_until, forget_once, Forget::words",
+                                        "when":  "2026-12-21T03:17:05+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-5",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  347
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  992
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  394
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  748
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  838
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  804
+                                           }
+                                       ],
+                         "claim":  "A confirmed C4 can falsely report that the key and its messages are gone when its drop was a no-op. The final locked read can even report the surviving message files in the same output. This violates R46.",
+                         "trigger":  "Two forget commands send C5 for the same retiring key. Let the first confirm and drop it. Restore the voter\u0027s message folder from a backup while the second request is outstanding. Confirm the second request. Its drop sees no retiring key, leaves the restored folder untouched and reports that the messages are gone.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:347-352,989-996",
+                                              "observation":  "A missing or different key yields DropOp::NoChange. Both actual removal and NoChange map to ReadAgain."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:747-752,790-805,835-839",
+                                              "observation":  "ReadAgain becomes Forget::Done, whose C4 line unconditionally asserts local disappearance. The subsequent no-key read counts any surviving files."
+                                          }
+                                      ],
+                         "verification":  "Run RC5 and compare the second command\u0027s confirmation and final directory report.",
+                         "remedy":  "Keep the actual drop outcome for reporting while preserving the required reread. For NoChange, report the confirmed remote result and what this run did locally, without asserting that the folder is absent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, words only: a drop that changed nothing is said as \u0027the key and its messages here are gone\u0027",
+                                             "evidence":  "read client.rs forget_once and forget; rows.rs c4_after",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs forget_once and forget; rows.rs c4_after",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs forget_once and forget; rows.rs c4_after",
+                                        "when":  "2026-12-21T03:17:05+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-6",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  909
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  948
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  980
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  1004
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  262
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  465
+                                           }
+                                       ],
+                         "claim":  "The arena displays still combine unlocked observations into claims about present file state. In particular, --sent can describe a newly queued message as having no key even though its key has been continuously present since the message was created. This breaks K20 and R46.",
+                         "trigger":  "Pause arena --sent after peek_keys returns None. Let another allowed run create a key and queue a snapshot. Resume the listing. The newly displayed message is labelled as having no key. The reverse ordering is also possible in status_of.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:909-917,928-950,980-1013",
+                                              "observation":  "sent reads the key before shown, status_of reads it afterwards, and key_trouble obtains yet another observation. The message labels use the separately captured view."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:259-268,465-477",
+                                              "observation":  "peek_keys deliberately takes no lock. shown lists and rereads files without coordinating those observations with the key read."
+                                          }
+                                      ],
+                         "verification":  "Gate --sent between the key observation and listing, publish an active key and its first queued file, then require a coherent display or an explicit inability to establish the relationship.",
+                         "remedy":  "Take the related observations under one read-only lock where possible. If a consistent observation cannot be made without creating files, restrict the wording to independently observed facts and avoid cross-file ownership claims.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, words only: the displays read key and files without the lock",
+                                             "evidence":  "read client.rs sent, status_of, key_trouble",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs sent, status_of, key_trouble",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs sent, status_of, key_trouble",
+                                        "when":  "2026-12-21T03:17:06+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-7",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  197
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  231
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  250
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  749
+                                           }
+                                       ],
+                         "claim":  "A successful votes-only forget-me can falsely report that no public reference is stored. The statement reuses the pre-question observation after a potentially long C4 without rereading the reference under its lock.",
+                         "trigger":  "Start forget-me with an arena key, no stored reference and no --local. Approve the arena operation and hold its POST. Complete a complaint in another process, storing its reference. Confirm C4. The first command returns zero and says no public reference is stored.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:740-751 and crates/c3/src/cli/telemetry.rs:197-201,231-251",
+                                              "observation":  "Approval is None when no reference was found. After C4 the None branch unconditionally prints the present-tense absence and returns zero."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:113-128,156-175,1303-1311",
+                                              "observation":  "A confirmed complaint can append a reference using the telemetry locks while the unrelated arena POST is outstanding."
+                                          }
+                                      ],
+                         "verification":  "Hold the arena response, complete a loopback complaint, release the response and compare the saved reference with the first command\u0027s output.",
+                         "remedy":  "Say that the run found no reference when choosing the operation and did not ask for telemetry deletion. Do not silently expand the earlier approval when a reference appears.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, words only: \u0027no public reference is stored\u0027 is said from the read before the question",
+                                             "evidence":  "read cli/telemetry.rs run_forget_me, the last arm",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read cli/telemetry.rs run_forget_me, the last arm",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read cli/telemetry.rs run_forget_me, the last arm",
+                                        "when":  "2026-12-21T03:17:06+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-8",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  752
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1072
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1075
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1084
+                                           }
+                                       ],
+                         "claim":  "The no-approved-instance refusal can falsely say that a salt or deletion record names no instance even when the locked read finds an actual instance. The refusal is correct, but its factual explanation violates R46.",
+                         "trigger":  "Approve forget-me with a valid saved reference, an arena key and no salt. During C4, let an event create a new salt. At the locked telemetry step the approved instance remains empty while SaltIdentity::Id contains the new identity. The output says the salt names none. A newly appeared nonempty record has the same problem.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:693-702,752-763,1072-1097",
+                                              "observation":  "The empty approved identity enters a special branch before salt_names. Every Some record is described as naming none, and every nonmissing salt falls into the same explanation regardless of its actual identity or readability."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:373-402",
+                                              "observation":  "SaltIdentity distinguishes real identities, missing, blank and unreadable states, and a producer can create a valid identity when none existed."
+                                          }
+                                      ],
+                         "verification":  "Capture an empty-instance Remote approval, create a salt before forget_approved, and assert nonzero, no DELETE, unchanged files and a truthful changed-instance diagnostic.",
+                         "remedy":  "Separate the lack of an approved identity from the current record and salt observations. Handle each locked state explicitly, or simply report that no instance was approved and no DELETE was sent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, words only: the refusal is right, its reason is not read",
+                                             "evidence":  "read complaint.rs forget_locked, the arm of an empty instance",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs forget_locked, the arm of an empty instance",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs forget_locked, the arm of an empty instance",
+                                        "when":  "2026-12-21T03:17:07+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-9",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  619
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  625
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  489
+                                           }
+                                       ],
+                         "claim":  "The answer renderer reports that no file was present when the queued file is absent and its acknowledgement is unreadable. It turns an unknown observation into a definite absence, contrary to R44 and R46.",
+                         "trigger":  "While a case POST is outstanding, lose the queued file and restore a genuine A.ok with read sharing denied. Deliver the answer while the denial remains. The answer step leaves the acknowledgement untouched but says no file of the message was there.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:489-498 and crates/c3-votes-client/src/rows.rs:903-906",
+                                              "observation":  "The edge can produce the distinct pair Absent, Unreadable. The reaction correctly selects Keep."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:619-627",
+                                              "observation":  "Only Absent, Message gets a special acknowledgement clause. Absent, Unreadable falls through to the assertion that no file was there."
+                                          }
+                                      ],
+                         "verification":  "Exercise file_words through a held POST with only an unreadable acknowledgement present and compare the output with the directory listing.",
+                         "remedy":  "Render Absent, Unreadable explicitly as no queued file observed and acknowledgement unreadable. Reserve the complete-absence statement for observations supporting it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, words only: Absent beside Unreadable is said as \u0027no file of it was there\u0027",
+                                             "evidence":  "read client.rs file_words",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs file_words",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs file_words",
+                                        "when":  "2026-12-21T03:17:07+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-10",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  644
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  742
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  989
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1115
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1118
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1148
+                                           }
+                                       ],
+                         "claim":  "The locked comparison does not detect replacement of the pending reference while the instance and since remain unchanged. An older implicit approval can overwrite a newer corrected retry proof. Finish likewise ignores the reference carried in its earlier record.",
+                         "trigger":  "Start forget-me using a pending record\u0027s syntactically valid but incorrect reference. During C4 another forget-me supplies a corrected reference for the same instance and gets an unconfirmed DELETE, preserving the original since. Resume the first operation and let its older reference fail. The pending record again contains the older proof.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:644-660,740-765",
+                                              "observation":  "Remote carries the selected reference and since, but does not retain the observed record reference separately from an intentional typed override."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:986-1006,1114-1123,1148-1175",
+                                              "observation":  "Pending validation compares phase, since and instance only, then replaces public_ref with the earlier value. A failed request persists that replacement. Finish also compares only identity and since."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-b/state.md:439-442",
+                                              "observation":  "The absence of a comparison for an implicitly selected reference leaves concurrent proof replacement outside the full consent revalidation described by R43."
+                                          }
+                                      ],
+                         "verification":  "Use two approvals for one pending instance and since, change its reference through an unconfirmed explicit retry between them, then inspect whether the older implicit retry overwrites the corrected proof.",
+                         "remedy":  "Retain the observed record reference and distinguish it from a deliberately supplied replacement. Reject stale implicit approvals when that reference changes. Revalidate the recorded cleanup\u0027s reference as part of Finish identity.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:08+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, and 0.2.24 compares nothing there at all: a reference replaced meanwhile is overwritten by the older one",
+                                             "evidence":  "read complaint.rs approve and forget_locked",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:08+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs approve and forget_locked",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs approve and forget_locked",
+                                        "when":  "2026-12-21T03:17:08+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-11",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  277
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  855
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1128
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1189
+                                           }
+                                       ],
+                         "claim":  "The operator\u0027s DELETE-first branch keeps its obligation to finish the interrupted local cleanup only in memory. A subsequent standalone remote-only retry can confirm the DELETE and remove the transaction without finishing that cleanup. This is a shared-path limitation outside the standalone votes acceptance count.",
+                         "trigger":  "Interrupt a local-only cleanup before spool removal. Run forget-me with its reference and receive 503. Retry with c3 telemetry --forget without --local and receive a confirmed 200. The record is removed while the original spool and salt remain, allowing the spool to become eligible for delivery again.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:277-289,1128-1145",
+                                              "observation":  "The operator\u0027s branch changes the transaction to pending and returns cleanup_after=true, but PendingDeletion has no field preserving that obligation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:855-878,1114-1124,1189-1205",
+                                              "observation":  "A standalone retry derives local from its current command flags. A confirmed pending retry with local=false removes the record and returns before local cleanup."
+                                          }
+                                      ],
+                         "verification":  "Exercise the three-command sequence with a loopback 503 followed by a confirmed 200 and inspect the original spool, salt, record and next flush.",
+                         "remedy":  "Persist the outstanding cleanup obligation when converting an interrupted local-only transaction to pending. Preserve it across retries or refuse a retry mode that cannot discharge it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:08+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the duty to finish the local cleanup is not in the record, so a later retry without --local drops it",
+                                             "evidence":  "read complaint.rs forget_locked: PendingDeletion has no such field",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:08+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read complaint.rs forget_locked: PendingDeletion has no such field",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read complaint.rs forget_locked: PendingDeletion has no such field",
+                                        "when":  "2026-12-21T03:17:08+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-12",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  2216
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  2529
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  2591
+                                           }
+                                       ],
+                         "claim":  "The new clause-completeness test excludes all forget requests from its expected population. It can pass while the production defect in finding #4 remains.",
+                         "trigger":  "The 410 fixture produces a second request for forget. Its answer has no named status record.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:2215-2220,2588-2606",
+                                              "observation":  "case_bodies filters out forget payloads. Both the expected names and the clause count are derived exclusively from cases."
+                                          }
+                                      ],
+                         "verification":  "Include the captured forget name and status in the expected records for the existing 410 fixture and rerun the test.",
+                         "remedy":  "Compare the full classified request log with rendered records, including direct C5, C7-triggered C5, no-answer and file failures. Check each outcome\u0027s status as well as its name.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: the test\u0027s population leaves the forget requests out",
+                                             "evidence":  "read votes/tests.rs case_bodies",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read votes/tests.rs case_bodies",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read votes/tests.rs case_bodies",
+                                        "when":  "2026-12-21T03:17:09+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-13",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/tests/telemetry.rs",
+                                               "line":  2618
+                                           },
+                                           {
+                                               "path":  "crates/c3/tests/telemetry.rs",
+                                               "line":  2625
+                                           },
+                                           {
+                                               "path":  "crates/c3/tests/telemetry.rs",
+                                               "line":  2757
+                                           },
+                                           {
+                                               "path":  "crates/c3/tests/telemetry.rs",
+                                               "line":  2783
+                                           }
+                                       ],
+                         "claim":  "Several new concurrency tests use a 500 ms sleep as evidence that the worker completed its unlocked read. This does not establish the intended interleaving under H3.",
+                         "trigger":  "A delayed worker starts after the competing record or salt mutation. In the missing-pending-reference test, the early missing-argument refusal can satisfy all the final assertions without exercising the approved-operation race.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/tests/telemetry.rs:2617-2626,2760-2777",
+                                              "observation":  "forget_waiting spawns the worker and sleeps. The test removes the record afterwards and checks nonzero, retained files and an empty log, without a witness from the worker before removal."
+                                          }
+                                      ],
+                         "verification":  "Delay the worker deliberately until after record removal and check whether the F47-8 test still passes without reaching its intended locked validation.",
+                         "remedy":  "Use a test-only barrier reporting completion of the approval read or arrival at lock acquisition. Make the competing mutation wait for that witness.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: sleeps stand for a witness",
+                                             "evidence":  "read tests/telemetry.rs forget_waiting",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read tests/telemetry.rs forget_waiting",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read tests/telemetry.rs forget_waiting",
+                                        "when":  "2026-12-21T03:17:09+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-14",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  431
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  438
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  553
+                                           }
+                                       ],
+                         "claim":  "The F26-4 listing diagnostic can still disappear when C2 and C0 fail for the same key reason. The duplicate suppression treats a sender line containing an additional listing error as though it contained only the shared key error.",
+                         "trigger":  "Run end with a nonempty task list, an invalid arena key file and an arena-msg directory whose listing fails. Both key reads fail identically.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:361-369,431-438,547-554",
+                                              "observation":  "send_until includes the listing error but returns Some(why) even when additional diagnostics exist. end discards the entire line when C2\u0027s reason matches."
+                                          }
+                                      ],
+                         "verification":  "Inject simultaneous key and listing failures through Run::end and require the listing diagnostic once alongside the key diagnostic.",
+                         "remedy":  "Mark a sender result as suppressible only when the key failure is its sole diagnostic, or deduplicate the shared reason while retaining the other clauses.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:10+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: end() drops the listing words when both steps fail for one reason",
+                                             "evidence":  "read client.rs send_until and end",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:10+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read client.rs send_until and end",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read client.rs send_until and end",
+                                        "when":  "2026-12-21T03:17:10+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-15",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  718
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  722
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  357
+                                           }
+                                       ],
+                         "claim":  "C0\u0027s new pair lookup performs a complete linear search for each queued filename while holding arena.key.lock. A folder with many unpaired queued files incurs quadratic comparison work in addition to the known listing cost.",
+                         "trigger":  "An active usable voter has thousands of queued files and few acknowledgements. Each search for the absent companion traverses the full folder.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:715-727",
+                                              "observation":  "ok_of allocates the companion name and uses folder.files.iter().find inside the loop over the same files."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:357-378,406-414",
+                                              "observation":  "The full plan computation runs inside the local key-lock hold."
+                                          }
+                                      ],
+                         "verification":  "Measure comparison counts and lock residence for increasing all-queued folder sizes, separately from file decoding and network time.",
+                         "remedy":  "Build a name-to-listed-state index once per folder or use binary search on a guaranteed sorted listing. Retain all four file states.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true: a linear search per file under the key lock",
+                                             "evidence":  "read rows.rs c0",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read rows.rs c0",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read rows.rs c0",
+                                        "when":  "2026-12-21T03:17:11+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-16",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1005
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1042
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  506
+                                           }
+                                       ],
+                         "claim":  "Delta F19-5 remains outside the votes acceptance boundary. An unreadable forgetting marker can still be described as having no named owner and removed on that basis.",
+                         "trigger":  "An existing marker cannot be read or parsed when status or a producer examines it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1005-1025,1042-1050",
+                                              "observation":  "An unavailable parsed value leaves the default pid and liveness state. The resolver removes a marker whose owner is not reported alive."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:506-519",
+                                              "observation":  "The display renders that default state as an unnamed owner."
+                                          }
+                                      ],
+                         "verification":  "Deny reading an existing marker while retaining directory visibility and inspect the status and resolution paths.",
+                         "remedy":  "Represent unreadable ownership separately and avoid treating that state as proof that no owner exists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, outside the count, in TECH_DEBT since 2026-12-20",
+                                             "evidence":  "read notspooled.rs",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read notspooled.rs",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read notspooled.rs",
+                                        "when":  "2026-12-21T03:17:11+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
+                     },
+                     {
+                         "id":  "F51-17",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  439
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1067
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1105
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  495
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  534
+                                           }
+                                       ],
+                         "claim":  "Delta F19-6 is only partly closed outside R47. The pending-deletion refusal is repaired, but flush bookkeeping still turns an unreadable spool into a zero count and an unreadable or invalid last-flush record into missing history.",
+                         "trigger":  "Make the spool unreadable during a skipped flush, or supply an unreadable or malformed last-flush record before the next record update.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:439-442,1061-1074,1103-1106",
+                                              "observation":  "pending falls back to zero on read errors. record_flush uses that count and obtains previous notes and folded state through an optional read."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:494-498 and crates/c3/src/cli/telemetry.rs:534-548",
+                                              "observation":  "Previous-record parsing maps errors to None. A readable malformed record can still produce the never-flushed display."
+                                          }
+                                      ],
+                         "verification":  "Run a skipped flush with an unreadable spool and compare the resulting kept field, then repeat with malformed previous bookkeeping and inspect the preserved baseline.",
+                         "remedy":  "Carry explicit unknown and invalid states through flush recording and status. Preserve existing bookkeeping when its contents cannot be established.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  31,
+                                        "reply":  "handoffs/51-codex-rules-closure.md",
+                                        "thread":  "01a2964e-b9c8-74e1-97f2-2e0d332e6916",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T03:13:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "true, outside the count, in TECH_DEBT since 2026-12-20",
+                                             "evidence":  "read spool.rs",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-21T03:17:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read spool.rs",
+                                             "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                             "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read spool.rs",
+                                        "when":  "2026-12-21T03:17:12+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f35958df08e5d35a3d40bbe11aff9088c16cc126",
+                                        "tree_sha256":  "e5c77139a95729a567bc1ecd0833d1af3c3830f3020a61df45677f0a392dc53a"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -18494,6 +20189,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797805742
+                    },
+                    {
+                        "n":  31,
+                        "consult_id":  "e3cc707a-c25d-4549-ad81-1bcb58d8566f",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T02:54:30+01:00",
+                        "useful":  "yes",
+                        "note":  "eleven true findings and six notes; none in what the hub counts, all in deletion and in words",
+                        "when":  "2026-12-21T03:17:13+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797819433
                     }
                 ]
 }
