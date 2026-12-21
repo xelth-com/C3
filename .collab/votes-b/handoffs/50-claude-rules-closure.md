@@ -44,10 +44,11 @@ By H1-H4 a defect of a test, a vector or a "shown" line is a note; a sentence th
   with all features; c3-votes with the exhaustive search (11 searches, ok); c3 lib filters 124, `tests/telemetry` 56, `arena_votes` 13,
   `notspooled_parity` 21, `telemetry_parity` 14; both clippy commands with `-D warnings`; fmt. The CI
   of d504a0f was red on Linux in one test: a path under a file that is no folder read as unreadable there, as absent on Windows; it is absent
-  now, and C2 says a snapshot it withholds beside an unreadable file. CISTATE
-- A live turn with a binary of d504a0f, real reviewers, the real intake and hub (2026-12-21, 00:51-00:54): the notice on the first run, a
-  panel of two, an event delivered, six votes sent with one clause each, acknowledged, and deleted by `c3 arena --forget`; a second one
-  found no key.
+  now, and C2 says a snapshot it withholds beside an unreadable file. The CI of 2ccf59c is green
+  on all four jobs (run 50704083968).
+- A live turn with a binary of 2ccf59c, the code as it stands (2026-12-21, 01:56-02:00), real reviewers, the real intake and hub: the notice
+  on the first run, a panel of two, an event delivered, five votes sent with one clause each, acknowledged, and deleted by
+  `c3 arena --forget`; a second one found no key. The same turn passed on d504a0f (00:51-00:54, six votes).
 
 ## Verdict wanted
 
