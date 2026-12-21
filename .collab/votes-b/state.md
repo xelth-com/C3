@@ -473,3 +473,6 @@ Astra (effort max): nine blockers, two majors, six notes, all true. By kind over
 tied to no read. Fourteen new counterexamples, two of them seen by more than one member. The decision D1-D5 (a pure table for the deletion, the
 approval compared whole, a closed set of lines, the evidence and the acceptor's three closed questions, the boundary) is
 `.collab/votes-b-council/handoffs/15-claude-council-2-decision.md`; D5 and the time (0.2.25 or 0.2.26) are the operator's.
+
+**The operator's decision (2026-12-21, on D5 and the time):** D5 is accepted - files edited, renamed or put back by hand in the telemetry folder,
+and the displays that read without a lock, do not hold a release; they are named under "Not promised". D1-D4 go into 0.2.25.
