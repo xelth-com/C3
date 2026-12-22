@@ -515,3 +515,9 @@ majors, one minor, all true; nine before, five now). She calls her nine reproduc
 other than with "not found", a machine name that is no text, the copy of a cut write of the last flush's record, a deletion said to have begun, a rename that takes
 effect and reports an error. Two are Fable's notes, too (F02-4, F02-5). Answered by kind, with Fable's F02-1 to F02-3; T8 to T11 made exact. Her week stands at 97 %
 until 2026-12-26, so her next look needs the operator's saved reset or his word.
+
+**The operator's decision (2026-12-22, about 11:30):** the release does not wait for Astra (her week is used up until 2026-12-26). Fable, who accepted e75c189, is the
+acceptor of the last change (4f9728e). Astra's look (brief 58) is owed after her reset, on the released state; what she finds goes into the next release.
+
+**ACCEPTED (2026-12-22 12:03):** Fable on 4f9728e (`votes-b-fable` handoff 03: ACCEPT, one minor finding older than the change, six notes, all debt); Muse and Mistral 5 Flash
+ACCEPT (`votes-b-table` handoffs 14, 15). CI 51033441319 green on all four jobs. Live turn green (six votes confirmed and deleted, three events). Released as 0.2.25.

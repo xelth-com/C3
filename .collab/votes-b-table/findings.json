@@ -3495,6 +3495,89 @@
                                         "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
                                         "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c"
                                     }
+                     },
+                     {
+                         "id":  "F15-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/deletion_tests.rs",
+                                               "line":  643
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  371
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  119
+                                           }
+                                       ],
+                         "claim":  "The new last-flush copy matching in queued_files is tested only for C3\u0027s layout: the extended test plants .forget-pending.json.0123.tmp and .last-flush.json.0123.tmp in the telemetry dir itself, while the plugin layout (PLUGIN_HOME_VAR test hook) puts the record at \u003chome\u003e/telemetry-spool/.last, where a cut write leaves ..last.\u003cuuid\u003e.tmp; no test observed in the ranges read exercises that copy path.",
+                         "trigger":  "Test mode with the plugin home hook set; a flush\u0027s write of .last is cut after its bytes are written and the temporary file\u0027s removal is refused; a later cleanup runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion_tests.rs, a_copy_of_the_record_goes_with_the_cleanup (~line 640)",
+                                              "observation":  "The test plants copies only via dir.join(format!(\".{f}.0123.tmp\")) for f in [FORGET_PENDING, \"last-flush.json\"] — both inside C3\u0027s telemetry dir."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:115-121 (LocalPaths::plugin_home)",
+                                              "observation":  "In the plugin layout last = home.join(\"telemetry-spool\").join(\".last\") — a different folder and file name than C3\u0027s dir/last-flush.json, so a cut write leaves ..last.\u003cuuid\u003e.tmp there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:348-381 (queued_files)",
+                                              "observation":  "The `last` branch (folder == paths.last.parent() \u0026\u0026 (name == last_name || copy_of(last_name, name))) is what collects the plugin-layout record and its copies; the extended test never reaches it with a copy."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "the unread remainder of deletion_tests.rs and tests/telemetry.rs",
+                                              "observation":  "Not read in full; a plugin-layout copy test may exist outside the ranges read."
+                                          }
+                                      ],
+                         "verification":  "RC1: under the plugin home test hook, plant telemetry-spool/..last.0123.tmp beside a scratch .last, run a confirmed deletion, and list the folder afterwards; survival of the copy confirms the gap.",
+                         "remedy":  "Extend a_copy_of_the_record_goes_with_the_cleanup (or add a sibling test) under the plugin home hook with a ..last.\u003cuuid\u003e.tmp copy, asserting the cleanup takes it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-vibe-delta-2-mistral.md",
+                                        "thread":  "b5d4e73e-d7e8-a259-b702-a94bd582b694",
+                                        "base_commit":  "4f9728e1f5c138d0599ce4672c4f32c01787f3b4",
+                                        "tree_sha256":  "93c40bac3d6010c80e5372378800d38802e0685b012d25a131e1326c607db303"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T11:35:45+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4f9728e1f5c138d0599ce4672c4f32c01787f3b4",
+                                             "tree_sha256":  "93c40bac3d6010c80e5372378800d38802e0685b012d25a131e1326c607db303",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:48:11+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "a test gap in the plugin-layout hook only; the same function lists both folders",
+                                             "evidence":  "",
+                                             "base_commit":  "4f9728e1f5c138d0599ce4672c4f32c01787f3b4",
+                                             "tree_sha256":  "93c40bac3d6010c80e5372378800d38802e0685b012d25a131e1326c607db303",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3681,6 +3764,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797932564
+                    },
+                    {
+                        "n":  9,
+                        "consult_id":  "001732e7-0b0f-4e48-a07d-1ed6bcf233d4",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T11:25:26+01:00",
+                        "useful":  "partly",
+                        "note":  "ACCEPT without a finding, every answer traced",
+                        "when":  "2026-12-22T11:48:12+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797936492
+                    },
+                    {
+                        "n":  10,
+                        "consult_id":  "e8b16246-7531-4700-885a-0cc075d278cf",
+                        "lineage":  "mistral :: mistral-5-flash [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-5-flash",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T11:25:29+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT, every caller traced, one true note",
+                        "when":  "2026-12-22T11:48:13+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797936494
                     }
                 ]
 }

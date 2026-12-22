@@ -9,7 +9,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
-## [0.2.25] - 2026-12-20
+## [0.2.25] - 2026-12-22
 
 ### Added
 

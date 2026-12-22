@@ -210,8 +210,8 @@ The displays (`c3 arena`, `--sent`, `c3 telemetry --status`) read without a lock
   flush's record.
 - **T8** (F55-2). A failed write takes its temporary file away again. Where the disk refuses that too, the copy stays, the next cleanup takes one of a file of Q
   (F57-3), and A does not speak of it.
-- **T9** (F55-3). "S names X" is said of the salt together with the machine's name: `COMPUTERNAME` where it is set; else on Windows what Windows says,
-  elsewhere `HOSTNAME`, else `/etc/hostname`, none where there is no such file. A name that cannot be read, or is no text (F57-2): S is unread, and no
+- **T9** (F55-3). "S names X" is said of the salt together with the machine's name: `COMPUTERNAME` where it is set and not blank; else on Windows what Windows says,
+  elsewhere `HOSTNAME`, else `/etc/hostname`, none where there is no such file. A name that cannot be read, or is no text (F57-2), beside a salt: S is unread, and no
   detached sender is started. Not promised: a process whose environment names another machine names another instance; an older C3 did so on Windows
   in a process without `COMPUTERNAME`.
 - **T10** (F55-4, F55-5, F55-6). Three lines say only what the run knows. del-5: `this run found no instance with a reference of a delivered complaint, so
