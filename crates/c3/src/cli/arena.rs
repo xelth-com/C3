@@ -36,12 +36,14 @@ pub struct ArenaArgs {
 
     /// Let the arena votes sent with the key here count for a GitHub account: prints a code to type
     /// on the hub's page, signed in there with GitHub, and waits up to ten minutes for it. The hub
-    /// then keeps a keyed hash of the account's id with the key. Needs telemetry on.
+    /// then keeps a keyed hash of the account's id with the key. Needs telemetry on. For the person at
+    /// the keyboard: an AI assistant does not run it and does not ask for the code.
     #[arg(long, conflicts_with_all = ["json", "cases", "task", "sent", "forget", "forget_github"])]
     pub confirm_github: bool,
 
     /// Ask the hub to remove the GitHub link of the key here; the votes stay there and count without
-    /// GitHub. Needs telemetry on (`--forget`, which deletes the votes too, does not).
+    /// GitHub. Needs telemetry on (`--forget`, which deletes the votes too, does not). For the person
+    /// at the keyboard, like `--confirm-github`.
     #[arg(long, conflicts_with_all = ["json", "cases", "task", "sent", "forget"])]
     pub forget_github: bool,
 }

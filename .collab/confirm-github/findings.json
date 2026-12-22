@@ -822,6 +822,266 @@
                                         "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
                                         "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80"
                                     }
+                     },
+                     {
+                         "id":  "F10-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  114
+                                           }
+                                       ],
+                         "claim":  "The sentence tells an assistant not to run either GitHub command but names only `c3 arena --confirm-github` as the one to hand to the person; for `--forget-github` it says nothing about what to do instead.",
+                         "trigger":  "The user asks the assistant to remove the GitHub link of the votes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/reference.md:112-114",
+                                              "observation":  "\u0027do not run them yourself\u0027 covers both commands; \u0027tell them to run c3 arena --confirm-github in their own terminal\u0027 covers one. R60 (.collab/votes-b/github.md:150-154) says the same."
+                                          }
+                                      ],
+                         "verification":  "Ask an assistant that has this paragraph loaded to unlink the votes from GitHub, and see whether it hands the person `c3 arena --forget-github` for their own terminal or only declines.",
+                         "remedy":  "Write: tell them to run `c3 arena --confirm-github` / `--forget-github` in their own terminal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/10-zcode-delta-acceptance.md",
+                                        "thread":  "sess_4003afe2-3925-4ee8-aefa-5f5c6e4637d3",
+                                        "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                        "tree_sha256":  "9dbdb7f0ccfbcfdd4720762f7836f5e28fbba906b8aabc188458006f4be5f64b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T00:20:19+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "9dbdb7f0ccfbcfdd4720762f7836f5e28fbba906b8aabc188458006f4be5f64b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T00:32:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the sentence handed only --confirm-github to the person. It says \u0027one of them\u0027 now.",
+                                             "evidence":  "read plugin/skills/consult/reference.md",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-23T00:32:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read plugin/skills/consult/reference.md",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read plugin/skills/consult/reference.md",
+                                        "when":  "2026-12-23T00:32:39+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                        "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae"
+                                    }
+                     },
+                     {
+                         "id":  "F10-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/arena.rs",
+                                               "line":  38
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  613
+                                           }
+                                       ],
+                         "claim":  "R60\u0027s rule (the person\u0027s own commands) is written only in the skill\u0027s reference; the help text of the two flags and the README describe what the commands do with no word that an assistant must not run them, so an assistant that learns the flag from `c3 arena --help` or the README never reads the rule.",
+                         "trigger":  "A user asks an assistant that has not opened the arena paragraph of reference.md to link the votes; it finds the flag in the help text or the README and runs it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/arena.rs:37-46",
+                                              "observation":  "Both clap doc comments describe the effect (\u0027prints a code to type on the hub\u0027s page, signed in there with GitHub\u0027); neither says the command is typed by the person."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:613-617",
+                                              "observation":  "\u0027it prints a code that you type on the hub\u0027s page\u0027 and \u0027C3 sends these requests only when you type one of the commands\u0027 - addressed to \u0027you\u0027, the reader, who may be an agent."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 arena --help` and read the two flags\u0027 descriptions: neither carries the rule.",
+                         "remedy":  "One clause in each clap doc comment, e.g. \u0027The person\u0027s own command: run it in your own terminal, not from an assistant.\u0027; the same clause in the README bullet.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/10-zcode-delta-acceptance.md",
+                                        "thread":  "sess_4003afe2-3925-4ee8-aefa-5f5c6e4637d3",
+                                        "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                        "tree_sha256":  "9dbdb7f0ccfbcfdd4720762f7836f5e28fbba906b8aabc188458006f4be5f64b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T00:20:19+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "9dbdb7f0ccfbcfdd4720762f7836f5e28fbba906b8aabc188458006f4be5f64b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T00:32:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the rule stood only in the skill\u0027s reference. The help text of both flags and the README carry it now (ruling R63).",
+                                             "evidence":  "read crates/c3/src/cli/arena.rs doc comments, README.md",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-23T00:32:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read crates/c3/src/cli/arena.rs doc comments, README.md",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read crates/c3/src/cli/arena.rs doc comments, README.md",
+                                        "when":  "2026-12-23T00:32:40+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                        "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae"
+                                    }
+                     },
+                     {
+                         "id":  "F10-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  781
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/github.md",
+                                               "line":  146
+                                           }
+                                       ],
+                         "claim":  "R59\u0027s sentence \u0027refused for reasons 1-7 it makes no key\u0027 has one interleaving outside it: after `make` succeeded, `github_key` reads again, and that read can answer `Retiring` (a deletion that began meanwhile), so the command is refused with reason 1 although a key was made.",
+                         "trigger":  "No key, an allowed run, and a retiring key file appearing between the `make` and the next `read_keys` (a `c3 forget-me` or `c3 arena --forget` started in that moment).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:767-797",
+                                              "observation":  "The loop: C6::Make sets made, calls home.make, and goes round; the next c6 may answer C6::Refused(why), returned as Err(Retiring | Run | KeyUnusable | OtherIntake) after the key was made."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/github.rs:42-56",
+                                              "observation":  "c6 answers Refused(Retiring) first when the view is KeyView::Retiring, whatever came before."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:769-771",
+                                              "observation":  "Nothing orders a second process\u0027s deletion after the second read, so the two reads can see different states."
+                                          }
+                                      ],
+                         "verification":  "In crates/c3/src/telemetry/votes/tests.rs, drive confirm_github with a home whose make leaves a retiring key file before the next read; expect \u0027refused: a deletion of this machine\u0027s votes is on its way; no GitHub request was sent.\u0027 and a key file on disk.",
+                         "remedy":  "A clause in R59 - \u0027unless the files changed between the two reads: a deletion that began meanwhile is reason 1\u0027 - or nothing: the corner needs a second command in the same instant.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/10-zcode-delta-acceptance.md",
+                                        "thread":  "sess_4003afe2-3925-4ee8-aefa-5f5c6e4637d3",
+                                        "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                        "tree_sha256":  "9dbdb7f0ccfbcfdd4720762f7836f5e28fbba906b8aabc188458006f4be5f64b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T00:20:19+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "9dbdb7f0ccfbcfdd4720762f7836f5e28fbba906b8aabc188458006f4be5f64b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T00:32:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: a deletion that begins between the make and the next read of the key ends in reason 1 with a key made. R62 narrows R59\u0027s sentence; no code change.",
+                                             "evidence":  "read client.rs github_key loop",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-23T00:32:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read client.rs github_key loop",
+                                             "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                             "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read client.rs github_key loop",
+                                        "when":  "2026-12-23T00:32:40+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "ac96fd1b6d6d01d09db9bb7a145ba5d0e2fe48db",
+                                        "tree_sha256":  "ad69239eb67b2f747e273e7dd32acb5a7fc5becaf50b7757190b806999f5bcae"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -893,6 +1153,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797971164
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "dd8b8c22-8e89-4481-8dab-e4b4bf8af87f",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T23:18:18+01:00",
+                        "useful":  "yes",
+                        "note":  "Muse, delta after the acceptance: ACCEPT, no findings; checked R61\u0027s words against the renderer and the tests, and that R59/R60 say what is true",
+                        "when":  "2026-12-22T23:33:48+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797978828
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "0c262411-1975-47db-b02f-bd8fda618d53",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-23T00:08:55+01:00",
+                        "useful":  "yes",
+                        "note":  "GLM-5.4, delta acceptance: ACCEPT; three true notes (the rule\u0027s place, the second command, one interleaving outside R59)",
+                        "when":  "2026-12-23T00:32:41+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797982361
                     }
                 ]
 }

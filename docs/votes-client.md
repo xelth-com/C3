@@ -12,7 +12,7 @@ step of the model (`votes_model.rs`); **[P]** a planted fault; **[FS]** a real f
 loopback hub.
 
 Since 2026-12-21 the page `.collab/votes-b/deletion.md` (frozen) decides the deletion of events and complaints and every line the client says; where an
-obligation below words a line otherwise, that page stands. Since 2026-12-22 the rulings R48-R61 (`.collab/votes-b/github.md`) give the two GitHub
+obligation below words a line otherwise, that page stands. Since 2026-12-22 the rulings R48-R63 (`.collab/votes-b/github.md`) give the two GitHub
 commands their code: R23 is lifted, K24-K27 are new.
 
 ## The client's obligations
@@ -197,7 +197,7 @@ The switch
 - Vectors -> **R36**: records stage 1 cannot read.
 - Vectors -> **R37**: comparing intakes.
 - Measured -> **R38**: a link no event names; the local table only.
-- The GitHub commands -> **R48-R61** (`.collab/votes-b/github.md`).
+- The GitHub commands -> **R48-R63** (`.collab/votes-b/github.md`).
 
 ## Not promised
 

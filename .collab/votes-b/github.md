@@ -173,3 +173,12 @@ the middle of a line of 270 characters.
   the fourth `arena votes:   on the hub's page, signed in with the GitHub account these votes shall count for, type
   the code.` The three hints follow as before, before the waiting. The four lines are one variant of the renderer,
   made only from what the answer carried (the code, the seconds, the address R52 let through).
+
+## Rulings after the delta acceptance (2026-12-23; GLM-5.4: ACCEPT, three notes - `confirm-github` handoff 10)
+
+- **R62 - R59 said too much by one case.** Its sentence reads: a refused command sends nothing; refused before row
+  C6's `make` it makes no key. Refused after it - reason 9, or reason 1 where a deletion began between the `make` and
+  the next read of the key - the key an allowed run makes may be there. The code is not changed.
+- **R63 - where R60's rule is written.** Not only in the skill's reference: the help text of the two flags and the
+  README say that the two commands are for the person at the keyboard and that an assistant does not run them and
+  does not ask for the code. The reference hands both commands to the person, not `--confirm-github` alone.

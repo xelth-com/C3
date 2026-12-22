@@ -614,7 +614,8 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   that you type on the hub's page, signed in there with GitHub, and waits up to ten minutes for it. The hub
   then keeps a keyed hash of the account's id with your key, not the account's name. `c3 arena
   --forget-github` removes that link and leaves the votes, `c3 arena --forget` removes both. C3 sends these
-  requests only when you type one of the commands, and only with telemetry on.
+  requests only when you type one of the commands, and only with telemetry on. The two GitHub commands are for
+  the person at the keyboard: an AI assistant does not run them and does not ask for the code.
 * **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
   ledger entry's summary - classes only), asks before sending, and prints a public reference
   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
