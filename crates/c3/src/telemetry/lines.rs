@@ -643,7 +643,7 @@ impl Display for Line {
                 match why {
                     NoForget::NoTime { secs } => write!(f, ": too little of the {secs} s of a run was left"),
                     NoForget::KeyUnread(e) => write!(f, ": the key could not be read ({e})"),
-                    NoForget::NotRetired(e) => write!(f, ": the key could not be retired ({e})"),
+                    NoForget::NotRetired(e) => write!(f, ": this run could not confirm that the key is retired ({e})"),
                     NoForget::NotRetiring => f.write_str(": the key was not the retiring one any more"),
                 }
             }
@@ -654,7 +654,7 @@ impl Display for Line {
                     None => Ok(()),
                     Some(Signer::Retired) => f.write_str("; the key that signed it was retired here"),
                     Some(Signer::NotHere) => f.write_str("; the key that signed it was not the one here any more"),
-                    Some(Signer::NotRetired(e)) => write!(f, "; this run did not retire the key that signed it ({e})"),
+                    Some(Signer::NotRetired(e)) => write!(f, "; this run could not confirm that the key that signed it is retired ({e})"),
                 }
             }
             Line::NotSent { n, why } => {

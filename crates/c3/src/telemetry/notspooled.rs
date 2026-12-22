@@ -986,12 +986,9 @@ pub struct MarkerOwner {
 /// `start_time`.
 pub fn forgetting_owner(path: &Path) -> MarkerOwner {
     let mut m = MarkerOwner::default();
-    if !path.exists() {
-        return m;
-    }
     let text = match fs::read(path) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-        // removed since the look above
+        // the one answer that says it is not there
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return m,
         Err(e) => {
             (m.there, m.alive) = (true, true);
@@ -1261,6 +1258,10 @@ mod tests {
             g.there && g.alive && g.why.contains("cannot be read ("),
             "{g:?}"
         );
+        // nor one whose look-up fails with anything but "not found" (F57-1)
+        let g = forgetting_owner(&d.join("no\0name"));
+        assert!(g.there && g.alive && g.unread.is_some(), "{g:?}");
+        assert!(!forgetting_owner(&d.join("none")).there);
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -1977,16 +1977,22 @@ fn a_failure_at_every_step_of_a_forget() {
 // K7, K19: the `retire` after a `410` fails: said, nothing is deleted with a key that is still active.
 #[test]
 fn a_failure_while_a_410_retires() {
-    let d = Scratch::new("fail-410");
-    let k = d.put_key(KeyFileName::Active, 1, INTAKE);
-    d.put_message(1, &message(1, &[1]), 0, false);
-    let (home, _) = failing(&d, Op::Rename, When::Before);
-    let (t, posts) = tools(|_, _| status(410));
-    let said = Run::with(true, INTAKE, home, t).sender().unwrap();
-    let failed = "; this run did not retire the key that signed it (";
-    assert!(said.contains(failed), "{said}");
-    assert_eq!(posts.lock().unwrap().len(), 1);
-    assert_eq!(d.home().read_keys().view, KeyView::Active(k));
+    // a rename may take effect and fail (F57-5): the line holds for both
+    for (when, view) in [
+        (When::Before, KeyView::Active as fn(_) -> _),
+        (When::After, KeyView::Retiring),
+    ] {
+        let d = Scratch::new("fail-410");
+        let k = d.put_key(KeyFileName::Active, 1, INTAKE);
+        d.put_message(1, &message(1, &[1]), 0, false);
+        let (home, _) = failing(&d, Op::Rename, when);
+        let (t, posts) = tools(|_, _| status(410));
+        let said = Run::with(true, INTAKE, home, t).sender().unwrap();
+        let failed = "; this run could not confirm that the key that signed it is retired (";
+        assert!(said.contains(failed), "{said}");
+        assert_eq!(posts.lock().unwrap().len(), 1);
+        assert_eq!(d.home().read_keys().view, view(k));
+    }
 }
 
 // -------------------------------------------------------------------- what is shown, the notice

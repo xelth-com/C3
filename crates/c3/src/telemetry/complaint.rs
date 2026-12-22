@@ -60,7 +60,7 @@ pub fn complain(
 /// there is no salt; a salt that exists but cannot be read refuses). After the confirmation it
 /// takes the sender lock and the spool lock - the two every write of the transaction and every
 /// local deletion hold -, is refused again while a transaction exists, and re-reads the identity:
-/// when the salt no longer names the instance of the payload the user approved (a forget ran while
+/// when the salt no longer names the instance of the payload the user approved (a forget that ran while
 /// they read it), nothing is sent. The POST and the store of the returned reference run under the
 /// sender lock (the spool lock is released after the decision, so producers do not wait for the
 /// intake): no forget begins, and no cleanup removes the salt or the references, until the
@@ -129,7 +129,7 @@ pub fn complain_to(
         };
         if let Some(now) = now {
             return Err(Error::new(format!(
-                "the payload you confirmed names instance {instance_id}, but the salt {} now {now} - a forget ran while the complaint waited for its confirmation; a complaint goes only under the instance it showed, so nothing was sent (run c3 complain again to see the payload of the current instance)",
+                "the payload you confirmed names instance {instance_id}, but the salt {} now {now}; a complaint goes only under the instance it showed, so nothing was sent (run c3 complain again to see the payload of the current instance)",
                 salt.display()
             )));
         }
@@ -170,17 +170,16 @@ pub fn complain_to(
 }
 
 /// (F19-1) A complaint is refused while a deletion record is there, whatever it holds, or while a living
-/// forget holds its forgetting marker. `waited`: the check after the confirmation (the deletion began while the user read the
-/// payload).
+/// forget holds its forgetting marker. `waited`: the check after the confirmation.
 fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
-    let began = if waited {
-        " (it began while the complaint waited for its confirmation)"
+    let when = if waited {
+        " (as read after you confirmed the payload)"
     } else {
         ""
     };
     if let Some(held) = held_words(dir, &read_record(dir)) {
         return Err(Error::new(format!(
-            "{held}{began}: no complaint is sent while that record is there; nothing was sent"
+            "{held}{when}: no complaint is sent while that record is there; nothing was sent"
         )));
     }
     let m = notspooled::forgetting_owner(&notspooled::local_paths(dir).marker);
@@ -345,7 +344,7 @@ fn gone(disk: &dyn Disk, path: &Path) -> std::result::Result<bool, Stop> {
 
 /// The queued files, in every folder one can lie in: the spool, the copies a rewrite left, the not-spooled
 /// files (wave 3b, E2), the last flush's record (C3's places, and the plugin's under the test hook), the
-/// copies a write of the deletion record left when it was cut (T6; both locks are held: none is in use).
+/// copies a write of the last two left when it was cut (T6, T8; both locks are held: none is in use).
 fn queued_files(dir: &Path, disk: &dyn Disk) -> std::result::Result<Vec<PathBuf>, Stop> {
     let paths = notspooled::local_paths(dir);
     let last = paths.last.parent().unwrap_or(dir);
@@ -355,10 +354,13 @@ fn queued_files(dir: &Path, disk: &dyn Disk) -> std::result::Result<Vec<PathBuf>
             folders.push(folder);
         }
     }
+    let copy_of =
+        |file: &str, name: &str| name.ends_with(".tmp") && name.starts_with(&format!(".{file}."));
     let copy = |name: &str| {
-        let of = |file: &str| name.starts_with(&format!(".{file}."));
-        name.ends_with(".tmp") && (of(SPOOL_FILE) || of(FORGET_PENDING))
+        let of = [SPOOL_FILE, FORGET_PENDING, LAST_FLUSH];
+        of.iter().any(|file| copy_of(file, name))
     };
+    let last_name = paths.last.file_name().and_then(|n| n.to_str());
     let mut out = Vec::new();
     for folder in folders {
         let names = (disk.list(folder)).map_err(|e| Stop::List(folder.to_path_buf(), why(&e)))?;
@@ -366,7 +368,9 @@ fn queued_files(dir: &Path, disk: &dyn Disk) -> std::result::Result<Vec<PathBuf>
             let path = folder.join(&name);
             let own = folder == dir && (name == SPOOL_FILE || name == LAST_FLUSH || copy(&name));
             let counted = folder == paths.ns_dir && notspooled::is_file_name(&name);
-            if own || counted || path == paths.last {
+            let last = folder == last
+                && last_name.is_some_and(|file| name == file || copy_of(file, &name));
+            if own || counted || last {
                 out.push(path);
             }
         }

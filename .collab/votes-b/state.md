@@ -509,3 +509,9 @@ two minor findings, the same three: the closed lists under `RULES` 1 (rejected: 
 a flush that ended before its look at the record still folded (true: the question is asked now where the fold is made, the flag is gone); an unread lock
 record of the sender was said as "pid 0" (true: a state of its own). GLM's note on "c3 forget-me goes on with it" beside another instance's salt: true,
 the line names the command and foretells nothing.
+
+**The two acceptors on e75c189 (2026-12-22, brief 56):** **Fable ACCEPT** (`votes-b-fable`, handoff 02, five notes), **Astra HOLD** (handoff 57: two blockers, two
+majors, one minor, all true; nine before, five now). She calls her nine reproductions closed; the five lie beside three of the answers: a marker whose look-up fails
+other than with "not found", a machine name that is no text, the copy of a cut write of the last flush's record, a deletion said to have begun, a rename that takes
+effect and reports an error. Two are Fable's notes, too (F02-4, F02-5). Answered by kind, with Fable's F02-1 to F02-3; T8 to T11 made exact. Her week stands at 97 %
+until 2026-12-26, so her next look needs the operator's saved reset or his word.

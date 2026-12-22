@@ -1740,7 +1740,7 @@ fn a_complaint_confirmed_after_a_forget_never_posts_the_old_instance_rc1() {
         .to_string();
     assert!(
         e.contains("is recorded as not confirmed (")
-            && e.contains("(it began while the complaint waited")
+            && e.contains("(as read after you confirmed the payload)")
             && e.contains("nothing was sent"),
         "{e}"
     );

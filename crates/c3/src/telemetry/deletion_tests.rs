@@ -587,6 +587,16 @@ fn a_machine_without_a_readable_name_is_no_other_instance() {
     );
     let another = super::read_salt_on(dir, || Ok("another".into()));
     assert!(matches!(another, Salt::Names(y) if y != x));
+    #[cfg(windows)]
+    let no_text = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
+    #[cfg(unix)]
+    let no_text = std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]);
+    assert!(super::named("HOSTNAME", Some(no_text)).is_err());
+    assert_eq!(super::named("HOSTNAME", Some(" ".into())).unwrap(), None);
+    assert_eq!(
+        super::named("HOSTNAME", Some("a".into())).unwrap(),
+        Some("a".into())
+    );
     for name in ["COMPUTERNAME", "HOSTNAME"] {
         assert!(super::sender::is_sender_env_name(name, false), "{name}");
     }
@@ -630,11 +640,13 @@ fn a_copy_of_the_record_goes_with_the_cleanup() {
     let dir = home.0.as_path();
     let case = cases().remove(0);
     set_up(&case, dir);
-    let copy = dir.join(format!(".{FORGET_PENDING}.0123.tmp"));
-    fs::write(&copy, "{\"instance_id\":").unwrap();
+    let copies = [FORGET_PENDING, "last-flush.json"].map(|f| dir.join(format!(".{f}.0123.tmp")));
+    for copy in &copies {
+        fs::write(copy, "{\"instance_id\":").unwrap();
+    }
     let (hub, _) = intake(dir, case.mood, case.held);
     assert_eq!(run(&case, dir, &hub, None).0, Some(0));
-    assert!(!copy.exists());
+    assert!(!copies.iter().any(|c| c.exists()));
 }
 
 // Section 4: whatever of the view is another under the locks, nothing is asked, written or removed.

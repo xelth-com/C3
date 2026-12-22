@@ -21833,6 +21833,547 @@
                                         "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
                                         "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
                                     }
+                     },
+                     {
+                         "id":  "F57-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  989
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1039
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  701
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  186
+                                           }
+                                       ],
+                         "claim":  "The marker reader still treats a metadata lookup error as absence. An existing unreadable marker can permit a flush, producer or complaint to proceed, contrary to T11.",
+                         "trigger":  "A local deletion dies after writing its marker and before writing R. A subsequent enabled flush has a fresh queued event, free locks and an I/O or access error on metadata lookup of the marker alone.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:987–1005",
+                                              "observation":  "The default MarkerOwner is returned immediately when path.exists() is false. The new unreadable state is constructed only after this check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Installed Rust standard library, library/std/src/path.rs:3443–3444",
+                                              "observation":  "Path::exists returns fs::metadata(self).is_ok(), collapsing metadata errors into false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1037–1044 and crates/c3/src/telemetry/spool.rs:685–705",
+                                              "observation":  "The resolver accepts an absent marker. With R absent the sender proceeds to the spool snapshot."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:616–631, 662–665",
+                                              "observation":  "The marker is written before the first local-only cleaning record, making the marker-only crash state reachable."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and observe whether the injected sender receives a body while the marker lookup is failing.",
+                         "remedy":  "Remove the exists precheck. Read the marker directly, map only NotFound to absence, and preserve every other lookup or read error as an unreadable marker that refuses the operation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  34,
+                                        "reply":  "handoffs/57-codex-code-confirm.md",
+                                        "thread":  "01a29d26-d169-7e10-b8ed-4848e9180a02",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the marker is read directly, only \u0027not found\u0027 is absent; needs a look-up that fails after a crash before the first record",
+                                             "evidence":  "read notspooled.rs:989: exists() turned every error into absent; test with a path whose look-up fails",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read notspooled.rs:989: exists() turned every error into absent; test with a path whose look-up fails",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read notspooled.rs:989: exists() turned every error into absent; test with a path whose look-up fails",
+                                        "when":  "2026-12-22T11:16:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F57-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  449
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  466
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  375
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/sender.rs",
+                                               "line":  154
+                                           }
+                                       ],
+                         "claim":  "A present machine-name environment variable that cannot be decoded is treated as unset. The fallback can produce Salt::Names and authorize cleanup when T9 requires Salt::Unread.",
+                         "trigger":  "On Unix keep the environment unchanged throughout the run, with COMPUTERNAME absent, HOSTNAME containing non-UTF-8 bytes and /etc/hostname readable. Start with a nonblank salt, no record and no references, then request local-only deletion.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:448–472",
+                                              "observation":  "The set closure uses std::env::var(name).ok(), discarding both NotPresent and NotUnicode. The Unix branch subsequently accepts the hostname file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Installed Rust standard library, library/std/src/env.rs:226–230",
+                                              "observation":  "A present value that cannot be converted into a String yields VarError::NotUnicode, distinct from NotPresent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:370–384 and crates/c3/src/telemetry/complaint.rs:421–456",
+                                              "observation":  "An Ok fallback name produces a named salt. Repeated matching reads allow the cleanup to remove the queued files and salt."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/sender.rs:152–156",
+                                              "observation":  "The detached sender environment also drops values whose conversion to String fails."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 against a scratch home and compare the salt and spool before and after the command.",
+                         "remedy":  "Distinguish NotPresent from NotUnicode in machine_name and return an error for undecodable selected names. Preserve or explicitly reject that condition when constructing the detached sender environment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  34,
+                                        "reply":  "handoffs/57-codex-code-confirm.md",
+                                        "thread":  "01a29d26-d169-7e10-b8ed-4848e9180a02",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "a name that is no text is an error; no detached sender starts without the name",
+                                             "evidence":  "read mod.rs:449: var().ok() drops NotUnicode; test named()",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read mod.rs:449: var().ok() drops NotUnicode; test named()",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read mod.rs:449: var().ok() drops NotUnicode; test named()",
+                                        "when":  "2026-12-22T11:16:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F57-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  208
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  360
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  367
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1181
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1191
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1506
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  553
+                                           }
+                                       ],
+                         "claim":  "A failed last-flush write whose temporary file cannot immediately be removed leaves an instance-bearing copy that no subsequent cleanup recognizes. This contradicts T8\u0027s promise that the next cleanup takes the copy.",
+                         "trigger":  "With a pending record naming X, run a recorded flush. Fail the last-flush write after writing its bytes and also fail temporary-file removal. Restore normal filesystem operation and complete a confirmed deletion with local duty.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:207–219 and crates/c3/src/telemetry/spool.rs:582–604, 1181–1191, 1230–1233",
+                                              "observation":  "The new held wording includes the instance ID and becomes the skipped result stored in the last-flush record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:548–553 and crates/c3/src/telemetry/spool.rs:1482–1525",
+                                              "observation":  "Last-flush writes use replace_by via replace_atomic. A failed rollback can leave .last-flush.json.\u003cuuid\u003e.tmp."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:349–376, 439–459",
+                                              "observation":  "Both cleanup listings recognize temporary copies of the spool and pending record only. The last-flush path is matched exactly."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:211–212",
+                                              "observation":  "T8 excludes failed rollback from A and says the next cleanup takes the remaining copy."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 and inspect the directory after the successful deletion for the last-flush temporary copy.",
+                         "remedy":  "Recognize temporary copies of the actual last-flush filename in its directory during both cleanup listings, including the alternate layout. Test a failed rollback followed by successful cleanup.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  34,
+                                        "reply":  "handoffs/57-codex-code-confirm.md",
+                                        "thread":  "01a29d26-d169-7e10-b8ed-4848e9180a02",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the cleanup takes copies of the last flush\u0027s record, too; the copy holds an instance id",
+                                             "evidence":  "read complaint.rs:358; test a_copy_of_the_record_goes_with_the_cleanup with both files",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs:358; test a_copy_of_the_record_goes_with_the_cleanup with both files",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs:358; test a_copy_of_the_record_goes_with_the_cleanup with both files",
+                                        "when":  "2026-12-22T11:16:50+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F57-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  122
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  176
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  183
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  253
+                                           }
+                                       ],
+                         "claim":  "The changed complaint refusal attributes an unreadable second record lookup to a deletion that began during confirmation. A failed lookup provides no evidence that a deletion began.",
+                         "trigger":  "A complaint first reads R as absent. No deletion runs. After confirmation, both locks succeed but the second lookup of forget-pending.json returns an I/O error.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:77–86, 103–123",
+                                              "observation":  "The two checks pass false and true for waited, respectively."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:175–185, 195–206, 244–255",
+                                              "observation":  "Every held_words result receives the onset suffix when waited is true, including Fault::Unreadable. Non-NotFound I/O errors produce that fault even when existence was never established."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Supplied patch, crates/c3/src/telemetry/complaint.rs refusal hunk",
+                                              "observation":  "The earlier unreadable-record branch did not append the onset assertion. The shared replacement does."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and capture the refusal alongside the known absence of any deletion actor.",
+                         "remedy":  "Remove the onset assertion or say that the second check occurred after confirmation. Preserve the observed record wording and the refusal to send.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  34,
+                                        "reply":  "handoffs/57-codex-code-confirm.md",
+                                        "thread":  "01a29d26-d169-7e10-b8ed-4848e9180a02",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the line says when it read",
+                                             "evidence":  "read complaint.rs:176-183",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read complaint.rs:176-183",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read complaint.rs:176-183",
+                                        "when":  "2026-12-22T11:16:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F57-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  657
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  529
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/files.rs",
+                                               "line":  361
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  1715
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  1983
+                                           }
+                                       ],
+                         "claim":  "The replacement C7 sentence can falsely deny that this run retired the signing key. An error reported after the rename took effect is rendered as proof that the run did not perform the rename.",
+                         "trigger":  "Use the existing active-key and due-message 410 fixture with the repository\u0027s Op::Rename, When::After fault. The rename succeeds before the disk reports its planted error.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1683–1718, 1726–1728, 1979–1989",
+                                              "observation":  "When::After executes the entire operation and then reports failure. The changed 410 fixture selects only When::Before."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:892–905",
+                                              "observation":  "The 410 reaction keeps an ordinary queued message and directs the signing key to C7, leaving the retirement rename as the first rename in this fixture."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/files.rs:351–375 and crates/c3/src/telemetry/votes/client.rs:525–530",
+                                              "observation":  "Every rename error becomes RetireOp::Failed and immediately becomes Signer::NotRetired without establishing the resulting key state."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/lines.rs:657",
+                                              "observation":  "The renderer says this run did not retire the signing key."
+                                          }
+                                      ],
+                         "verification":  "Run RC5 and compare the rendered clause with the actual retiring key after the fault.",
+                         "remedy":  "Narrow T10 and its renderer to report that this run could not confirm retirement, or distinguish an uncertain rename outcome from a failure known to precede the rename. Cover When::After in the 410 test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  34,
+                                        "reply":  "handoffs/57-codex-code-confirm.md",
+                                        "thread":  "01a29d26-d169-7e10-b8ed-4848e9180a02",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:58:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "this run could not confirm that the key is retired",
+                                             "evidence":  "read client.rs:529 and lines.rs:657; the 410 test has a rename that takes effect and fails",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs:529 and lines.rs:657; the 410 test has a rename that takes effect and fails",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs:529 and lines.rs:657; the 410 test has a rename that takes effect and fails",
+                                        "when":  "2026-12-22T11:16:51+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -22502,6 +23043,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797929198
+                    },
+                    {
+                        "n":  34,
+                        "consult_id":  "a2438694-d8ee-4caa-9b22-797f260c3e34",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T10:48:14+01:00",
+                        "useful":  "yes",
+                        "note":  "five true findings beside three of the answers",
+                        "when":  "2026-12-22T11:16:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797934612
                     }
                 ]
 }

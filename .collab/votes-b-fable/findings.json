@@ -1,0 +1,502 @@
+{
+    "task_id":  "votes-b-fable",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  448
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  18
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  238
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1332
+                                           }
+                                       ],
+                         "claim":  "On Windows a process whose environment has no COMPUTERNAME hashed the salt with HOSTNAME or with an empty name up to 0.2.24 and hashes it with the name GetComputerNameW gives in this build, so the same salt names another instance in such a process after the upgrade. An installation that produced events, complained or started a deletion only from such a process then holds what it stored under the old id (a reference in refs.ndjson, a deletion record) beside a salt that names the new one: a DELETE with the stored reference is answered unknown, and a record left by the old version meets row 3. This is the price of one name for all processes of a home (the remedy F55-3 asked for) and no failure of the page\u0027s own actors; neither T9 nor the CHANGELOG says it.",
+                         "trigger":  "Windows; up to 0.2.24 a consultation ran through c3_consult of an MCP server registered without env_vars = [\"C3_CHILD\", \"COMPUTERNAME\"] under a host that filters the inherited environment (or c3 complain / c3 forget-me ran in any shell without COMPUTERNAME); upgrade to this build; c3 telemetry --status or c3 forget-me.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:18-35",
+                                              "observation":  "The old source of the name: COMPUTERNAME, else HOSTNAME; on Windows a blank result is returned as it is (the /etc/hostname branch is not(windows))."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:448-463",
+                                              "observation":  "The new source: a non-blank COMPUTERNAME, else on Windows GetComputerNameW; HOSTNAME is not consulted on Windows."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:238 and plugin/templates/codex-config.toml:6",
+                                              "observation":  "\"The CLI filters inherited variables for MCP. On Windows, forward COMPUTERNAME ...\"; the template forwards it with env_vars = [\"C3_CHILD\", \"COMPUTERNAME\"], so a registration without that line runs the server without the name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:15, 1330-1332 (grep)",
+                                              "observation":  "The server re-invokes its own executable with Command::new(\u0026exe); a grep of the file shows no env_clear, .env( or envs( call, so the child inherits the server\u0027s environment."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "deletion.md section 3 row 3, section 5 (unknown answer)",
+                                              "observation":  "A reference of the old id sent with the new id is a reference the intake does not hold for that instance; a record of the old id beside the salt\u0027s new id is row 3."
+                                          }
+                                      ],
+                         "verification":  "RC2: in a scratch CODEX_HOME holding a salt on Windows run c3 telemetry --status with the 0.2.24 binary and with this build, each with COMPUTERNAME as it is and removed; 0.2.24 without the name printing another instance id than the other three confirms it.",
+                         "remedy":  "No code change asked. Say it where it will be read: one sentence in T9\u0027s not-promised part (an older C3 in a process without COMPUTERNAME named another instance from the same salt) and one in the CHANGELOG entry of 0.2.25.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-code-confirm.md",
+                                        "thread":  "c2d6f95d-8a9f-458f-95ad-9b3657fbe769",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T11:09:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "said in T9 and in the CHANGELOG",
+                                             "evidence":  "read host.rs:18 and mod.rs:448",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read host.rs:18 and mod.rs:448",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read host.rs:18 and mod.rs:448",
+                                        "when":  "2026-12-22T11:16:52+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  450
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  213
+                                           }
+                                       ],
+                         "claim":  "T9 reads \"COMPUTERNAME, else what Windows says; elsewhere HOSTNAME, else /etc/hostname\", which can be taken as HOSTNAME first off Windows. The code takes a non-blank COMPUTERNAME first on every platform, as the old function did, so off Windows a process that exports COMPUTERNAME names the instance by it. The code is the one that keeps existing ids; the sentence is looser than the code.",
+                         "trigger":  "Linux or macOS with COMPUTERNAME exported and another HOSTNAME or /etc/hostname.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:449-452",
+                                              "observation":  "set(\"COMPUTERNAME\") is asked and returned before either cfg block."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:213-215",
+                                              "observation":  "T9\u0027s sentence as quoted in the claim."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:19-21",
+                                              "observation":  "The old function also took COMPUTERNAME first everywhere."
+                                          }
+                                      ],
+                         "verification":  "On Linux, in a home with a salt: COMPUTERNAME=a HOSTNAME=b c3 telemetry --status and HOSTNAME=a c3 telemetry --status print the same instance id.",
+                         "remedy":  "Word T9 as the code does: COMPUTERNAME where it is set; else on Windows what Windows says, elsewhere HOSTNAME, else /etc/hostname, none where there is no such file.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-code-confirm.md",
+                                        "thread":  "c2d6f95d-8a9f-458f-95ad-9b3657fbe769",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T11:09:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T9 worded as the code",
+                                             "evidence":  "read mod.rs:450",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read mod.rs:450",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read mod.rs:450",
+                                        "when":  "2026-12-22T11:16:53+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  490
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  498
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  503
+                                           }
+                                       ],
+                         "claim":  "The new status line \"last flush : its record {path} holds no result\" is made from three separate looks at the file: a read whose error is dropped (.ok()), a second open (unread) and exists(). When the first look fails or finds no file and the later ones succeed, the line says the record holds no result although it was not read. It takes two looks of different moments, which section 8 does not promise, hence a note; before the diff the same run printed \"never\".",
+                         "trigger":  "c3 telemetry --status while a flush writes its first last-flush.json (absent at the read, there at exists()), or a read that fails for a moment while the second open succeeds.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:490-507",
+                                              "observation":  "result is \"\" for any read or parse failure; the branch is taken when unread() is None, result is empty and paths.last.exists()."
+                                          }
+                                      ],
+                         "verification":  "Read the three calls at lines 490, 498 and 503; or loop the status against a first flush in a scratch home and look for the line beside a record whose result is not empty.",
+                         "remedy":  "One read, matched: not found - never; another error - cannot be read (e); text - its result, or holds no result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-code-confirm.md",
+                                        "thread":  "c2d6f95d-8a9f-458f-95ad-9b3657fbe769",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T11:09:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "one read",
+                                             "evidence":  "read cli/telemetry.rs:490-503",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read cli/telemetry.rs:490-503",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read cli/telemetry.rs:490-503",
+                                        "when":  "2026-12-22T11:16:54+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  128
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  132
+                                           }
+                                       ],
+                         "claim":  "A line this diff does not change but gives one more way into: after the confirmation a complaint that finds the salt unread says \"the payload you confirmed names instance X, but the salt ... now cannot be read (...) - a forget ran while the complaint waited for its confirmation\". For an unread salt - since T9 also an unread machine name - the run does not know that a forget ran. Outside question 3 (the line is not changed here).",
+                         "trigger":  "Linux without HOSTNAME: /etc/hostname (or the salt file) becomes unreadable between the complaint\u0027s first look and the user\u0027s answer; no forget runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:123-135",
+                                              "observation":  "One sentence for the four arms (another instance, gone, blank, unread); it ends \"a forget ran while the complaint waited for its confirmation\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:375-381",
+                                              "observation":  "A machine name that cannot be read makes Salt::Unread."
+                                          }
+                                      ],
+                         "verification":  "On Linux make /etc/hostname unreadable while c3 complain waits at its question in a home with a salt and no HOSTNAME, answer yes, and read the refusal.",
+                         "remedy":  "Say \"a forget ran\" only where the salt is gone, blank or names another instance; for an unread one say that it cannot be read now and that nothing was sent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-code-confirm.md",
+                                        "thread":  "c2d6f95d-8a9f-458f-95ad-9b3657fbe769",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T11:09:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the claim is dropped (with F57-4)",
+                                             "evidence":  "read complaint.rs:128-132",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read complaint.rs:128-132",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read complaint.rs:128-132",
+                                        "when":  "2026-12-22T11:16:54+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-b/deletion.md",
+                                               "line":  211
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  358
+                                           }
+                                       ],
+                         "claim":  "T8 says of a temporary copy the disk would not remove: \"the copy stays, the next cleanup takes it\". The cleanup lists the copies of the spool and of the record only; replace also writes the last flush\u0027s record (part of Q, section 1) and the sender\u0027s owner record, and a copy of those (.last-flush.json.\u003cuuid\u003e.tmp) is in no cleanup\u0027s list. Not new with this diff - a process that dies inside the write leaves the same copy - and the diff makes it rarer.",
+                         "trigger":  "A write of last-flush.json that fails with its temporary file not removable, or a process killed between the create and the rename; then c3 forget-me to exit 0.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:358-361",
+                                              "observation":  "copy(): the name ends in .tmp and starts with .spool.ndjson. or .forget-pending.json."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1504-1506, 116",
+                                              "observation":  "Every caller of replace gets .{name}.{uuid}.tmp beside its file; LAST_FLUSH is last-flush.json."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:548-554",
+                                              "observation":  "write_last goes through replace_atomic."
+                                          }
+                                      ],
+                         "verification":  "In a scratch home put .last-flush.json.0.tmp beside a salt and run c3 forget-me --local --yes; the file is still there after exit 0.",
+                         "remedy":  "Either add LAST_FLUSH to the copies the cleanup lists, or let T8 say: of the record or the spool.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-code-confirm.md",
+                                        "thread":  "c2d6f95d-8a9f-458f-95ad-9b3657fbe769",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T11:09:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "3d5587801fbb8770c7673434e6b910b47b0270dc856da7a001c07bf2720a53ea",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the cleanup takes the copy (with F57-3)",
+                                             "evidence":  "read complaint.rs:358",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T11:16:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read complaint.rs:358",
+                                             "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                             "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read complaint.rs:358",
+                                        "when":  "2026-12-22T11:16:55+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "e75c189e547f33d92b0adae88ddeefd426c135f4",
+                                        "tree_sha256":  "41d0ed0afac29860d9924b2950a59be45c9f93bbe7afa915fd1db5b04a971989"
+                                    }
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "9327a158-4c61-4843-a2b7-96fa0e106dbf",
+                        "lineage":  "anthropic :: fable [claude]",
+                        "provider":  "anthropic",
+                        "model":  "fable",
+                        "engine":  "claude",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T10:49:06+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with five true notes, two of them Astra\u0027s findings with a lighter weight; missed the marker\u0027s look-up and the name that is no text",
+                        "when":  "2026-12-22T11:16:55+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797934615
+                    }
+                ]
+}

@@ -70,6 +70,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   `"ok": true` and a reference.
 - While the salt that names this installation could not be read, an event went out under a new name that no deletion could
   reach, and the salt could be replaced. No event is made then, and `c3 telemetry --status` says so.
+- On Windows the background sender did not get the machine's name, so it took this installation for another one and could not
+  finish a deletion that had stopped halfway. Every process asks Windows for the name now where its environment has none. A
+  process that ran without `COMPUTERNAME` before (some hosts start their MCP servers so) gets the same installation id as
+  the others from now on.
 - `c3 forget-me` and `c3 telemetry --forget` decide by one table what they may delete, from one look at the deletion
   record, the salt and the stored references, taken again when the files are locked. If anything differs by then, the
   command removes nothing of the events and complaints and ends nonzero. `c3 forget-me` always asks, unless `--yes`,

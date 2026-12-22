@@ -487,26 +487,26 @@ fn print_status() {
         };
         println!("forgetting : {held}{when} - no event or complaint is queued or sent while that record is there");
     }
-    let last = std::fs::read_to_string(&paths.last)
+    let read = std::fs::read_to_string(&paths.last);
+    let last = read
+        .as_ref()
         .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok());
     let result = last
         .as_ref()
         .and_then(|v| v.get("result"))
         .and_then(|x| x.as_str())
         .unwrap_or("");
-    if let Some(why) = unread(&paths.last) {
-        println!(
-            "last flush : its record {} cannot be read ({why})",
-            paths.last.display()
-        );
-    } else if result.is_empty() && paths.last.exists() {
-        println!(
-            "last flush : its record {} holds no result",
-            paths.last.display()
-        );
+    let record = paths.last.display();
+    if let Err(e) = &read {
+        if e.kind() == io::ErrorKind::NotFound {
+            println!("last flush : never");
+        } else {
+            let why = c3_core::one_line(&e.to_string());
+            println!("last flush : its record {record} cannot be read ({why})");
+        }
     } else if result.is_empty() {
-        println!("last flush : never");
+        println!("last flush : its record {record} holds no result");
     } else {
         println!(
             "last flush : {} - {result}",

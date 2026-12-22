@@ -442,12 +442,21 @@ fn read_or_create_salt(dir: &Path) -> String {
     salt
 }
 
+/// The name an environment variable holds; a blank one holds none, one that is no text is an error.
+fn named(variable: &str, value: Option<std::ffi::OsString>) -> std::io::Result<Option<String>> {
+    match value.map(std::ffi::OsString::into_string) {
+        None => Ok(None),
+        Some(Ok(name)) => Ok(Some(name).filter(|n| !n.trim().is_empty())),
+        Some(Err(_)) => Err(std::io::Error::other(format!("{variable} is no text"))),
+    }
+}
+
 /// The machine's name, as every process of this home finds it: `COMPUTERNAME`, or what Windows says where
 /// a host hands on an environment without it; elsewhere `HOSTNAME`, or `/etc/hostname`, and none where
 /// there is no such file. An error is no name.
 fn machine_name() -> std::io::Result<String> {
-    let set = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-    if let Some(name) = set("COMPUTERNAME") {
+    let set = |name| named(name, std::env::var_os(name));
+    if let Some(name) = set("COMPUTERNAME")? {
         return Ok(name);
     }
     #[cfg(windows)]
@@ -463,7 +472,7 @@ fn machine_name() -> std::io::Result<String> {
     }
     #[cfg(not(windows))]
     {
-        if let Some(name) = set("HOSTNAME") {
+        if let Some(name) = set("HOSTNAME")? {
             return Ok(name);
         }
         match std::fs::read_to_string("/etc/hostname") {

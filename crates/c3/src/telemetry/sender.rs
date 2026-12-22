@@ -169,6 +169,8 @@ fn start_sender_to(hub: &super::Hub) -> Result<(), String> {
     if hub.base.is_empty() {
         return Err(hub.error.clone());
     }
+    // its environment carries text only: without the name it would name another instance (T9)
+    super::machine_name().map_err(|e| format!("the machine's name cannot be read ({e})"))?;
     let exe = std::env::current_exe().map_err(|e| format!("the c3 executable is unknown ({e})"))?;
     let env = sender_environment();
     spawn(&exe, &env, &std::env::temp_dir())

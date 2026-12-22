@@ -300,7 +300,7 @@ fn a_forget_of_the_votes_in_words() {
         (forget(status(200, ""), Some((1, stopped))), "forget n at I: HTTP 200, confirmed, 1 case(s) deleted; the removal of the key and its messages stopped (K: e)"),
         (none(Some("I"), NoForget::NoTime { secs: 10 }), "this step asked no forget at I: too little of the 10 s of a run was left"),
         (none(None, NoForget::KeyUnread("e".into())), "this step asked no forget: the key could not be read (e)"),
-        (none(Some("I"), NoForget::NotRetired("e".into())), "this step asked no forget at I: the key could not be retired (e)"),
+        (none(Some("I"), NoForget::NotRetired("e".into())), "this step asked no forget at I: this run could not confirm that the key is retired (e)"),
         (none(None, NoForget::NotRetiring), "this step asked no forget: the key was not the retiring one any more"),
         (Line::StillAKey { rounds: 8 }, "after 8 rounds there was still a key here."),
     ] {
@@ -348,7 +348,7 @@ fn an_answer_to_a_message_is_one_clause() {
         ),
         (
             Signer::NotRetired("e".into()),
-            "this run did not retire the key that signed it (e)",
+            "this run could not confirm that the key that signed it is retired (e)",
         ),
     ] {
         assert_eq!(
