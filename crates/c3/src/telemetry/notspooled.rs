@@ -977,6 +977,8 @@ pub struct MarkerOwner {
     pub alive: bool,
     /// The refusal while it lives.
     pub why: String,
+    /// Why it cannot be read: a marker then refuses, but nothing is known of its owner.
+    pub unread: Option<String>,
 }
 
 /// `Get-TelemetryForgettingOwner`: a marker that records `start_ticks` is judged on its pid AND
@@ -993,11 +995,12 @@ pub fn forgetting_owner(path: &Path) -> MarkerOwner {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return m,
         Err(e) => {
             (m.there, m.alive) = (true, true);
+            let e = c3_core::one_line(&e.to_string());
             m.why = format!(
-                "the forgetting marker {} cannot be read ({})",
-                path.display(),
-                c3_core::one_line(&e.to_string())
+                "the forgetting marker {} cannot be read ({e})",
+                path.display()
             );
+            m.unread = Some(e);
             return m;
         }
     };

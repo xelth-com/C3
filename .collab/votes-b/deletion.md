@@ -218,4 +218,4 @@ The displays (`c3 arena`, `--sent`, `c3 telemetry --status`) read without a lock
   {n} s of a run was left`.
 - **T11** (F55-7, F55-8, F55-9), outside the set. Producers, the flush, a complaint and the status say one wording of the record: what is recorded here,
   never what the intake got. The marker: `the marker {path} says that pid {n} is deleting the local telemetry data{ since t}`; one that cannot be read
-  refuses like one whose owner lives. No line foretells who removes a marker.
+  refuses like one whose owner lives. No line foretells who removes a marker. A lock record of the sender that cannot be read names nobody.

@@ -190,7 +190,7 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
     Ok(())
 }
 
-/// What the deletion record says, and what goes on with it - the one wording for a producer, a flush, a
+/// What the deletion record says, and the command for it - the one wording for a producer, a flush, a
 /// complaint and the status (T11): what was read, not what the intake got. `None`: no record.
 pub fn held_words(dir: &Path, slot: &RecordSlot) -> Option<String> {
     let path = dir.join(FORGET_PENDING);
@@ -212,9 +212,9 @@ pub fn held_words(dir: &Path, slot: &RecordSlot) -> Option<String> {
                 format!("a deletion of {whose} is recorded as not confirmed")
             };
             let on = if r.cleanup_due() || r.reference().is_some() {
-                "c3 forget-me goes on with it"
+                "the command for it is c3 forget-me"
             } else {
-                "it holds no valid reference; c3 forget-me --public-ref <ref> goes on with it"
+                "it holds no valid reference; the command for it is c3 forget-me --public-ref <ref>"
             };
             format!("{what} ({path}; {on})")
         }

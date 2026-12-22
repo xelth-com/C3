@@ -503,3 +503,9 @@ of this delta, a live turn, Astra's delta confirmation and Fable's pass. If thos
 
 **R42 used a third time (2026-12-22):** `claude-opus-5-6` and `claude-sonnet-5-6` joined the closed lists before the first release that sends; `RULES` stays 1,
 the digest of the lists is pinned anew.
+
+**Two readings of that delta (2026-12-22 10:20, `votes-b-table`, brief 10, handoffs 11 and 12):** GLM-5.4 and Mistral 5 Flash, both HOLD with one major and
+two minor findings, the same three: the closed lists under `RULES` 1 (rejected: R42, 0.2.25 is not released and no tag exists; the brief had not said so);
+a flush that ended before its look at the record still folded (true: the question is asked now where the fold is made, the flag is gone); an unread lock
+record of the sender was said as "pid 0" (true: a state of its own). GLM's note on "c3 forget-me goes on with it" beside another instance's salt: true,
+the line names the command and foretells nothing.

@@ -2780,6 +2780,721 @@
                                         "base_commit":  "547d246890c6e5bacb28cab40a63ca6c6b22c746",
                                         "tree_sha256":  "f08646b2a8f433080575225951ec0156b67b9b2186ddf9b0e649656e7d8da834"
                                     }
+                     },
+                     {
+                         "id":  "F11-1",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/classes.rs",
+                                               "line":  42
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/classes.rs",
+                                               "line":  48
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/names.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/lib.rs",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  31
+                                           }
+                                       ],
+                         "claim":  "The diff adds claude-opus-5-6 and claude-sonnet-5-6 to the closed list that names the players of the arena votes (CLAUDE_MODELS of classes.rs is the anthropic row of tables()), keeps RULES at 1 and only rewrites the pinned digest. The votes\u0027 contract and the doc of RULES say a build that changes the lists has a higher number, and the guarding test\u0027s own text says a new model in a closed list needs (1) the hub accepting the next number, (2) RULES raised, (3) then the digest. 0.2.25 is dated released 2026-12-20 with the votes on, so released 0.2.25 and this build would send votes under number 1 that name the same case differently (0.2.25: other, the empty outcome; this build: a named player). The test passes because its digest was edited, so it hides this. This is outside the brief\u0027s three questions.",
+                         "trigger":  "A case with a player on claude-opus-5-6 or claude-sonnet-5-6 that one 0.2.25 build and one build of this diff each vote on.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/classes.rs:34-50, 247",
+                                              "observation":  "CLAUDE_MODELS now holds the two ids and is the anthropic vendor row\u0027s list, which tables() hashes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/names.rs:85-111",
+                                              "observation":  "The test pins tables().digest(); its message reads: a new model in a closed list is such a change: (1) the hub accepts the next number and is deployed; (2) RULES is raised to it; (3) the new digest is written here."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "the patch, hunk of crates/c3/src/telemetry/votes/names.rs",
+                                              "observation":  "Only the digest line changed (e4f52fc9... to f41065d6...); the patch has no hunk for crates/c3-votes-client/src/lib.rs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/lib.rs:32-34",
+                                              "observation":  "RULES = 1; its doc: a build that changes the counting or the lists raises it, and the hub\u0027s accepted list with it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:66-67",
+                                              "observation":  "The rules number covers the way units are counted AND the list of models; a build that changes either has a higher number."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:12, 30-31",
+                                              "observation":  "0.2.25 is dated 2026-12-20 with the arena votes switched on, and the new sentence about the two ids is added inside that released section, not under Unreleased."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the three reads above",
+                                              "observation":  "Released 0.2.25 names the two ids other and gives such a case the empty outcome; this build names them: two namings under one number at the hub."
+                                          }
+                                      ],
+                         "verification":  "Repo root, read-only: git show $(git tag --list \u0027*0.2.25*\u0027 | tail -1):crates/c3/src/telemetry/classes.rs | grep -c claude-opus-5-6 - 0 confirms the released build lacks the ids; then ask which rules numbers the hub accepts today.",
+                         "remedy":  "Either keep the two ids out of classes.rs\u0027s list until the hub accepts number 2 (the roster table in c3-core/src/claude.rs may take them now, the published shape already admits them), then raise RULES to 2 and write the digest; or do steps 1 and 2 inside this change before its digest. Record it under Unreleased.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-zai.md",
+                                        "thread":  "sess_09038aee-1999-46cf-801d-75aa57dc23e7",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:20:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:40+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "0.2.25 is no release yet; the brief had not said so",
+                                             "evidence":  "R42 in .collab/votes-b/state.md: the names of rules 1 are those of the first release that sends; git tag --list v0.2.25* is empty, 0.2.25 is not released",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  676
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  684
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  685
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  628
+                                           }
+                                       ],
+                         "claim":  "T7\u0027s guard is met_deletion, which is set only on the two returns that follow the record\u0027s look. send_locked has three earlier returns - the deadline (676), the spool lock busy (685) and a lock error through the question mark (684) - and each goes to record_flush (628), which folds gone producers\u0027 not-spooled files and deletes them without the record having been read under the locks and without the cleanup. A flush beside a confirmed or cleaning record (which the cheap skip at 601 lets through) thus folds and removes on its own: T7 is broken, and in the acceptor\u0027s row-3 fixture B. The deadline return is reachable only with the test budget.",
+                         "trigger":  "R is confirmed or cleaning; a producer holds the spool lock for the whole 2 s wait (a stalled disk) and lets go within the next second; a gone producer\u0027s not-spooled file is foldable.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:601-608",
+                                              "observation":  "The cheap skip returns only for Recorded::Held; a confirmed or cleaning record goes on to the locks."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:676-687",
+                                              "observation":  "Three returns precede the call of self.deletion(): the deadline, the spool lock busy, and a lock error through ?; none sets met_deletion."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:620-629",
+                                              "observation":  "Every return that is not Ok with met_deletion goes to self.record_flush(r)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1040-1164",
+                                              "observation":  "record_flush merges the gone producers\u0027 files and complete(true) deletes them."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the four reads above",
+                                              "observation":  "A fold beside a confirmed or cleaning record, with no cleanup run, is what T7 forbids; the trigger needs an unusual 2-3 s hold, so minor."
+                                          }
+                                      ],
+                         "verification":  "Repo root, workspace-write: in the row-3 test of deletion_tests.rs add a gone producer\u0027s not-spooled file, hold the spool lock from another thread for 2.5 s, call flush_recorded_with; finding #2 is confirmed if that file is gone afterwards.",
+                         "remedy":  "On those three returns of send_locked set report.met_deletion when self.deletion() is not Recorded::Nothing (or in flush_inner send a report that did not attempt to record_skip whenever a record is there), so no fold happens without the record\u0027s look.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-zai.md",
+                                        "thread":  "sess_09038aee-1999-46cf-801d-75aa57dc23e7",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:20:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the look at the record stands now where the fold is made",
+                                             "evidence":  "read spool.rs send_locked: three returns before the look; row-3 test flushes with no time left",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read spool.rs send_locked: three returns before the look; row-3 test flushes with no time left",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read spool.rs send_locked: three returns before the look; row-3 test flushes with no time left",
+                                        "when":  "2026-12-22T10:42:41+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c"
+                                    }
+                     },
+                     {
+                         "id":  "F11-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  994
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1327
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1370
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1362
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  639
+                                           }
+                                       ],
+                         "claim":  "forgetting_owner also reads the sender lock\u0027s owner record flush.owner.json (spool.rs:1327). Its new rule - a read error other than NotFound sets there and alive - now reaches sender_status and busy_sender_why with pid 0: the status says \u0027busy since ... (pid 0 holds its lock, N s old)\u0027, or for a record 30 minutes old \u0027sender stuck since ... (pid 0) ... its owner lives ... stop pid 0 if it hangs\u0027, and a flush that found the sender lock busy writes the note \u0027sender stuck since ... (pid 0)\u0027 into the last flush\u0027s record. Before the diff an unreadable owner record said \u0027names no owner\u0027. No process 0 holds the lock, and whether its owner lives is not known: the line says more than the run knows. T11\u0027s \u0027cannot be read, refuses like one whose owner lives\u0027 was ruled for the marker, not for this file.",
+                         "trigger":  "flush.owner.json is unreadable for a moment (on Windows a delete-pending or scanner-held file answers an error that is not NotFound) while c3 telemetry --status runs or a flush finds the sender lock busy.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:985-1003",
+                                              "observation":  "A read error other than NotFound now sets (m.there, m.alive) = (true, true) with pid 0; before, read_shared returned None and alive stayed false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1325-1356",
+                                              "observation":  "sender_owner reads flush.owner.json with the same forgetting_owner and passes m.alive on."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:637-659, 1360-1380",
+                                              "observation":  "alive with age under 1800 s renders \u0027sender busy since ... (pid {} holds its lock\u0027, from 1800 s the stuck line that ends \u0027stop pid {} if it hangs\u0027, and busy_sender_why adds the stuck note under the spool lock."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the diff\u0027s own test for the marker (patch, notspooled.rs tests)",
+                                              "observation":  "The test makes a marker unreadable with a directory; the same state on flush.owner.json gives there=true, alive=true, pid=0."
+                                          }
+                                      ],
+                         "verification":  "In a scratch telemetry dir with the sender lock held, replace flush.owner.json by a directory and run c3 telemetry --status; finding #3 is confirmed by the line \u0027busy since ... (pid 0 holds its lock\u0027.",
+                         "remedy":  "Give MarkerOwner an unread flag and have sender_owner render it as \u0027a lock record that cannot be read ({e})\u0027 with the owner not known (or return None from sender_owner for it), so only the marker takes the \u0027refuses like a living owner\u0027 rule.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-zai.md",
+                                        "thread":  "sess_09038aee-1999-46cf-801d-75aa57dc23e7",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:20:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "an unread lock record has its own state",
+                                             "evidence":  "read spool.rs sender_owner; test with a directory at flush.owner.json",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read spool.rs sender_owner; test with a directory at flush.owner.json",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read spool.rs sender_owner; test with a directory at flush.owner.json",
+                                        "when":  "2026-12-22T10:42:42+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c"
+                                    }
+                     },
+                     {
+                         "id":  "F11-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  215
+                                           }
+                                       ],
+                         "claim":  "The new clause \u0027c3 forget-me goes on with it\u0027 is said of every readable record. With a record of X and a salt naming Y (row 3), or with the intake\u0027s address refused, c3 forget-me is refused (del-1), so a status, a producer\u0027s refusal, a flush\u0027s skip or a complaint\u0027s refusal in that state says forget-me goes on with what it refuses.",
+                         "trigger":  "A record of X (pending with a valid reference, or confirmed, or cleaning) beside a salt naming another instance; c3 telemetry --status.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:195-219",
+                                              "observation":  "held_words builds the clause from the record alone: cleanup_due or a valid reference gives \u0027c3 forget-me goes on with it\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion.rs:233-251",
+                                              "observation":  "plan refuses an unread record, an unread salt, and two instances before any remote or finish plan."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the two reads above",
+                                              "observation":  "In row 3 the same home shows the clause and refuses the command."
+                                          }
+                                      ],
+                         "verification":  "Write a pending record of X with a valid reference beside a salt naming Y in a scratch telemetry dir; run c3 telemetry --status, then c3 forget-me --yes: the first says forget-me goes on, the second is refused.",
+                         "remedy":  "Say only what is recorded and drop the clause, or make it from what the caller read (not said when the salt names another instance or no salt was read under a lock).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-zai.md",
+                                        "thread":  "sess_09038aee-1999-46cf-801d-75aa57dc23e7",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:20:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the line names the command and foretells nothing",
+                                             "evidence":  "read complaint.rs held_words and deletion.rs row 3",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read complaint.rs held_words and deletion.rs row 3",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  "",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read complaint.rs held_words and deletion.rs row 3",
+                                        "when":  "2026-12-22T10:42:44+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c"
+                                    }
+                     },
+                     {
+                         "id":  "F12-1",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/src/lib.rs",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/classes.rs",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/names.rs",
+                                               "line":  91
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/claude.rs",
+                                               "line":  24
+                                           }
+                                       ],
+                         "claim":  "The diff adds claude-opus-5-6 and claude-sonnet-5-6 to the build\u0027s closed model lists and rewrites the pinned lists digest, but leaves RULES = 1. R19, quoted in lib.rs itself, says a build that changes its lists of models raises the rules number together with the hub\u0027s accepted list, and names.rs declares the order hub deploy, then RULES raise, then digest, calling a new model in a closed list such a change. As committed, two builds carry rules number 1 while naming players differently, so the hub cannot tell their votes apart.",
+                         "trigger":  "This build classifies events or votes with claude-opus-5-6 / claude-sonnet-5-6 while a previous build under the same rules number 1 classified them as other.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/lib.rs:32-34",
+                                              "observation":  "RULES = 1 with the doc comment \u0027The rules number of this build (ruling R19): the way units are counted and the build\u0027s lists of models together. A build that changes either raises it, and the hub\u0027s accepted list with it.\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/names.rs:80-97",
+                                              "observation":  "The test comment orders (1) hub accepts the next number and is deployed, (2) RULES raised, (3) new digest written, states \u0027A new model in a closed list is such a change\u0027, and permits writing the digest alone only when neither lists nor counting changed; the pinned digest was updated to f41065d6…"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/classes.rs:34 and crates/c3-core/src/claude.rs:24",
+                                              "observation":  "Both closed Claude tables now carry 19 entries including claude-opus-5-6 and claude-sonnet-5-6"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "the review patch (git diff bbb8282..abe34e6)",
+                                              "observation":  "No hunk touches crates/c3-votes-client/src/lib.rs, so RULES is unchanged by this diff"
+                                          }
+                                      ],
+                         "verification":  "RC2: inspect the git history of crates/c3-votes-client/src/lib.rs and the R19 rulings / hub accepted list to see whether past list changes raised RULES and whether the hub already accepts the two new models under the current number; then run the names digest test (RC1).",
+                         "remedy":  "Raise RULES to the next number once the hub accepts it, in the declared order (hub, then RULES, then digest), or revert the two model ids and the digest hunk.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-vibe-delta-mistral.md",
+                                        "thread":  "c5020597-97ea-3c83-943e-8b351a2d5f8d",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:40+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "0.2.25 is no release yet; the brief had not said so",
+                                             "evidence":  "R42 in .collab/votes-b/state.md: the names of rules 1 are those of the first release that sends; git tag --list v0.2.25* is empty, 0.2.25 is not released",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  994
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1327
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1376
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  653
+                                           }
+                                       ],
+                         "claim":  "forgetting_owner\u0027s new unreadable arm sets there=alive=true while pid stays 0; sender_owner reads flush.owner.json through the same function, so an unreadable sender-owner record is reported as a living owner: sender_status prints \u0027busy since … (pid 0 holds its lock …)\u0027 or \u0027sender stuck … stop pid 0 if it hangs\u0027, and busy_sender_why prints \u0027another flush is running: sender busy since … (pid 0 holds its lock …)\u0027 — although the run knows only that the record cannot be read. Before this diff the read error fell through to no owner and the line said \u0027names no owner\u0027.",
+                         "trigger":  "flush.owner.json exists but fs::read fails (a directory, an ACL or scanner denial); then c3 telemetry --status, or a flush that finds the sender lock busy.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:989-1002",
+                                              "observation":  "The new Err arm sets (m.there, m.alive) = (true, true) and returns with pid still 0 and why \u0027the forgetting marker … cannot be read\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1326-1327",
+                                              "observation":  "sender_owner calls notspooled::forgetting_owner on dir.join(FLUSH_OWNER) and copies m.pid/m.alive into SenderOwnerInfo"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1364-1384 and 639-656",
+                                              "observation":  "sender_status and busy_sender_why print o.pid and \u0027stop pid {}\u0027 whenever o.alive, with no distinction for an unreadable record"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "patch bbb8282..abe34e6, notspooled.rs hunk",
+                                              "observation":  "Before the diff a read error made the parse None, so pid=0 and alive=false and the status said \u0027a lock record that names no owner\u0027"
+                                          }
+                                      ],
+                         "verification":  "RC3: in a scratch CODEX_HOME make flush.owner.json a directory (or deny read) and run c3 telemetry --status; observe the \u0027sender :\u0027 line.",
+                         "remedy":  "Give sender_owner its own reader that maps an unreadable owner record to a distinct \u0027cannot be read\u0027 status word with alive unknown, keeping the fail-closed unreadable arm for the forgetting marker only.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-vibe-delta-mistral.md",
+                                        "thread":  "c5020597-97ea-3c83-943e-8b351a2d5f8d",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same as F11-3",
+                                             "evidence":  "read spool.rs sender_owner; test with a directory at flush.owner.json",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read spool.rs sender_owner; test with a directory at flush.owner.json",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read spool.rs sender_owner; test with a directory at flush.owner.json",
+                                        "when":  "2026-12-22T10:42:43+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c"
+                                    }
+                     },
+                     {
+                         "id":  "F12-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  675
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  681
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  624
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  601
+                                           }
+                                       ],
+                         "claim":  "send_locked returns at the deadline check (spool.rs:675) and at a busy spool lock (spool.rs:681) before its under-lock deletion re-check (spool.rs:689); neither return sets met_deletion, so flush_inner\u0027s match (spool.rs:624-628) routes the report to record_flush, which folds and deletes not-spooled files of gone producers. Beside a deletion record that is what T7 forbids, so F55-1 is closed for all default-budget sequences but not for these steps.",
+                         "trigger":  "A recorded flush with a deletion record present (a Cleanup record, which the early check at spool.rs:601 does not catch, or a record that appeared after it) plus (a) test mode with CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS below 1500 ms so the deadline return fires, or (b) a holder of the spool lock stuck for over SENDER_LOCK_WAIT (2 s) while the flush holds the sender lock.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:665-689",
+                                              "observation":  "The deadline return and the spool-lock-busy return precede the \u0027match self.deletion()\u0027 under both locks; neither sets report.met_deletion"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:621-629",
+                                              "observation":  "flush_inner routes Ok reports without met_deletion to self.record_flush(r)"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:955-1050",
+                                              "observation":  "record_flush calls notspooled::merge and then fold.complete(true), which remove_file\u0027s every folded file"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:601-608",
+                                              "observation":  "The unlocked early check matches only Recorded::Held, so a Cleanup record reaches send_locked"
+                                          }
+                                      ],
+                         "verification":  "RC4: in test mode set CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS=1000 beside a pending record with a gone producer\u0027s not-spooled file, run one recorded flush, and list the not-spooled files.",
+                         "remedy":  "Re-check self.deletion() under the sender lock before any early return of send_locked (or set met_deletion on those returns when a record is present) and route them to record_skip.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-vibe-delta-mistral.md",
+                                        "thread":  "c5020597-97ea-3c83-943e-8b351a2d5f8d",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T10:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "b6c8493de03c96db9d25d37fb1777048c6816569ae838154e7e7567aecf52bc7",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "same as F11-2",
+                                             "evidence":  "read spool.rs send_locked; row-3 test flushes with no time left",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T10:42:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read spool.rs send_locked; row-3 test flushes with no time left",
+                                             "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                             "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read spool.rs send_locked; row-3 test flushes with no time left",
+                                        "when":  "2026-12-22T10:42:42+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "abe34e61b518b960390be775eabde8d21fb59e0c",
+                                        "tree_sha256":  "5d0dd3f4f962d1c8ddc31bc6e85e6a30a6802fa5e9c0cb1834c725705166301c"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -2920,6 +3635,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797835098
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "b38f573b-eba0-4c22-a7d8-7096613ed375",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T09:54:59+01:00",
+                        "useful":  "yes",
+                        "note":  "two true minor findings and a true note",
+                        "when":  "2026-12-22T10:42:44+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797932564
+                    },
+                    {
+                        "n":  8,
+                        "consult_id":  "1ab5c58f-98d5-413d-bd25-c22a01c9f9d5",
+                        "lineage":  "mistral :: mistral-5-flash [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-5-flash",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T09:54:59+01:00",
+                        "useful":  "yes",
+                        "note":  "two true minor findings, the same as GLM\u0027s",
+                        "when":  "2026-12-22T10:42:44+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797932564
                     }
                 ]
 }

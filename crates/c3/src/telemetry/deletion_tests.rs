@@ -553,7 +553,14 @@ fn a_record_beside_another_instances_salt_removes_nothing() {
         let spool = Spool::new(dir, "http://unused.invalid/T");
         let sent = |b: &str| panic!("sent beside a record: {b}");
         let flushed = |before: &[Option<Vec<u8>>]| {
-            for r in [spool.flush_with(sent), spool.flush_recorded_with(sent)] {
+            // the last one ends before it looks at the record
+            let late = Spool::new(dir, "http://unused.invalid/T")
+                .with_limits(Default::default(), Default::default());
+            for r in [
+                spool.flush_with(sent),
+                spool.flush_recorded_with(sent),
+                late.flush_recorded_with(sent),
+            ] {
                 let r = r.unwrap();
                 assert!(!r.attempted, "{r:?}");
                 assert_eq!(bytes(dir)[1..], before[1..], "{r:?}");

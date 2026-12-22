@@ -896,7 +896,7 @@ fn a_record_says_how_it_ends() {
         (
             "no/ref",
             "pending",
-            "it holds no valid reference; c3 forget-me --public-ref <ref> goes on with it",
+            "it holds no valid reference; the command for it is c3 forget-me --public-ref <ref>",
         ),
         ("CC-8R", "cleaning", "is recorded as not finished ("),
         ("CC-8R", "done", "cannot be read"),
@@ -2354,6 +2354,15 @@ fn sender_owner_record_lives_with_the_lock() {
     assert_eq!(first.join().unwrap().sent, 1);
     assert!(!owner.exists(), "the record goes with the lock");
     assert!(telemetry::sender_status(&dir).is_none());
+    // a record that cannot be read names nobody
+    let owner = dir.join("flush.owner.json");
+    std::fs::create_dir(&owner).unwrap();
+    let st = telemetry::sender_status(&dir).unwrap();
+    assert!(
+        st.starts_with("a lock record that cannot be read ("),
+        "{st}"
+    );
+    std::fs::remove_dir(&owner).unwrap();
 }
 
 /// (wave 28d, D3) A lock held for 30 minutes by a living owner: the refused sender says "sender

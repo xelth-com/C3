@@ -229,8 +229,6 @@ pub struct FlushReport {
     /// deletion record is there (or its local cleanup was finished instead), the intake is refused,
     /// the spool lock stayed busy.
     pub skipped: String,
-    /// It met a deletion record under its locks.
-    pub met_deletion: bool,
     /// (F09-5) Queued events discarded unsent: no C3 consultation or rating event, or without an
     /// instance id or a time of this client's shape (a local diagnostic says so).
     pub discarded: usize,
@@ -618,15 +616,10 @@ impl Spool {
         // (wave 5) the owner record, born whole; removed before the lock is released (drop order)
         let _owner = SenderOwner::write(&self.dir.join(FLUSH_OWNER));
         let r = self.send_locked(post, hooks, report, started);
-        match &r {
-            _ if !record => r,
-            // beside a deletion record a flush folds and removes nothing of its own (T7)
-            Ok(met) if met.met_deletion => {
-                self.record_skip(&r);
-                r
-            }
-            _ => self.record_flush(r),
+        if record {
+            return self.record_flush(r);
         }
+        r
     }
 
     /// (wave 28d, D3) Why a sender that found the sender lock busy skips - who holds it, from the
@@ -692,14 +685,12 @@ impl Spool {
             match self.deletion() {
                 Recorded::Nothing => {}
                 Recorded::Held(why) => {
-                    report.met_deletion = true;
                     report.skipped = why;
                     return Ok(report);
                 }
                 // (F09-3) a cleanup that did not finish: it is finished now - and nothing is sent
                 Recorded::Cleanup(record) => {
                     let did = finish_cleanup(&self.dir, &record, hooks.disk.unwrap_or(&RealDisk));
-                    report.met_deletion = true;
                     report.skipped = did.to_string();
                     return Ok(report);
                 }
@@ -1050,7 +1041,10 @@ impl Spool {
             .collect();
         let folded_before = notspooled::folded_map(before.as_ref());
         let mut fold = None;
-        let (seen, folded) = if lock.is_some() {
+        // beside a deletion record a flush folds and removes nothing of its own (T7): asked here, where
+        // it would, so that no way to this place goes past it
+        let held = !matches!(read_record(&self.dir), RecordSlot::Absent);
+        let (seen, folded) = if lock.is_some() && !held {
             let f = notspooled::merge(p, &folded_before);
             if f.producers > 0 {
                 notes.push(format!(
@@ -1317,6 +1311,8 @@ pub(crate) struct SenderOwnerInfo {
     pub since: String,
     /// The owner process lives (or its identity cannot be confirmed).
     pub alive: bool,
+    /// Why the record cannot be read: then nothing is known of its owner.
+    pub unread: Option<String>,
     /// How old the record is (it is written once, when the lock is taken).
     pub age_secs: u64,
 }
@@ -1350,7 +1346,8 @@ pub(crate) fn sender_owner(dir: &Path) -> Option<SenderOwnerInfo> {
     Some(SenderOwnerInfo {
         pid: m.pid,
         since,
-        alive: m.alive,
+        alive: m.alive && m.unread.is_none(),
+        unread: m.unread,
         age_secs,
     })
 }
@@ -1359,7 +1356,9 @@ pub(crate) fn sender_owner(dir: &Path) -> Option<SenderOwnerInfo> {
 /// stuck (30 minutes), or a record its owner left behind; `None` when no record is there.
 pub fn sender_status(dir: &Path) -> Option<String> {
     let o = sender_owner(dir)?;
-    Some(if o.alive && o.age_secs >= STUCK_LOCK_SECS {
+    Some(if let Some(e) = o.unread {
+        format!("a lock record that cannot be read ({e})")
+    } else if o.alive && o.age_secs >= STUCK_LOCK_SECS {
         format!(
             "sender stuck since {} (pid {}) - its lock is {} min old and its owner lives: it is never taken over; stop pid {} if it hangs (the lock goes with its process)",
             o.since,
