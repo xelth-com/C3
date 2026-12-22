@@ -707,7 +707,7 @@ fn a_github_link_is_confirmed_and_forgotten() {
     let file = c3_votes_client::rows::decode_key_file(&file).unwrap();
     let voter = file.key().voter();
     for line in [
-        format!(" at {}: HTTP 200, confirmed. Code {code}, good for 600 s: type it at {page}, signed in there with the GitHub account these votes shall count for.\n", hub.url),
+        format!(" at {}: HTTP 200, confirmed.\narena votes:   code: {code}   (good for 600 s)\narena votes:   page: {page}\narena votes:   open the page, sign in there with the GitHub account these votes shall count for, and type the code.\nhint: ", hub.url),
         format!("arena votes: link_status at {}: HTTP 200: confirmed - the votes of this key now count for that GitHub account.\n", hub.url),
         "hint: whoever types the code while it is good links their own GitHub account: give it to nobody\n".into(),
     ] {

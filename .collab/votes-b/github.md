@@ -152,3 +152,24 @@ It narrows words; it promises nothing new.
   The skill's reference tells an assistant not to run them and not to ask for the code, and to have the person run
   `c3 arena --confirm-github` in their own terminal. (The coordinator's one turn against the real hub before this
   ruling, with nobody typing the code, ended "not confirmed within ten minutes" and left nothing.)
+
+## Rulings after the first turn with a person (2026-12-22)
+
+The operator ran the accepted candidate (`a23eb60`) in his own terminal against the real hub, signed in on the hub's
+page with GitHub and typed the code: `link` 200 confirmed, then `link_status at https://xelth.com/T: HTTP 200:
+confirmed - the votes of this key now count for that GitHub account.`, exit 0; the hub shows one confirmed voter and
+the public table `voters: all 1, github 1`. One thing went wrong on the way: he did not find the code - it stood in
+the middle of a line of 270 characters.
+
+- **R61 - the code stands on a line of its own** (replaces the wording of gh-2 in R54; nothing else of R54 changes).
+  After a confirmed `link` the command says four lines, each with the prefix every line of the votes has:
+  ```
+  arena votes: link {name} at {intake}: {heard}, confirmed.
+  arena votes:   code: {code}   (good for {n} s)
+  arena votes:   page: {url}
+  arena votes:   open the page, sign in there with the GitHub account these votes shall count for, and type the code.
+  ```
+  Where R52 allows no address, the third line is `arena votes:   page: the hub named no address this C3 prints` and
+  the fourth `arena votes:   on the hub's page, signed in with the GitHub account these votes shall count for, type
+  the code.` The three hints follow as before, before the waiting. The four lines are one variant of the renderer,
+  made only from what the answer carried (the code, the seconds, the address R52 let through).

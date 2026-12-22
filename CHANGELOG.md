@@ -9,12 +9,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
-## [0.2.26] - 2026-12-22
+## [0.2.26] - 2026-12-23
 
 ### Added
 
 - **Arena votes and GitHub.** `c3 arena --confirm-github` lets the arena votes of this installation's key count for a
-  GitHub account: it prints a code to type on the hub's page, signed in there with GitHub, and asks the hub every five
+  GitHub account: it prints a code - on a line of its own - to type on the hub's page, signed in there with GitHub, and asks the hub every five
   seconds for up to ten minutes whether that was done. The hub then keeps a keyed hash of the account's id with the
   key; no name and no token of GitHub reaches C3. `c3 arena --forget-github` has the hub remove the link and leaves
   the votes, and `c3 arena --forget` removes it with them. Both commands are refused, with the reason, in a run that

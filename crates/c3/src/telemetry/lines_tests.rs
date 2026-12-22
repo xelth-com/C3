@@ -528,7 +528,7 @@ fn a_refused_github_command_names_its_reason() {
     }
 }
 
-// gh-2.
+// gh-2 (R61): four lines, each with the prefix, the code on a line of its own.
 #[test]
 fn a_code_is_said_with_the_address_or_without_one() {
     let code = |url: Option<&str>| Line::Code {
@@ -539,15 +539,36 @@ fn a_code_is_said_with_the_address_or_without_one() {
         secs: 600,
         url: url.map(str::to_string),
     };
-    let start = "link n at I: HTTP 200, confirmed. Code ABCD-2345, good for 600 s";
-    for (url, end) in [
+    for (url, lines) in [
         (
-            Some("U"),
-            ": type it at U, signed in there with the GitHub account these votes shall count for.",
+            Some("https://hub.example/F/arena"),
+            [
+                "arena votes: link n at I: HTTP 200, confirmed.",
+                "arena votes:   code: ABCD-2345   (good for 600 s)",
+                "arena votes:   page: https://hub.example/F/arena",
+                "arena votes:   open the page, sign in there with the GitHub account these votes shall count for, and type the code.",
+            ],
         ),
-        (None, "; the hub named no address this C3 prints."),
+        (
+            None,
+            [
+                "arena votes: link n at I: HTTP 200, confirmed.",
+                "arena votes:   code: ABCD-2345   (good for 600 s)",
+                "arena votes:   page: the hub named no address this C3 prints",
+                "arena votes:   on the hub's page, signed in with the GitHub account these votes shall count for, type the code.",
+            ],
+        ),
     ] {
-        says(code(url), &format!("{start}{end}"), &[KEEPS, NOBODY, TURNS]);
+        let shown = said(code(url));
+        println!("{shown}");
+        assert_eq!(shown.split('\n').collect::<Vec<_>>(), lines);
+        let hints = [KEEPS, NOBODY, TURNS].map(|h| format!("hint: {h}"));
+        assert_eq!(hinted(code(url)), hints);
+        // said twice, it stands there once and whole
+        let mut twice = Said::default();
+        twice.say(code(url));
+        twice.say(code(url));
+        assert_eq!(twice.lines, [shown]);
     }
 }
 

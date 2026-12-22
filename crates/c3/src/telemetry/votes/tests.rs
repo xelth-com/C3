@@ -2108,7 +2108,7 @@ fn what_a_hub_repeats_is_printed_as_it_came() {
         });
         let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
         assert!(!zero);
-        let address = format!(": type it at {PAGE}?n={nonce}, signed in there ");
+        let address = format!("\narena votes:   page: {PAGE}?n={nonce}\n");
         assert!(lines[0].contains(&address), "{lines:?}");
         let status = format!("link_status at {INTAKE}: HTTP {last}: {words}");
         assert!(lines[4].starts_with(&status), "{lines:?}");
@@ -2902,7 +2902,7 @@ fn r46_c4_says_what_it_received_did_and_read() {
 // ------------------------------------------------------------------ C6, the GitHub commands (R48-R58)
 
 const PAGE: &str = "http://127.0.0.1:9/F/arena";
-const NO_ADDRESS: &str = "; the hub named no address this C3 prints.";
+const NO_ADDRESS: &str = "arena votes:   page: the hub named no address this C3 prints\narena votes:   on the hub's page, signed in with the GitHub account these votes shall count for, type the code.";
 const ALLOWED: RunFacts = RunFacts {
     build_on: true,
     telemetry_on: true,
@@ -3140,7 +3140,7 @@ fn a_github_link_from_the_code_to_the_end() {
     assert_eq!(
         lines,
         [
-            format!("link {} at {INTAKE}: HTTP 200, confirmed. Code 2222-2222, good for 600 s: type it at {PAGE}, signed in there with the GitHub account these votes shall count for.", sent(0).1.to_hex()),
+            format!("link {} at {INTAKE}: HTTP 200, confirmed.\narena votes:   code: 2222-2222   (good for 600 s)\narena votes:   page: {PAGE}\narena votes:   open the page, sign in there with the GitHub account these votes shall count for, and type the code.", sent(0).1.to_hex()),
             HINTS[0].into(),
             HINTS[1].into(),
             HINTS[2].into(),
@@ -3521,7 +3521,7 @@ fn a_strange_address_is_not_printed() {
         let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, intake);
         assert!(zero, "{lines:?}");
         let end = format!(
-            " Code {}, good for 42 s{NO_ADDRESS}",
+            ", confirmed.\narena votes:   code: {}   (good for 42 s)\n{NO_ADDRESS}",
             Code::from_bits(5).written()
         );
         assert!(lines[0].ends_with(&end), "{lines:?}");

@@ -236,7 +236,8 @@ pub enum Line {
     NoSnapshot(String),
     // the GitHub commands
     GithubRefused(NoGithub),
-    /// A confirmed `link`; `url`: the address the hub named, if it is one C3 prints (R52).
+    /// A confirmed `link`; `url`: the address the hub named, if it is one C3 prints (R52). Four lines on
+    /// the screen, the code on its own (R61); said, and remembered as said, as one.
     Code {
         name: String,
         intake: String,
@@ -831,11 +832,14 @@ impl Display for Line {
             Line::NoSnapshot(e) => write!(f, "no snapshot was made ({e})"),
             Line::GithubRefused(why) => write!(f, "refused: {why}; no GitHub request was sent."),
             Line::Code { name, intake, heard, code, secs, url } => {
-                write!(f, "link {name} at {intake}: {heard}, confirmed. Code {code}, good for {secs} s")?;
-                match url {
-                    Some(url) => write!(f, ": type it at {url}, signed in there with the GitHub account these votes shall count for."),
-                    None => f.write_str("; the hub named no address this C3 prints."),
-                }
+                let (page, then) = match url {
+                    Some(url) => (url.as_str(), "open the page, sign in there with the GitHub account these votes shall count for, and type the code."),
+                    None => ("the hub named no address this C3 prints", "on the hub's page, signed in with the GitHub account these votes shall count for, type the code."),
+                };
+                writeln!(f, "link {name} at {intake}: {heard}, confirmed.")?;
+                writeln!(f, "{VOTES}:   code: {code}   (good for {secs} s)")?;
+                writeln!(f, "{VOTES}:   page: {page}")?;
+                write!(f, "{VOTES}:   {then}")
             }
             Line::Github { ask, name, intake, heard, ended } => match ask {
                 Ask::Link => write!(f, "link {name} at {intake}: {heard}{ended}."),
