@@ -75,7 +75,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 
 use crate::telemetry::classes;
-use crate::telemetry::complaint::{finish_cleanup, read_record, unread_record, Disk, RealDisk};
+use crate::telemetry::complaint::{finish_cleanup, held_words, read_record, Disk, RealDisk};
 use crate::telemetry::deletion::{Record, RecordSlot};
 use crate::telemetry::event::Event;
 use crate::telemetry::notspooled::{self, LocalPaths};
@@ -226,9 +226,11 @@ pub struct FlushReport {
     /// skipped).
     pub attempted: bool,
     /// Why the flush did nothing (`""` when it ran): another sender holds the sender lock, a
-    /// deletion of this instance is pending at the intake (or its local cleanup was finished
-    /// instead), the intake is refused, the spool lock stayed busy.
+    /// deletion record is there (or its local cleanup was finished instead), the intake is refused,
+    /// the spool lock stayed busy.
     pub skipped: String,
+    /// It met a deletion record under its locks.
+    pub met_deletion: bool,
     /// (F09-5) Queued events discarded unsent: no C3 consultation or rating event, or without an
     /// instance id or a time of this client's shape (a local diagnostic says so).
     pub discarded: usize,
@@ -494,29 +496,11 @@ impl Spool {
                 )))
             }
         };
-        // a deletion record in ANY phase (or an unreadable one) refuses: pending at the intake, or
-        // confirmed with its local cleanup not finished (F09-3)
-        match read_record(&self.dir) {
-            RecordSlot::Absent => {}
-            RecordSlot::Is(r) if r.cleanup_due() => {
-                return Err(Error::new(format!(
-                    "the local deletion of this instance is not finished ({}): nothing is spooled until it is - c3 forget-me finishes it",
-                    self.dir.join(FORGET_PENDING).display()
-                )))
-            }
-            slot @ RecordSlot::Unread(_) => {
-                return Err(Error::new(format!(
-                    "{}: nothing is spooled while it is there",
-                    unread_record(&self.dir, &slot)
-                )))
-            }
-            slot => {
-                return Err(Error::new(format!(
-                    "a deletion of this instance is pending at the intake ({}): nothing is spooled until it is confirmed - {}",
-                    self.dir.join(FORGET_PENDING).display(),
-                    super::retry_words(&slot)
-                )))
-            }
+        // a deletion record in ANY phase (or an unreadable one) refuses (F09-3)
+        if let Some(held) = held_words(&self.dir, &read_record(&self.dir)) {
+            return Err(Error::new(format!(
+                "{held}: nothing is spooled while that record is there"
+            )));
         }
         // (wave 3b, E3) the marker again, under the lock: one whose owner is gone (or that names
         // none) is removed - a note in the last flush's record - and the producer goes on; one
@@ -598,10 +582,8 @@ impl Spool {
     /// What the deletion record says to a sender.
     fn deletion(&self) -> Recorded {
         match read_record(&self.dir) {
-            RecordSlot::Absent => Recorded::Nothing,
             RecordSlot::Is(r) if r.cleanup_due() => Recorded::Cleanup(r),
-            RecordSlot::Is(_) => Recorded::Held(DELETION_PENDING.into()),
-            slot => Recorded::Held(unread_record(&self.dir, &slot)),
+            slot => held_words(&self.dir, &slot).map_or(Recorded::Nothing, Recorded::Held),
         }
     }
 
@@ -636,10 +618,15 @@ impl Spool {
         // (wave 5) the owner record, born whole; removed before the lock is released (drop order)
         let _owner = SenderOwner::write(&self.dir.join(FLUSH_OWNER));
         let r = self.send_locked(post, hooks, report, started);
-        if record {
-            return self.record_flush(r);
+        match &r {
+            _ if !record => r,
+            // beside a deletion record a flush folds and removes nothing of its own (T7)
+            Ok(met) if met.met_deletion => {
+                self.record_skip(&r);
+                r
+            }
+            _ => self.record_flush(r),
         }
-        r
     }
 
     /// (wave 28d, D3) Why a sender that found the sender lock busy skips - who holds it, from the
@@ -666,7 +653,8 @@ impl Spool {
                 "another flush is running: sender busy since {} (pid {} holds its lock, {} s old)",
                 o.since, o.pid, o.age_secs
             ),
-            _ => "another flush is running (its lock is held)".into(),
+            _ => "another flush, a complaint or a deletion is running (the sender lock is held)"
+                .into(),
         }
     }
 
@@ -704,12 +692,14 @@ impl Spool {
             match self.deletion() {
                 Recorded::Nothing => {}
                 Recorded::Held(why) => {
+                    report.met_deletion = true;
                     report.skipped = why;
                     return Ok(report);
                 }
                 // (F09-3) a cleanup that did not finish: it is finished now - and nothing is sent
                 Recorded::Cleanup(record) => {
                     let did = finish_cleanup(&self.dir, &record, hooks.disk.unwrap_or(&RealDisk));
+                    report.met_deletion = true;
                     report.skipped = did.to_string();
                     return Ok(report);
                 }
@@ -1383,12 +1373,9 @@ pub fn sender_status(dir: &Path) -> Option<String> {
             o.since, o.pid, o.age_secs
         )
     } else if o.pid > 0 {
-        format!(
-            "a lock record whose owner pid {} is gone - the next sender replaces it",
-            o.pid
-        )
+        format!("a lock record whose owner pid {} is gone", o.pid)
     } else {
-        "a lock record that names no owner - the next sender replaces it".to_string()
+        "a lock record that names no owner".to_string()
     })
 }
 
@@ -1472,8 +1459,6 @@ enum Recorded {
     Cleanup(Record),
 }
 
-const DELETION_PENDING: &str = "a deletion of this instance is pending at the intake";
-
 /// Append one line. A torn append (a crash mid-write) left a line without its newline: it is ended
 /// first, so that the new one stays whole.
 pub(crate) fn append_line(path: &Path, line: &str) -> Result<()> {
@@ -1507,27 +1492,38 @@ pub(crate) fn replace_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Write `bytes` to a temporary file beside `path` and rename it over `path` (atomic; a reader
 /// that holds the file open without delete sharing is waited for briefly).
 pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace_by(path, bytes, &File::sync_all)
+}
+
+/// [`replace`]; `sync`: the last step of the writing. A failure at any step takes the temporary file away
+/// again (T8).
+pub(crate) fn replace_by(
+    path: &Path,
+    bytes: &[u8],
+    sync: &dyn Fn(&File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("spool");
     let tmp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
-    {
-        let mut f = File::create(&tmp)?;
+    let written = File::create(&tmp).and_then(|mut f| {
         f.write_all(bytes)?;
-        f.flush()?;
-        f.sync_all()?;
-    }
-    let mut renamed = fs::rename(&tmp, path);
-    for _ in 0..7 {
-        if renamed.is_ok() {
-            return renamed;
+        sync(&f)
+    });
+    let done = written.and_then(|()| {
+        let mut renamed = fs::rename(&tmp, path);
+        for _ in 0..7 {
+            if renamed.is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+            renamed = fs::rename(&tmp, path);
         }
-        thread::sleep(Duration::from_millis(100));
-        renamed = fs::rename(&tmp, path);
-    }
-    if renamed.is_err() {
+        renamed
+    });
+    if done.is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    renamed
+    done
 }
 
 /// Run the default spool's sender once, synchronously (`c3 telemetry --flush` - and so the

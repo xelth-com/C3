@@ -892,18 +892,18 @@ fn finishing_an_earlier_deletion_never_starts_another() {
 fn a_record_says_how_it_ends() {
     let dir = temp_dir("retry-words");
     for (reference, phase, words) in [
-        ("CC-8R", "pending", "c3 forget-me retries it"),
+        ("CC-8R", "pending", "is recorded as not confirmed ("),
         (
             "no/ref",
             "pending",
-            "c3 forget-me --public-ref <ref> asks for it",
+            "it holds no valid reference; c3 forget-me --public-ref <ref> goes on with it",
         ),
-        ("CC-8R", "cleaning", "c3 forget-me finishes it here"),
+        ("CC-8R", "cleaning", "is recorded as not finished ("),
         ("CC-8R", "done", "cannot be read"),
     ] {
         let text = pending_record("i", reference, phase);
         std::fs::write(dir.join("forget-pending.json"), text).unwrap();
-        let said = telemetry::retry_words(&telemetry::read_record(&dir));
+        let said = telemetry::held_words(&dir, &telemetry::read_record(&dir)).unwrap();
         assert!(said.contains(words), "{said}");
     }
 }
@@ -1739,7 +1739,8 @@ fn a_complaint_confirmed_after_a_forget_never_posts_the_old_instance_rc1() {
         .expect_err("a complaint during a pending deletion is refused")
         .to_string();
     assert!(
-        e.contains("pending at the intake (it began while the complaint waited")
+        e.contains("is recorded as not confirmed (")
+            && e.contains("(it began while the complaint waited")
             && e.contains("nothing was sent"),
         "{e}"
     );
@@ -1762,9 +1763,9 @@ fn a_complaint_confirmed_after_a_forget_never_posts_the_old_instance_rc1() {
         .expect_err("refused")
         .to_string();
         let why = if phase == "pending" {
-            "pending at the intake ("
+            "is recorded as not confirmed ("
         } else {
-            "is not finished ("
+            "is recorded as not finished ("
         };
         assert!(e.contains(why) && e.contains("nothing was sent"), "{e}");
     }

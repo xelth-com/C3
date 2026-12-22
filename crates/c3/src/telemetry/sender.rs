@@ -35,6 +35,9 @@ const SENDER_ENV_NAMES: &[&str] = &[
     "ProgramData",
     "ALLUSERSPROFILE",
     "PSModulePath",
+    // the instance goes by the machine's name (`telemetry::machine_name`)
+    "COMPUTERNAME",
+    "HOSTNAME",
     "PROCESSOR_ARCHITECTURE",
     "NUMBER_OF_PROCESSORS",
     "OS",

@@ -1226,7 +1226,10 @@ fn the_bound_is_the_whole_senders() {
         if let [a, b] = &posts[..] {
             assert!(b.2 + slow <= a.2 + Duration::from_millis(1), "{:?}", b.2);
         }
-        assert!(said.contains(" due message(s) not sent (the "), "{said}");
+        assert!(
+            said.contains(" due message(s) not sent (too little of the "),
+            "{said}"
+        );
     }
     // the forget after a 410 has what is left then, not what was left before the answer
     let (mut t, posts) = tools(move |_, _| {
@@ -1980,7 +1983,7 @@ fn a_failure_while_a_410_retires() {
     let (home, _) = failing(&d, Op::Rename, When::Before);
     let (t, posts) = tools(|_, _| status(410));
     let said = Run::with(true, INTAKE, home, t).sender().unwrap();
-    let failed = "; the key that signed it was not retired (";
+    let failed = "; this run did not retire the key that signed it (";
     assert!(said.contains(failed), "{said}");
     assert_eq!(posts.lock().unwrap().len(), 1);
     assert_eq!(d.home().read_keys().view, KeyView::Active(k));

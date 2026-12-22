@@ -206,3 +206,16 @@ The displays (`c3 arena`, `--sent`, `c3 telemetry --status`) read without a lock
 - **T5** (F08-2). A record without the field `phase` - an older C3 wrote it - is `pending`. That is a rule of reading, no new value of R.
 - **T6** (F08-3). Q also holds the copies of `forget-pending.json` that a cut write of it left beside it: they name an instance and a reference, and
   nothing reads them. B does not speak of them.
+- **T7** (Astra, on the code, F55-1). Beside a deletion record a flush folds and removes nothing of its own; it only writes its report into the last
+  flush's record.
+- **T8** (F55-2). A failed write takes its temporary file away again. Where the disk refuses that too, the copy stays, the next cleanup takes it, and A
+  does not speak of it.
+- **T9** (F55-3). "S names X" is said of the salt together with the machine's name: `COMPUTERNAME`, else what Windows says; elsewhere `HOSTNAME`, else
+  `/etc/hostname`, none where there is no such file. A name that cannot be read: S is unread. Not promised: a process whose environment names another
+  machine names another instance.
+- **T10** (F55-4, F55-5, F55-6). Three lines say only what the run knows. del-5: `this run found no instance with a reference of a delivered complaint, so
+  it asks for no deletion of events and complaints.` After a `410`: `this run did not retire the key that signed it ({e})`. No time: `too little of the
+  {n} s of a run was left`.
+- **T11** (F55-7, F55-8, F55-9), outside the set. Producers, the flush, a complaint and the status say one wording of the record: what is recorded here,
+  never what the intake got. The marker: `the marker {path} says that pid {n} is deleting the local telemetry data{ since t}`; one that cannot be read
+  refuses like one whose owner lives. No line foretells who removes a marker.

@@ -39,8 +39,7 @@ pub use classes::{
     close_judge, closed_judge, consult_ref_of, mark_judge, rating_actor, resolve_judge, Judge,
 };
 pub use complaint::{
-    complain, complain_to, read_record, read_view, retry_words, unread_record, Deletion, Disk,
-    RealDisk,
+    complain, complain_to, held_words, read_record, read_view, Deletion, Disk, RealDisk,
 };
 pub(crate) use deletion::is_public_ref;
 use deletion::Salt;
@@ -346,27 +345,40 @@ pub fn note_not_spooled_checked(why: &str) -> std::result::Result<(), String> {
 /// The installation id of an explicit directory (for tests): stable across calls in the same
 /// directory, different for a different salt or machine.
 pub fn instance_id_in(dir: &Path) -> String {
-    instance_of_salt(&read_or_create_salt(dir))
+    instance_of_salt(
+        &read_or_create_salt(dir),
+        &machine_name().unwrap_or_default(),
+    )
 }
 
-/// The instance id a salt names on this machine.
-fn instance_of_salt(salt: &str) -> String {
-    let host = machine_name();
+/// The instance id a salt names on the machine of that name.
+fn instance_of_salt(salt: &str, machine: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(salt.as_bytes());
-    hasher.update(host.as_bytes());
+    hasher.update(machine.as_bytes());
     to_hex(&hasher.finalize())
 }
 
 /// What the salt of `dir` says about this installation's identity, read without creating anything (wave
 /// 2g, F19-2): one that is there and cannot be read may still name a deleted instance. One that is empty
-/// or not UTF-8 names none, and a producer replaces it.
+/// or not UTF-8 names none, and a producer replaces it. The machine's name is a part of what it names: one
+/// that cannot be read is a salt that cannot (T9).
 pub(crate) fn read_salt(dir: &Path) -> Salt {
+    read_salt_on(dir, machine_name)
+}
+
+fn read_salt_on(dir: &Path, machine: impl Fn() -> std::io::Result<String>) -> Salt {
     match std::fs::read(dir.join("salt")) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Salt::Absent,
         Err(e) => Salt::Unread(c3_core::one_line(&e.to_string())),
         Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(s) if !s.trim().is_empty() => Salt::Names(instance_of_salt(s.trim())),
+            Ok(s) if !s.trim().is_empty() => match machine() {
+                Ok(name) => Salt::Names(instance_of_salt(s.trim(), &name)),
+                Err(e) => Salt::Unread(format!(
+                    "the machine's name, which goes with it: {}",
+                    c3_core::one_line(&e.to_string())
+                )),
+            },
             _ => Salt::Blank,
         },
     }
@@ -387,6 +399,10 @@ pub(crate) fn instance_to_send(dir: &Path) -> std::result::Result<String, String
             let made = instance_id_in(dir);
             match read_salt(dir) {
                 Salt::Names(id) if id == made => Ok(id),
+                Salt::Unread(why) => Err(format!(
+                    "the salt {} exists but cannot be read ({why})",
+                    salt.display()
+                )),
                 _ => Err(format!("the salt {} could not be made", salt.display())),
             }
         }
@@ -426,10 +442,36 @@ fn read_or_create_salt(dir: &Path) -> String {
     salt
 }
 
-/// The machine name, from the same environment the reference client reads (plus, off Windows,
-/// `/etc/hostname` when the shell exports no `HOSTNAME`).
-fn machine_name() -> String {
-    c3_core::host::machine_name()
+/// The machine's name, as every process of this home finds it: `COMPUTERNAME`, or what Windows says where
+/// a host hands on an environment without it; elsewhere `HOSTNAME`, or `/etc/hostname`, and none where
+/// there is no such file. An error is no name.
+fn machine_name() -> std::io::Result<String> {
+    let set = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    if let Some(name) = set("COMPUTERNAME") {
+        return Ok(name);
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::WindowsProgramming::GetComputerNameW;
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        // SAFETY: `name` holds `len` UTF-16 units, and the call writes no more than that.
+        if unsafe { GetComputerNameW(name.as_mut_ptr(), &mut len) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(String::from_utf16_lossy(&name[..len as usize]))
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(name) = set("HOSTNAME") {
+            return Ok(name);
+        }
+        match std::fs::read_to_string("/etc/hostname") {
+            Ok(name) => Ok(name.trim().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(std::io::Error::new(e.kind(), format!("/etc/hostname: {e}"))),
+        }
+    }
 }
 
 fn to_hex(bytes: &[u8]) -> String {

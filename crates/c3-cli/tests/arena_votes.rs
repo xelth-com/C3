@@ -831,7 +831,8 @@ fn forget_me_deletes_the_votes_first() {
     let salt_file = salt(&e);
     let out = ok(&e.c3("on", &["forget-me", "--yes"]));
     assert!(out.contains(DELETED), "{out}");
-    let none = "codex-telemetry: this run found no reference of a delivered complaint";
+    let none =
+        "codex-telemetry: this run found no instance with a reference of a delivered complaint";
     assert!(out.contains(none), "{out}");
     assert!(!e.tel().join("arena.key").exists() && salt_file.exists());
     let o = e.c3("on", &["forget-me", "--yes"]);

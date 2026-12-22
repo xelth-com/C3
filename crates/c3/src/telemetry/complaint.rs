@@ -169,9 +169,8 @@ pub fn complain_to(
     Ok(Some(reference.to_string()))
 }
 
-/// (F19-1) A complaint is refused while a deletion record is there - pending at the intake, or one that
-/// cannot be read, or a local cleanup not finished - or while a living forget holds its forgetting
-/// marker. `waited`: the check after the confirmation (the deletion began while the user read the
+/// (F19-1) A complaint is refused while a deletion record is there, whatever it holds, or while a living
+/// forget holds its forgetting marker. `waited`: the check after the confirmation (the deletion began while the user read the
 /// payload).
 fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
     let began = if waited {
@@ -179,34 +178,10 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
     } else {
         ""
     };
-    let path = dir.join(FORGET_PENDING);
-    let slot = read_record(dir);
-    match &slot {
-        RecordSlot::Absent => {}
-        RecordSlot::Unread(_) => {
-            return Err(Error::new(format!(
-                "{}: whether a deletion of this instance is pending is not known, so no complaint is sent; nothing was sent",
-                unread_record(dir, &slot)
-            )))
-        }
-        RecordSlot::Is(r) if r.cleanup_due() => {
-            return Err(Error::new(format!(
-                "the local deletion of {} is not finished{began} ({}): no complaint is sent until it is - c3 forget-me finishes it; nothing was sent",
-                if r.instance_id.is_empty() {
-                    "this machine's data".to_string()
-                } else {
-                    format!("instance {}", r.instance_id)
-                },
-                path.display()
-            )))
-        }
-        RecordSlot::Is(_) => {
-            return Err(Error::new(format!(
-                "a deletion of this instance is pending at the intake{began} ({}): no complaint is sent until it is confirmed - {}; nothing was sent",
-                path.display(),
-                retry_words(&slot)
-            )))
-        }
+    if let Some(held) = held_words(dir, &read_record(dir)) {
+        return Err(Error::new(format!(
+            "{held}{began}: no complaint is sent while that record is there; nothing was sent"
+        )));
     }
     let m = notspooled::forgetting_owner(&notspooled::local_paths(dir).marker);
     if m.there && m.alive {
@@ -215,33 +190,35 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
     Ok(())
 }
 
-/// What ends the deletion recorded there, for a producer's line and the status: `c3 forget-me` finishes a
-/// cleanup and takes the reference a pending record holds; one that is no public_ref is none.
-pub fn retry_words(slot: &RecordSlot) -> &'static str {
-    match slot {
-        RecordSlot::Unread(_) => "its record cannot be read",
-        RecordSlot::Is(r) if r.cleanup_due() => "c3 forget-me finishes it here",
-        RecordSlot::Is(r) if r.reference().is_none() => {
-            "its record holds no valid reference, so c3 forget-me --public-ref <ref> asks for it"
-        }
-        _ => "c3 forget-me retries it",
-    }
-}
-
-/// A record that is there and not known, for a complaint and the status (`""` for another one).
-pub fn unread_record(dir: &Path, slot: &RecordSlot) -> String {
+/// What the deletion record says, and what goes on with it - the one wording for a producer, a flush, a
+/// complaint and the status (T11): what was read, not what the intake got. `None`: no record.
+pub fn held_words(dir: &Path, slot: &RecordSlot) -> Option<String> {
     let path = dir.join(FORGET_PENDING);
-    match slot {
+    let path = path.display();
+    Some(match slot {
+        RecordSlot::Absent => return None,
         // read, and no record (F25-5): no later run reads it either - only a hand repairs it
         RecordSlot::Unread(Fault::NoRecord(e)) => format!(
-            "the deletion record {} cannot be read as one ({e}); it stays until it is repaired or removed by hand",
-            path.display()
+            "the deletion record {path} cannot be read as one ({e}); it stays until it is repaired or removed by hand"
         ),
         RecordSlot::Unread(Fault::Unreadable(e)) => {
-            format!("the deletion record {} cannot be read ({e})", path.display())
+            format!("the deletion record {path} cannot be read ({e})")
         }
-        _ => String::new(),
-    }
+        RecordSlot::Is(r) => {
+            let whose = lines::whose(&r.instance_id);
+            let what = if r.cleanup_due() {
+                format!("the local deletion of {whose} is recorded as not finished")
+            } else {
+                format!("a deletion of {whose} is recorded as not confirmed")
+            };
+            let on = if r.cleanup_due() || r.reference().is_some() {
+                "c3 forget-me goes on with it"
+            } else {
+                "it holds no valid reference; c3 forget-me --public-ref <ref> goes on with it"
+            };
+            format!("{what} ({path}; {on})")
+        }
+    })
 }
 
 /// Append a received public reference to `refs.ndjson`; a line cut before is ended first.

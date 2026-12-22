@@ -1325,10 +1325,27 @@ fn telemetry_status_and_the_form_refusals() {
     let forget = e.c3(&["telemetry", "--forget"], &[]);
     assert_eq!(forget.status.code(), Some(1));
     assert!(text(&forget).contains("needs -PublicRef <ref>"));
+    // T9: the instance does not hang on what a host hands on of its environment
+    let tel = e.home.join("c3").join("telemetry");
+    std::fs::create_dir_all(&tel).unwrap();
+    std::fs::write(tel.join("salt"), "a salt").unwrap();
+    let instance = |unset: &[(&str, &str)]| {
+        let t = text(&e.c3(&["telemetry", "--status"], unset));
+        let line = t.lines().find(|l| l.starts_with("instance id: "));
+        line.unwrap_or_else(|| panic!("{t}")).to_string()
+    };
+    if cfg!(windows) {
+        let bare = instance(&[("COMPUTERNAME", ""), ("HOSTNAME", "another")]);
+        assert_eq!(bare, instance(&[]));
+        assert!(bare.contains(" (SHA-256 of the salt "), "{bare}");
+    }
+    std::fs::remove_file(tel.join("salt")).unwrap();
     // forget-me without any stored reference: nothing sent, nothing removed
     let fm = e.c3(&["forget-me", "--yes"], &[]);
     assert_eq!(fm.status.code(), Some(1), "{}", text(&fm));
-    assert!(text(&fm).contains("this run found no reference of a delivered complaint"));
+    assert!(
+        text(&fm).contains("this run found no instance with a reference of a delivered complaint")
+    );
     assert!(text(&fm).contains("there is no key here"));
     let _ = std::fs::remove_dir_all(&e.work);
 }

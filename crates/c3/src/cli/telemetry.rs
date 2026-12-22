@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use clap::{Args, Subcommand};
 
 use crate::telemetry;
-use crate::telemetry::deletion::{Command, Plan, RecordSlot, Request};
+use crate::telemetry::deletion::{Command, Plan, RecordSlot, Request, Salt};
 use crate::telemetry::lines::{Line, Said, READ_JUST_NOW};
 use crate::telemetry::{votes, Deletion};
 
@@ -461,21 +461,18 @@ fn print_status() {
     }
     // (wave 3b, E3) a local deletion that runs, or that died halfway: its marker and its owner
     let fm = telemetry::notspooled::forgetting_owner(&paths.marker);
-    if fm.there {
-        if fm.alive {
-            println!(
-                "forgetting : the marker {} is there - its owner pid {} lives (the local telemetry data is being deleted{}): events are dropped until it finishes",
-                paths.marker.display(),
-                fm.pid,
-                if fm.since.is_empty() { String::new() } else { format!(", since {}", fm.since) }
-            );
-        } else {
-            println!(
-                "forgetting : the marker {} is there - its owner {}: the next event or sender removes it",
-                paths.marker.display(),
-                if fm.pid > 0 { format!("pid {} is gone", fm.pid) } else { "is not named".to_string() }
-            );
-        }
+    if fm.there && fm.alive {
+        println!("forgetting : {}", fm.why);
+    } else if fm.there {
+        println!(
+            "forgetting : the marker {} is there - its owner {}",
+            paths.marker.display(),
+            if fm.pid > 0 {
+                format!("pid {} is gone", fm.pid)
+            } else {
+                "is not named".to_string()
+            }
+        );
     }
     // (wave 5; the plugin's wave 28d D3) the sender lock as its owner record says (read only):
     // busy, stuck (30 minutes), or a record its owner left behind
@@ -483,11 +480,12 @@ fn print_status() {
         println!("sender     : {line}");
     }
     let slot = telemetry::read_record(&dir);
-    match &slot {
-        RecordSlot::Is(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; c3 forget-me finishes it", p.instance_id, p.phase.as_str(), p.since),
-        RecordSlot::Is(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s)) - nothing is spooled or sent until it is confirmed; {}", p.instance_id, p.since, p.attempts, telemetry::retry_words(&slot)),
-        RecordSlot::Unread(_) => println!("forgetting : {} - nothing is spooled or sent while it is there", telemetry::unread_record(&dir, &slot)),
-        RecordSlot::Absent => {}
+    if let Some(held) = telemetry::held_words(&dir, &slot) {
+        let when = match &slot {
+            RecordSlot::Is(r) => format!(", since {}, {} attempt(s)", r.since, r.attempts),
+            _ => String::new(),
+        };
+        println!("forgetting : {held}{when} - no event or complaint is queued or sent while that record is there");
     }
     let last = std::fs::read_to_string(&paths.last)
         .ok()
@@ -500,6 +498,11 @@ fn print_status() {
     if let Some(why) = unread(&paths.last) {
         println!(
             "last flush : its record {} cannot be read ({why})",
+            paths.last.display()
+        );
+    } else if result.is_empty() && paths.last.exists() {
+        println!(
+            "last flush : its record {} holds no result",
             paths.last.display()
         );
     } else if result.is_empty() {
@@ -532,12 +535,12 @@ fn print_status() {
             "instance id: {id} (SHA-256 of the salt {} and the machine name; a new salt makes a new instance)",
             dir.join("salt").display()
         ),
-        None => match unread(&dir.join("salt")) {
-            Some(why) => println!(
+        None => match telemetry::read_salt(&dir) {
+            Salt::Unread(why) => println!(
                 "instance id: not known now - the salt {} cannot be read ({why}); no event is made while it cannot",
                 dir.join("salt").display()
             ),
-            None => println!("instance id: (none yet - the first event creates the salt)"),
+            _ => println!("instance id: (none yet - the first event creates the salt)"),
         },
     }
     println!(

@@ -20877,6 +20877,962 @@
                                         "base_commit":  "5d25b10c85f959e2268dccea59e943ba9d1463b3",
                                         "tree_sha256":  "e85093c705f95b20eab0c5ef5fd1d69c411617d5992f4186d6fcd2f2d70de6f2"
                                     }
+                     },
+                     {
+                         "id":  "F55-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  640
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  712
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1064
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1134
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  969
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/deletion_tests.rs",
+                                               "line":  535
+                                           }
+                                       ],
+                         "claim":  "The production flush performs the normal not-spooled fold after a recorded cleanup stops. It can remove another instance’s files despite the salt mismatch, violating B and section 5’s stopped-cleanup rule.",
+                         "trigger":  "A confirmed or cleaning record names X, the salt names Y, and Y has a readable not-spooled file belonging to a process that has exited. Run an enabled telemetry flush with a usable intake and free locks.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:444-454,506-512",
+                                              "observation":  "The cleanup detects the different salt and returns a stopped line before any cleanup removal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:575-580,638-641,711-715,1050-1065,1120-1135",
+                                              "observation":  "The recorded path invokes record_flush even when send_locked returned a stopped cleanup. With the spool lock available it merges producer files and completes the fold after saving the last-flush record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:860-867,893-937,966-972",
+                                              "observation":  "Files of gone producers are foldable and complete(true) removes their paths."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion_tests.rs:508-539 and crates/c3/src/telemetry/spool.rs:551-564",
+                                              "observation":  "The row-3 test has a not-spooled fixture but calls flush_with, which selects record=false and bypasses the production fold."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with an identifiable gone producer and compare every queued file, including the previous last-flush record.",
+                         "remedy":  "Propagate a distinct cleanup outcome from send_locked and bypass ordinary fold/removal bookkeeping on a stopped cleanup. Exercise the recorded flush in the row-3 and unread-salt tests.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T7: beside a record a flush folds nothing",
+                                             "evidence":  "read spool.rs flush_inner/record_flush: a stopped cleanup still folded; row-3 test now runs flush_recorded_with",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: blocker",
+                                             "evidence":  "read spool.rs flush_inner/record_flush: a stopped cleanup still folded; row-3 test now runs flush_recorded_with",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "blocker"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "blocker",
+                                        "evidence":  "read spool.rs flush_inner/record_flush: a stopped cleanup still folded; row-3 test now runs flush_recorded_with",
+                                        "when":  "2026-12-22T09:46:33+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1514
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  319
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  383
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  687
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  714
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/deletion_tests.rs",
+                                               "line":  315
+                                           }
+                                       ],
+                         "claim":  "A first record write can return a refusal while leaving a new record temporary file in Q. T6 explicitly includes these copies, so property A fails.",
+                         "trigger":  "Begin with R absent, S naming X and a valid reference. Let creation and writing of the pending temporary file succeed, then return an I/O error from sync_all before rename. The same issue applies to the first local-only cleaning write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:1509-1530",
+                                              "observation":  "write_all, flush and sync_all propagate errors immediately. Temporary-file removal is reached only after rename fails."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:318-320,341-348,381-393,685-690,705-718",
+                                              "observation":  "Record writes use replace. A first failure is classified as refusal. The cleanup recognizer includes the resulting .forget-pending.json.*.tmp name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/deletion.md:111,207-208",
+                                              "observation":  "A requires unchanged Q upon refusal, and T6 adds interrupted record copies to Q."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion_tests.rs:116-139,314-325,573-585",
+                                              "observation":  "The cutter fails outside the real write. The A comparison uses six fixed paths and omits newly created record copies. The T6 test starts with an existing copy."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and enumerate temporary files after the first write fails.",
+                         "remedy":  "Guard the temporary path from creation through rename and clean it on every ordinary failure. Handle a failed rollback explicitly instead of reporting an unchanged refusal. Test an error inside the write and compare the entire Q set.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T8: replace_by takes its temporary file away on any failure",
+                                             "evidence":  "read spool.rs replace: removal only after a failed rename; the cutter now fails inside the write, names compared",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: blocker",
+                                             "evidence":  "read spool.rs replace: removal only after a failed rename; the cutter now fails inside the write, names compared",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "blocker"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "blocker",
+                                        "evidence":  "read spool.rs replace: removal only after a failed rename; the cutter now fails inside the write, names compared",
+                                        "when":  "2026-12-22T09:46:34+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  353
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  369
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  27
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  444
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  470
+                                           }
+                                       ],
+                         "claim":  "An unreadable hostname source can silently change the instance derived from an unchanged salt. Cleanup can then remove X’s queued events under an approval naming Y, violating B. A crash can also create the supposedly hand-made row-3 state.",
+                         "trigger":  "On Linux with COMPUTERNAME and HOSTNAME unset, create a spool event under X using the readable /etc/hostname. During a local-only deletion make /etc/hostname unreadable while retaining the same salt. Keep the fault through both view reads and the cleanup salt check.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:18-34",
+                                              "observation":  "When the environment provides no name, failure to read /etc/hostname falls through to the empty environment value."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:289-296,352-369,429-433",
+                                              "observation":  "The instance depends on the salt and machine name. An empty fallback is hashed as a valid identity and read_salt returns Names."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:635-638,444-480,685-692",
+                                              "observation":  "All three checks can agree on the fallback identity. The cleanup removes the spool as a unit without checking the instance in its events."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Section 6 B and H, with a crash after complaint.rs:687",
+                                              "observation":  "An approval naming Y can remove X’s spool. If interrupted after writing cleaning(Y), restoration of normal hostname reads produces R=Y and S=X, which both ordinary forget commands refuse."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 with normal hostname reads restored after a second run interrupted immediately after the cleaning write.",
+                         "remedy":  "Make telemetry identity derivation fallible when its machine-name source cannot be read. Fail closed during producer, approval and cleanup reads, and ensure the identity input is consistent for all processes using the same home.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T9: a machine name that cannot be read makes S unread; also the detached sender on Windows lacked COMPUTERNAME",
+                                             "evidence":  "read host.rs:27 and mod.rs read_salt; test a_machine_without_a_readable_name_is_no_other_instance",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: blocker",
+                                             "evidence":  "read host.rs:27 and mod.rs read_salt; test a_machine_without_a_readable_name_is_no_other_instance",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "blocker"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "blocker",
+                                        "evidence":  "read host.rs:27 and mod.rs read_salt; test a_machine_without_a_readable_name_is_no_other_instance",
+                                        "when":  "2026-12-22T09:46:34+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  301
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/deletion.rs",
+                                               "line":  315
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  604
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  604
+                                           }
+                                       ],
+                         "claim":  "Del-5 can deny finding a delivered complaint reference that the same run actually read. Plan::Nothing loses the distinction between an absent reference and a reference unusable without an instance.",
+                         "trigger":  "With no record or salt, pause forget-me after it reads the absent salt. Let a concurrent complaint create a salt, deliver the complaint and append its valid reference. Resume forget-me so P reads that reference. Use no typed reference and no --local.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:77-91,159-169,282-306",
+                                              "observation":  "The complaint creates the identity and stores the delivered reference. The unlocked deletion view reads R, S and then P separately."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/deletion.rs:245,280-291,296-321",
+                                              "observation":  "Without an instance, an untyped stored reference is discounted and this request returns Nothing."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:601-607 and crates/c3/src/telemetry/lines.rs:604",
+                                              "observation":  "Nothing unconditionally renders “this run found no reference of a delivered complaint” without carrying the actual P value."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only selection from crates/c3/tests/deletion_table.json",
+                                              "observation":  "The fixture explicitly assigns Nothing to absent R, absent S, P=T-X2, forget-me without a typed reference or --local."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and compare the captured P value with del-5.",
+                         "remedy":  "Carry the reason no reference can be used, or make del-5 say only that this run found no usable instance/reference pair. Preserve the existing plan decision.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T10: del-5 reworded",
+                                             "evidence":  "read deletion.rs:315 and lines.rs:604: Plan::Nothing drops the reference that P read",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read deletion.rs:315 and lines.rs:604: Plan::Nothing drops the reference that P read",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read deletion.rs:315 and lines.rs:604: Plan::Nothing drops the reference that P read",
+                                        "when":  "2026-12-22T09:46:35+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  534
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  542
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  657
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  1018
+                                           }
+                                       ],
+                         "claim":  "C7 turns an unknown key state into an assertion that the signing key was not retired. The key can already be retiring locally and retired at the hub.",
+                         "trigger":  "A sender reads active key j and prepares its due case. Concurrent C4 retires j and the hub accepts its forget, leaving the retiring file while the response or drop is delayed. The case receives 410. C7 temporarily cannot read the retiring file or obtain the key lock.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/rows.rs:186-203,1014-1020",
+                                              "observation":  "An unreadable key or failed lock produces a failed C7 step, without establishing whether j was retired."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:525-544",
+                                              "observation":  "Both the failed initial C7 read and a failed reread following NoChange can produce Signer::NotRetired."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/lines.rs:655-657",
+                                              "observation":  "The renderer says “the key that signed it was not retired” for that variant."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/votes-b.md:274-275",
+                                              "observation":  "H2 retires the voter, and H1 answers a case of that retired voter with 410."
+                                          }
+                                      ],
+                         "verification":  "Run RC5 and confirm the retiring file still holds j when readability returns.",
+                         "remedy":  "Separate an indeterminate retirement state from a failed rename. Report that this run could not establish the signing key’s state when the read or lock failed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T10: the clause says only what this run did",
+                                             "evidence":  "read client.rs:534-542: a failed read or lock gives Signer::NotRetired",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read client.rs:534-542: a failed read or lock gives Signer::NotRetired",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read client.rs:534-542: a failed read or lock gives Signer::NotRetired",
+                                        "when":  "2026-12-22T09:46:35+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  440
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  632
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  644
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  663
+                                           }
+                                       ],
+                         "claim":  "The no-time clauses assert that the entire sender budget elapsed when the sender may still have almost 200 ms left.",
+                         "trigger":  "With a 10-second bound and 100 ms remaining, reach the next due message or C5. The line says “the 10 s of a run are over” at 9.9 seconds.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:32-34,438-443,631-635",
+                                              "observation":  "Both branches stop whenever the remaining duration is less than 200 ms and carry only the configured bound in seconds."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/lines.rs:644,663",
+                                              "observation":  "Both renderers assert that the configured seconds are over."
+                                          }
+                                      ],
+                         "verification":  "Invoke both branches with a controlled remaining duration of 100 ms and a bound of 10 seconds, and inspect their rendered clauses.",
+                         "remedy":  "Say that too little time remained to start another request, or carry the measured remaining time and threshold.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T10: too little time was left",
+                                             "evidence":  "read client.rs:440,632: the cut-off is 200 ms before the bound",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read client.rs:440,632: the cut-off is 200 ms before the bound",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read client.rs:440,632: the cut-off is 200 ms before the bound",
+                                        "when":  "2026-12-22T09:46:36+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-7",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  205
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  706
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  480
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  515
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1475
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  488
+                                           }
+                                       ],
+                         "claim":  "Producer, complaint, flush and status reports describe a locally pending deletion as pending at the intake. The local record does not establish that the intake ever received a DELETE.",
+                         "trigger":  "Crash after the pending record is written and before delete_instance is called. Restart and run a flush, complaint or producer. The intake has received no request, yet the report says a deletion is pending there.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:705-720",
+                                              "observation":  "The record is written and its attempts count incremented before the DELETE call."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:513-518,599-605,1475",
+                                              "observation":  "A pending phase alone selects the assertion that a deletion is pending at the intake."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:203-208, crates/c3/src/telemetry/notspooled.rs:478-483 and crates/c3/src/cli/telemetry.rs:488",
+                                              "observation":  "The same assertion appears in the complaint refusal, count refusal and status output."
+                                          }
+                                      ],
+                         "verification":  "In a loopback fixture interrupt the process immediately after persisting pending and before the request. Confirm an empty intake log and capture the next flush’s skipped reason.",
+                         "remedy":  "Describe a locally recorded deletion whose confirmation is outstanding. Avoid implying that the intake received it or that only confirmation can unblock the producer, since the way out also exists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T11: held_words says what is recorded here",
+                                             "evidence":  "read complaint.rs:706: the record is written before the DELETE",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read complaint.rs:706: the record is written before the DELETE",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read complaint.rs:706: the record is written before the DELETE",
+                                        "when":  "2026-12-22T09:46:36+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  474
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  499
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  619
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  720
+                                           }
+                                       ],
+                         "claim":  "Status promises that the next event or sender removes a dead owner’s marker even when a pending record causes both paths to return before marker resolution.",
+                         "trigger":  "Kill a duty-bearing remote deletion after it has written its marker and pending record. Read status after its owner has exited, then attempt an event or flush with the pending record unchanged.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:463-477",
+                                              "observation":  "The dead-owner branch states that the next event or sender removes the marker."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/spool.rs:497-524,619-625,704-720",
+                                              "observation":  "The producer and sender return for a pending record before resolve_forgetting can run."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:643-654,705-720",
+                                              "observation":  "A crash can leave both the marker and a pending record from the same command."
+                                          }
+                                      ],
+                         "verification":  "Keep both files from that crash, run an enabled flush and check that the status prediction is followed by a skipped flush with the marker still present.",
+                         "remedy":  "Report the observed dead owner without predicting which subsequent operation removes the marker.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T11: no line foretells who removes a marker",
+                                             "evidence":  "read spool.rs:499,619: a pending record returns before resolve_forgetting",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read spool.rs:499,619: a pending record returns before resolve_forgetting",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read spool.rs:499,619: a pending record returns before resolve_forgetting",
+                                        "when":  "2026-12-22T09:46:37+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
+                     },
+                     {
+                         "id":  "F55-9",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  291
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1008
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/notspooled.rs",
+                                               "line":  1063
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  476
+                                           }
+                                       ],
+                         "claim":  "A marker whose contents are temporarily unreadable is reported as having no named owner, even if its stored PID is valid.",
+                         "trigger":  "A crashed deletion leaves a valid marker. Its metadata remains visible while reading the marker is denied. Status reads it, or a later producer resolves it while deletion of the file is permitted.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:290-295,1002-1022",
+                                              "observation":  "The read error becomes None. The default marker has PID zero and alive=false, indistinguishable from a successfully read marker with no owner."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/notspooled.rs:1047-1064 and crates/c3/src/cli/telemetry.rs:472-477",
+                                              "observation":  "The removal note says “no named owner” and status says the owner “is not named” based solely on PID zero."
+                                          }
+                                      ],
+                         "verification":  "Deny reading a well-formed marker while allowing metadata access, capture status, then restore readability and compare the PID with the earlier assertion.",
+                         "remedy":  "Preserve a separate unread marker state and use it in status and removal notes so an unread owner is never reported as unnamed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  33,
+                                        "reply":  "handoffs/55-codex-code-closure.md",
+                                        "thread":  "01a29761-fb22-7682-bd35-d7277ca30c7e",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-21T08:11:32+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "35448db0b894a8b27b15368f0f16b58ea663a1acaf77914249638daa7caf1839",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "T11: an unread marker refuses and is said as unread",
+                                             "evidence":  "read notspooled.rs:291: the read error became pid 0; test extended",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T09:46:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read notspooled.rs:291: the read error became pid 0; test extended",
+                                             "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                             "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read notspooled.rs:291: the read error became pid 0; test extended",
+                                        "when":  "2026-12-22T09:46:37+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "bbb8282fb70de14023d0bfbd5c246ed0946d2f01",
+                                        "tree_sha256":  "725c3dbb2dcdf960209d974c1ad82fd262e1084d2a3d466aa102316f965f44ae"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -21523,6 +22479,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797827497
+                    },
+                    {
+                        "n":  33,
+                        "consult_id":  "ab4143d2-47f2-46c7-9df4-c5723023f968",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-21T07:55:09+01:00",
+                        "useful":  "yes",
+                        "note":  "nine true findings, three of them blockers; the whole table checked independently",
+                        "when":  "2026-12-22T09:46:38+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797929198
                     }
                 ]
 }

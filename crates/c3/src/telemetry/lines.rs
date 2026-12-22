@@ -364,7 +364,7 @@ pub fn question(votes: bool, plan: &Plan, intake: &str, dir: &Path) -> String {
 }
 
 /// `instance <id>`, or `this machine's data` where there is none.
-fn whose(instance: &str) -> String {
+pub(super) fn whose(instance: &str) -> String {
     if instance.is_empty() {
         "this machine's data".into()
     } else {
@@ -601,7 +601,7 @@ impl Display for Line {
                     Left::Kept(path) => write!(f, "the record {} was kept.", path.display()),
                 }
             }
-            Line::NoReference => f.write_str("this run found no reference of a delivered complaint, so it asks for no deletion of events and complaints."),
+            Line::NoReference => f.write_str("this run found no instance with a reference of a delivered complaint, so it asks for no deletion of events and complaints."),
             Line::AskedNothing { confirmed, unused } => {
                 f.write_str("about events and complaints this run asked the intake nothing")?;
                 if let Some(instance) = confirmed {
@@ -641,7 +641,7 @@ impl Display for Line {
                     write!(f, " at {intake}")?;
                 }
                 match why {
-                    NoForget::NoTime { secs } => write!(f, ": the {secs} s of a run are over"),
+                    NoForget::NoTime { secs } => write!(f, ": too little of the {secs} s of a run was left"),
                     NoForget::KeyUnread(e) => write!(f, ": the key could not be read ({e})"),
                     NoForget::NotRetired(e) => write!(f, ": the key could not be retired ({e})"),
                     NoForget::NotRetiring => f.write_str(": the key was not the retiring one any more"),
@@ -654,13 +654,13 @@ impl Display for Line {
                     None => Ok(()),
                     Some(Signer::Retired) => f.write_str("; the key that signed it was retired here"),
                     Some(Signer::NotHere) => f.write_str("; the key that signed it was not the one here any more"),
-                    Some(Signer::NotRetired(e)) => write!(f, "; the key that signed it was not retired ({e})"),
+                    Some(Signer::NotRetired(e)) => write!(f, "; this run did not retire the key that signed it ({e})"),
                 }
             }
             Line::NotSent { n, why } => {
                 write!(f, "{n} due message(s) not sent (")?;
                 match why {
-                    Unsent::NoTime { secs } => write!(f, "the {secs} s of a run are over)"),
+                    Unsent::NoTime { secs } => write!(f, "too little of the {secs} s of a run was left)"),
                     Unsent::After(heard) => write!(f, "{heard})"),
                 }
             }

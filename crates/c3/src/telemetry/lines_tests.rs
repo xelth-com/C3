@@ -267,7 +267,7 @@ fn a_run_that_asks_nothing_says_so() {
     let start = "about events and complaints this run asked the intake nothing";
     let says = "the record says it confirmed the deletion of instance X";
     for (line, words) in [
-        (Line::NoReference, "this run found no reference of a delivered complaint, so it asks for no deletion of events and complaints.".to_string()),
+        (Line::NoReference, "this run found no instance with a reference of a delivered complaint, so it asks for no deletion of events and complaints.".to_string()),
         (nothing(None, false), format!("{start}.")),
         (nothing(Some("X"), false), format!("{start}: {says}.")),
         (nothing(Some("X"), true), format!("{start}: {says}; the reference given was not used.")),
@@ -298,7 +298,7 @@ fn a_forget_of_the_votes_in_words() {
         (forget(status(200, ""), Some((3, Dropped::Removed))), "forget n at I: HTTP 200, confirmed, 3 case(s) deleted; this run removed the key and its messages here"),
         (forget(status(200, ""), Some((0, Dropped::NotRetiring))), "forget n at I: HTTP 200, confirmed, 0 case(s) deleted; the key was not the retiring one any more, this run removed nothing"),
         (forget(status(200, ""), Some((1, stopped))), "forget n at I: HTTP 200, confirmed, 1 case(s) deleted; the removal of the key and its messages stopped (K: e)"),
-        (none(Some("I"), NoForget::NoTime { secs: 10 }), "this step asked no forget at I: the 10 s of a run are over"),
+        (none(Some("I"), NoForget::NoTime { secs: 10 }), "this step asked no forget at I: too little of the 10 s of a run was left"),
         (none(None, NoForget::KeyUnread("e".into())), "this step asked no forget: the key could not be read (e)"),
         (none(Some("I"), NoForget::NotRetired("e".into())), "this step asked no forget at I: the key could not be retired (e)"),
         (none(None, NoForget::NotRetiring), "this step asked no forget: the key was not the retiring one any more"),
@@ -341,13 +341,19 @@ fn an_answer_to_a_message_is_one_clause() {
         );
     }
     for (signer, words) in [
-        (Signer::Retired, "retired here"),
-        (Signer::NotHere, "not the one here any more"),
-        (Signer::NotRetired("e".into()), "not retired (e)"),
+        (Signer::Retired, "the key that signed it was retired here"),
+        (
+            Signer::NotHere,
+            "the key that signed it was not the one here any more",
+        ),
+        (
+            Signer::NotRetired("e".into()),
+            "this run did not retire the key that signed it (e)",
+        ),
     ] {
         assert_eq!(
             said(sent(status(410, ""), false, Act::Gone, Some(signer))),
-            format!("arena votes: n at I: HTTP 410, not confirmed; its file was gone; the key that signed it was {words}")
+            format!("arena votes: n at I: HTTP 410, not confirmed; its file was gone; {words}")
         );
     }
     assert_eq!(
@@ -366,7 +372,7 @@ fn the_other_clauses_of_a_run() {
                 n: 2,
                 why: Unsent::NoTime { secs: 10 },
             },
-            "2 due message(s) not sent (the 10 s of a run are over)",
+            "2 due message(s) not sent (too little of the 10 s of a run was left)",
         ),
         (
             Line::NotSent {

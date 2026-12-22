@@ -30,8 +30,8 @@ pub(crate) struct Vendor {
 }
 
 /// The `claude` engine's model table (`$script:ClaudeModels`) - the `anthropic` class's list.
-/// C3 adds `claude-fable-5-2`, so this list has one id more than the frozen plugin's (0.6.1).
-pub(crate) const CLAUDE_MODELS: [&str; 17] = [
+/// C3 adds `claude-fable-5-2`, `claude-opus-5-6` and `claude-sonnet-5-6` to the frozen plugin's (0.6.1).
+pub(crate) const CLAUDE_MODELS: [&str; 19] = [
     "opus",
     "sonnet",
     "haiku",
@@ -39,11 +39,13 @@ pub(crate) const CLAUDE_MODELS: [&str; 17] = [
     "claude-fable-5-2",
     "claude-fable-5-1",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
     "claude-opus-4-7",
     "claude-opus-4-6",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
@@ -1238,6 +1240,8 @@ mod tests {
             &crate::maintain::web::trusted_sources(None),
         );
         for (class, id) in [
+            ("anthropic", "claude-opus-5-6"),
+            ("anthropic", "claude-sonnet-5-6"),
             ("openai", "gpt-6.3-astra"),
             ("alibaba", "qwen4-max"),
             ("alibaba", "deepseek-v4.1-flash-1017"),

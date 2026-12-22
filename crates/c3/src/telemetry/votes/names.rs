@@ -94,7 +94,7 @@ counting changed and only a vector was added, write the new digest here alone.\n
             (
                 "the closed lists of crates/c3/src/telemetry/classes.rs",
                 tables().digest(),
-                "e4f52fc9c0dbc6158a419e6eeaacb5147664e44b1c222756b54a036ef81f615b",
+                "f41065d6b9f40ff5f710e3e1ca800dfb026c11e9be95a6b5aa43f7f935776093",
             ),
             (
                 "stage 1's counting (crates/c3-core/src/arena.rs), or the corpus it is measured on,",

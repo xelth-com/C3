@@ -60,9 +60,8 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
-use crate::telemetry::complaint::{read_record, unread_record};
-use crate::telemetry::deletion::RecordSlot;
-use crate::telemetry::spool::{replace_atomic, FORGET_PENDING, LAST_FLUSH};
+use crate::telemetry::complaint::{held_words, read_record};
+use crate::telemetry::spool::{replace_atomic, LAST_FLUSH};
 
 /// The producers' files: `telemetry-not-spooled-<pid>-<start ticks>.ndjson`.
 const NS_PREFIX: &str = "telemetry-not-spooled-";
@@ -439,7 +438,7 @@ pub fn append(paths: &LocalPaths, why: &str) -> Result<(), String> {
                         let _ = fs::remove_file(&own);
                     }
                     return Err(format!(
-                        "the not-spooled count {} is not written while the local telemetry data is being deleted ({refused})",
+                        "the not-spooled count {} is not written: {refused}",
                         own.display()
                     ));
                 }
@@ -462,28 +461,12 @@ pub fn append(paths: &LocalPaths, why: &str) -> Result<(), String> {
 }
 
 /// (wave 3d, F24-3) Why no not-spooled line may be written now: a deletion transaction of this
-/// instance in ANY phase (or one that cannot be read - fail closed: pending at the intake, confirmed,
-/// cleaning) or a forgetting marker whose owner lives (a local deletion runs). `None`: write.
+/// instance in ANY phase (or one that cannot be read - fail closed) or a forgetting marker whose owner lives (a local deletion runs). `None`: write.
 pub(crate) fn deletion_refusal(paths: &LocalPaths) -> Option<String> {
-    let record = paths.root.join(FORGET_PENDING);
-    match read_record(&paths.root) {
-        RecordSlot::Absent => {}
-        slot @ RecordSlot::Unread(_) => return Some(unread_record(&paths.root, &slot)),
-        RecordSlot::Is(r) if r.cleanup_due() => {
-            return Some(format!(
-                "the local deletion of this instance is not finished ({})",
-                record.display()
-            ))
-        }
-        _ => {
-            return Some(format!(
-                "a deletion of this instance is pending at the intake ({})",
-                record.display()
-            ))
-        }
-    }
-    let m = forgetting_owner(&paths.marker);
-    (m.there && m.alive).then_some(m.why)
+    held_words(&paths.root, &read_record(&paths.root)).or_else(|| {
+        let m = forgetting_owner(&paths.marker);
+        (m.there && m.alive).then_some(m.why)
+    })
 }
 
 // --------------------------------------------------------------------------- the last record
@@ -989,8 +972,8 @@ pub struct MarkerOwner {
     pub pid: u32,
     /// Since when (as written).
     pub since: String,
-    /// Its owner lives - or its identity cannot be confirmed (never removed on a guess); a marker
-    /// that names no owner is not alive.
+    /// Its owner lives - or its identity cannot be confirmed, or the marker cannot be read (never
+    /// removed on a guess); a marker that names no owner is not alive.
     pub alive: bool,
     /// The refusal while it lives.
     pub why: String,
@@ -1004,10 +987,22 @@ pub fn forgetting_owner(path: &Path) -> MarkerOwner {
     if !path.exists() {
         return m;
     }
+    let text = match fs::read(path) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        // removed since the look above
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return m,
+        Err(e) => {
+            (m.there, m.alive) = (true, true);
+            m.why = format!(
+                "the forgetting marker {} cannot be read ({})",
+                path.display(),
+                c3_core::one_line(&e.to_string())
+            );
+            return m;
+        }
+    };
     m.there = true;
-    let o: Option<Value> = read_shared(path)
-        .filter(|t| t.trim_start().starts_with('{'))
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let o: Option<Value> = serde_json::from_str(text.trim_start()).ok();
     let get = |k: &str| o.as_ref().and_then(|o| o.get(k));
     if let Some(n) = count_value(get("pid")).filter(|n| *n <= i64::from(i32::MAX)) {
         m.pid = n as u32;
@@ -1021,14 +1016,14 @@ pub fn forgetting_owner(path: &Path) -> MarkerOwner {
         };
     }
     m.why = format!(
-        "the local telemetry data is being deleted (pid {}{}; the marker {})",
+        "the marker {} says that pid {} is deleting the local telemetry data{}",
+        path.display(),
         m.pid,
         if m.since.is_empty() {
             String::new()
         } else {
-            format!(", since {}", m.since)
-        },
-        path.display()
+            format!(" since {}", m.since)
+        }
     );
     m
 }
@@ -1110,6 +1105,7 @@ impl Drop for ForgettingMarker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telemetry::spool::FORGET_PENDING;
 
     fn scratch(tag: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(
@@ -1222,7 +1218,13 @@ mod tests {
         .unwrap();
         let m = forgetting_owner(&mk);
         assert!(m.there && m.alive && m.pid == me, "{m:?}");
-        assert!(m.why.contains(&format!("(pid {me}, since s; the marker ")));
+        assert_eq!(
+            m.why,
+            format!(
+                "the marker {} says that pid {me} is deleting the local telemetry data since s",
+                mk.display()
+            )
+        );
         if cfg!(windows) {
             fs::write(
                 &mk,
@@ -1248,6 +1250,14 @@ mod tests {
         fs::write(&mk, "garb").unwrap();
         let g = forgetting_owner(&mk);
         assert!(g.there && !g.alive && g.pid == 0);
+        // one that cannot be read is no marker without an owner (F55-9): nobody goes past it
+        fs::remove_file(&mk).unwrap();
+        fs::create_dir(&mk).unwrap();
+        let g = forgetting_owner(&mk);
+        assert!(
+            g.there && g.alive && g.why.contains("cannot be read ("),
+            "{g:?}"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -1431,7 +1441,7 @@ mod tests {
             txn(phase);
             let e = append(&paths, "x").unwrap_err();
             assert!(
-                e.contains("is not written while the local telemetry data is being deleted"),
+                e.contains(" is not written: ") && e.contains(" is recorded as not "),
                 "{e}"
             );
             assert!(
@@ -1456,7 +1466,7 @@ mod tests {
         .unwrap();
         let e = append(&paths, "x").unwrap_err();
         assert!(
-            e.contains("the local telemetry data is being deleted"),
+            e.contains(&format!("says that pid {me} is deleting")),
             "{e}"
         );
         assert!(!own.exists());

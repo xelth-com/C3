@@ -914,8 +914,8 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
         .to_string();
     assert!(t0.elapsed() < Duration::from_secs(2), "refused at once");
     assert!(
-        refused.starts_with(&format!(
-            "the local telemetry data is being deleted (pid {me}, since 2026-10-07T02:00:00+02:00; the marker "
+        refused.ends_with(&format!(
+            " says that pid {me} is deleting the local telemetry data since 2026-10-07T02:00:00+02:00"
         )),
         "{refused}"
     );
@@ -923,14 +923,14 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     assert_eq!(spool.pending(), 1);
     let st = h.status();
     let re = regex::Regex::new(&format!(
-        r"(?m)^forgetting : the marker .* - its owner pid {me} lives"
+        r"(?m)^forgetting : the marker .* says that pid {me} is deleting"
     ))
     .unwrap();
     assert!(re.is_match(&st), "{}", status_line(&st, "forgetting"));
     let fl = h.flush(&[]);
     assert_eq!(fl.status.code(), Some(1), "{}", text(&fl));
     assert!(
-        text(&fl).contains("skipped - the local telemetry data is being deleted"),
+        text(&fl).contains("is deleting the local telemetry data"),
         "{}",
         text(&fl)
     );
@@ -949,7 +949,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
         &[("CODEX_CONSULT_TEST_START_UNREADABLE", &me.to_string())],
     );
     assert!(
-        text(&su).contains(&format!("its owner pid {me} lives")),
+        text(&su).contains(&format!("says that pid {me} is deleting")),
         "{}",
         status_line(&text(&su), "forgetting")
     );
@@ -960,7 +960,9 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
         format!("{{\"pid\":{me},\"start_time\":\"{iso}\",\"since\":\"x\"}}\n"),
     )
     .unwrap();
-    assert!(h.status().contains(&format!("its owner pid {me} lives")));
+    assert!(h
+        .status()
+        .contains(&format!("says that pid {me} is deleting")));
     std::fs::write(
         mk,
         format!(
@@ -978,7 +980,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     // the sender removes a gone owner's marker and goes on (a closed port: not delivered)
     let fl = h.flush(&[]);
     assert!(!mk.exists(), "{}", text(&fl));
-    assert!(!text(&fl).contains("is being deleted"), "{}", text(&fl));
+    assert!(!text(&fl).contains("is deleting"), "{}", text(&fl));
     assert_eq!(
         h.notes_like(r"removed the forgetting marker of pid 999999 \(gone\) since x$"),
         1,
@@ -1542,7 +1544,7 @@ fn f24_3_a_count_made_during_a_local_forget_never_survives_it() {
     assert_eq!(m["pid"], child.id(), "the forget holds its marker");
     let e = notspooled::append(&h.paths, "during the forget").unwrap_err();
     assert!(
-        e.contains("is not written while the local telemetry data is being deleted"),
+        e.contains("is not written: ") && e.contains(" is recorded as not finished ("),
         "{e}"
     );
     assert!(!h.own().exists(), "the refused append left no file");
@@ -1605,14 +1607,14 @@ fn f24_5_the_plugin_home_hook_puts_the_marker_at_the_plugin_place() {
     std::fs::write(&pmk, &live).unwrap();
     let st = text(&h.c3(&["telemetry", "--status"], &hook));
     let re = regex::Regex::new(&format!(
-        r"(?m)^forgetting : the marker {} is there - its owner pid {me} lives",
+        r"(?m)^forgetting : the marker {} says that pid {me} is deleting",
         regex::escape(&pmk.display().to_string())
     ))
     .unwrap();
     assert!(re.is_match(&st), "{}", status_line(&st, "forgetting"));
     let fl = text(&h.c3(&["telemetry", "--flush", "--telemetry", "on"], &hook));
     assert!(
-        fl.contains("skipped - the local telemetry data is being deleted")
+        fl.contains("is deleting the local telemetry data")
             && fl.contains(&pmk.display().to_string()),
         "{fl}"
     );
@@ -1623,7 +1625,7 @@ fn f24_5_the_plugin_home_hook_puts_the_marker_at_the_plugin_place() {
     let st = text(&h.c3(&["telemetry", "--status"], &hook));
     assert!(!st.contains("\nforgetting : the marker"), "{st}");
     let fl = text(&h.c3(&["telemetry", "--flush", "--telemetry", "on"], &hook));
-    assert!(!fl.contains("is being deleted"), "{fl}");
+    assert!(!fl.contains("is deleting"), "{fl}");
     std::fs::remove_file(&h.paths.marker).unwrap();
     // a gone owner's marker at the plugin place: the sender removes it, the note in the plugin's .last
     std::fs::write(&pmk, "{\"pid\":999999,\"since\":\"x\"}\n").unwrap();

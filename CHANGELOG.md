@@ -28,7 +28,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   what it holds: one that cannot be read is neither sent nor removed, and neither is a queued message whose
   acknowledged copy cannot be read; an acknowledged copy that holds no message acknowledges nothing.
 - Telemetry and the arena votes name Mistral's `mistral-5-flash` and `mistral-5-nano` (2026-12-17) and Google's
-  `gemini-helium` at its four levels (2026-12-18) instead of "other".
+  `gemini-helium` at its four levels (2026-12-18) instead of "other"; `claude-opus-5-6` and `claude-sonnet-5-6` are in
+  the table of Claude models.
 - A crate `c3-votes`: the pure layer of the arena votes as they are being redone (the hub keeps the
   invariants) - the six payloads and the request checks, the answers, the merge and the hub's rows as
   functions - with its vectors (`crates/c3-votes/vectors/`) and the exhaustive model

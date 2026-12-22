@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use super::complaint::{Disk, REFS_FILE};
 use super::deletion::{Command, Phase, Plan, RecordSlot, Refs, Request, Salt};
 use super::lines::Said;
-use super::spool::{FORGET_PENDING, SPOOL_FILE};
+use super::spool::{replace_by, FORGET_PENDING, SPOOL_FILE};
 use super::{read_record, read_view, Deletion, FlushHooks, Hub, Spool};
 
 /// What the intake does with a DELETE.
@@ -97,7 +97,7 @@ fn intake(dir: &Path, mood: Mood, held: &[&str]) -> (Hub, Shared) {
 /// Where a run is cut.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Cut {
-    /// The k-th write or removal fails, and every later one.
+    /// The k-th write or removal fails, and every later one; a write inside it, its bytes written (F55-2).
     Fails(usize),
     /// The process dies right before it.
     DiesBefore(usize),
@@ -133,6 +133,10 @@ impl Cutter {
 
 impl Disk for Cutter {
     fn write(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        if matches!(self.cut, Some(Cut::Fails(k)) if self.steps.get() + 1 >= k) {
+            self.steps.set(self.steps.get() + 1);
+            return replace_by(path, bytes, &|_| Err(std::io::Error::other("cut")));
+        }
         self.step(|| super::RealDisk.write(path, bytes))
     }
     fn remove(&self, path: &Path) -> std::io::Result<()> {
@@ -325,6 +329,13 @@ fn bytes(dir: &Path) -> Vec<Option<Vec<u8>>> {
     FILES.iter().map(|f| fs::read(dir.join(f)).ok()).collect()
 }
 
+/// Every name in the home but the locks'.
+fn names(dir: &Path) -> Vec<String> {
+    let mut all = super::notspooled::names_in(dir).unwrap();
+    all.retain(|n| !n.ends_with(".lock"));
+    all
+}
+
 /// Whether the local files (all but the record) are all there, and whether none is.
 fn local(dir: &Path) -> (bool, bool) {
     let there = |f: &&str| dir.join(f).exists();
@@ -396,7 +407,7 @@ fn check(case: &Case, cut: Option<Cut>) -> usize {
             confirmed: false,
         },
     };
-    let before = bytes(dir);
+    let (before, named) = (bytes(dir), names(dir));
     let (exit, said, steps) = run(case, dir, &hub, cut);
     let what = format!("{}, {cut:?}: exit {exit:?}\n{said}", case.name);
     let after = bytes(dir);
@@ -414,6 +425,12 @@ fn check(case: &Case, cut: Option<Cut>) -> usize {
     // A
     if said.contains("refused: ") {
         assert_eq!((exit, &after), (Some(1), &before), "A {what}");
+        assert_eq!(names(dir), named, "A {what}");
+    }
+    // T8: a run that lived leaves no cut copy of the record
+    let copy = |n: &String| n.starts_with(&format!(".{FORGET_PENDING}."));
+    if exit.is_some() {
+        assert!(!names(dir).iter().any(copy), "T8 {what}");
     }
     // C, E: a DELETE names what the plan holds together, and its record is written
     let (references, duty, way_out) = match &plan {
@@ -531,11 +548,40 @@ fn a_record_beside_another_instances_salt_removes_nothing() {
         }
         assert!(intake.lock().unwrap().asked.is_empty());
         assert_eq!(bytes(dir), before);
-        let r = Spool::new(dir, "http://unused.invalid/T")
-            .flush_with(|b| panic!("sent beside a record: {b}"))
-            .unwrap();
-        assert!(!r.attempted, "{r:?}");
-        assert_eq!(bytes(dir)[1..], before[1..], "{r:?}");
+        // the flush of a command folds the files of gone producers, as this one: not beside a record (T7),
+        // nor when the cleanup stops at a salt that cannot be read
+        let spool = Spool::new(dir, "http://unused.invalid/T");
+        let sent = |b: &str| panic!("sent beside a record: {b}");
+        let flushed = |before: &[Option<Vec<u8>>]| {
+            for r in [spool.flush_with(sent), spool.flush_recorded_with(sent)] {
+                let r = r.unwrap();
+                assert!(!r.attempted, "{r:?}");
+                assert_eq!(bytes(dir)[1..], before[1..], "{r:?}");
+            }
+        };
+        flushed(&before);
+        fs::remove_file(dir.join("salt")).unwrap();
+        fs::create_dir(dir.join("salt")).unwrap();
+        flushed(&bytes(dir));
+    }
+}
+
+// T9: the machine's name goes with the salt; one that cannot be read is no other name.
+#[test]
+fn a_machine_without_a_readable_name_is_no_other_instance() {
+    let home = Scratch::new();
+    let dir = home.0.as_path();
+    let x = super::instance_id_in(dir);
+    assert_eq!(super::read_salt(dir), Salt::Names(x.clone()));
+    let unread = super::read_salt_on(dir, || Err(std::io::Error::other("no name")));
+    assert!(
+        matches!(&unread, Salt::Unread(e) if e.contains("the machine's name")),
+        "{unread:?}"
+    );
+    let another = super::read_salt_on(dir, || Ok("another".into()));
+    assert!(matches!(another, Salt::Names(y) if y != x));
+    for name in ["COMPUTERNAME", "HOSTNAME"] {
+        assert!(super::sender::is_sender_env_name(name, false), "{name}");
     }
 }
 

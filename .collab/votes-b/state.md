@@ -493,3 +493,13 @@ README, CHANGELOG, `docs/votes-client.md`. Next: two readings (`votes-b-table`, 
 **Two readings of that code (2026-12-21 07:21):** Muse ACCEPT without a finding, GLM-5.4 HOLD on one minor and three notes, no property broken, all true
 (`votes-b-table` F08-1 to F08-4): rulings T4-T6, one more file in the cleanup's list, four lines. Live turn `live8` on 547d246 green. Next: the closure pass,
 brief 54.
+
+**The closure pass on that code (2026-12-21 08:11, brief 54, handoff 55): HOLD.** The table itself held: no missing decision, all 4576 rows matched by an
+independent transcription. Nine findings, all true: three at steps around the table (the flush's own fold beside a record, a cut write's copy, a
+machine's name that cannot be read), six sentences that said more than the run knew. Answered by kind, not one by one: rulings T7-T11, one source for the
+words about a record and a marker, one write that cleans up after itself, a machine name that can fail. While tracing F55-3 I found that the detached
+sender on Windows got no machine name, named another instance and so could finish no cleanup: its environment list now has both names. Next: two readings
+of this delta, a live turn, Astra's delta confirmation and Fable's pass. If those bring as many findings again: the council, no further round.
+
+**R42 used a third time (2026-12-22):** `claude-opus-5-6` and `claude-sonnet-5-6` joined the closed lists before the first release that sends; `RULES` stays 1,
+the digest of the lists is pinned anew.
