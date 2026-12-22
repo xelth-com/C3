@@ -640,6 +640,188 @@
                                         "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
                                         "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
                                     }
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  906
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/github.md",
+                                               "line":  30
+                                           }
+                                       ],
+                         "claim":  "The nonce is drawn after the key is made, so a command refused for reason 9 (no nonce could be made) may have made a key: R49\u0027s sentence \u0027a refused command sends nothing, makes no key\u0027 does not hold for reason 9. Harmless - row C6 itself orders make first in an allowed run, and any allowed consultation makes the same key.",
+                         "trigger":  "No key file, an allowed run, and a system random source that fills the key\u0027s 32 bytes and then fails on the nonce\u0027s 16 bytes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:905-908 with :779-784",
+                                              "observation":  "`github_key(...)` runs first and calls `home.make` when row C6 says Make; only then is `tools.random()` called for the nonce and its error mapped to `NoGithub::NoNonce`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/github.md:30 and :112",
+                                              "observation":  "R49: \u0027A refused command sends nothing, makes no key (reason 8: tried and failed) and ends nonzero.\u0027 Erratum (e) adds reason 9 without saying what a key made before it stands."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:3081-3089",
+                                              "observation":  "The NoNonce test starts from a home that already holds `arena.key`, so the no-key case is not covered."
+                                          }
+                                      ],
+                         "verification":  "A unit test on an empty scratch home whose `Tools::random` succeeds once and then fails: call `confirm_github`, then check whether `arena.key` exists after the refusal.",
+                         "remedy":  "Either add a clause to R49\u0027s erratum (reason 9 may leave a key made, as row C6 orders make first) or leave both as they are; no code change is needed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-acceptance.md",
+                                        "thread":  "sess_7707f64f-5c56-4406-88bf-10fe6298fbbc",
+                                        "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                        "tree_sha256":  "3b953cb31776b21f25fc44ef5856ed07ad7903b9834e759903268902b060a014"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T21:20:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                             "tree_sha256":  "3b953cb31776b21f25fc44ef5856ed07ad7903b9834e759903268902b060a014",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T21:26:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the nonce is drawn after row C6\u0027s make, so reason 9 can leave the key an allowed run makes. Harmless, as the acceptor says. Answered by ruling R59 (the sentence narrowed); no code change.",
+                                             "evidence":  "read client.rs confirm_github: github_key(...) then tools.random() for the nonce",
+                                             "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                             "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T21:26:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read client.rs confirm_github: github_key(...) then tools.random() for the nonce",
+                                             "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                             "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read client.rs confirm_github: github_key(...) then tools.random() for the nonce",
+                                        "when":  "2026-12-22T21:26:01+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                        "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80"
+                                    }
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  111
+                                           }
+                                       ],
+                         "claim":  "The consult skill\u0027s reference names the two GitHub commands to the assistant and says only \u0027refused in a child run\u0027. From a session that is neither a child nor under the plugin\u0027s spelling an agent can run them, so a `link` goes out that the person did not type (R53: \u0027typed by the person\u0027) and the code lands in the agent\u0027s transcript. The child guard, a reviewer\u0027s worktree, the plugin\u0027s spelling, telemetry off and the missing notice all refuse correctly.",
+                         "trigger":  "An agent that reads the reference runs `c3 arena --confirm-github` in an ordinary allowed run (telemetry on, notice shown).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/reference.md:111-112",
+                                              "observation":  "\u0027`c3 arena --confirm-github` / `--forget-github` link the votes to the user\u0027s GitHub account and remove the link (a person types the code on the hub\u0027s page; refused in a child run).\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/github.md:50-52",
+                                              "observation":  "R53: \u0027A GitHub request is sent only by these two commands, typed by the person.\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/arena.rs:53-58 and crates/c3/src/telemetry/votes/client.rs:97-118",
+                                              "observation":  "The guard refuses in a child only; the other refusals need a reviewer\u0027s worktree, the plugin\u0027s spelling, telemetry off or no notice - none of which an ordinary agent session has."
+                                          }
+                                      ],
+                         "verification":  "From a session with none of C3_CHILD, a reviewer worktree or the plugin spelling, with telemetry on and the notice shown, run `c3 arena --confirm-github`: observe whether a `link ... HTTP 200, confirmed` line appears and a request reaches the hub.",
+                         "remedy":  "Say in the reference that the person runs the two commands in their own terminal and that the assistant does not; or leave it, since Not promised 12 already covers whoever holds the code.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-acceptance.md",
+                                        "thread":  "sess_7707f64f-5c56-4406-88bf-10fe6298fbbc",
+                                        "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                        "tree_sha256":  "3b953cb31776b21f25fc44ef5856ed07ad7903b9834e759903268902b060a014"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T21:20:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                             "tree_sha256":  "3b953cb31776b21f25fc44ef5856ed07ad7903b9834e759903268902b060a014",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T21:26:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: C3 cannot tell who started it, and the reference named the commands to an assistant without a word on who runs them. Answered by ruling R60 and a sentence in plugin/skills/consult/reference.md: the assistant does not run them and does not ask for the code.",
+                                             "evidence":  "read plugin/skills/consult/reference.md 111-112; my own dry turn against the real hub was such a run",
+                                             "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                             "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T21:26:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read plugin/skills/consult/reference.md 111-112; my own dry turn against the real hub was such a run",
+                                             "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                             "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read plugin/skills/consult/reference.md 111-112; my own dry turn against the real hub was such a run",
+                                        "when":  "2026-12-22T21:26:04+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "0eb895cd52fc3df2177afbdd64b6bf33366b4e0a",
+                                        "tree_sha256":  "cefe1a1051ca9af7f3675562a37685f43ad36a4218151f0df4c70e4cd842cc80"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -688,6 +870,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797964573
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "3d03576a-563e-48ea-af83-9ec8d3fef3b9",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T20:59:39+01:00",
+                        "useful":  "yes",
+                        "note":  "GLM-5.4, acceptance: ACCEPT with two true notes (what reason 9 leaves; an assistant can run the person\u0027s command) and a first-run checklist that the live turn follows",
+                        "when":  "2026-12-22T21:26:04+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797971164
                     }
                 ]
 }

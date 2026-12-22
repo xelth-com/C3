@@ -9,6 +9,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+## [0.2.26] - 2026-12-22
+
 ### Added
 
 - **Arena votes and GitHub.** `c3 arena --confirm-github` lets the arena votes of this installation's key count for a

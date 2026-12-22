@@ -140,3 +140,15 @@ It narrows words; it promises nothing new.
   - The erratum's sentence "Words of the hub that repeat the nonce are dropped; an address that holds the nonce is not
     printed" is withdrawn, and the code that tried it is removed.
 - **R58 - the vectors' test holds the file's exact counts** (Muse, F02-1): 240, 32, 23 - a vector taken away fails it.
+
+## Rulings after the acceptance (2026-12-22; GLM-5.4: ACCEPT, two notes - `confirm-github` handoff 05)
+
+- **R59 - what a refused command has made** (F05-1). R49's sentence "A refused command sends nothing, makes no key"
+  reads: a refused command sends nothing; refused for reasons 1-7 it makes no key. Reason 8 tried to make one and
+  failed. Reason 9 comes after row C6's `make`: where there was no key, the one an allowed run makes is there, as
+  after any allowed consultation. The code is not changed.
+- **R60 - "typed by the person" is a rule for the assistant, not a check of the program** (F05-2). C3 cannot tell who
+  started it. R53's words mean: nothing in C3 starts these commands by itself - no sender, no hook, no other command.
+  The skill's reference tells an assistant not to run them and not to ask for the code, and to have the person run
+  `c3 arena --confirm-github` in their own terminal. (The coordinator's one turn against the real hub before this
+  ruling, with nobody typing the code, ended "not confirmed within ten minutes" and left nothing.)

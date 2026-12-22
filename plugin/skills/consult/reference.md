@@ -109,7 +109,9 @@ decision or a `c3 arena`.
 `c3 arena --sent` shows the messages here word for word; `c3 arena --forget` deletes at the hub what the key
 here signed (refused in a child run; the hub's nightly backups keep it for up to 14 days).
 `c3 arena --confirm-github` / `--forget-github` link the votes to the user's GitHub account and remove the link (a
-person types the code on the hub's page; refused in a child run). The `"arena"` mark in
+person types the code on the hub's page; refused in a child run). These two are the person's own commands: do not
+run them yourself, and do not ask for the code - whoever types it links their own GitHub account. When the user
+wants it, tell them to run `c3 arena --confirm-github` in their own terminal. The `"arena"` mark in
 a ledger entry is how this installation knows its own replies again: leave it as it is.
 Judge with `--severity` as soon as the check is done, and link the same problem with `--same-as`: the
 local table needs both.
