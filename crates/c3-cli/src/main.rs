@@ -322,6 +322,8 @@ mod child_gate_tests {
         (&["complain", "x"], Refused("c3 complain")),
         (&["forget-me"], Refused("c3 forget-me")),
         (&["arena", "--forget"], Refused("c3 arena")),
+        (&["arena", "--confirm-github"], Refused("c3 arena")),
+        (&["arena", "--forget-github"], Refused("c3 arena")),
         (
             &["telemetry", "--backfill-ratings"],
             Refused("codex-telemetry"),

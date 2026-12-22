@@ -1,4 +1,4 @@
-//! `rows` row by row (section 4, section 5 C0-C7 with notes a-h, rulings R12-R15, R18, R23, R26-R33)
+//! `rows` row by row (section 4, section 5 C0-C7 with notes a-h, rulings R12-R15, R18, R26-R33; C6 is in `tests/github.rs`)
 //! and the bytes of the key file and of a message file (section 4, K2, K5).
 
 mod common;

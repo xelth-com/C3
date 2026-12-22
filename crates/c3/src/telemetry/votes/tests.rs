@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use c3_votes::{CaseMessage, Limits, Name, Outcome, Payload, Token, VoterId};
+use c3_votes::{CaseMessage, Code, Limits, Name, Outcome, Payload, Token, VoterId};
 use c3_votes_client::rows::{
-    encode_key_file, encode_message_file, KeyFileName, KeyRef, RetireOp, DAY, MAX_ROUNDS,
+    encode_key_file, encode_message_file, KeyFileName, KeyRef, RetireOp, RunContext, RunFacts, DAY,
+    MAX_ROUNDS,
 };
 use c3_votes_client::{Key, KeyView};
 use serde_json::{json, Value};
@@ -150,7 +151,7 @@ type Posts = Arc<Mutex<Vec<(String, Vec<u8>, Duration)>>>;
 fn tools(answer: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static) -> (Tools, Posts) {
     let posts: Posts = Posts::default();
     let log = posts.clone();
-    let t = Tools {
+    let mut t = Tools {
         post: Box::new(move |intake, body, left| {
             log.lock()
                 .unwrap()
@@ -163,8 +164,20 @@ fn tools(answer: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static) -> (Tool
             Ok(())
         }),
         bound: Duration::from_secs(10),
+        wait: Box::new(|_| ()),
+        elapsed: Box::new(Duration::default),
     };
+    clock(&mut t);
     (t, posts)
+}
+
+/// Gives the tools a clock that goes on by what is waited, and by what the test adds.
+fn clock(t: &mut Tools) -> Arc<Mutex<Duration>> {
+    let clock: Arc<Mutex<Duration>> = Arc::default();
+    let (waited, read) = (clock.clone(), clock.clone());
+    t.wait = Box::new(move |d| *waited.lock().unwrap() += d);
+    t.elapsed = Box::new(move || *read.lock().unwrap());
+    clock
 }
 
 /// Tools before the in-memory hub.
@@ -2008,8 +2021,38 @@ fn no_seed_in_a_debug_or_a_line() {
     let (t, _) = tools(|_, _| no_answer());
     let run = Run::with(true, INTAKE, d.home(), t);
     let (t, _) = tools(|_, _| no_answer());
+    // K27: neither the GitHub commands, also where the hub's words and address repeat the nonce
+    let (mut g, posts) = tools(|_, body| {
+        let (kind, name, nonce) = github_payload(body);
+        match kind {
+            "link" => {
+                let url = format!("{PAGE}?n={}", nonce.to_uppercase());
+                ok(c3_votes::Answer::link(
+                    &name,
+                    &Code::from_bits(5),
+                    &url,
+                    600,
+                ))
+            }
+            "link_status" => Reply {
+                body: format!("{{\"error\":\"no attempt {nonce}\"}}").into_bytes(),
+                ..status(400)
+            },
+            _ => no_answer(),
+        }
+    });
+    g.random = Box::new(|b| {
+        b.fill(0xc4);
+        Ok(())
+    });
+    let confirmed = github(true, &d.home(), &g, &ALLOWED, INTAKE);
+    let unlinked = github(false, &d.home(), &g, &ALLOWED, INTAKE);
+    assert_eq!(posts.lock().unwrap().len(), 3);
+    assert!(confirmed.1[0].contains(NO_ADDRESS), "{confirmed:?}");
+    let refused = "link_status at http://127.0.0.1:9/T: HTTP 400, refused for good.";
+    assert!(confirmed.1[4].ends_with(refused), "{confirmed:?}");
     let all = format!(
-        "{read:?}{:?}{:?}{:?}{}{}{:?}",
+        "{read:?}{:?}{:?}{:?}{}{}{:?}{confirmed:?}{unlinked:?}",
         run.start(),
         run.sender(),
         sent(&d.home(), INTAKE),
@@ -2019,6 +2062,13 @@ fn no_seed_in_a_debug_or_a_line() {
     );
     assert!(all.contains(INTAKE), "{all}");
     no_seed(&all, &[0xa7]);
+    assert!(!all.to_lowercase().contains(&"c4".repeat(16)), "{all}");
+    // K25: nor does any file hold it
+    for file in d.kept() {
+        if let Ok(text) = std::fs::read_to_string(d.0.join(&file)) {
+            assert!(!text.contains(&"c4".repeat(16)), "{file}");
+        }
+    }
 }
 
 // K20: the commands that only show create nothing, not even in a home that is not there.
@@ -2799,4 +2849,635 @@ fn r46_c4_says_what_it_received_did_and_read() {
     assert!(out.done, "{said}");
     assert!(!said.contains("later c3 consult"), "{said}");
     assert!(said.contains("1 file(s) under "), "{said}");
+}
+
+// ------------------------------------------------------------------ C6, the GitHub commands (R48-R56)
+
+const PAGE: &str = "http://127.0.0.1:9/F/arena";
+const NO_ADDRESS: &str = "; the hub named no address this C3 prints.";
+const ALLOWED: RunFacts = RunFacts {
+    build_on: true,
+    telemetry_on: true,
+    notice_level: Some(2),
+    context: RunContext::Run,
+};
+
+/// `c3 arena --confirm-github` or `--forget-github`: whether it ended zero, and what it said.
+fn github(
+    confirm: bool,
+    home: &Home,
+    tools: &Tools,
+    facts: &RunFacts,
+    intake: &str,
+) -> (bool, Vec<String>) {
+    let mut said = Said::default();
+    let command = if confirm {
+        confirm_github
+    } else {
+        forget_github
+    };
+    let zero = command(home, tools, facts, intake, &mut said);
+    said.end();
+    let lines = (said.lines.iter())
+        .map(|l| l.strip_prefix("arena votes: ").unwrap_or(l).to_string())
+        .collect();
+    (zero, lines)
+}
+
+/// A GitHub request's kind, its name, and the nonce in it (empty: `unlink`, and a `forget`).
+fn github_payload(body: &[u8]) -> (&'static str, Name, String) {
+    let (_, payload) = asked(body).expect("a body the hub takes");
+    let name = c3_votes::message_name(&payload.encode());
+    match payload {
+        Payload::Link(n) => ("link", name, n.to_hex()),
+        Payload::LinkStatus(n) => ("link_status", name, n.to_hex()),
+        Payload::Unlink => ("unlink", name, String::new()),
+        Payload::Forget => ("forget", name, String::new()),
+        Payload::Case(_) => panic!("a GitHub command sends no case message"),
+    }
+}
+
+/// What was sent: each request's intake, signer and kind.
+fn github_sent(posts: &Posts) -> Vec<(String, VoterId, &'static str)> {
+    (posts.lock().unwrap().iter())
+        .map(|(intake, body, left)| {
+            assert_eq!(*left, Duration::from_secs(8));
+            let voter = asked(body).unwrap().0;
+            (intake.clone(), voter, github_payload(body).0)
+        })
+        .collect()
+}
+
+fn ok(a: c3_votes::Answer) -> Reply {
+    from_hub(&a)
+}
+
+/// Random bytes that differ from call to call: ones, twos, ...
+fn counting(t: &mut Tools) {
+    let n = AtomicUsize::new(1);
+    t.random = Box::new(move |b| {
+        b.fill(n.fetch_add(1, Ordering::SeqCst) as u8);
+        Ok(())
+    });
+}
+
+/// `then(n)` after the `n`-th wait, counted from 1.
+fn after_wait(t: &mut Tools, then: impl Fn(usize) + Send + Sync + 'static) {
+    let waited = std::mem::replace(&mut t.wait, Box::new(|_| ()));
+    let n = AtomicUsize::new(0);
+    t.wait = Box::new(move |d| {
+        assert_eq!(d, Duration::from_secs(5));
+        waited(d);
+        then(n.fetch_add(1, Ordering::SeqCst) + 1);
+    });
+}
+
+const HINTS: [&str; 3] = [
+    "hint: the hub keeps a keyed hash of that account's id with this key until c3 arena --forget-github or c3 arena --forget",
+    "hint: whoever types the code while it is good links their own GitHub account: give it to nobody",
+    "hint: C3 asks every 5 s for up to ten minutes; ending the command does not end the attempt",
+];
+const CONFIRM_AGAIN: &str = "hint: c3 arena --confirm-github asks again";
+const UNLINK_AGAIN: &str = "hint: c3 arena --forget-github asks again";
+
+// R49, R50: every reason through both commands; nothing is sent and no key is made.
+#[test]
+fn a_refused_github_command_says_why_and_does_nothing() {
+    let but = |spoil: fn(&mut RunFacts)| {
+        let mut f = ALLOWED;
+        spoil(&mut f);
+        f
+    };
+    type Put = fn(&Scratch);
+    let none: Put = |_| ();
+    let active: Put = |d| {
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+    };
+    let retiring: Put = |d| {
+        d.put_key(KeyFileName::Retiring, 1, INTAKE);
+        d.put_key(KeyFileName::Active, 2, INTAKE);
+    };
+    let no_key: Put = |d| std::fs::write(d.0.join("arena.key"), "no key\n").unwrap();
+    let off = but(|f| f.telemetry_on = false);
+    let all_off = RunFacts {
+        build_on: false,
+        telemetry_on: false,
+        notice_level: None,
+        context: RunContext::Child,
+    };
+    let finish = Some("c3 arena --forget finishes it");
+    let on_its_way = "a deletion of this machine's votes is on its way";
+    let not_shown = "the notice that names the votes was not shown here yet";
+    let consult = Some("a c3 consult shows the notice");
+    for (put, facts, intake, why, hint) in [
+        (retiring, ALLOWED, INTAKE, on_its_way.to_string(), finish),
+        (retiring, all_off, INTAKE, on_its_way.into(), finish),
+        (active, all_off, INTAKE, "this build sends no votes".into(), None),
+        (none, but(|f| f.context = RunContext::Child), INTAKE, "this is a child run of C3".into(), None),
+        (active, but(|f| f.context = RunContext::ReviewerWorktree), INTAKE, "this run is in a reviewer's worktree".into(), None),
+        (active, but(|f| f.context = RunContext::Plugin), INTAKE, "this run goes under the plugin's spelling".into(), None),
+        (none, off, INTAKE, "telemetry is off".into(), Some("c3 arena --forget deletes the votes and the GitHub link also while telemetry is off")),
+        (none, but(|f| f.notice_level = None), INTAKE, not_shown.into(), consult),
+        (active, but(|f| f.notice_level = Some(1)), INTAKE, not_shown.into(), consult),
+        (no_key, ALLOWED, INTAKE, "the key file cannot be used ({key} holds no key, or cannot be read now)".into(), None),
+        (active, ALLOWED, OTHER, format!("the key here is for {INTAKE}, this run for {OTHER}"), None),
+        (active, ALLOWED, "", format!("the key here is for {INTAKE}, this run for none"), None),
+        (none, ALLOWED, "", "no key could be made (there is no usable intake address to make a key for)".into(), None),
+    ] {
+        for confirm in [true, false] {
+            let d = Scratch::new("gh-refused");
+            put(&d);
+            let before = d.kept();
+            let (t, posts) = tools(|_, _| no_answer());
+            let (zero, lines) = github(confirm, &d.home(), &t, &facts, intake);
+            assert!(!zero, "{why}");
+            let why = why.replace("{key}", &d.0.join("arena.key").display().to_string());
+            let mut want = vec![format!("refused: {why}; no GitHub request was sent.")];
+            want.extend(hint.map(|h| format!("hint: {h}")));
+            assert_eq!(lines, want);
+            assert_eq!(d.kept(), before, "{why}");
+            assert!(posts.lock().unwrap().is_empty(), "{why}");
+        }
+    }
+}
+
+// R49 (8), K25: a `make` that failed, and a system that gives no random bytes for the nonce.
+#[test]
+fn without_a_key_or_a_nonce_nothing_is_sent() {
+    for confirm in [true, false] {
+        for when in WHENS {
+            let d = Scratch::new("gh-make");
+            let (home, armed) = failing(&d, Op::Write, when);
+            let (t, posts) = tools(|_, _| no_answer());
+            let (zero, lines) = github(confirm, &home, &t, &ALLOWED, INTAKE);
+            assert!(!zero && !*armed.lock().unwrap());
+            let start = "refused: no key could be made (";
+            let end = " could not be written (planted)); no GitHub request was sent.";
+            assert!(
+                lines[0].starts_with(start) && lines[0].ends_with(end),
+                "{lines:?}"
+            );
+            assert_eq!(lines.len(), 1);
+            assert!(d.kept().is_empty(), "{:?}", d.kept());
+            assert!(posts.lock().unwrap().is_empty());
+        }
+    }
+    let d = Scratch::new("gh-nonce");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (mut t, posts) = tools(|_, _| no_answer());
+    t.random = Box::new(|_| Err("a test".into()));
+    let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+    let why = "refused: no nonce could be made (a test); no GitHub request was sent.";
+    assert_eq!((zero, lines), (false, vec![why.to_string()]));
+    assert!(posts.lock().unwrap().is_empty());
+}
+
+// C6, R50: with no key an allowed run makes one and sends, signed with it, to its intake.
+#[test]
+fn an_allowed_github_command_makes_the_key_it_needs() {
+    for (confirm, kind) in [(true, "link"), (false, "unlink")] {
+        let d = Scratch::new("gh-new");
+        let (mut t, posts, _) = hub();
+        counting(&mut t);
+        let (zero, lines) = github(confirm, &d.home(), &t, &ALLOWED, INTAKE);
+        // this hub has no account secret: it offers no confirmation, and knows of no link
+        assert_eq!(zero, !confirm, "{lines:?}");
+        assert_eq!(
+            github_sent(&posts),
+            [(INTAKE.to_string(), key(1).voter(), kind)]
+        );
+        assert_eq!(d.kept(), BTreeSet::from(["arena.key".to_string()]));
+    }
+}
+
+/// The in-memory hub with a page for the codes, before a home with the key of `1`.
+fn github_hub(tag: &str) -> (Scratch, Tools, Posts, Arc<Mutex<MemHub>>) {
+    let d = Scratch::new(tag);
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (mut t, posts, hub) = hub();
+    counting(&mut t);
+    hub.lock().unwrap().page = Some(PAGE.into());
+    (d, t, posts, hub)
+}
+
+// Note g, R51, R54: a life - the code, two questions while it is pending, the confirmation; a second
+// `link` hears `409`; the link is removed; a new attempt that is unlinked meanwhile is gone.
+#[test]
+fn a_github_link_from_the_code_to_the_end() {
+    let (d, mut t, posts, hub) = github_hub("gh-life");
+    let me = key(1).voter();
+    let at_page = hub.clone();
+    let clock = clock(&mut t);
+    after_wait(&mut t, move |n| {
+        if n == 3 {
+            let code = Code::from_bits(0).written().to_lowercase();
+            assert!(at_page.lock().unwrap().typed(&code, [9; 32]));
+        }
+    });
+    let before = d.kept();
+    let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+    assert!(zero, "{lines:?}");
+    let bodies: Vec<Vec<u8>> = (posts.lock().unwrap().iter())
+        .map(|p| p.1.clone())
+        .collect();
+    let sent = |i: usize| github_payload(&bodies[i]);
+    assert_eq!(
+        lines,
+        [
+            format!("link {} at {INTAKE}: HTTP 200, confirmed. Code 2222-2222, good for 600 s: type it at {PAGE}, signed in there with the GitHub account these votes shall count for.", sent(0).1.to_hex()),
+            HINTS[0].into(),
+            HINTS[1].into(),
+            HINTS[2].into(),
+            format!("link_status at {INTAKE}: HTTP 200: confirmed - the votes of this key now count for that GitHub account."),
+        ]
+    );
+    let kinds: Vec<_> = github_sent(&posts).into_iter().map(|s| s.2).collect();
+    assert_eq!(kinds, ["link", "link_status", "link_status", "link_status"]);
+    assert!(
+        (1..4).all(|i| sent(i).2 == sent(0).2),
+        "one nonce an attempt"
+    );
+    assert_eq!(*clock.lock().unwrap(), Duration::from_secs(15));
+    let account = |hub: &Mutex<MemHub>| hub.lock().unwrap().account(&me).cloned();
+    assert!(matches!(
+        account(&hub),
+        Some(c3_votes::Account::Confirmed { .. })
+    ));
+
+    let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+    let last = posts.lock().unwrap().last().unwrap().1.clone();
+    let (kind, name, nonce) = github_payload(&last);
+    assert_eq!((zero, kind), (true, "link"));
+    assert_ne!(nonce, sent(0).2, "a new nonce for each run (K25)");
+    let name = name.to_hex();
+    let known = "HTTP 409: confirmed, this key is already confirmed.";
+    assert_eq!(lines, [format!("link {name} at {INTAKE}: {known}")]);
+
+    let (zero, lines) = github(false, &d.home(), &t, &ALLOWED, INTAKE);
+    let name = key(1).sign(&Payload::Unlink).name.to_hex();
+    assert!(zero);
+    assert_eq!(
+        lines,
+        [
+            format!("unlink {name} at {INTAKE}: HTTP 200, confirmed: the hub holds no GitHub link of this key."),
+            "hint: the votes stay at the hub and count without GitHub; c3 arena --forget deletes them".into(),
+        ]
+    );
+    assert_eq!(account(&hub), Some(c3_votes::Account::None));
+
+    let unlinks = hub.clone();
+    after_wait(&mut t, move |n| {
+        if n == 2 {
+            let none = c3_votes::Account::None;
+            let live = c3_votes::Voter::Live { account: none };
+            unlinks.lock().unwrap().voters.insert(me, live);
+        }
+    });
+    let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+    assert!(!zero);
+    assert_eq!(
+        lines[4..],
+        [
+            format!("link_status at {INTAKE}: HTTP 200: gone - the attempt was replaced, unlinked or ran out."),
+            CONFIRM_AGAIN.into(),
+        ]
+    );
+    assert_eq!(d.kept(), before, "nothing of an attempt is stored");
+}
+
+/// Tools before a hub that confirms every `link` and answers the `n`-th question (from 1) with `poll`;
+/// what `poll` adds to the clock is the time its answer took.
+fn polled(
+    poll: impl Fn(usize, &Name, &mut Duration) -> Reply + Send + Sync + 'static,
+) -> (Tools, Posts) {
+    let shared: Arc<Mutex<Option<Arc<Mutex<Duration>>>>> = Arc::default();
+    let (given, n) = (shared.clone(), AtomicUsize::new(0));
+    let (mut t, posts) = tools(move |_, body| match github_payload(body) {
+        ("link", name, _) => ok(c3_votes::Answer::link(
+            &name,
+            &Code::from_bits(5),
+            PAGE,
+            600,
+        )),
+        ("link_status", name, _) => {
+            let clock = given.lock().unwrap().clone().unwrap();
+            let mut now = clock.lock().unwrap();
+            poll(n.fetch_add(1, Ordering::SeqCst) + 1, &name, &mut now)
+        }
+        (kind, ..) => panic!("{kind}"),
+    });
+    *shared.lock().unwrap() = Some(clock(&mut t));
+    (t, posts)
+}
+
+fn state(name: &Name, state: c3_votes::LinkState) -> Reply {
+    ok(c3_votes::Answer::link_status(name, state))
+}
+
+// R51: ten minutes without an end; the time is looked at before a question alone, on the clock.
+#[test]
+fn the_waiting_ends_after_ten_minutes() {
+    use c3_votes::LinkState::{Confirmed, Pending};
+    let walk = |t: &Tools| {
+        let d = Scratch::new("gh-wait");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        let (zero, lines) = github(true, &d.home(), t, &ALLOWED, INTAKE);
+        (zero, lines[4..].to_vec())
+    };
+    let ended = |asked: usize, last: &str| {
+        let line = format!(
+            "not confirmed within ten minutes; {asked} question(s) asked, the last: {last}."
+        );
+        (false, vec![line, CONFIRM_AGAIN.to_string()])
+    };
+
+    let (t, posts) = polled(|_, name, _| state(name, Pending));
+    assert_eq!(walk(&t), ended(119, "HTTP 200"));
+    assert_eq!(posts.lock().unwrap().len(), 120);
+
+    // each question costs its whole bound: asked at 5, 18, ... 590
+    let (t, _) = polled(|_, _, now| {
+        *now += Duration::from_secs(8);
+        no_answer()
+    });
+    assert_eq!(walk(&t), ended(46, "no answer (a test)"));
+
+    // the machine slept through the first wait
+    let (mut t, posts) = polled(|_, name, _| state(name, Pending));
+    let clock = clock(&mut t);
+    after_wait(&mut t, move |_| {
+        *clock.lock().unwrap() += Duration::from_secs(600)
+    });
+    assert_eq!(walk(&t), ended(0, "none"));
+    assert_eq!(posts.lock().unwrap().len(), 1);
+
+    // a confirmation that comes after the ten minutes to a question asked before them
+    let (t, _) = polled(|n, name, now| {
+        if n < 119 {
+            return state(name, Pending);
+        }
+        *now += Duration::from_secs(8);
+        state(name, Confirmed)
+    });
+    let (zero, lines) = walk(&t);
+    assert!(zero && lines[0].contains(": confirmed - "), "{lines:?}");
+}
+
+// Section 7, R51: what is no end of the waiting is asked again; a refusal for good ends it.
+#[test]
+fn a_question_that_is_not_answered_is_asked_again() {
+    let (t, posts) = polled(|n, name, _| match n {
+        1 => status(429),
+        2 => status(500),
+        3 => no_answer(),
+        4 => status(200),
+        5 => status(404),
+        6 => status(409),
+        7 => state(&Name([1; 32]), c3_votes::LinkState::Confirmed),
+        8 => state(name, c3_votes::LinkState::Pending),
+        _ => status(403),
+    });
+    let d = Scratch::new("gh-again");
+    d.put_key(KeyFileName::Active, 1, INTAKE);
+    let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+    assert!(!zero);
+    let refused = format!("link_status at {INTAKE}: HTTP 403, refused for good.");
+    assert_eq!(lines[4..], [refused, CONFIRM_AGAIN.to_string()]);
+    assert_eq!(posts.lock().unwrap().len(), 10);
+}
+
+// Section 7, R54: every other answer to `link` and `unlink` ends the command, with its words.
+#[test]
+fn an_answer_that_ends_a_github_command() {
+    let after = |v: &str| Reply {
+        retry_after: Some(v.as_bytes().to_vec()),
+        ..status(429)
+    };
+    let mut cases: Vec<(Reply, &str, &str, &str)> = vec![
+        (
+            status(409),
+            "HTTP 409",
+            "this key is already confirmed",
+            "not confirmed",
+        ),
+        (
+            status(404),
+            "HTTP 404",
+            "this intake offers no GitHub confirmation",
+            "not confirmed",
+        ),
+        (
+            after("60"),
+            "HTTP 429",
+            "try later, in 60 s",
+            "try later, in 60 s",
+        ),
+        (
+            after(" 3600"),
+            "HTTP 429",
+            "try later, in 3600 s",
+            "try later, in 3600 s",
+        ),
+        (after("tomorrow"), "HTTP 429", "try later", "try later"),
+        (status(429), "HTTP 429", "try later", "try later"),
+        (
+            no_answer(),
+            "no answer (a test)",
+            "not confirmed",
+            "not confirmed",
+        ),
+        (status(200), "HTTP 200", "not confirmed", "not confirmed"),
+        (status(503), "HTTP 503", "not confirmed", "not confirmed"),
+    ];
+    for (s, heard) in [
+        (400, "HTTP 400"),
+        (401, "HTTP 401"),
+        (403, "HTTP 403"),
+        (413, "HTTP 413"),
+    ] {
+        cases.push((status(s), heard, "refused for good", "refused for good"));
+    }
+    for (reply, heard, link, unlink) in cases {
+        for (confirm, kind, words, again) in [
+            (true, "link", link, CONFIRM_AGAIN),
+            (false, "unlink", unlink, UNLINK_AGAIN),
+        ] {
+            let d = Scratch::new("gh-end");
+            d.put_key(KeyFileName::Active, 1, INTAKE);
+            let before = d.kept();
+            let r = reply.clone();
+            let (t, posts) = tools(move |_, _| r.clone());
+            let (zero, lines) = github(confirm, &d.home(), &t, &ALLOWED, INTAKE);
+            let already = confirm && reply.status == Some(409);
+            assert_eq!(zero, already, "{lines:?}");
+            let body = posts.lock().unwrap()[0].1.clone();
+            let name = github_payload(&body).1.to_hex();
+            let mut want = vec![format!("{kind} {name} at {INTAKE}: {heard}, {words}.")];
+            want.extend((!already).then(|| again.to_string()));
+            assert_eq!(lines, want);
+            assert_eq!(posts.lock().unwrap().len(), 1, "one POST");
+            assert_eq!(d.kept(), before);
+        }
+    }
+}
+
+// Section 7, ruling R3: a `200` that names a code good for 0 s, or another message, confirms nothing.
+#[test]
+fn a_code_that_is_not_confirmed_is_not_said() {
+    for spoil in ["expires_in", "ack"] {
+        let d = Scratch::new("gh-spoilt");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        let (t, posts) = tools(move |_, body| {
+            let name = github_payload(body).1;
+            let (name, secs) = match spoil {
+                "ack" => (Name([1; 32]), 600),
+                _ => (name, 0),
+            };
+            ok(c3_votes::Answer::link(
+                &name,
+                &Code::from_bits(5),
+                PAGE,
+                secs,
+            ))
+        });
+        let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+        assert!(!zero);
+        assert!(
+            lines[0].ends_with(": HTTP 200, not confirmed."),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1..], [CONFIRM_AGAIN.to_string()]);
+        assert!(!lines[0].contains(&Code::from_bits(5).written()));
+        assert_eq!(posts.lock().unwrap().len(), 1);
+    }
+}
+
+// C7, R54: a `410` to any of the three retires the key and deletes with it; nonzero whatever C7 did.
+#[test]
+fn a_410_to_a_github_request_retires_the_key() {
+    for kind in ["link", "link_status", "unlink"] {
+        for forgets in [true, false] {
+            let (d, mut t, posts, hub) = github_hub("gh-410");
+            let me = key(1).voter();
+            let gone = hub.clone();
+            let retire = move || {
+                let mut hub = gone.lock().unwrap();
+                hub.voters.insert(me, c3_votes::Voter::Retired);
+            };
+            if kind == "link_status" {
+                after_wait(&mut t, move |n| {
+                    if n == 2 {
+                        retire();
+                    }
+                });
+            } else {
+                retire();
+            }
+            if !forgets {
+                let post = std::mem::replace(&mut t.post, Box::new(|_, _, _| no_answer()));
+                t.post = Box::new(move |intake, body, left| {
+                    let reply = post(intake, body, left);
+                    match github_payload(body).0 {
+                        "forget" => no_answer(),
+                        _ => reply,
+                    }
+                });
+            }
+            let (zero, lines) = github(kind != "unlink", &d.home(), &t, &ALLOWED, INTAKE);
+            assert!(!zero, "{lines:?}");
+            let sent = github_sent(&posts);
+            assert!(sent.iter().all(|s| s.0 == INTAKE && s.1 == me));
+            let kinds: Vec<_> = sent.iter().map(|s| s.2).collect();
+            assert_eq!(kinds[kinds.len() - 2..], [kind, "forget"]);
+            let lines = if kind == "link_status" {
+                &lines[4..]
+            } else {
+                &lines[..]
+            };
+            assert!(lines[0].starts_with(kind), "{lines:?}");
+            let retired = ": HTTP 410: retired; the key that signed it was retired here.";
+            assert!(lines[0].ends_with(retired), "{lines:?}");
+            assert!(lines[1].starts_with("forget "), "{lines:?}");
+            assert_eq!(lines.len(), 3);
+            if forgets {
+                assert!(lines[2].starts_with("hint: the nightly backups"));
+                assert!(d.kept().is_empty(), "{:?}", d.kept());
+            } else {
+                assert_eq!(lines[2], "hint: c3 arena --forget asks again");
+                let left = BTreeSet::from(["arena.key.retiring".to_string()]);
+                assert_eq!(d.kept(), left);
+            }
+        }
+    }
+}
+
+// C7: the key was forgotten and replaced while the command waited: the new one is not touched.
+#[test]
+fn a_410_for_a_key_that_is_not_here_any_more() {
+    let (d, mut t, posts, hub) = github_hub("gh-other");
+    let (dir, gone) = (d.0.clone(), hub.clone());
+    after_wait(&mut t, move |_| {
+        let mut hub = gone.lock().unwrap();
+        hub.voters.insert(key(1).voter(), c3_votes::Voter::Retired);
+        let new = encode_key_file(&seed(7), INTAKE).unwrap();
+        std::fs::write(dir.join("arena.key"), new).unwrap();
+    });
+    let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+    assert!(!zero);
+    let line = format!("link_status at {INTAKE}: HTTP 410: retired; the key that signed it was not the one here any more.");
+    assert_eq!(lines[4..], [line]);
+    assert_eq!(posts.lock().unwrap().len(), 2);
+    assert!(
+        d.home().read_keys().view
+            == KeyView::Active(KeyRef {
+                voter: key(7).voter(),
+                intake: INTAKE.into()
+            })
+    );
+}
+
+// R52, K27: an address that is not the hub's own page is not printed, and the command goes on.
+#[test]
+fn a_strange_address_is_not_printed() {
+    const PUBLIC: &str = "https://hub.example/T";
+    let long = format!("https://hub.example/{}", "a".repeat(280));
+    for (intake, url) in [
+        (PUBLIC, "https://evil.example/F/arena"),
+        (PUBLIC, "https://hub.example/\u{1b}[2J\u{7}"),
+        (PUBLIC, "https://hub.example/a\nb"),
+        (PUBLIC, long.as_str()),
+        (PUBLIC, "http://hub.example/F/arena"),
+        (INTAKE, "http://evil.example/F/arena"),
+        (INTAKE, ""),
+    ] {
+        let d = Scratch::new("gh-url");
+        d.put_key(KeyFileName::Active, 1, intake);
+        let page = url.to_string();
+        let (t, posts) = tools(move |_, body| match github_payload(body) {
+            ("link", name, _) => ok(c3_votes::Answer::link(
+                &name,
+                &Code::from_bits(5),
+                &page,
+                42,
+            )),
+            (_, name, _) => state(&name, c3_votes::LinkState::Confirmed),
+        });
+        let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, intake);
+        assert!(zero, "{lines:?}");
+        let end = format!(
+            " Code {}, good for 42 s{NO_ADDRESS}",
+            Code::from_bits(5).written()
+        );
+        assert!(lines[0].ends_with(&end), "{lines:?}");
+        assert!(url.is_empty() || !lines.concat().contains(url), "{lines:?}");
+        assert_eq!(lines.len(), 5);
+        assert_eq!(posts.lock().unwrap().len(), 2);
+    }
+}
+
+// G1: no test of this crate is allowed by the machine it runs on.
+#[test]
+fn the_facts_of_a_unit_test_allow_nothing() {
+    use c3_votes_client::rows::{not_allowed, NotAllowed};
+    assert_eq!(not_allowed(&facts(Some(true))), Some(NotAllowed::BuildOff));
 }

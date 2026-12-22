@@ -1,7 +1,7 @@
 //! Arena votes, variant B - the client's pure functions.
 //!
 //! The contract is `.collab/arena/votes-b.md` (frozen 2026-12-19) with the coordinator's rulings
-//! R1-R38 (`.collab/votes-b/state.md`); the obligations K1-K23 are `docs/votes-client.md`. This
+//! R1-R56 (`.collab/votes-b/state.md`, `github.md`); the obligations are `docs/votes-client.md`. This
 //! crate is every decision of the client as a function with named results, so that the edge in
 //! `crates/c3` only reads and writes what these functions say:
 //! - [`words`]: the key from its seed - public key, voter id, `mac` - and the words derived from
@@ -12,7 +12,8 @@
 //!   section 1, the evidence, the tokens, the sent outcome (E5, E8, E9, R5, R6, R22) and the
 //!   snapshot;
 //! - [`rows`]: the rows of section 5 (C0-C7) as decisions over one key-state read, the answer
-//!   table of section 7, the bytes of the key file and of a message file (section 4).
+//!   table of section 7, the bytes of the key file and of a message file (section 4);
+//! - [`github`]: row C6, the GitHub requests' column of that table and the turns of the waiting.
 //!
 //! Nothing here is impure: no file, lock, clock, network, environment, randomness or printing.
 //! The files' bytes, the time, the random number of a due time and the run's facts come in as
@@ -21,6 +22,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod github;
 pub mod rows;
 pub mod words;
 

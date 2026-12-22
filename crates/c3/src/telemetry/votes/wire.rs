@@ -127,6 +127,20 @@ fn test_mode_refuses(intake: &str) -> Option<String> {
         .then(|| format!("test mode sends arena messages only to a loopback intake, not {intake}"))
 }
 
+/// No longer an address of the hub's page is printed.
+const ADDRESS_MAX: usize = 200;
+
+/// The address a `link` answer names, when it is one C3 prints (R52): `https://` on the host of the
+/// key's intake - in `test` mode also `http://` on a loopback one -, at most 200 bytes, printable ASCII
+/// without a space.
+pub fn address<'a>(named: &'a str, intake: &str, test: bool) -> Option<&'a str> {
+    let plain = named.len() <= ADDRESS_MAX && named.bytes().all(|b| b.is_ascii_graphic());
+    let scheme =
+        named.starts_with("https://") || (test && named.starts_with("http://") && loopback(named));
+    let host = |u: &str| Some(url::Url::parse(u.trim()).ok()?.host()?.to_owned());
+    (plain && scheme && host(named).is_some_and(|h| host(intake) == Some(h))).then_some(named)
+}
+
 /// Whether an intake's address is a loopback IP literal.
 fn loopback(base: &str) -> bool {
     match url::Url::parse(base.trim())
@@ -214,6 +228,56 @@ mod tests {
         assert!(!loopback("http://localhost:9/T"));
         assert!(!loopback("https://xelth.com/T"));
         assert!(!loopback(""));
+    }
+
+    // R52: https and the host of the intake (test mode: http on loopback too), at most 200 bytes,
+    // printable ASCII without a space.
+    #[test]
+    fn an_address_is_printed_only_on_the_intakes_host() {
+        const HUB: &str = "https://xelth.com/T";
+        let long = |n: usize| {
+            let start = "https://xelth.com/";
+            format!("{start}{}", "a".repeat(n - start.len()))
+        };
+        for good in [
+            "https://xelth.com/F/arena",
+            "https://XELTH.com/F/arena?x=1#y",
+            "https://xelth.com",
+            &long(200),
+        ] {
+            assert_eq!(address(good, HUB, false), Some(good));
+        }
+        for bad in [
+            "",
+            "xelth.com/F/arena",
+            "/F/arena",
+            "http://xelth.com/F/arena",
+            "javascript://xelth.com/%0aalert(1)",
+            "https:xelth.com/F/arena",
+            "https://xelth.com.evil.example/F/arena",
+            "https://www.xelth.com/F/arena",
+            "https://xelth.com@evil.example/F/arena",
+            "https://evil.example\\@xelth.com/",
+            " https://xelth.com/F/arena",
+            "https://xelth.com/F/ arena",
+            "https://xelth.com/F/arena\n",
+            "https://xelth.com/\u{1b}[2J",
+            "https://xelth.com/\u{e4}",
+            &long(201),
+            &long(300),
+        ] {
+            for test in [false, true] {
+                assert_eq!(address(bad, HUB, test), None, "{bad:?}");
+            }
+        }
+        let (local, page) = ("http://127.0.0.1:9/T", "http://127.0.0.1:9/F/arena");
+        assert_eq!(address(page, local, true), Some(page));
+        assert_eq!(address(page, local, false), None);
+        for bad in ["http://127.0.0.2:9/F", "http://localhost:9/F"] {
+            assert_eq!(address(bad, local, true), None, "{bad}");
+        }
+        assert_eq!(address(page, HUB, true), None);
+        assert_eq!(address("https://xelth.com/F", "", false), None);
     }
 
     // R13: a system that does not answer for the hub's name costs the bound of a step, not its own.

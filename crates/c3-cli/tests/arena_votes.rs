@@ -1,7 +1,8 @@
 //! The arena votes end to end through the real `c3` binary, against a loopback hub in this process
 //! that runs the accepted crate's `check_request` and `hub_step`: a mark in the ledger, a decision
 //! queues the snapshot, the next command's sender delivers it, `c3 arena --sent` and `--forget`,
-//! `c3 forget-me`, and what must change nothing. Every run has a scratch home and a loopback intake;
+//! `c3 forget-me`, the two GitHub commands, and what must change nothing. Every run has a scratch home
+//! and a loopback intake;
 //! nothing reaches a provider. The steps and their failures one by one are in
 //! `crates/c3/src/telemetry/votes/tests.rs`.
 
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use c3_votes::{CaseMessage, Limits, Payload, Voter};
+use c3_votes::{Account, CaseMessage, Code, Limits, Payload, RequestKind, Voter};
 use c3_votes_client::cases::{read_task, snapshot, Snapshot};
 use c3_votes_client::rows::encode_key_file;
 use c3_votes_client::{Key, RULES};
@@ -123,16 +124,23 @@ impl Hub {
         self.mem.lock().unwrap().bodies.len()
     }
 
-    /// Every body is one of the three forms, signed, and holds no seed (K14, K21, K22).
+    /// Every body is one of the forms a run without a GitHub command sends, signed, and holds no seed
+    /// (K14, K21, K24).
     fn bodies_are_votes(&self, seed: &[u8; 32]) {
-        for b in &self.mem.lock().unwrap().bodies {
-            let (_, payload) = asked(b).expect("a body the hub's checks take");
-            assert!(
-                matches!(payload, Payload::Case(_) | Payload::Forget),
-                "{payload:?}"
-            );
-            no_seed(b, seed, "a body");
+        for kind in self.kinds(seed) {
+            let votes = matches!(kind, RequestKind::Case | RequestKind::Forget);
+            assert!(votes, "{kind:?}");
         }
+    }
+
+    /// The kind of every body: each is one of the six forms, signed, and holds no seed.
+    fn kinds(&self, seed: &[u8; 32]) -> Vec<RequestKind> {
+        let mem = self.mem.lock().unwrap();
+        let kind = |b: &Vec<u8>| {
+            no_seed(b, seed, "a body");
+            asked(b).expect("a body the hub's checks take").1.kind()
+        };
+        mem.bodies.iter().map(kind).collect()
     }
 }
 
@@ -659,6 +667,75 @@ fn a_run_that_is_not_allowed_makes_and_sends_nothing() {
     assert!(out.contains(", confirmed, 0 case(s) deleted; "), "{out}");
     assert_eq!(hub.asked(), 1);
     assert!(!e.tel().join("arena.key").exists());
+}
+
+// K24-K27: `--confirm-github` makes the key of a new home, prints the code and the hub's page, asks every
+// five seconds, and ends zero once the code was typed there between two questions; `--forget-github`
+// removes the link and leaves the key. A run that is not allowed sends neither.
+#[test]
+fn a_github_link_is_confirmed_and_forgotten() {
+    let hub = Hub::start();
+    let page = hub.url.replace("/T", "/F/arena");
+    hub.mem.lock().unwrap().page = Some(page.clone());
+    let e = Env::bare("github", &hub.url);
+    for args in [["arena", "--confirm-github"], ["arena", "--forget-github"]] {
+        let o = e.c3("off", &args);
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+        let why = "arena votes: refused: telemetry is off; no GitHub request was sent.";
+        assert!(text(&o).contains(why), "{}", text(&o));
+        let o = e.c3_with("on", &args, &[("C3_CHILD", "1")]);
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    }
+    assert_eq!(hub.asked(), 0);
+    assert!(!e.tel().join("arena.key").exists());
+
+    let child = e
+        .command("on", &["arena", "--confirm-github"], &[])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run c3");
+    let end = Instant::now() + Duration::from_secs(60);
+    while hub.asked() < 2 && Instant::now() < end {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let code = Code::from_bits(0).written();
+    let typed = hub.mem.lock().unwrap().typed(&code, [9; 32]);
+    let out = ok(&e.keep(child.wait_with_output().expect("run c3")));
+    assert!(typed, "{out}");
+    let file = std::fs::read(e.tel().join("arena.key")).unwrap();
+    let file = c3_votes_client::rows::decode_key_file(&file).unwrap();
+    let voter = file.key().voter();
+    for line in [
+        format!(" at {}: HTTP 200, confirmed. Code {code}, good for 600 s: type it at {page}, signed in there with the GitHub account these votes shall count for.\n", hub.url),
+        format!("arena votes: link_status at {}: HTTP 200: confirmed - the votes of this key now count for that GitHub account.\n", hub.url),
+        "hint: whoever types the code while it is good links their own GitHub account: give it to nobody\n".into(),
+    ] {
+        assert!(out.contains(&line), "{line}\n{out}");
+    }
+    let account = || hub.mem.lock().unwrap().account(&voter).cloned();
+    assert!(matches!(account(), Some(Account::Confirmed { .. })));
+
+    let out = ok(&e.c3("on", &["arena", "--forget-github"]));
+    let removed = ": HTTP 200, confirmed: the hub holds no GitHub link of this key.\n";
+    assert!(out.contains(removed), "{out}");
+    assert_eq!(account(), Some(Account::None));
+    let asks = RequestKind::LinkStatus;
+    assert_eq!(
+        hub.kinds(&file.seed),
+        [RequestKind::Link, asks, asks, RequestKind::Unlink]
+    );
+    // K25: the key and its lock, and nothing of the attempt
+    let mine: Vec<String> = e.votes_files().into_keys().collect();
+    assert_eq!(mine, ["arena.key", "arena.key.lock"]);
+    let mem = hub.mem.lock().unwrap();
+    let nonce = match asked(&mem.bodies[0]) {
+        Some((_, Payload::Link(nonce))) => nonce.to_hex(),
+        other => panic!("{other:?}"),
+    };
+    let said = String::from_utf8_lossy(&e.said.lock().unwrap()).to_lowercase();
+    assert!(!said.contains(&nonce), "{said}");
+    e.seed_is_nowhere(&file.seed);
 }
 
 // K13, K15, R13: a hub that takes the connection and never answers: one request, then the sender

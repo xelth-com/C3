@@ -180,6 +180,8 @@ const WRITING_FORMS: &[&[&str]] = &[
     &["complain", "x"],
     &["forget-me"],
     &["arena", "--forget"],
+    &["arena", "--confirm-github"],
+    &["arena", "--forget-github"],
     &["telemetry", "--backfill-ratings"],
     &["telemetry", "--backfill-ratings", "--dry-run"],
     &["telemetry", "--flush"],

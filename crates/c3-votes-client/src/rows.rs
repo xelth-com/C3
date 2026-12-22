@@ -254,18 +254,60 @@ pub struct RunFacts {
     pub context: RunContext,
 }
 
+/// Why a run is not `allowed` (section 1), in the order the reasons are asked (ruling R49).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotAllowed {
+    /// This build has the votes off.
+    BuildOff,
+    /// A child run (R15).
+    Child,
+    /// A run in a reviewer's worktree (R15).
+    ReviewerWorktree,
+    /// A run under the plugin's spelling (R15).
+    Plugin,
+    /// Telemetry is off for the run.
+    TelemetryOff,
+    /// No notice of level 2 or more is on record (R18, R32).
+    NoNotice,
+}
+
+/// Why the votes are off for a run whatever its switches say: the build's switch, then where it runs.
+fn votes_off(build_on: bool, context: RunContext) -> Option<NotAllowed> {
+    if !build_on {
+        return Some(NotAllowed::BuildOff);
+    }
+    match context {
+        RunContext::Run => None,
+        RunContext::Child => Some(NotAllowed::Child),
+        RunContext::ReviewerWorktree => Some(NotAllowed::ReviewerWorktree),
+        RunContext::Plugin => Some(NotAllowed::Plugin),
+    }
+}
+
 /// "This build has the votes on" for a run (ruling R15, made exact): the build's switch, and false
 /// in a child run, a reviewer's worktree and under the plugin's spelling.
 pub fn votes_on(build_on: bool, context: RunContext) -> bool {
-    build_on && context == RunContext::Run
+    votes_off(build_on, context).is_none()
 }
 
-/// `allowed` (section 1): this build has the votes on ([`votes_on`]), telemetry is on for the run,
-/// and the notice that names the votes is on record (a level of 2 or more, rulings R18, R32).
+/// `allowed` (section 1) as the first reason against it; `None`: the run is allowed. This build has
+/// the votes on ([`votes_on`]), telemetry is on for the run, and the notice that names the votes is on
+/// record (a level of 2 or more, rulings R18, R32).
+pub fn not_allowed(f: &RunFacts) -> Option<NotAllowed> {
+    if let Some(why) = votes_off(f.build_on, f.context) {
+        Some(why)
+    } else if !f.telemetry_on {
+        Some(NotAllowed::TelemetryOff)
+    } else if f.notice_level.is_none_or(|l| l < NOTICE_LEVEL) {
+        Some(NotAllowed::NoNotice)
+    } else {
+        None
+    }
+}
+
+/// `allowed` (section 1): nothing is against it ([`not_allowed`]).
 pub fn allowed(f: &RunFacts) -> bool {
-    votes_on(f.build_on, f.context)
-        && f.telemetry_on
-        && f.notice_level.is_some_and(|l| l >= NOTICE_LEVEL)
+    not_allowed(f).is_none()
 }
 
 // ------------------------------------------------------------------- make, retire, drop (§4)
@@ -779,7 +821,7 @@ pub enum By {
 }
 
 /// What was sent: a case message signed with a key (row C3), or the `forget` of a retiring key (row
-/// C5). The GitHub requests are not in this client (ruling R23).
+/// C5). The GitHub requests have a table of their own ([`crate::github::after`], ruling R55).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sent {
     /// A case message, signed with this key.

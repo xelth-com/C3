@@ -10,20 +10,24 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use c3_votes::{classify, AnswerClass, Confirmed, Limits, Payload, RequestKind};
+use c3_votes::limits::RETRY_AFTER_FALLBACK;
+use c3_votes::{
+    classify, retry_after_delay, AnswerClass, Confirmed, Limits, Nonce, Payload, RequestKind,
+};
 use c3_votes_client::cases::{read_task, snapshot, RecordsError, Snapshot};
+use c3_votes_client::github::{self, After, Ask, Refused, Turn, Turns, C6};
 use c3_votes_client::rows::{
     self, By, C1e as Mark, C2Write, C4After, C4Failure, C4Step, DropOp, FileNow, FileStep, KeyRef,
     KeyStep, KeyView, Listed, Next, RetireOp, RunContext, RunFacts, Sent, Slot, C1, C2, C4, C7,
 };
-use c3_votes_client::RULES;
+use c3_votes_client::{Key, RULES};
 use serde_json::Value;
 
 use super::files::{Home, KeyRead, Pruned};
 use super::{names, wire};
 use crate::telemetry::lines::{
-    one_line, utc, votes_display, Act, Dropped, Line, NoForget, NoSender, Said, Signer, Unmade,
-    Unsent, READ_JUST_NOW,
+    one_line, utc, votes_display, Act, Dropped, Ended, Heard, Line, NoForget, NoGithub, NoSender,
+    Said, Signer, Unmade, Unsent, READ_JUST_NOW,
 };
 
 /// This build has the votes on.
@@ -38,18 +42,23 @@ type Post = dyn Fn(&str, &[u8], Duration) -> wire::Reply + Send + Sync;
 /// Fills a buffer with random bytes, or says why not.
 type Random = dyn Fn(&mut [u8]) -> Result<(), String> + Send + Sync;
 
-/// The request, the clock and the OS source of randomness, as the steps use them.
+/// The request, the clocks and the OS source of randomness, as the steps use them.
 pub struct Tools {
     pub post: Box<Post>,
     pub now: Box<dyn Fn() -> u64 + Send + Sync>,
     pub random: Box<Random>,
     /// The bound of a whole sender.
     pub bound: Duration,
+    /// Waits so long.
+    pub wait: Box<dyn Fn(Duration) + Send + Sync>,
+    /// The time since a moment of its own, on a clock that never goes back.
+    pub elapsed: Box<dyn Fn() -> Duration + Send + Sync>,
 }
 
 impl Tools {
     /// The network, this machine's clock, the OS source.
     pub fn real() -> Tools {
+        let start = Instant::now();
         Tools {
             post: Box::new(wire::post),
             now: Box::new(|| {
@@ -64,6 +73,8 @@ impl Tools {
                     .map_err(|_| "the system gave no random bytes".to_string())
             }),
             bound: SENDER_BOUND,
+            wait: Box::new(std::thread::sleep),
+            elapsed: Box::new(move || start.elapsed()),
         }
     }
 
@@ -95,6 +106,17 @@ fn context() -> RunContext {
     }
 }
 
+/// What this run's `allowed` is read from; `telemetry` is the run's own `--telemetry on|off`. The unit
+/// tests of this crate are never allowed here: they would vote from the home of the machine they run on.
+pub fn facts(telemetry: Option<bool>) -> RunFacts {
+    RunFacts {
+        build_on: BUILD_ON && !cfg!(test),
+        telemetry_on: crate::telemetry::switch(telemetry).on,
+        notice_level: notice_level(),
+        context: context(),
+    }
+}
+
 /// One run of `c3` as the votes see it: whether it is allowed - read once, when it starts (K7) - and
 /// the intake it is configured for.
 #[derive(Clone)]
@@ -106,18 +128,10 @@ pub struct Run {
 }
 
 impl Run {
-    /// Read when the run starts, BEFORE it prints the notice; `telemetry` is the run's own
-    /// `--telemetry on|off`. The unit tests of this crate are never allowed here: they would vote
-    /// from the home of the machine they run on.
+    /// Read when the run starts, BEFORE it prints the notice ([`facts`]).
     pub fn read(telemetry: Option<bool>) -> Run {
-        let allowed = rows::allowed(&RunFacts {
-            build_on: BUILD_ON && !cfg!(test),
-            telemetry_on: crate::telemetry::switch(telemetry).on,
-            notice_level: notice_level(),
-            context: context(),
-        });
         Run::with(
-            allowed,
+            rows::allowed(&facts(telemetry)),
             &crate::telemetry::hub().base,
             Home::at(&crate::telemetry::telemetry_dir()),
             Tools::real(),
@@ -416,7 +430,7 @@ impl Run {
             return said;
         }
         if plan.c5.is_some() {
-            said.push(self.c5(&left));
+            said.push(c5(&self.home, &self.tools, &left));
         }
         if let Some(k) = rows::usable(&read.view, &self.intake) {
             said.extend(self.send_due(k, due, &left));
@@ -471,7 +485,7 @@ impl Run {
             drop(held);
             let (signer, forget) = match reaction.key {
                 Some(KeyStep::C7(j)) => {
-                    let (signer, forget) = self.c7(&j, left);
+                    let (signer, forget) = c7(&self.home, &self.tools, &j, left);
                     (Some(signer), forget)
                 }
                 _ => (None, None),
@@ -518,36 +532,6 @@ impl Run {
             Ok(false) => Act::Gone,
             Err(e) => Act::Failed(Box::new(act), why(&e)),
         }
-    }
-
-    /// C7: the hub answered `410` to a request that `j` signed: what became of j, and its forget when
-    /// that was tried.
-    fn c7(&self, j: &KeyRef, left: &dyn Fn() -> Duration) -> (Signer, Option<Line>) {
-        let view = self.home.read_keys().view;
-        let signer = match rows::c7(&view, j) {
-            C7::RetireThenC5(j) => match self.home.retire(&j) {
-                (RetireOp::Failed, e) => return (Signer::NotRetired(e), None),
-                (RetireOp::Rename, _) => Signer::Retired,
-                // another process was there first
-                (RetireOp::NoChange, _) => match self.home.read_keys().view {
-                    KeyView::Retiring(now) if now == j => Signer::Retired,
-                    v @ (KeyView::NoKey(_) | KeyView::Failed) => {
-                        return (Signer::NotRetired(self.home.failed_read(&v)), None)
-                    }
-                    _ => Signer::NotHere,
-                },
-            },
-            C7::C5(_) => Signer::Retired,
-            C7::Nothing => return (Signer::NotHere, None),
-            C7::Failed => return (Signer::NotRetired(self.home.failed_read(&view)), None),
-        };
-        (signer, Some(self.c5(left)))
-    }
-
-    /// C5 of a sender: the key state is read again here, and the key of this read signs.
-    fn c5(&self, left: &dyn Fn() -> Duration) -> Line {
-        let read = self.home.read_keys();
-        forget_once(&self.home, &self.tools, &read, By::Sender, left).0
     }
 
     /// The end of a run that read `tasks`, after its own output and with no lock of a task held: C2,
@@ -608,7 +592,42 @@ fn read_json(path: &Path) -> Result<Option<Value>, ()> {
     }
 }
 
-// --------------------------------------------------------------------------------------- C5, C4
+// ----------------------------------------------------------------------------------- C7, C5, C4
+
+/// C7: the hub answered `410` to a request that `j` signed: what became of j, and its forget when
+/// that was tried.
+fn c7(
+    home: &Home,
+    tools: &Tools,
+    j: &KeyRef,
+    left: &dyn Fn() -> Duration,
+) -> (Signer, Option<Line>) {
+    let view = home.read_keys().view;
+    let signer = match rows::c7(&view, j) {
+        C7::RetireThenC5(j) => match home.retire(&j) {
+            (RetireOp::Failed, e) => return (Signer::NotRetired(e), None),
+            (RetireOp::Rename, _) => Signer::Retired,
+            // another process was there first
+            (RetireOp::NoChange, _) => match home.read_keys().view {
+                KeyView::Retiring(now) if now == j => Signer::Retired,
+                v @ (KeyView::NoKey(_) | KeyView::Failed) => {
+                    return (Signer::NotRetired(home.failed_read(&v)), None)
+                }
+                _ => Signer::NotHere,
+            },
+        },
+        C7::C5(_) => Signer::Retired,
+        C7::Nothing => return (Signer::NotHere, None),
+        C7::Failed => return (Signer::NotRetired(home.failed_read(&view)), None),
+    };
+    (signer, Some(c5(home, tools, left)))
+}
+
+/// C5 outside C4: the key state is read again here, and the key of this read signs.
+fn c5(home: &Home, tools: &Tools, left: &dyn Fn() -> Duration) -> Line {
+    let read = home.read_keys();
+    forget_once(home, tools, &read, By::Sender, left).0
+}
 
 /// C5 on one read: `forget`, signed with the retiring key of THIS read, to the intake that key names;
 /// confirmed - `drop(k)`. Its clause, and whether that key is done with here. `left`: the time there is
@@ -731,6 +750,232 @@ pub fn forget(home: &Home, tools: &Tools, said: &mut Said) -> bool {
         said.say(line);
         if !done {
             return false;
+        }
+    }
+}
+
+// ----------------------------------------------------------------------- C6, the GitHub commands
+
+/// The key a GitHub command signs with, decided on one read (row C6): with no key in an allowed run
+/// `make`, once, then again from the state the files show.
+fn github_key(
+    home: &Home,
+    tools: &Tools,
+    facts: &RunFacts,
+    intake: &str,
+) -> Result<(KeyRef, Key), NoGithub> {
+    let mut made = false;
+    loop {
+        let read = home.read_keys();
+        let unusable = || NoGithub::KeyUnusable(home.failed_read(&read.view));
+        match github::c6(&read.view, facts, intake) {
+            C6::Go(k) => {
+                let file = read.file.as_ref().ok_or_else(unusable)?;
+                return Ok((k, file.key()));
+            }
+            C6::Make if made => {
+                return Err(NoGithub::NotMade("it was gone at the next read".into()))
+            }
+            C6::Make => {
+                made = true;
+                if let Some(e) = home.make(intake, || tools.random()).failed {
+                    return Err(NoGithub::NotMade(e));
+                }
+            }
+            C6::Refused(why) => {
+                return Err(match why {
+                    Refused::Retiring => NoGithub::Retiring,
+                    Refused::Run(why) => NoGithub::Run(why),
+                    Refused::KeyUnusable => unusable(),
+                    Refused::OtherIntake(key) => NoGithub::OtherIntake {
+                        key,
+                        run: intake.to_string(),
+                    },
+                })
+            }
+        }
+    }
+}
+
+/// The seconds a `429` named: what C3 takes from its `Retry-After`, `None` where it takes the time it
+/// has for an answer without one.
+fn named_delay(header: Option<&[u8]>) -> Option<u64> {
+    let delay = retry_after_delay(header);
+    let digits = std::str::from_utf8(header?).ok()?.trim();
+    (delay != RETRY_AFTER_FALLBACK || digits.parse() == Ok(delay)).then_some(delay)
+}
+
+/// One GitHub command under way: the key it signs with, read once.
+struct Github<'a> {
+    home: &'a Home,
+    tools: &'a Tools,
+    k: KeyRef,
+    key: Key,
+}
+
+/// One answer to a GitHub request, and what the table says to do.
+struct Got {
+    ask: Ask,
+    name: String,
+    heard: Heard,
+    /// The seconds a `429` named.
+    delay: Option<u64>,
+    /// When it was received ([`Tools::elapsed`]).
+    at: Duration,
+    after: After,
+}
+
+impl Github<'_> {
+    /// One POST to the key's intake. `nonce` is the attempt's, and stands in nothing the answer leaves
+    /// here: words of the hub that repeat it are not kept (K27).
+    fn ask(&self, ask: Ask, payload: &Payload, nonce: Option<&Nonce>) -> Got {
+        let signed = self.key.sign(payload);
+        let reply = (self.tools.post)(&self.k.intake, &signed.body, wire::REQUEST_TIMEOUT);
+        let at = (self.tools.elapsed)();
+        let class = classify(
+            payload.kind(),
+            &signed.name,
+            reply.status,
+            &reply.body,
+            reply.retry_after.as_deref(),
+            &Limits::V2,
+        );
+        let mut heard = reply.heard();
+        if let (Heard::Status(_, words), Some(nonce)) = (&mut heard, nonce) {
+            if holds(words, nonce) {
+                words.clear();
+            }
+        }
+        Got {
+            ask,
+            name: signed.name.to_hex(),
+            heard,
+            delay: named_delay(reply.retry_after.as_deref()),
+            at,
+            after: github::after(ask, &class),
+        }
+    }
+
+    /// The command ends with this answer: its line and, after a `410`, C7 with its forget. Whether it
+    /// ends zero.
+    fn end(&self, got: Got, said: &mut Said) -> bool {
+        let (ended, forget, zero) = match got.after {
+            After::End(says) => (Ended::Says(says, got.delay), None, says.zero()),
+            After::Retire => {
+                let (signer, forget) =
+                    c7(self.home, self.tools, &self.k, &|| wire::REQUEST_TIMEOUT);
+                (Ended::Signer(signer), forget, false)
+            }
+            // these two do not end a command
+            After::Turns { .. } | After::Again => return false,
+        };
+        said.say(Line::Github {
+            ask: got.ask,
+            name: got.name,
+            intake: self.k.intake.clone(),
+            heard: got.heard,
+            ended,
+        });
+        forget.into_iter().for_each(|line| said.say(line));
+        zero
+    }
+
+    /// The turns of R51, from `t0`, when the confirmed answer to `link` was received.
+    fn turns(&self, nonce: Nonce, t0: Duration, said: &mut Said) -> bool {
+        let (mut turns, mut last) = (Turns::default(), None);
+        loop {
+            (self.tools.wait)(Duration::from_secs(github::TURN));
+            let since = (self.tools.elapsed)().saturating_sub(t0);
+            if turns.turn(since.as_secs()) == Turn::TimedOut {
+                let asked = turns.asked();
+                said.say(Line::NotInTime { asked, last });
+                return false;
+            }
+            let got = self.ask(Ask::LinkStatus, &Payload::LinkStatus(nonce), Some(&nonce));
+            if got.after != After::Again {
+                return self.end(got, said);
+            }
+            last = Some(got.heard);
+        }
+    }
+}
+
+/// Whether a text of the hub repeats the attempt's nonce.
+fn holds(text: &str, nonce: &Nonce) -> bool {
+    text.to_ascii_lowercase().contains(&nonce.to_hex())
+}
+
+/// `c3 arena --confirm-github`: `link`, the code and the address, then the turns of the waiting. Whether
+/// it ends zero. Nothing of the attempt is stored (K25).
+pub fn confirm_github(
+    home: &Home,
+    tools: &Tools,
+    facts: &RunFacts,
+    intake: &str,
+    said: &mut Said,
+) -> bool {
+    let ready = github_key(home, tools, facts, intake).and_then(|key| {
+        let nonce = tools.random().map_err(NoGithub::NoNonce)?;
+        Ok((key, Nonce(nonce)))
+    });
+    let ((k, key), nonce) = match ready {
+        Ok(ready) => ready,
+        Err(why) => {
+            said.say(Line::GithubRefused(why));
+            return false;
+        }
+    };
+    let github = Github {
+        home,
+        tools,
+        k,
+        key,
+    };
+    let got = github.ask(Ask::Link, &Payload::Link(nonce), Some(&nonce));
+    let After::Turns {
+        code,
+        url,
+        expires_in,
+    } = &got.after
+    else {
+        return github.end(got, said);
+    };
+    let test = cfg!(test) || c3_core::test_hooks::mode_on();
+    let url = wire::address(url, &github.k.intake, test).filter(|url| !holds(url, &nonce));
+    said.say(Line::Code {
+        name: got.name.clone(),
+        intake: github.k.intake.clone(),
+        heard: got.heard.clone(),
+        code: code.written(),
+        secs: *expires_in,
+        url: url.map(str::to_string),
+    });
+    // what to know before the code is typed is said before the waiting, not after it
+    said.end();
+    github.turns(nonce, got.at, said)
+}
+
+/// `c3 arena --forget-github`: `unlink`. Whether it ends zero.
+pub fn forget_github(
+    home: &Home,
+    tools: &Tools,
+    facts: &RunFacts,
+    intake: &str,
+    said: &mut Said,
+) -> bool {
+    match github_key(home, tools, facts, intake) {
+        Ok((k, key)) => {
+            let github = Github {
+                home,
+                tools,
+                k,
+                key,
+            };
+            github.end(github.ask(Ask::Unlink, &Payload::Unlink, None), said)
+        }
+        Err(why) => {
+            said.say(Line::GithubRefused(why));
+            false
         }
     }
 }

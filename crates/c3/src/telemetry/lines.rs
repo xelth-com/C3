@@ -1,11 +1,13 @@
 //! All that the votes' sender, C2, C4, the deletion of events and complaints and `c3 forget-me` say
-//! (`.collab/votes-b/deletion.md`, section 7): one enum, one renderer. A variant holds what it states - an
-//! answer, the result of an act of this run, a read - and nothing else. There is no other sentence.
+//! (`.collab/votes-b/deletion.md`, section 7), and the two GitHub commands (`.collab/votes-b/github.md`,
+//! R54): one enum, one renderer. A variant holds what it states - an answer, the result of an act of this
+//! run, a read - and nothing else. There is no other sentence.
 
 use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 
-use c3_votes_client::rows::Slot;
+use c3_votes_client::github::{Ask, Says};
+use c3_votes_client::rows::{NotAllowed, Slot};
 
 use super::deletion::{Change, Fault, Phase, Plan, RecordSlot, Refs, Refusal, Salt};
 use super::spool::FORGET_PENDING;
@@ -98,6 +100,30 @@ pub enum Signer {
     NotRetired(String),
 }
 
+/// Why a GitHub command sent nothing (R49).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoGithub {
+    Retiring,
+    Run(NotAllowed),
+    KeyUnusable(String),
+    /// The active key's intake, and the run's (empty: the one C3 is set to is refused).
+    OtherIntake {
+        key: String,
+        run: String,
+    },
+    NotMade(String),
+    NoNonce(String),
+}
+
+/// What ended a GitHub request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// Its answer; for a `429` the seconds the hub named, if it named any.
+    Says(Says, Option<u64>),
+    /// A `410`: what became of the key that signed it.
+    Signer(Signer),
+}
+
 /// What C2 did not do for a case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unmade {
@@ -116,6 +142,16 @@ pub enum Hint {
     NameAReference,
     ArenaForgetAgain,
     Backups,
+    // the GitHub commands
+    HubKeepsTheHash,
+    TellNobody,
+    AsksInTurns,
+    VotesStay,
+    ForgetWithTelemetryOff,
+    ConsultShowsTheNotice,
+    ForgetFinishes,
+    ConfirmAgain,
+    UnlinkAgain,
 }
 
 /// One line, or one clause of the sender's line.
@@ -198,6 +234,30 @@ pub enum Line {
     RecordsUnread(Vec<String>),
     NoMark(String),
     NoSnapshot(String),
+    // the GitHub commands
+    GithubRefused(NoGithub),
+    /// A confirmed `link`; `url`: the address the hub named, if it is one C3 prints (R52).
+    Code {
+        name: String,
+        intake: String,
+        heard: Heard,
+        code: String,
+        secs: u64,
+        url: Option<String>,
+    },
+    /// A request that ended its command.
+    Github {
+        ask: Ask,
+        name: String,
+        intake: String,
+        heard: Heard,
+        ended: Ended,
+    },
+    /// The ten minutes passed; `last`: what the last question heard.
+    NotInTime {
+        asked: u32,
+        last: Option<Heard>,
+    },
     Hint(Hint),
 }
 
@@ -251,6 +311,27 @@ impl Line {
             Line::Forget { .. } | Line::NoForget { .. } | Line::StillAKey { .. } => {
                 &[Hint::ArenaForgetAgain]
             }
+            Line::Code { .. } => &[Hint::HubKeepsTheHash, Hint::TellNobody, Hint::AsksInTurns],
+            Line::GithubRefused(NoGithub::Retiring) => &[Hint::ForgetFinishes],
+            Line::GithubRefused(NoGithub::Run(NotAllowed::TelemetryOff)) => {
+                &[Hint::ForgetWithTelemetryOff]
+            }
+            Line::GithubRefused(NoGithub::Run(NotAllowed::NoNotice)) => {
+                &[Hint::ConsultShowsTheNotice]
+            }
+            Line::Github {
+                ended: Ended::Says(Says::Unlinked, _),
+                ..
+            } => &[Hint::VotesStay],
+            Line::Github {
+                ask,
+                ended: Ended::Says(says, _),
+                ..
+            } if !says.zero() => match ask {
+                Ask::Link | Ask::LinkStatus => &[Hint::ConfirmAgain],
+                Ask::Unlink => &[Hint::UnlinkAgain],
+            },
+            Line::NotInTime { .. } => &[Hint::ConfirmAgain],
             _ => &[],
         }
     }
@@ -552,6 +633,68 @@ impl Display for Act {
     }
 }
 
+impl Display for Signer {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Signer::Retired => f.write_str("the key that signed it was retired here"),
+            Signer::NotHere => f.write_str("the key that signed it was not the one here any more"),
+            Signer::NotRetired(e) => write!(
+                f,
+                "this run could not confirm that the key that signed it is retired ({e})"
+            ),
+        }
+    }
+}
+
+impl Display for NoGithub {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            NoGithub::Retiring => f.write_str("a deletion of this machine's votes is on its way"),
+            NoGithub::Run(why) => f.write_str(match why {
+                NotAllowed::BuildOff => "this build sends no votes",
+                NotAllowed::Child => "this is a child run of C3",
+                NotAllowed::ReviewerWorktree => "this run is in a reviewer's worktree",
+                NotAllowed::Plugin => "this run goes under the plugin's spelling",
+                NotAllowed::TelemetryOff => "telemetry is off",
+                NotAllowed::NoNotice => "the notice that names the votes was not shown here yet",
+            }),
+            NoGithub::KeyUnusable(e) => write!(f, "the key file cannot be used ({e})"),
+            NoGithub::OtherIntake { key, run } => {
+                let run = if run.is_empty() { "none" } else { run };
+                write!(f, "the key here is for {key}, this run for {run}")
+            }
+            NoGithub::NotMade(e) => write!(f, "no key could be made ({e})"),
+            NoGithub::NoNonce(e) => write!(f, "no nonce could be made ({e})"),
+        }
+    }
+}
+
+/// How the line of a GitHub request goes on after what it heard.
+impl Display for Ended {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let says = match self {
+            Ended::Signer(signer) => return write!(f, "; {signer}"),
+            Ended::Says(says, _) => says,
+        };
+        f.write_str(match says {
+            Says::Confirmed => {
+                ": confirmed - the votes of this key now count for that GitHub account"
+            }
+            Says::Gone => ": gone - the attempt was replaced, unlinked or ran out",
+            Says::AlreadyConfirmed => ", this key is already confirmed",
+            Says::NotOffered => ", this intake offers no GitHub confirmation",
+            Says::TryLater => ", try later",
+            Says::RefusedForGood => ", refused for good",
+            Says::NotConfirmed => ", not confirmed",
+            Says::Unlinked => ", confirmed: the hub holds no GitHub link of this key",
+        })?;
+        match self {
+            Ended::Says(Says::TryLater, Some(secs)) => write!(f, ", in {secs} s"),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl Display for Hint {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -561,6 +704,15 @@ impl Display for Hint {
             Hint::NameAReference => "--public-ref <ref> names a reference",
             Hint::ArenaForgetAgain => "c3 arena --forget asks again",
             Hint::Backups => "the nightly backups there keep what was deleted for up to 14 days",
+            Hint::HubKeepsTheHash => "the hub keeps a keyed hash of that account's id with this key until c3 arena --forget-github or c3 arena --forget",
+            Hint::TellNobody => "whoever types the code while it is good links their own GitHub account: give it to nobody",
+            Hint::AsksInTurns => "C3 asks every 5 s for up to ten minutes; ending the command does not end the attempt",
+            Hint::VotesStay => "the votes stay at the hub and count without GitHub; c3 arena --forget deletes them",
+            Hint::ForgetWithTelemetryOff => "c3 arena --forget deletes the votes and the GitHub link also while telemetry is off",
+            Hint::ConsultShowsTheNotice => "a c3 consult shows the notice",
+            Hint::ForgetFinishes => "c3 arena --forget finishes it",
+            Hint::ConfirmAgain => "c3 arena --confirm-github asks again",
+            Hint::UnlinkAgain => "c3 arena --forget-github asks again",
         })
     }
 }
@@ -650,12 +802,7 @@ impl Display for Line {
             Line::StillAKey { rounds } => write!(f, "after {rounds} rounds there was still a key here."),
             Line::Sent { name, intake, heard, confirmed: yes, act, signer } => {
                 write!(f, "{name} at {intake}: {heard}, {}; {act}", confirmed(*yes))?;
-                match signer {
-                    None => Ok(()),
-                    Some(Signer::Retired) => f.write_str("; the key that signed it was retired here"),
-                    Some(Signer::NotHere) => f.write_str("; the key that signed it was not the one here any more"),
-                    Some(Signer::NotRetired(e)) => write!(f, "; this run could not confirm that the key that signed it is retired ({e})"),
-                }
+                signer.as_ref().map_or(Ok(()), |s| write!(f, "; {s}"))
             }
             Line::NotSent { n, why } => {
                 write!(f, "{n} due message(s) not sent (")?;
@@ -682,6 +829,26 @@ impl Display for Line {
             Line::RecordsUnread(tasks) => write!(f, "the records of {} could not be read", tasks.join(", ")),
             Line::NoMark(e) => write!(f, "no mark for this consultation ({e})"),
             Line::NoSnapshot(e) => write!(f, "no snapshot was made ({e})"),
+            Line::GithubRefused(why) => write!(f, "refused: {why}; no GitHub request was sent."),
+            Line::Code { name, intake, heard, code, secs, url } => {
+                write!(f, "link {name} at {intake}: {heard}, confirmed. Code {code}, good for {secs} s")?;
+                match url {
+                    Some(url) => write!(f, ": type it at {url}, signed in there with the GitHub account these votes shall count for."),
+                    None => f.write_str("; the hub named no address this C3 prints."),
+                }
+            }
+            Line::Github { ask, name, intake, heard, ended } => match ask {
+                Ask::Link => write!(f, "link {name} at {intake}: {heard}{ended}."),
+                Ask::LinkStatus => write!(f, "link_status at {intake}: {heard}{ended}."),
+                Ask::Unlink => write!(f, "unlink {name} at {intake}: {heard}{ended}."),
+            },
+            Line::NotInTime { asked, last } => {
+                write!(f, "not confirmed within ten minutes; {asked} question(s) asked, the last: ")?;
+                match last {
+                    Some(heard) => write!(f, "{heard}."),
+                    None => f.write_str("none."),
+                }
+            }
             Line::Hint(h) => h.fmt(f),
         }
     }

@@ -111,8 +111,33 @@ every vector that needs one. Each vector has `fn` (the function), `input` and `e
 | `c4_after` | `step` (`retire`, `forget`, `drop`), `result` (that step's result; `forget`: `Confirmed` or `NotConfirmed`), `k` | `"ReadAgain"`, `{"Drop": k}` (then `drop`), `{"Nonzero": "step"}` |
 
 `on_answer` covers every vector of `answers.json` in the `case` and the `forget` columns of section 7's table, except a
-confirmed answer to another kind of request (it means nothing in that column) - GitHub's column has no code (R23).
+confirmed answer to another kind of request (it means nothing in that column). GitHub's column is `github::after`,
+checked by `github.json` (rulings R48-R56, `.collab/votes-b/github.md`; R23 is lifted).
 A test reader may classify the named answer with `c3_votes::classify` and check it against `class` first.
+
+## github.json
+
+The two GitHub commands (row C6 and note g of section 5, the third column of section 7's table; rulings R49 and R51 of
+`.collab/votes-b/github.md`). Written from those texts by a hand that did not see the code; `tests/github.rs` reads it.
+240 `c6` vectors (the whole table of five states, the build's switch, four contexts, the telemetry switch and three
+notice levels), 32 `after` (every pair of request and answer that can occur), 23 `turns`.
+
+- `c6`: `state` is `none` (no key file), `active` (an active key that names the run's intake), `active_other_intake`,
+  `retiring` (a retiring key file) or `key_unusable` (a key file that holds no key or cannot be read); `build_on`,
+  `context` (`run`, `child`, `reviewer_worktree`, `plugin`), `telemetry_on`, `notice_level` (null or an integer).
+  `expect`: `make` (state none in an allowed run: make a key, decide again), `go` (send with the active key) or
+  `refused:<reason>` with the FIRST reason of R49 that holds: `retiring`, `build_off`, `child`, `reviewer_worktree`,
+  `plugin`, `telemetry_off`, `no_notice`, `key_unusable`, `other_intake`.
+- `after`: `request` is `link`, `link_status` or `unlink`; `answer` is `confirmed` (a confirmed `200` to `link` or
+  `unlink`), `confirmed:pending|confirmed|gone` (to `link_status`), an HTTP status (`410`, `400`, `401`, `403`, `413`,
+  `409`, `404`, `429`) or `else` (another status, no answer, a `200` that is not confirmed). `expect`: `turns` (print
+  code and address, start the turns), `again` (a poll asked again at the next turn), `retire` (C7 for the signing key,
+  the command ends nonzero) or `end:<0|1>:<says>` (the exit code, 1 = nonzero, and one of `confirmed`,
+  `already_confirmed`, `gone`, `not_offered`, `try_later`, `refused_for_good`, `not_confirmed`, `unlinked`).
+- `turns`: the clock starts at 0 when the confirmed answer to `link` was received. A turn: the clock goes on 5 seconds;
+  if it shows 600 or more the command ends `1:timeout` without asking; otherwise it asks, the clock goes on by the
+  answer's `latency`, and the answer is handled as `after` says. `expect.asked` counts the questions sent, `expect.end`
+  is `0:<says>`, `1:<says>` or `retire`.
 
 ## Sources
 
@@ -191,7 +216,7 @@ A test reader may classify the named answer with `c3_votes::classify` and check 
 | `R20` | state.md | **R20 - an unexpected JSON type in the canonical text (O11).** A string: trimmed; a non-negative integer: its decimal; anything else (a negative, a fraction, a boolean, null, an array, an object): empty. |
 | `R21` | state.md | **R21 - what a replay is (O12).** |
 | `R22` | state.md | **R22 - a player's name (O13).** `player_key(token)`; two players of one case whose names coincide make the outcome empty. |
-| `R23` | state.md | **R23 - GitHub (C6) is out of the first client (O14).** |
+| `R23` | state.md | **R23 - GitHub (C6) is out of the first client (O14).** Lifted by R48 (`github.md`). |
 | `R12 exact` | state.md | **R12, made exact.** |
 | `R15 exact` | state.md | **R15, made exact.** No fourth condition is added to section 1's `allowed` |
 | `R20 exact` | state.md | **R20, made exact.** An integer is a JSON number spelled with digits only whose value is at most 2^64-1: its decimal. |

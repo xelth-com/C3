@@ -99,3 +99,27 @@ sign-in. The reason R23 gave (no sign-in on the server) is gone.
 - That an interrupted `--confirm-github` did not confirm: the attempt lives at the hub until it runs out.
 - What the hub's nightly backups keep of a removed link, up to 14 days.
 - The page `/F/arena` itself: its sign-in, its limits of tries, its texts (the hub's obligations O8, O10).
+
+## Erratum (2026-12-22, after the code and its vectors met) - the one erratum of this page
+
+It narrows words; it promises nothing new.
+
+- **R49.** (a) In a child run and in a reviewer's worktree both commands are refused before row C6 by the child guard,
+  with the guard's own sentence, as `--forget` is since 0.2.16; the words of reason 3 are said only where the guard
+  lets a run through. (b) Reason 1 is a retiring key that reads; a retiring file that holds no key is reason 6 and
+  names the file. (c) Reason 7 when the run has no intake (a refused address): `this run for none`; with no key here
+  that is reason 8. (d) Reason 8 also when the key `make` made was gone at the next read (`it was gone at the next
+  read`); `make` is tried once. (e) A ninth reason, in the gh-1 form: `no nonce could be made ({e})`.
+- **R51.** The files are read once, at the command's start; a key retired while the command waits still signs its
+  questions until the hub ends them (`410`, `gone`). The 600 seconds are tested only before a question is sent: an
+  answer that arrives later to a question asked before is handled like any other. The 5 seconds count from the moment
+  the previous answer was handled.
+- **R52.** In a test build `http://` is printed only for the intake's own host, when that is a loopback host.
+- **R54.** The hints of gh-2 are said with it, before the waiting: a warning not to give the code away comes too late
+  at the end. `, in {n} s` is said only when the hub's `Retry-After` reads. After a `410` the clause is the one ruling
+  T10 gave send-1, the forget's own line follows, and no hint says that the request asks again. Words of the hub that
+  repeat the nonce are dropped; an address that holds the nonce is not printed.
+- **Note (h), K12.** The two commands read no task and start no sender: "`c3 arena`" there is the run that reads the
+  tasks, as `--sent` and `--forget` stand since 0.2.25. What is queued goes out at the next allowed run that sends.
+- **The vectors.** `after` has 32 vectors: the pairs of request and answer that can occur (`link` 10, `unlink` 10,
+  `link_status` 12).

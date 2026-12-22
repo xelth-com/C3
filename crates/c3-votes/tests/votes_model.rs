@@ -80,7 +80,8 @@
 //!   `rows-stops-*`. C4's read after its eighth round (R29; the model counts no rounds):
 //!   `rows-c4-round-9-*`. How two addresses compare (two fixed ones here): `rows-usable-*`;
 //! - `prune` as a step of the model: here any one `.ok` file may go, as a damage step;
-//! - C6, which the client does not have (R23); what the run does between C7's `retire(j)` and its
+//! - C6, which this model does not step against the client (its rows are `c3_votes_client::github`,
+//!   checked by `github.json`; R23 is lifted by R48); what the run does between C7's `retire(j)` and its
 //!   `forget`, which no row decides (the model reads the retiring file again, as C5 says); and the
 //!   closing sequence of the fair end, which is no transition of a search.
 //!
@@ -6364,7 +6365,7 @@ mod github {
         let n = format!("P{}", p + 1);
         let (act, ret) = view(s);
         // The client's rows on the same input: one intake, and no lock (`retire` and `drop` are
-        // one step each here). C6 itself has no row in the client (ruling R23).
+        // one step each here). C6 is not stepped here: its rows are `c3_votes_client::github`.
         let rows = &cfg.client;
         let files = Files::of(s.act, s.ret, 0);
         let seen = if ret != 0 { 0x10 | (ret - 1) } else { act };

@@ -1,7 +1,7 @@
 //! `rows::on_answer` against every vector of `answers.json` (section 7, "What C3 does with an
 //! answer"): each answer is sorted by `c3_votes::classify` and handled in the column of its
-//! request - a case message (row C3) or `forget` (row C5); the GitHub requests have no column in
-//! this client (ruling R23), their rows are checked only.
+//! request - a case message (row C3) or `forget` (row C5); of the GitHub requests the rows are
+//! checked only: their column is `github.rs` (ruling R55).
 
 mod common;
 

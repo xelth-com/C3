@@ -1,4 +1,4 @@
-# The arena votes client, variant B: what C3 owes (ruled 2026-12-20)
+# The arena votes client, variant B: what C3 owes (ruled 2026-12-20; the GitHub commands 2026-12-22)
 
 **Status: written before the code; ruled 2026-12-20 (R1-R39 in `.collab/votes-b/state.md`); nothing shown yet.** The
 object of acceptance is the client's BEHAVIOUR - what `c3` does with the telemetry home, the records and the hub -
@@ -7,12 +7,13 @@ promise is added: each sentence names its source and its falsifier; what nothing
 Tests, fixtures and CI are instruments, listed apart (H1).
 
 Falsifiers: **[L]**/**[B]**/**[A]** a vector of `ledger.json`/`base.json`/`answers.json` (`crates/c3-votes/vectors/`);
-**[L2]**/**[K]**/**[R]** of `ledger2.json`/`keyfile.json`/`rows.json` (`crates/c3-votes-client/vectors/`); **[M]** a
+**[L2]**/**[K]**/**[R]**/**[G]** of `ledger2.json`/`keyfile.json`/`rows.json`/`github.json` (`crates/c3-votes-client/vectors/`); **[M]** a
 step of the model (`votes_model.rs`); **[P]** a planted fault; **[FS]** a real file system; **[I]** `c3` against a
 loopback hub.
 
 Since 2026-12-21 the page `.collab/votes-b/deletion.md` (frozen) decides the deletion of events and complaints and every line the client says; where an
-obligation below words a line otherwise, that page stands.
+obligation below words a line otherwise, that page stands. Since 2026-12-22 the rulings R48-R56 (`.collab/votes-b/github.md`) give the two GitHub
+commands their code: R23 is lifted, K24-K27 are new.
 
 ## The client's obligations
 
@@ -71,7 +72,7 @@ What it sends, and when
   It stops at the first no-answer, `503` or `429`, after a `410` (C7 first), and within the bounds of R13; what it did not
   reach stays queued. (C0, note d, R13, R14, R27, R28) [R `c0`, `stops`; M searches 1, 7; planted "a sender with a key that is not usable"]
 - **K14** C3 POSTs the file's body unchanged to `<intake>/v2/arena` of the signing key, one request per message; every
-  request is one of forms 1-3 of §7 (case, `over`, `forget`), signed over `c3-arena-v2\n` and P. (C3, G2, G6, §7, R23)
+  request but those of K24 is one of forms 1-3 of §7 (case, `over`, `forget`), signed over `c3-arena-v2\n` and P. (C3, G2, G6, §7)
   [I: the hub runs `c3_votes::check_request`; M planted "a forget to the run's intake"]
 - **K15** An answer is sorted by `c3_votes::classify` and handled by §7's table: confirmed - `<name>.ok`; `410` - C7
   for the signing key; `400/401/403/413` - due in a day; `429` - due at now plus the delay (R4); anything else (`503`
@@ -98,8 +99,17 @@ What it never sends or stores
 - **K21** Of the records only the case id, the tokens, the rules number and the sent outcome (or `over`) leave; the seed
   is never printed, logged or in a `Debug`. (G2) [I: every captured body decodes as one of the forms; the seed's hex is in
   no output and in no file but the key files; unit on `Debug`]
-- **K22** No GitHub request, attempt, nonce or code exists in this client; why a message is still queued is not kept.
-  (R23, E7) [FS listing; I: no `link`, `link_status` or `unlink` is ever sent]
+- **K22** Why a message is still queued is not kept. (E7) [FS listing]
+
+The GitHub commands (`c3 arena --confirm-github`, `--forget-github`)
+- **K24** A GitHub request is made and sent only by its command, in an allowed run, signed with the usable active key,
+  to that key's intake. (G1, C6, R49, R50) [G `c6`; I: requests counted per command]
+- **K25** The nonce is made new for each run of `--confirm-github` from the system's random source and is not written to any
+  file; nothing of an attempt, a code or an answer is stored. (note g) [FS listing; I]
+- **K26** Every answer to the three requests is handled by §7's table and R51, and the command's exit code and lines
+  are those of R54. (§7, note g, R51, R54) [G `after`, `turns`; I]
+- **K27** The code and the address are printed only by `--confirm-github`, only after a confirmed `link`, the address
+  only as R52 allows; no line, debug output or log holds the key's seed or the nonce. (R52) [unit; I]
 
 The switch
 - **K23** A run that is not allowed makes no key, mark, snapshot or case message and sends nothing queued; the deletion
@@ -125,10 +135,12 @@ The switch
     `make`, `c1`, `c1e`, `retire`, `drop`, `c0 -> SenderPlan`, `stops`, `message_file`, `c2_write`, `prune`,
     `on_answer -> {file: RenameOk | DueAt(t) | Keep | RemoveQueued, key: C7(j) | Drop(k), exit: Nonzero}`, `c7`, `c4`,
     `c4_after`. [R, A, M, P]
+  - `github` (R55): `c6 -> Refused(reason) | Make | Go(k)`, its reason from `rows::not_allowed`, the function `allowed` is
+    made of; `after` - §7's third column; `Turns` - the turns of R51, given the seconds since the answer to `link`. [G]
 - The edge, in `crates/c3/src/telemetry/votes/`: `files` (the lock, key and message files, a listing as a value),
   `wire` (POST giving raw status, body bytes and `Retry-After`; no redirect; R13's bounds), hooks (C1/C1e in the
   consult orchestration before the ledger commit; C2 after `c3 findings`, `c3 consult`, `c3 arena`; the sender in
-  the same process at the run's end; C4 for `c3 arena --forget` and `c3 forget-me`).
+  the same process at the run's end; C4 for `c3 arena --forget` and `c3 forget-me`; C6 for the two GitHub commands).
 - From `c3-votes`: `CaseMessage`, `Outcome`, `Player`, `Model`, `Token`, `CaseId`, `Payload`, `encode_body`,
   `signed_bytes`, `message_name`, `voter_id`, `classify`, `Limits::V2`; the client adds no wire rule.
 - E2's tie-break lives in stage 1 (`ReplyRecord` gains `consult_id`; `task_cases` sorts by (`n`, `consult_id`)), so the
@@ -164,7 +176,7 @@ The switch
 - O11 -> **R20**: string, integer, else empty.
 - O12 -> **R21**: one replay function.
 - O13 -> **R22**: `player_key(token)`; duplicates empty.
-- O14 -> **R23**: GitHub out.
+- O14 -> **R23**: GitHub out; lifted by **R48**.
 - O15 -> **R24**: sentences after; 14 days said.
 - Vectors -> **R12**, made exact: a file that holds no key.
 - Vectors -> **R15**, made exact: no fourth condition.
@@ -183,12 +195,13 @@ The switch
 - Vectors -> **R36**: records stage 1 cannot read.
 - Vectors -> **R37**: comparing intakes.
 - Measured -> **R38**: a link no event names; the local table only.
+- The GitHub commands -> **R48-R56** (`.collab/votes-b/github.md`).
 
 ## Not promised
 
 From the text: NP1, NP2, NP4 (a renamed task is a new case), NP5, NP6 (counts and empty snapshots reach the hub),
-NP7, NP8, NP9, NP10, NP11; NP3 is the hub's. By the rulings: no GitHub confirmation in this client - every vote is
-without GitHub, row C6, note g and NP12 have no code (R23); what a stopped sender left queued waits for the next allowed
+NP7, NP8, NP9, NP10, NP11, NP12 (whoever types the code); NP3 is the hub's. By the rulings: an interrupted
+`--confirm-github` may still be confirmed - the attempt lives at the hub until it runs out (R51); what a stopped sender left queued waits for the next allowed
 run (R13, NP10). Found here: a rename the disk did not keep (G7 covers message files; a lost `retire` comes back as an
 active key and ends by C7); a mark stays in the ledger and in git history after a deletion, meaningless without the
 key (note c); another program holding a file on Windows turns a step into a failed one (K4), so C4 may have to run

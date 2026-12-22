@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use c3_votes_client::rows::Slot;
+use c3_votes_client::github::{Ask, Says};
+use c3_votes_client::rows::{NotAllowed, Slot};
 
 use super::deletion::{Change, Fault, Phase, Plan, Record, RecordSlot, Refs, Refusal, Salt};
 use super::lines::*;
@@ -435,6 +436,153 @@ fn the_other_clauses_of_a_run() {
         (Line::NoSnapshot("e".into()), "no snapshot was made (e)"),
     ] {
         assert_eq!(said(line), format!("arena votes: {words}"));
+    }
+}
+
+// ------------------------------------------------------------------------------ the GitHub commands
+
+const KEEPS: &str = "the hub keeps a keyed hash of that account's id with this key until c3 arena --forget-github or c3 arena --forget";
+const NOBODY: &str =
+    "whoever types the code while it is good links their own GitHub account: give it to nobody";
+const TURNS: &str =
+    "C3 asks every 5 s for up to ten minutes; ending the command does not end the attempt";
+const STAY: &str =
+    "the votes stay at the hub and count without GitHub; c3 arena --forget deletes them";
+const CONFIRM: &str = "c3 arena --confirm-github asks again";
+const UNLINK: &str = "c3 arena --forget-github asks again";
+
+/// A line, its words after the topic, its hints.
+fn says(line: Line, words: &str, hints: &[&str]) {
+    assert_eq!(said(line.clone()), format!("arena votes: {words}"));
+    let expected: Vec<String> = hints.iter().map(|h| format!("hint: {h}")).collect();
+    assert_eq!(hinted(line), expected, "{words}");
+}
+
+// gh-1, one for each reason of R49.
+#[test]
+fn a_refused_github_command_names_its_reason() {
+    let off = "c3 arena --forget deletes the votes and the GitHub link also while telemetry is off";
+    let run = NoGithub::Run;
+    for (why, words, hints) in [
+        (
+            NoGithub::Retiring,
+            "a deletion of this machine's votes is on its way",
+            vec!["c3 arena --forget finishes it"],
+        ),
+        (
+            run(NotAllowed::BuildOff),
+            "this build sends no votes",
+            vec![],
+        ),
+        (run(NotAllowed::Child), "this is a child run of C3", vec![]),
+        (
+            run(NotAllowed::ReviewerWorktree),
+            "this run is in a reviewer's worktree",
+            vec![],
+        ),
+        (
+            run(NotAllowed::Plugin),
+            "this run goes under the plugin's spelling",
+            vec![],
+        ),
+        (run(NotAllowed::TelemetryOff), "telemetry is off", vec![off]),
+        (
+            run(NotAllowed::NoNotice),
+            "the notice that names the votes was not shown here yet",
+            vec!["a c3 consult shows the notice"],
+        ),
+        (
+            NoGithub::KeyUnusable("e".into()),
+            "the key file cannot be used (e)",
+            vec![],
+        ),
+        (
+            NoGithub::OtherIntake {
+                key: "I".into(),
+                run: "J".into(),
+            },
+            "the key here is for I, this run for J",
+            vec![],
+        ),
+        (
+            NoGithub::OtherIntake {
+                key: "I".into(),
+                run: String::new(),
+            },
+            "the key here is for I, this run for none",
+            vec![],
+        ),
+        (
+            NoGithub::NotMade("e".into()),
+            "no key could be made (e)",
+            vec![],
+        ),
+        (
+            NoGithub::NoNonce("e".into()),
+            "no nonce could be made (e)",
+            vec![],
+        ),
+    ] {
+        let words = format!("refused: {words}; no GitHub request was sent.");
+        says(Line::GithubRefused(why), &words, &hints);
+    }
+}
+
+// gh-2.
+#[test]
+fn a_code_is_said_with_the_address_or_without_one() {
+    let code = |url: Option<&str>| Line::Code {
+        name: "n".into(),
+        intake: "I".into(),
+        heard: status(200, ""),
+        code: "ABCD-2345".into(),
+        secs: 600,
+        url: url.map(str::to_string),
+    };
+    let start = "link n at I: HTTP 200, confirmed. Code ABCD-2345, good for 600 s";
+    for (url, end) in [
+        (
+            Some("U"),
+            ": type it at U, signed in there with the GitHub account these votes shall count for.",
+        ),
+        (None, "; the hub named no address this C3 prints."),
+    ] {
+        says(code(url), &format!("{start}{end}"), &[KEEPS, NOBODY, TURNS]);
+    }
+}
+
+// gh-3 to gh-5, and a `410`.
+#[test]
+fn the_end_of_a_github_request_in_words() {
+    let end = |ask, heard, ended| Line::Github {
+        ask,
+        name: "n".into(),
+        intake: "I".into(),
+        heard,
+        ended,
+    };
+    let ends = |ask, code, says, delay| end(ask, status(code, ""), Ended::Says(says, delay));
+    for (line, words, hints) in [
+        (ends(Ask::LinkStatus, 200, Says::Confirmed, None), "link_status at I: HTTP 200: confirmed - the votes of this key now count for that GitHub account.", vec![]),
+        (ends(Ask::LinkStatus, 200, Says::Gone, None), "link_status at I: HTTP 200: gone - the attempt was replaced, unlinked or ran out.", vec![CONFIRM]),
+        (ends(Ask::LinkStatus, 403, Says::RefusedForGood, None), "link_status at I: HTTP 403, refused for good.", vec![CONFIRM]),
+        (ends(Ask::Link, 409, Says::AlreadyConfirmed, None), "link n at I: HTTP 409, this key is already confirmed.", vec![]),
+        (ends(Ask::Link, 404, Says::NotOffered, None), "link n at I: HTTP 404, this intake offers no GitHub confirmation.", vec![CONFIRM]),
+        (ends(Ask::Link, 429, Says::TryLater, Some(60)), "link n at I: HTTP 429, try later, in 60 s.", vec![CONFIRM]),
+        (ends(Ask::Link, 429, Says::TryLater, None), "link n at I: HTTP 429, try later.", vec![CONFIRM]),
+        (ends(Ask::Link, 400, Says::RefusedForGood, None), "link n at I: HTTP 400, refused for good.", vec![CONFIRM]),
+        (end(Ask::Link, Heard::Nothing("e".into()), Ended::Says(Says::NotConfirmed, None)), "link n at I: no answer (e), not confirmed.", vec![CONFIRM]),
+        (ends(Ask::Unlink, 200, Says::Unlinked, None), "unlink n at I: HTTP 200, confirmed: the hub holds no GitHub link of this key.", vec![STAY]),
+        (ends(Ask::Unlink, 429, Says::TryLater, Some(5)), "unlink n at I: HTTP 429, try later, in 5 s.", vec![UNLINK]),
+        (ends(Ask::Unlink, 401, Says::RefusedForGood, None), "unlink n at I: HTTP 401, refused for good.", vec![UNLINK]),
+        (ends(Ask::Unlink, 500, Says::NotConfirmed, None), "unlink n at I: HTTP 500, not confirmed.", vec![UNLINK]),
+        (end(Ask::Unlink, status(410, "retired"), Ended::Signer(Signer::Retired)), "unlink n at I: HTTP 410: retired; the key that signed it was retired here.", vec![]),
+        (end(Ask::LinkStatus, status(410, ""), Ended::Signer(Signer::NotHere)), "link_status at I: HTTP 410; the key that signed it was not the one here any more.", vec![]),
+        (end(Ask::Link, status(410, ""), Ended::Signer(Signer::NotRetired("e".into()))), "link n at I: HTTP 410; this run could not confirm that the key that signed it is retired (e).", vec![]),
+        (Line::NotInTime { asked: 119, last: Some(status(200, "")) }, "not confirmed within ten minutes; 119 question(s) asked, the last: HTTP 200.", vec![CONFIRM]),
+        (Line::NotInTime { asked: 0, last: None }, "not confirmed within ten minutes; 0 question(s) asked, the last: none.", vec![CONFIRM]),
+    ] {
+        says(line, words, &hints);
     }
 }
 
