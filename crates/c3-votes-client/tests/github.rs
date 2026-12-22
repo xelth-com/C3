@@ -4,7 +4,10 @@
 
 mod common;
 
-use c3_votes::{classify, Answer, AnswerClass, Code, Limits, LinkState, Name, RequestKind};
+use c3_votes::{
+    classify, Answer, AnswerClass, CaseAnswer, Code, Confirmed, Limits, LinkState, Name,
+    RequestKind,
+};
 use c3_votes_client::github::{after, c6, After, Ask, Refused, Says, Turn, Turns, C6, TURN};
 use c3_votes_client::rows::*;
 use common::s;
@@ -14,13 +17,19 @@ const INTAKE: &str = "https://intake.example/c3";
 const ELSEWHERE: &str = "https://elsewhere.example/c3";
 const NAME: Name = Name([7; 32]);
 
-/// The vectors of one part of the file, at least `least` of them.
-fn vectors(part: &str, least: usize) -> Vec<Value> {
+/// The vectors of one part of the file, exactly as many as it was written with (R58).
+fn vectors(part: &str) -> Vec<Value> {
+    let count = match part {
+        "c6" => 240,
+        "after" => 32,
+        "turns" => 23,
+        _ => panic!("part {part}"),
+    };
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/vectors/github.json");
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let all: Value = serde_json::from_str(&text).unwrap();
     let found = all[part].as_array().unwrap().clone();
-    assert!(found.len() >= least, "{part}: {} vectors", found.len());
+    assert_eq!(found.len(), count, "{part}");
     found
 }
 
@@ -92,7 +101,7 @@ fn c6_word(view: &KeyView, facts: &RunFacts) -> String {
 
 #[test]
 fn row_c6_is_the_vectors() {
-    let all = vectors("c6", 240);
+    let all = vectors("c6");
     let want = |v: &Value| s(v, "expect").to_string();
     let view = |v: &Value| match s(v, "state") {
         "none" => KeyView::None,
@@ -114,7 +123,7 @@ fn row_c6_is_the_vectors() {
 // R49: one decision - a run is allowed exactly when no reason is given, and C6 gives that reason.
 #[test]
 fn the_reason_is_that_of_allowed() {
-    for v in vectors("c6", 240) {
+    for v in vectors("c6") {
         let f = facts(&v);
         assert_eq!(allowed(&f), not_allowed(&f).is_none());
         let row = c6(&KeyView::None, &f, INTAKE);
@@ -122,6 +131,49 @@ fn the_reason_is_that_of_allowed() {
             Some(why) => assert_eq!(row, C6::Refused(Refused::Run(why))),
             None => assert_eq!(row, C6::Make),
         }
+    }
+}
+
+const ON: RunFacts = RunFacts {
+    build_on: true,
+    telemetry_on: true,
+    notice_level: Some(2),
+    context: RunContext::Run,
+};
+
+// R49 (6), R12: a retiring file that holds no key, or cannot be read, is no deletion on its way that a
+// command could name a key of: the file cannot be used, whatever the active one beside it holds.
+#[test]
+fn a_retiring_file_without_a_key_is_an_unusable_one() {
+    let mine = encode_key_file(&[1; 32], INTAKE).unwrap();
+    for retiring in [FileRead::Bytes(b"no key\n".to_vec()), FileRead::Unreadable] {
+        for active in [FileRead::Absent, FileRead::Bytes(mine.clone())] {
+            let view = key_view(true, &retiring, &active);
+            assert_eq!(view, KeyView::NoKey(KeyFileName::Retiring));
+            let refused = C6::Refused(Refused::KeyUnusable);
+            assert_eq!(c6(&view, &ON, INTAKE), refused);
+        }
+    }
+}
+
+// R18, R32: a level of 2 OR MORE; section 1, "usable": white space at the ends and slashes at the end of
+// an intake's address make no other intake.
+#[test]
+fn a_later_notice_and_another_spelling_of_the_intake_go() {
+    let later = RunFacts {
+        notice_level: Some(3),
+        ..ON
+    };
+    let active = |intake: &str| KeyView::Active(key(intake));
+    assert_eq!(c6(&active(INTAKE), &later, INTAKE), C6::Go(key(INTAKE)));
+    assert_eq!(c6(&KeyView::None, &later, INTAKE), C6::Make);
+    for other in [
+        format!("{INTAKE}/"),
+        format!(" {INTAKE}\t"),
+        format!(" {INTAKE}// "),
+    ] {
+        assert_eq!(c6(&active(&other), &ON, INTAKE), C6::Go(key(&other)));
+        assert_eq!(c6(&active(INTAKE), &ON, &other), C6::Go(key(INTAKE)));
     }
 }
 
@@ -202,25 +254,50 @@ fn after_word(request: &str, word: &str) -> String {
 #[test]
 fn the_column_of_the_table_is_the_vectors() {
     let got = |v: &Value| after_word(s(v, "request"), s(v, "answer"));
-    each(&vectors("after", 32), got, |v| s(v, "expect").into());
+    each(&vectors("after"), got, |v| s(v, "expect").into());
 }
 
-// A confirmed answer to another kind of request is "anything else".
+// A confirmed answer to another kind of request is "anything else": every request against every one.
 #[test]
 fn an_answer_of_another_kind_confirms_nothing() {
-    let linked = &class(RequestKind::Link, "confirmed")[0];
-    let unlinked = &class(RequestKind::Unlink, "confirmed")[0];
-    let gone = &class(RequestKind::LinkStatus, "confirmed:gone")[0];
-    for (ask, other) in [
-        (Ask::Link, unlinked),
-        (Ask::Unlink, linked),
-        (Ask::Link, gone),
+    let all = [
+        (
+            Some(Ask::Link),
+            Confirmed::Link {
+                code: Code::from_bits(1),
+                url: "https://hub.example/arena".into(),
+                expires_in: 600,
+            },
+        ),
+        (
+            Some(Ask::LinkStatus),
+            Confirmed::LinkStatus(LinkState::Pending),
+        ),
+        (
+            Some(Ask::LinkStatus),
+            Confirmed::LinkStatus(LinkState::Confirmed),
+        ),
+        (
+            Some(Ask::LinkStatus),
+            Confirmed::LinkStatus(LinkState::Gone),
+        ),
+        (Some(Ask::Unlink), Confirmed::Unlink),
+        (None, Confirmed::Case(CaseAnswer::Counts)),
+        (None, Confirmed::Forget { deleted: 1 }),
+    ];
+    let mut pairs = 0;
+    for (ask, anything_else) in [
+        (Ask::Link, After::End(Says::NotConfirmed)),
+        (Ask::LinkStatus, After::Again),
+        (Ask::Unlink, After::End(Says::NotConfirmed)),
     ] {
-        assert_eq!(after(ask, other), After::End(Says::NotConfirmed), "{ask:?}");
+        for (_, other) in all.iter().filter(|(of, _)| *of != Some(ask)) {
+            let class = AnswerClass::Confirmed(other.clone());
+            assert_eq!(after(ask, &class), anything_else, "{ask:?}: {other:?}");
+            pairs += 1;
+        }
     }
-    for other in [linked, unlinked] {
-        assert_eq!(after(Ask::LinkStatus, other), After::Again);
-    }
+    assert_eq!(pairs, 6 + 4 + 6);
 }
 
 /// The turns over a vector's answers, the clock being the test's: `<asked> <end>`.
@@ -245,5 +322,5 @@ fn walk(answers: &[Value]) -> String {
 fn the_turns_are_the_vectors() {
     let got = |v: &Value| walk(v["answers"].as_array().unwrap());
     let want = |v: &Value| format!("{} {}", v["expect"]["asked"], s(&v["expect"], "end"));
-    each(&vectors("turns", 10), got, want);
+    each(&vectors("turns"), got, want);
 }

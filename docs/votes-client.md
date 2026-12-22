@@ -12,7 +12,7 @@ step of the model (`votes_model.rs`); **[P]** a planted fault; **[FS]** a real f
 loopback hub.
 
 Since 2026-12-21 the page `.collab/votes-b/deletion.md` (frozen) decides the deletion of events and complaints and every line the client says; where an
-obligation below words a line otherwise, that page stands. Since 2026-12-22 the rulings R48-R56 (`.collab/votes-b/github.md`) give the two GitHub
+obligation below words a line otherwise, that page stands. Since 2026-12-22 the rulings R48-R58 (`.collab/votes-b/github.md`) give the two GitHub
 commands their code: R23 is lifted, K24-K27 are new.
 
 ## The client's obligations
@@ -109,7 +109,9 @@ The GitHub commands (`c3 arena --confirm-github`, `--forget-github`)
 - **K26** Every answer to the three requests is handled by §7's table and R51, and the command's exit code and lines
   are those of R54. (§7, note g, R51, R54) [G `after`, `turns`; I]
 - **K27** The code and the address are printed only by `--confirm-github`, only after a confirmed `link`, the address
-  only as R52 allows; no line, debug output or log holds the key's seed or the nonce. (R52) [unit; I]
+  only as R52 allows; no line, debug output or log holds the key's seed; C3 puts the nonce into no line of its own
+  making. What the hub sent - its words through the renderer every answer goes through, its address through R52 - is
+  printed as it came, whatever it repeats. (R46, R52, R57) [unit; I]
 
 The switch
 - **K23** A run that is not allowed makes no key, mark, snapshot or case message and sends nothing queued; the deletion
@@ -195,7 +197,7 @@ The switch
 - Vectors -> **R36**: records stage 1 cannot read.
 - Vectors -> **R37**: comparing intakes.
 - Measured -> **R38**: a link no event names; the local table only.
-- The GitHub commands -> **R48-R56** (`.collab/votes-b/github.md`).
+- The GitHub commands -> **R48-R58** (`.collab/votes-b/github.md`).
 
 ## Not promised
 

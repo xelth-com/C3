@@ -123,3 +123,20 @@ It narrows words; it promises nothing new.
   tasks, as `--sent` and `--forget` stand since 0.2.25. What is queued goes out at the next allowed run that sends.
 - **The vectors.** `after` has 32 vectors: the pairs of request and answer that can occur (`link` 10, `unlink` 10,
   `link_status` 12).
+
+## Rulings after the first readings (2026-12-22)
+
+- **R57 - the nonce is not a secret; K25 and K27 say what C3 does, not what a hub may echo** (Grok, confirm-github
+  F03-1, F03-2, F03-3). The findings are true of the words as they stood: a hub can repeat the nonce in an error string
+  of any answer (also of the forget after a `410`), percent-encoded in its `url`, or cut and split so that no search
+  finds it; no redaction closes that. The words were wider than their reason. The seed is the secret: the hub never
+  has it, so nothing it sends can hold it. The nonce is made for one attempt, is sent to the hub in every request of
+  the command, and without the key's signature does nothing. So:
+  - K25 stands: the nonce is made new for each run and C3 writes it into no file.
+  - K27 reads: the code and the address are printed only by `--confirm-github`, only after a confirmed `link`, the
+    address only as R52 allows; no line, Debug output or log holds the key's seed; C3 puts the nonce into no line of
+    its own making. What the hub sent - its words through the renderer every answer goes through, its address through
+    R52 - is printed as it came (R46: a line says what this run received), whatever it repeats.
+  - The erratum's sentence "Words of the hub that repeat the nonce are dropped; an address that holds the nonce is not
+    printed" is withdrawn, and the code that tried it is removed.
+- **R58 - the vectors' test holds the file's exact counts** (Muse, F02-1): 240, 32, 23 - a vector taken away fails it.

@@ -112,7 +112,7 @@ every vector that needs one. Each vector has `fn` (the function), `input` and `e
 
 `on_answer` covers every vector of `answers.json` in the `case` and the `forget` columns of section 7's table, except a
 confirmed answer to another kind of request (it means nothing in that column). GitHub's column is `github::after`,
-checked by `github.json` (rulings R48-R56, `.collab/votes-b/github.md`; R23 is lifted).
+checked by `github.json` (rulings R48-R58, `.collab/votes-b/github.md`; R23 is lifted).
 A test reader may classify the named answer with `c3_votes::classify` and check it against `class` first.
 
 ## github.json

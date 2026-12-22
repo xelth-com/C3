@@ -2021,38 +2021,8 @@ fn no_seed_in_a_debug_or_a_line() {
     let (t, _) = tools(|_, _| no_answer());
     let run = Run::with(true, INTAKE, d.home(), t);
     let (t, _) = tools(|_, _| no_answer());
-    // K27: neither the GitHub commands, also where the hub's words and address repeat the nonce
-    let (mut g, posts) = tools(|_, body| {
-        let (kind, name, nonce) = github_payload(body);
-        match kind {
-            "link" => {
-                let url = format!("{PAGE}?n={}", nonce.to_uppercase());
-                ok(c3_votes::Answer::link(
-                    &name,
-                    &Code::from_bits(5),
-                    &url,
-                    600,
-                ))
-            }
-            "link_status" => Reply {
-                body: format!("{{\"error\":\"no attempt {nonce}\"}}").into_bytes(),
-                ..status(400)
-            },
-            _ => no_answer(),
-        }
-    });
-    g.random = Box::new(|b| {
-        b.fill(0xc4);
-        Ok(())
-    });
-    let confirmed = github(true, &d.home(), &g, &ALLOWED, INTAKE);
-    let unlinked = github(false, &d.home(), &g, &ALLOWED, INTAKE);
-    assert_eq!(posts.lock().unwrap().len(), 3);
-    assert!(confirmed.1[0].contains(NO_ADDRESS), "{confirmed:?}");
-    let refused = "link_status at http://127.0.0.1:9/T: HTTP 400, refused for good.";
-    assert!(confirmed.1[4].ends_with(refused), "{confirmed:?}");
     let all = format!(
-        "{read:?}{:?}{:?}{:?}{}{}{:?}{confirmed:?}{unlinked:?}",
+        "{read:?}{:?}{:?}{:?}{}{}{:?}",
         run.start(),
         run.sender(),
         sent(&d.home(), INTAKE),
@@ -2062,11 +2032,89 @@ fn no_seed_in_a_debug_or_a_line() {
     );
     assert!(all.contains(INTAKE), "{all}");
     no_seed(&all, &[0xa7]);
-    assert!(!all.to_lowercase().contains(&"c4".repeat(16)), "{all}");
-    // K25: nor does any file hold it
-    for file in d.kept() {
-        if let Ok(text) = std::fs::read_to_string(d.0.join(&file)) {
-            assert!(!text.contains(&"c4".repeat(16)), "{file}");
+}
+
+// K25, K27 (R57): whatever ends `--confirm-github`, C3 puts the nonce into no line and no file, and the
+// seed into no line and no file but the key's.
+#[test]
+fn a_github_command_says_and_stores_no_nonce_and_no_seed() {
+    use c3_votes::LinkState::{Confirmed, Gone, Pending};
+    let nonce = "c4".repeat(16);
+    for (last, end) in [
+        (Confirmed, ": confirmed - "),
+        (Gone, ": gone - "),
+        (Pending, "not confirmed within ten minutes; "),
+    ] {
+        let d = Scratch::new("gh-nonce-kept");
+        d.put_key(KeyFileName::Active, 0xa7, INTAKE);
+        let (mut t, posts) = polled(move |_, name, _| state(name, last));
+        t.random = Box::new(|b| {
+            b.fill(0xc4);
+            Ok(())
+        });
+        let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+        assert_eq!(zero, last == Confirmed);
+        assert!(lines[4].contains(end), "{lines:?}");
+        let sent = posts.lock().unwrap()[0].1.clone();
+        assert_eq!(github_payload(&sent).2, nonce, "the nonce looked for");
+        let said = format!("{lines:?}");
+        assert!(!said.to_lowercase().contains(&nonce), "{said}");
+        no_seed(&said, &[0xa7]);
+        let files = d.files();
+        assert!(files.contains("arena.key"), "{files:?}");
+        for file in files {
+            let bytes = std::fs::read(d.0.join(&file)).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.to_lowercase().contains(&nonce), "{file}");
+            assert!(!bytes.windows(16).any(|w| w == [0xc4; 16]), "{file}");
+            if file != "arena.key" {
+                no_seed(&text, &[0xa7]);
+            }
+        }
+    }
+}
+
+// R57, R46: nothing is taken out of what the hub sent. The nonce is no secret: a hub that repeats it has
+// it printed as it came - its words on one line without control characters, at most 200 of them, its
+// address when R52 allows it -, also in the line of the forget after a `410`.
+#[test]
+fn what_a_hub_repeats_is_printed_as_it_came() {
+    let repeats = |status: u16, nonce: &str| Reply {
+        body: json!({ "error": format!("no\n\u{7}attempt {nonce} {}", "w".repeat(300)) })
+            .to_string()
+            .into_bytes(),
+        ..self::status(status)
+    };
+    let nonce = "c4".repeat(16);
+    let start = format!("no attempt {nonce} ");
+    let words = format!("{start}{}", "w".repeat(200 - start.len()));
+    for last in [400, 410] {
+        let d = Scratch::new("gh-repeats");
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+        let of_attempt = nonce.clone();
+        let (mut t, _) = tools(move |_, body| match github_payload(body) {
+            ("link", name, nonce) => ok(c3_votes::Answer::link(
+                &name,
+                &Code::from_bits(5),
+                &format!("{PAGE}?n={nonce}"),
+                600,
+            )),
+            ("link_status", _, nonce) => repeats(last, &nonce),
+            _ => repeats(500, &of_attempt),
+        });
+        t.random = Box::new(|b| {
+            b.fill(0xc4);
+            Ok(())
+        });
+        let (zero, lines) = github(true, &d.home(), &t, &ALLOWED, INTAKE);
+        assert!(!zero);
+        let address = format!(": type it at {PAGE}?n={nonce}, signed in there ");
+        assert!(lines[0].contains(&address), "{lines:?}");
+        let status = format!("link_status at {INTAKE}: HTTP {last}: {words}");
+        assert!(lines[4].starts_with(&status), "{lines:?}");
+        if last == 410 {
+            let forget = format!(" at {INTAKE}: HTTP 500: {words}, not confirmed");
+            assert!(lines[5].starts_with("forget ") && lines[5].ends_with(&forget));
         }
     }
 }
@@ -2851,7 +2899,7 @@ fn r46_c4_says_what_it_received_did_and_read() {
     assert!(said.contains("1 file(s) under "), "{said}");
 }
 
-// ------------------------------------------------------------------ C6, the GitHub commands (R48-R56)
+// ------------------------------------------------------------------ C6, the GitHub commands (R48-R58)
 
 const PAGE: &str = "http://127.0.0.1:9/F/arena";
 const NO_ADDRESS: &str = "; the hub named no address this C3 prints.";
@@ -2958,6 +3006,11 @@ fn a_refused_github_command_says_why_and_does_nothing() {
         d.put_key(KeyFileName::Active, 2, INTAKE);
     };
     let no_key: Put = |d| std::fs::write(d.0.join("arena.key"), "no key\n").unwrap();
+    // the retiring file decides, and it holds no key: reason 6 names it, a usable key beside it or not
+    let no_retiring_key: Put = |d| {
+        std::fs::write(d.0.join("arena.key.retiring"), "no key\n").unwrap();
+        d.put_key(KeyFileName::Active, 1, INTAKE);
+    };
     let off = but(|f| f.telemetry_on = false);
     let all_off = RunFacts {
         build_on: false,
@@ -2980,6 +3033,7 @@ fn a_refused_github_command_says_why_and_does_nothing() {
         (none, but(|f| f.notice_level = None), INTAKE, not_shown.into(), consult),
         (active, but(|f| f.notice_level = Some(1)), INTAKE, not_shown.into(), consult),
         (no_key, ALLOWED, INTAKE, "the key file cannot be used ({key} holds no key, or cannot be read now)".into(), None),
+        (no_retiring_key, ALLOWED, INTAKE, "the key file cannot be used ({retiring} holds no key, or cannot be read now)".into(), None),
         (active, ALLOWED, OTHER, format!("the key here is for {INTAKE}, this run for {OTHER}"), None),
         (active, ALLOWED, "", format!("the key here is for {INTAKE}, this run for none"), None),
         (none, ALLOWED, "", "no key could be made (there is no usable intake address to make a key for)".into(), None),
@@ -2992,6 +3046,8 @@ fn a_refused_github_command_says_why_and_does_nothing() {
             let (zero, lines) = github(confirm, &d.home(), &t, &facts, intake);
             assert!(!zero, "{why}");
             let why = why.replace("{key}", &d.0.join("arena.key").display().to_string());
+            let retiring = d.0.join("arena.key.retiring").display().to_string();
+            let why = why.replace("{retiring}", &retiring);
             let mut want = vec![format!("refused: {why}; no GitHub request was sent.")];
             want.extend(hint.map(|h| format!("hint: {h}")));
             assert_eq!(lines, want);

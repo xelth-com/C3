@@ -1,0 +1,693 @@
+{
+    "task_id":  "confirm-github",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/tests/github.rs",
+                                               "line":  245
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/vectors/README.md",
+                                               "line":  123
+                                           }
+                                       ],
+                         "claim":  "The turns test requires \u003e=10 vectors while the format documents 23, so deleting any 13 turns vectors (e.g. all border/timeout cases) still passes.",
+                         "trigger":  "github.json turns array truncated to any 10 entries; test vectors(\"turns\", 10) still satisfied and each() checks only what remains.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/tests/github.rs",
+                                              "observation":  "the_turns_are_the_vectors calls vectors(\"turns\", 10)"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/vectors/README.md",
+                                              "observation":  "github.json section documents 240 c6, 32 after, 23 turns"
+                                          }
+                                      ],
+                         "verification":  "Remove 13 turns vectors (keep 10) and run cargo test -p c3-votes-client --test github the_turns_are_the_vectors; it passes.",
+                         "remedy":  "Require 23 (vectors(\"turns\", 23)) and assert the exact id set or len == 23.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a29ef4-ff1a-7bf1-a982-5a0e14be37c2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:20:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the floor was 10 of 23 (and 32, 240 as floors). R58: exact counts.",
+                                             "evidence":  "read tests/github.rs: vectors(\"turns\", 10)",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read tests/github.rs: vectors(\"turns\", 10)",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read tests/github.rs: vectors(\"turns\", 10)",
+                                        "when":  "2026-12-22T19:36:11+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/tests/github.rs",
+                                               "line":  102
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/github.rs",
+                                               "line":  54
+                                           }
+                                       ],
+                         "claim":  "NoKey(Retiring) is never exercised: vectors collapse every unreadable/no-key file into key_unusable and the test feeds only NoKey(Active) and Failed, so an implementation returning Retiring (reason 1) for a retiring file that holds no key would pass, contradicting erratum (b) reason 6.",
+                         "trigger":  "view KeyView::NoKey(Retiring), allowed run facts, run intake equal to nothing relevant; correct refused:key_unusable, wrong refused:retiring, both untested for this view.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/tests/github.rs",
+                                              "observation":  "key_unusable maps to NoKey(Active) only, plus a second pass with Failed; NoKey(Retiring) never constructed"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/github.rs",
+                                              "observation":  "c6 maps both NoKey variants and Failed to KeyUnusable (correct but unproven for Retiring file)"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/github.md",
+                                              "observation":  "Erratum (b): a retiring file that holds no key is reason 6 and names the file"
+                                          }
+                                      ],
+                         "verification":  "Call c6(\u0026NoKey(Retiring), \u0026allowed_facts, INTAKE) and assert KeyUnusable; mutate that arm to Retiring and confirm the github tests still pass.",
+                         "remedy":  "Add a third each() pass feeding NoKey(Retiring) over the key_unusable vectors, or split the vector state.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a29ef4-ff1a-7bf1-a982-5a0e14be37c2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:20:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: no test builds the view of a retiring file without a key; the code maps it to KeyUnusable as the erratum says. A test is added.",
+                                             "evidence":  "read tests/github.rs and github.rs c6",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read tests/github.rs and github.rs c6",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read tests/github.rs and github.rs c6",
+                                        "when":  "2026-12-22T19:36:12+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/tests/github.rs",
+                                               "line":  210
+                                           }
+                                       ],
+                         "claim":  "The wrong-kind test covers 5 combos and misses (Unlink x LinkStatus.*), (Link x LinkStatus Pending/Confirmed) and (any Ask x Case/Forget confirmed), so wrong after arms for those inputs would pass vectors plus tests.",
+                         "trigger":  "e.g. after(Unlink, Confirmed LinkStatus Pending) wrongly returning Unlinked, or after(Link, Confirmed Case) wrongly returning Turns; no vector or assertion feeds them.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/tests/github.rs",
+                                              "observation":  "an_answer_of_another_kind checks (Link,Unlink),(Unlink,Link),(Link,Gone) and LinkStatus with Link/Unlink only"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/src/github.rs",
+                                              "observation":  "after relies on catch-alls (Link|Unlink)-\u003eNotConfirmed and LinkStatus-\u003e_-\u003eAgain for all other Confirmed variants"
+                                          }
+                                      ],
+                         "verification":  "Feed every Confirmed variant (Case, Forget, Link, Unlink, LinkStatus x3) to every Ask and assert the table; mutate one uncovered arm and confirm tests still pass.",
+                         "remedy":  "Extend the wrong-kind test to the full Confirmed-variant x Ask matrix.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a29ef4-ff1a-7bf1-a982-5a0e14be37c2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:20:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: five of the wrong-kind pairs were checked; the table is completed.",
+                                             "evidence":  "read tests/github.rs an_answer_of_another_kind",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read tests/github.rs an_answer_of_another_kind",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read tests/github.rs an_answer_of_another_kind",
+                                        "when":  "2026-12-22T19:36:12+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes-client/vectors/github.json",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3-votes-client/src/rows.rs",
+                                               "line":  220
+                                           }
+                                       ],
+                         "claim":  "Github c6 vectors alone would pass notice==2 instead of \u003e=2 and intake == instead of same_intake (vectors use only null/1/2 and exact intake strings); coverage for those lives only in rows tests/vectors.",
+                         "trigger":  "notice_level Some(3) should allow but ==2 would refuse; key intake differing only by trailing slash/whitespace should be usable but == would refuse.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/vectors/github.json",
+                                              "observation":  "sampled c6 vectors use notice null/1/2 and exact INTAKE/ELSEWHERE strings"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes-client/tests/rows.rs",
+                                              "observation":  "k7_allowed asserts Some(3) allowed; usable normalisation covered by rows vectors (R37)"
+                                          }
+                                      ],
+                         "verification":  "Mutate not_allowed to ==NOTICE_LEVEL or c6 to direct == and run only the github test (passes) versus the rows tests (fail).",
+                         "remedy":  "Document the split coverage or add github vectors for notice 3 and slash/whitespace intakes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a29ef4-ff1a-7bf1-a982-5a0e14be37c2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:20:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:13+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True of github.json alone (levels null/1/2, exact intake strings); the rows\u0027 tests cover it. Two direct assertions are added beside the vectors.",
+                                             "evidence":  "read vectors/github.json and tests/rows.rs k7_allowed",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:13+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: note",
+                                             "evidence":  "read vectors/github.json and tests/rows.rs k7_allowed",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "note"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "note",
+                                        "evidence":  "read vectors/github.json and tests/rows.rs k7_allowed",
+                                        "when":  "2026-12-22T19:36:13+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  687
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  844
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  879
+                                           }
+                                       ],
+                         "claim":  "After a 410, the forget line prints the attempt nonce when the forget answer\u0027s JSON error string contains it.",
+                         "trigger":  "c3 arena --confirm-github; the hub answers 410 to link or link_status, then answers the following forget with {\"ok\":false,\"error\":\"\u003c32 lowercase hex digits of this attempt\u0027s nonce\u003e\"}, or with a confirmed forget body that also has that error member.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:843-848",
+                                              "observation":  "Github::ask copies reply.heard() and clears Heard::Status words only when holds finds the nonce."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:684-687 and 859-879",
+                                              "observation":  "On After::Retire, end calls c7, which calls forget_once. That builds Line::Forget with heard: reply.heard() and end prints that line. No nonce check runs there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/lines.rs:26-32 and 774",
+                                              "observation":  "Heard::answer prints a JSON error string (controls removed, 200 chars). Display for Line::Forget includes that heard text. A 32-hex nonce fits."
+                                          }
+                                      ],
+                         "verification":  "In the post stub of a_410_to_a_github_request_retires_the_key, answer forget with error set to the nonce hex from the link body and assert the joined lines contain that hex. The hex is present and the exit stays false.",
+                         "remedy":  "Run the same nonce drop on every heard string this command prints, including the C5 forget line, before say.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a29ef4-fc06-7a23-9dd1-a00d59df15f3",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:25:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True of the words as they stood (K27: no line holds the nonce). Answered by ruling R57: the nonce is no secret (the hub has it, it does nothing without the key\u0027s signature); K27 narrowed to what C3 itself puts into a line; the redaction that could not hold is removed.",
+                                             "evidence":  "read client.rs: c7 -\u003e forget_once builds Line::Forget from reply.heard() with no nonce check; R57 in .collab/votes-b/github.md",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read client.rs: c7 -\u003e forget_once builds Line::Forget from reply.heard() with no nonce check; R57 in .collab/votes-b/github.md",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read client.rs: c7 -\u003e forget_once builds Line::Forget from reply.heard() with no nonce check; R57 in .collab/votes-b/github.md",
+                                        "when":  "2026-12-22T19:36:09+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  904
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/client.rs",
+                                               "line":  944
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  32
+                                           }
+                                       ],
+                         "claim":  "Nonce redaction misses a percent-encoded nonce in a confirmed link url, and misses a nonce in error words when it is split by a non-control character or cut by the 200-character cap.",
+                         "trigger":  "A confirmed link whose url is https://\u003cintake host\u003e/F/arena?n= plus the nonce percent-encoded (%30%30...), or any answer whose error is the nonce with U+200B between hex digits, or 190 other characters followed by the nonce.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/client.rs:903-906 and 943-944",
+                                              "observation":  "holds is to_ascii_lowercase().contains(nonce hex). The url is printed when address accepts it and holds is false. Percent-encoding is not decoded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/wire.rs:136-141",
+                                              "observation":  "address accepts an https URL on the intake host, at most 200 bytes, all ASCII graphic. A percent-encoded query of 16 bytes is about 48 characters and passes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/lines.rs:26-32",
+                                              "observation":  "Heard::answer filters char::is_control and take(200) before ask calls holds. U+200B is not a control. A nonce that starts after character 168 is only partly present, so the full-hex search fails and the prefix is kept."
+                                          }
+                                      ],
+                         "verification":  "Point the link stub at a same-host url with the percent-encoded nonce and at an error of the nonce with U+200B between digits. The code line contains the encoded url, and the heard text contains the hex digits.",
+                         "remedy":  "Normalize before the search: percent-decode the url, drop Unicode format characters, and search the full error string. Drop the words or the url when the nonce is present, then apply the 200-character cap.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a29ef4-fc06-7a23-9dd1-a00d59df15f3",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:25:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:10+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: holds() is a substring search for the raw hex; a percent-encoded url, a split or cut string pass. Same answer as F03-1: R57 withdraws the redaction and narrows K27.",
+                                             "evidence":  "read client.rs holds(), wire.rs address(), lines.rs Heard::answer (200 chars, controls removed)",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:10+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "read client.rs holds(), wire.rs address(), lines.rs Heard::answer (200 chars, controls removed)",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "read client.rs holds(), wire.rs address(), lines.rs Heard::answer (200 chars, controls removed)",
+                                        "when":  "2026-12-22T19:36:10+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  2024
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/arena_votes.rs",
+                                               "line":  732
+                                           }
+                                       ],
+                         "claim":  "The nonce assertions search for the raw hex only, in output from a hub that places that raw hex in the url and in one error string. They pass for a percent-encoded url and for a forget error that is the nonce, because those answers are not sent.",
+                         "trigger":  "Run no_seed_in_a_debug_or_a_line and a_github_link_is_confirmed_and_forgotten while the hub returns the bodies in findings 1 and 2.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:2024-2071",
+                                              "observation":  "The stub puts the uppercase nonce in the page query and the raw nonce in the link_status error. The assertion is that the lowercase output does not contain c4 repeated 16 times."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:732-737",
+                                              "observation":  "The CLI test asserts the captured output does not contain the raw nonce hex. The in-memory hub\u0027s page is the loopback /F/arena URL and its forget body does not echo the nonce."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "those two assertions",
+                                              "observation":  "A percent-encoded nonce is not a substring of the raw hex, so contains(\u0026nonce) stays true of its absence. A forget echo is never produced by these stubs."
+                                          }
+                                      ],
+                         "verification":  "Add the two hostile bodies to those tests and assert the nonce hex is absent after percent-decoding and after removing U+200B. Those assertions fail on the current command.",
+                         "remedy":  "Drive the command with the percent-encoded url, the U+200B error, and a 410 whose forget error is the nonce, and assert the rendered lines do not contain the nonce after decoding.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a29ef4-fc06-7a23-9dd1-a00d59df15f3",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-22T19:25:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the tests searched for the raw hex only. With R57 the tests change: no nonce in C3\u0027s own lines and files with a hub that repeats nothing; a hub\u0027s echo is printed as it came.",
+                                             "evidence":  "read tests.rs 2024-2071 and arena_votes.rs 732-737",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-22T19:36:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read tests.rs 2024-2071 and arena_votes.rs 732-737",
+                                             "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                             "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read tests.rs 2024-2071 and arena_votes.rs 732-737",
+                                        "when":  "2026-12-22T19:36:11+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "a3356877470902ac3b0813b6a46c93d5f9c7ffbe",
+                                        "tree_sha256":  "a41e68f90dd0f46138ec21866cfaef19ea72956d72cae4efce0a9f6ed589aee8"
+                                    }
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "e0cc9cc9-b589-414b-a8fb-d6f1ee9e3223",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T19:13:03+01:00",
+                        "useful":  "yes",
+                        "note":  "Muse, role decisions: ACCEPT with four true gaps in the tests (floors instead of exact counts, an unexercised view, an incomplete wrong-kind table, what the vectors alone do not tell apart)",
+                        "when":  "2026-12-22T19:36:13+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797964573
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "dbcb84e5-8e89-4c06-93c6-5e0102e35083",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-22T19:13:03+01:00",
+                        "useful":  "yes",
+                        "note":  "Grok, role command: HOLD - found that the nonce redaction cannot hold (the forget line after a 410, percent-encoding, split or cut words) and that the tests searched only the raw hex; it showed my promise was wider than its reason, answered by narrowing the words (R57)",
+                        "when":  "2026-12-22T19:36:13+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797964573
+                    }
+                ]
+}

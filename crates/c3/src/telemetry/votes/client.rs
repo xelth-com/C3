@@ -826,9 +826,8 @@ struct Got {
 }
 
 impl Github<'_> {
-    /// One POST to the key's intake. `nonce` is the attempt's, and stands in nothing the answer leaves
-    /// here: words of the hub that repeat it are not kept (K27).
-    fn ask(&self, ask: Ask, payload: &Payload, nonce: Option<&Nonce>) -> Got {
+    /// One POST to the key's intake.
+    fn ask(&self, ask: Ask, payload: &Payload) -> Got {
         let signed = self.key.sign(payload);
         let reply = (self.tools.post)(&self.k.intake, &signed.body, wire::REQUEST_TIMEOUT);
         let at = (self.tools.elapsed)();
@@ -840,16 +839,10 @@ impl Github<'_> {
             reply.retry_after.as_deref(),
             &Limits::V2,
         );
-        let mut heard = reply.heard();
-        if let (Heard::Status(_, words), Some(nonce)) = (&mut heard, nonce) {
-            if holds(words, nonce) {
-                words.clear();
-            }
-        }
         Got {
             ask,
             name: signed.name.to_hex(),
-            heard,
+            heard: reply.heard(),
             delay: named_delay(reply.retry_after.as_deref()),
             at,
             after: github::after(ask, &class),
@@ -891,18 +884,13 @@ impl Github<'_> {
                 said.say(Line::NotInTime { asked, last });
                 return false;
             }
-            let got = self.ask(Ask::LinkStatus, &Payload::LinkStatus(nonce), Some(&nonce));
+            let got = self.ask(Ask::LinkStatus, &Payload::LinkStatus(nonce));
             if got.after != After::Again {
                 return self.end(got, said);
             }
             last = Some(got.heard);
         }
     }
-}
-
-/// Whether a text of the hub repeats the attempt's nonce.
-fn holds(text: &str, nonce: &Nonce) -> bool {
-    text.to_ascii_lowercase().contains(&nonce.to_hex())
 }
 
 /// `c3 arena --confirm-github`: `link`, the code and the address, then the turns of the waiting. Whether
@@ -931,7 +919,7 @@ pub fn confirm_github(
         k,
         key,
     };
-    let got = github.ask(Ask::Link, &Payload::Link(nonce), Some(&nonce));
+    let got = github.ask(Ask::Link, &Payload::Link(nonce));
     let After::Turns {
         code,
         url,
@@ -941,7 +929,7 @@ pub fn confirm_github(
         return github.end(got, said);
     };
     let test = cfg!(test) || c3_core::test_hooks::mode_on();
-    let url = wire::address(url, &github.k.intake, test).filter(|url| !holds(url, &nonce));
+    let url = wire::address(url, &github.k.intake, test);
     said.say(Line::Code {
         name: got.name.clone(),
         intake: github.k.intake.clone(),
@@ -971,7 +959,7 @@ pub fn forget_github(
                 k,
                 key,
             };
-            github.end(github.ask(Ask::Unlink, &Payload::Unlink, None), said)
+            github.end(github.ask(Ask::Unlink, &Payload::Unlink), said)
         }
         Err(why) => {
             said.say(Line::GithubRefused(why));
