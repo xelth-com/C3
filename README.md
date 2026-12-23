@@ -975,7 +975,8 @@ never changed, and nothing else in the file is.
 
 - **When.** By itself at a session start of every host (`c3 hook`), with one line when it wrote, and on
   `c3 doctor --fix`; never inside a child C3 started. `c3 doctor` shows the state, or why C3 does not
-  write (a link, a read-only file, a `CLAUDE_CONFIG_DIR` that is not absolute): information, not a finding.
+  write (a link, a read-only file, a leftover of an interrupted write of C3 in the folder, a
+  `CLAUDE_CONFIG_DIR` that is not absolute): information, not a finding.
 - **Switch (default ON).** `C3_IDLE_COMPACT_MIN_TOKENS=<100000 to 10000000>` names another value; `off`
   (or `0`) keeps C3 out.
 

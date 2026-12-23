@@ -323,6 +323,7 @@ pub fn run(args: DoctorArgs) -> i32 {
                 "file": w.file.display().to_string(),
                 "key": idle_compact::KEY,
                 "value": w.value.to_string(),
+                "notice": w.notice,
             })),
             "idle_compact_fix_problem": idle_fix.as_ref().and_then(|f| f.as_ref().err()),
         });

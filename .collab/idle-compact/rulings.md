@@ -16,8 +16,9 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
 ## Rulings
 
 - **I1 - one file.** C3 reads and writes only Claude Code's USER settings file: `<config dir>/settings.json`, where the
-  config dir is `CLAUDE_CONFIG_DIR` when that is set, else `.claude` in the home directory. A `CLAUDE_CONFIG_DIR` that
-  is set and is not an absolute path: C3 does not know the folder, writes nothing and says so. Never a project's
+  config dir is `CLAUDE_CONFIG_DIR` when that is set and not empty, else `.claude` in the home directory. A
+  `CLAUDE_CONFIG_DIR` that is set and is not an absolute path: C3 does not know the folder, writes nothing and says so.
+  Never a project's
   `.claude/settings.json`, never `settings.local.json`, never managed settings, never `~/.claude.json`.
 - **I2 - one key.** The wanted state is that the top-level object `env` holds the key
   `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`. C3's value is the string `"100000"`, or the number given by the switch (I7),
@@ -29,15 +30,24 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   file and no folder are created. The config dir exists and the file does not: C3 creates the file with the one object.
   The file is not JSON, its top level is not an object, or `env` is present and not an object: nothing is written and
   the reason is said (I9). The file is a symbolic link or is read-only: nothing is written and the reason is said. A
-  read or write error: nothing is half-written (I6) and the reason is said.
+  leftover of an interrupted write of C3 lies in the folder (`.settings.json.c3-...`): nothing is written and nothing
+  is created, and `c3 doctor` names the leftover; C3 neither deletes nor restores it. A read or write error: nothing
+  is half-written (I6) and the reason is said.
 - **I5 - nothing else changes.** The edit is an insertion into the file's text: every other byte stays (key order,
   spacing, comments are not an issue - the file is JSON - line endings, a byte-order mark, a missing final newline).
   The inserted lines follow the file's own indentation and line ending. Before anything is written C3 parses the new
   text and compares it with the old one as JSON values: it must equal the old value plus exactly this one key (and the
   `env` object when that was absent). When it does not, nothing is written and the reason is said.
-- **I6 - written whole or not at all.** The new text goes to a temporary file in the same folder and replaces the
-  settings file by a rename. Immediately before the rename C3 reads the settings file again; when its bytes are no
-  longer the ones the edit was computed from, nothing is written this time.
+- **I6 - written whole or not at all, and the file stays the person's file.** The new text goes to a temporary file
+  in the same folder, private from its first byte (on Windows under the settings file's own access list, on Unix mode
+  0600 until the settings file's mode is set). C3 then asks I4's questions again and reads the settings file again:
+  when its bytes are no longer the ones the edit was computed from, nothing is written this time. No wait lies
+  between that comparison and the replace. The replace: on Windows the system's replace-file call, which keeps the
+  file's access list, attributes, named streams and creation time; on Unix a rename, with the file's mode kept. On
+  Windows an edit another program saved in that last instant is not lost: it is kept beside the file as
+  `settings.json.displaced-<time>` and the line C3 prints says so. A session start tries the replace at most twice
+  (one wait of a quarter second), `c3 doctor --fix` up to eight times. A settings file C3 creates (I4) gets the
+  default mode of a new file; it holds C3's one key and nothing else.
 - **I7 - the switch.** `C3_IDLE_COMPACT_MIN_TOKENS`: unset or empty - 100000; a decimal number from 100 000 to
   10 000 000 - that number; `off` (any case) or `0` - C3 does not write. Any other value, a number outside the range
   included: C3 does not write and says the value is not usable (below 100 000 Claude Code would raise it anyway).
@@ -66,8 +76,13 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
 - Other hosts. This is a Claude Code setting.
 - Two C3 processes starting in the same instant: both may compute the edit; I6 lets one write and the other skip or
   find the key present.
-- A change another program saves between C3's last comparison and the rename (an instant) is replaced by C3's text.
-  A settings file with several hard links: the rename detaches the other names.
+- On Unix a change another program saves between C3's last comparison and the rename (an instant) is replaced by
+  C3's text. A settings file with several hard links: the replace detaches the other names. A settings file owned by
+  another account than the one C3 runs under: not tried. A program that holds C3's temporary file open (a virus
+  scanner) can delay the write, and with it a session start, by about a second.
+- A crash or power loss inside the write: the settings file is whole (old or new) except inside the system's replace
+  call on Windows, where for an instant the old file lies under the leftover's name; I4 then keeps C3 from creating a
+  new file over the gap, and `c3 doctor` names the leftover. Derived from the code, not tried.
 
 ## Rule for the code base (not behaviour)
 

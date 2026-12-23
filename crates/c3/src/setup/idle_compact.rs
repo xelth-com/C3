@@ -10,8 +10,9 @@
 //! The edit is an insertion into the file's text ([`plan`], pure): every other byte stays. Before
 //! anything is written the new text is parsed and must equal the old settings plus exactly this one
 //! key, so a mistake of the small scanner ends in a refusal, never in a write. The write goes
-//! through [`crate::contain::publish`]: a temporary file in the same folder, the settings file read
-//! again and compared with the bytes the edit was computed from, then a rename.
+//! through [`crate::contain`]: a temporary file in the same folder, the settings file read again and
+//! compared with the bytes the edit was computed from, then the replacement ([`publish`]): a rename,
+//! on Windows `ReplaceFileW`, because a rename there loses the file's own access list.
 //!
 //! Used by `c3 hook` at every host's session start ([`hook_line`]), `c3 doctor` (one line of
 //! information, never a finding) and `c3 doctor --fix`. The environment is a parameter everywhere:
@@ -22,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::contain::{self, Publish, PublishError, Root, Step};
+use crate::contain::{self, Exchanged, Publish, PublishError, PublishFailure, Root, Step};
 
 /// The key C3 looks after in the `env` object.
 pub const KEY: &str = "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS";
@@ -114,7 +115,7 @@ pub fn plan(text: Option<&str>, value: Threshold) -> Plan {
     };
     let old = match parse(text) {
         Ok(v) => v,
-        Err(e) => return refuse(&format!("it is not valid JSON ({e})")),
+        Err(e) => return refuse(&format!("C3's JSON reader does not accept it ({e})")),
     };
     let Some(top) = old.as_object() else {
         return refuse("its top level is not a JSON object");
@@ -397,6 +398,8 @@ pub struct Report {
     pub state: State,
     /// The same file holds `"idleCompaction": false` (I10): the threshold has no effect then.
     pub idle_compaction_off: bool,
+    /// An interrupted write of C3 left files in the folder: which, and what it means (I4).
+    pub leftover: Option<String>,
 }
 
 /// What [`fix`] wrote.
@@ -404,6 +407,8 @@ pub struct Report {
 pub struct Written {
     pub file: PathBuf,
     pub value: Threshold,
+    /// Another program saved the file in the instant of the replacement: where its version is.
+    pub notice: Option<String>,
 }
 
 /// An edit that was computed and not yet written.
@@ -440,6 +445,9 @@ fn obstacle(file: &Path) -> Option<&'static str> {
     }
 }
 
+/// Why an edit is dropped when the file is not the one it was computed from.
+const CHANGED: &str = "it changed while C3 was editing it";
+
 /// The settings file's bytes; `None` when it is not there.
 fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
@@ -455,6 +463,45 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+/// The name every temporary file of [`commit`] starts with (`<this><pid>-<ns>.tmp`, and on Windows
+/// `.tmp.displaced` for the version `ReplaceFileW` moved aside).
+const TMP_PREFIX: &str = ".settings.json.c3-";
+
+/// What an interrupted write of C3 left in the config dir, in words; `None`: nothing (I4). `missing`:
+/// there is no settings file. `Err`: the folder cannot be listed. A `settings.json.displaced-<time>`
+/// (a hand edit C3 kept) is no leftover.
+fn leftovers(dir: &Path, missing: bool) -> Result<Option<String>, String> {
+    let list = || -> std::io::Result<Vec<String>> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(dir)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if name.starts_with(TMP_PREFIX) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    };
+    let names = list().map_err(|e| format!("its folder cannot be listed ({e})"))?;
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let earlier = if missing && names.iter().any(|n| n.ends_with(".displaced")) {
+        format!("; {FILE} is missing, and the earlier settings may be in the .displaced file")
+    } else {
+        String::new()
+    };
+    Ok(Some(format!(
+        "a write of C3 was interrupted (or is still running) and left {} in the same folder{earlier}; C3 writes nothing until a person has looked at it and moved or deleted it",
+        names.join(", ")
+    )))
+}
+
+/// How often the replacement is tried while another program holds the file (Windows; 250 ms between
+/// two tries): a session start does not wait long for this.
+const HOOK_TRIES: u32 = 2;
+const FIX_TRIES: u32 = 8;
+
 /// Read the settings file and compute the edit, when one is due and the switch allows it. Nothing is
 /// written.
 fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
@@ -463,6 +510,7 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
         switch: switch(get),
         state: State::NotSetUp,
         idle_compaction_off: false,
+        leftover: None,
     };
     let refused = |mut report: Report, reason: String| {
         report.state = State::Refused { reason };
@@ -485,6 +533,9 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
         Ok(b) => b,
         Err(why) => return refused(report, why),
     };
+    // (after the read: a write of another C3 that was cut off just before it left its files by now)
+    let left = leftovers(&dir, basis.is_none());
+    report.leftover = left.clone().unwrap_or_default();
     let text = match basis.as_deref().map(std::str::from_utf8).transpose() {
         Ok(t) => t,
         Err(_) => return refused(report, "it is not UTF-8 text".to_string()),
@@ -510,6 +561,9 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
             if let Some(why) = obstacle(&file) {
                 return refused(report, why.to_string());
             }
+            if let Some(why) = left.unwrap_or_else(Some) {
+                return refused(report, why);
+            }
             let due = Computed {
                 dir,
                 basis,
@@ -521,8 +575,39 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
     }
 }
 
+/// Put the staged text in place of the settings file read as `basis`. `Some`: what an exchange did
+/// with the version it displaced.
+///
+/// Windows: `ReplaceFileW`, which carries the file's access list, attributes, named streams and
+/// creation time over; `p.check` is asked right before each call. Where there was no file: a rename
+/// that never replaces one.
+#[cfg(windows)]
+fn publish(
+    p: &Publish<'_>,
+    basis: Option<&[u8]>,
+    tries: u32,
+) -> Result<Option<Exchanged>, PublishFailure> {
+    match basis {
+        Some(basis) => contain::publish_exchange_guarded(p, basis, tries),
+        None => {
+            contain::publish_exchange_strict(p, b"", None, contain::ExchangeExpect::MustNotExist)
+        }
+    }
+    .map(Some)
+}
+
+/// Elsewhere: a rename, tried once; the new file was given the old one's permission bits.
+#[cfg(not(windows))]
+fn publish(
+    p: &Publish<'_>,
+    _basis: Option<&[u8]>,
+    _tries: u32,
+) -> Result<Option<Exchanged>, PublishFailure> {
+    contain::publish(p).map(|()| None)
+}
+
 /// Write a computed edit (I6), or say why it was not written; the settings file is then as it was.
-fn commit(c: &Computed) -> Result<Written, String> {
+fn commit(c: &Computed, tries: u32) -> Result<Written, String> {
     let root = Root::open_anchor(&c.dir).map_err(|e| format!("its folder {}", e.words()))?;
     let leaf = OsStr::new(FILE);
     let file = c.dir.join(FILE);
@@ -534,9 +619,7 @@ fn commit(c: &Computed) -> Result<Written, String> {
         match (contain::read_file_in(root.dir(), leaf), &c.basis) {
             (Ok(now), Some(basis)) if now == *basis => Ok(()),
             (Err(Step::Missing), None) => Ok(()),
-            (Ok(_), _) | (Err(Step::Missing), _) => {
-                Err("it changed while C3 was editing it".to_string())
-            }
+            (Ok(_), _) | (Err(Step::Missing), _) => Err(CHANGED.to_string()),
             (Err(why), _) => Err(format!("it {why}")),
         }
     };
@@ -556,8 +639,8 @@ fn commit(c: &Computed) -> Result<Written, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tmp = OsString::from(format!(".{FILE}.c3-{}-{nanos}.tmp", std::process::id()));
-    contain::publish(&Publish {
+    let tmp = OsString::from(format!("{TMP_PREFIX}{}-{nanos}.tmp", std::process::id()));
+    let staged = Publish {
         dir: root.dir(),
         leaf,
         tmp: &tmp,
@@ -565,18 +648,27 @@ fn commit(c: &Computed) -> Result<Written, String> {
         permissions,
         check: &|_| unchanged(),
         race: "idle-compact",
-    })
-    .map_err(|f| {
+    };
+    let done = publish(&staged, c.basis.as_deref(), tries).map_err(|f| {
         f.with_cleanup(match &f.error {
             PublishError::Check(why) => why.clone(),
             PublishError::Create(e) => format!("the temporary file could not be created ({e})"),
             PublishError::Write(e) => format!("the temporary file could not be written ({e})"),
+            PublishError::Rename(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                CHANGED.to_string()
+            }
             PublishError::Rename(e) => format!("it could not be replaced ({e})"),
         })
     })?;
+    let notice = done.and_then(|d| {
+        d.notice(&file.display().to_string(), |kept| {
+            c.dir.join(kept).display().to_string()
+        })
+    });
     Ok(Written {
         file,
         value: c.value,
+        notice,
     })
 }
 
@@ -588,13 +680,17 @@ pub fn inspect(get: Env<'_>) -> Report {
 /// Write the key when it is absent and the switch allows it. `None`: nothing was due (the state is
 /// [`inspect`]'s to tell); `Err`: the write was due and not made, and why.
 pub fn fix(get: Env<'_>) -> Option<Result<Written, String>> {
-    compute(get).1.map(|c| commit(&c))
+    write(get, FIX_TRIES)
+}
+
+fn write(get: Env<'_>, tries: u32) -> Option<Result<Written, String>> {
+    compute(get).1.map(|c| commit(&c, tries))
 }
 
 /// [`fix`] at a session start (`c3 hook`): the one line when C3 wrote, else `None` - a present key, a
 /// refusal and an error alike are for `c3 doctor` to tell (I9).
 pub fn hook_line(get: Env<'_>) -> Option<String> {
-    Some(format!("c3: {}", fix(get)?.ok()?.line()))
+    Some(format!("c3: {}", write(get, HOOK_TRIES)?.ok()?.line()))
 }
 
 // ------------------------------------------------------------------------------- the words
@@ -602,11 +698,15 @@ pub fn hook_line(get: Env<'_>) -> Option<String> {
 impl Written {
     /// The line that says what C3 wrote (I9).
     pub fn line(&self) -> String {
-        format!(
+        let mut line = format!(
             "set {KEY} to \"{}\" in {} ({SWITCH}=off keeps C3 out)",
             self.value,
             self.file.display()
-        )
+        );
+        if let Some(notice) = &self.notice {
+            line.push_str(&format!("; ATTENTION: {notice}"));
+        }
+        line
     }
 }
 
@@ -663,6 +763,10 @@ impl Report {
                 "; \"idleCompaction\": false in the same file turns idle compaction off, so the threshold has no effect",
             );
         }
+        // (the reason of a refusal may be this very text)
+        if let Some(left) = self.leftover.as_ref().filter(|l| !line.contains(*l)) {
+            line.push_str(&format!("; {left}"));
+        }
         line
     }
 
@@ -690,6 +794,7 @@ impl Report {
                 Switch::Unusable(_) => "unusable",
             },
             "idle_compaction_off": self.idle_compaction_off,
+            "leftover": self.leftover,
         })
     }
 }
@@ -901,8 +1006,21 @@ mod tests {
 
     #[test]
     fn what_c3_does_not_edit() {
-        for text in ["", "  \n", "{", "{\"a\": 1,}", "// c\n{}", "{} {}"] {
-            assert!(refusal(text).contains("not valid JSON"), "{text:?}");
+        for text in [
+            "",
+            "  \n",
+            "{",
+            "{\"a\": 1,}",
+            "// c\n{}",
+            "{} {}",
+            // valid JSON that serde_json does not read: a number out of range, half a surrogate pair
+            "{\"a\":1e999}",
+            "{\"a\":\"\\ud800\"}",
+        ] {
+            assert!(
+                refusal(text).contains("C3's JSON reader does not accept it ("),
+                "{text:?}"
+            );
         }
         for text in ["[]", "null", "\"env\"", "[{\"env\": {}}]"] {
             assert!(refusal(text).contains("top level"), "{text:?}");
@@ -1134,15 +1252,15 @@ mod tests {
         let h = Home::with("race", Some("{\"a\":1}"));
         let c = compute(&h.env(&[])).1.unwrap();
         std::fs::write(h.file(), "{\"a\":2}").unwrap();
-        assert!(commit(&c).unwrap_err().contains("changed"));
+        assert!(commit(&c, FIX_TRIES).unwrap_err().contains("changed"));
         assert_eq!(h.text(), "{\"a\":2}");
         std::fs::remove_file(h.file()).unwrap();
-        assert!(commit(&c).unwrap_err().contains("changed"));
+        assert!(commit(&c, FIX_TRIES).unwrap_err().contains("changed"));
         assert!(h.names().is_empty());
         // and a file that appeared where there was none
         let c = compute(&h.env(&[])).1.unwrap();
         std::fs::write(h.file(), "{}").unwrap();
-        let why = commit(&c).unwrap_err();
+        let why = commit(&c, FIX_TRIES).unwrap_err();
         assert_eq!(h.text(), "{}");
         assert_eq!(h.names(), [FILE]);
         // the doctor line says why, once
@@ -1177,13 +1295,199 @@ mod tests {
         let mut p = was.clone();
         p.set_readonly(true);
         std::fs::set_permissions(h.file(), p).unwrap();
-        let late = commit(&due);
+        let late = commit(&due, FIX_TRIES);
         let (written, r) = (fix(&h.env(&[])), inspect(&h.env(&[])));
         std::fs::set_permissions(h.file(), was).unwrap();
         assert_eq!(late, Err("it is read-only".to_string()));
         assert_eq!(written, None);
         assert!(r.line(None).contains("read-only"), "{}", r.line(None));
         assert_eq!((h.text().as_str(), h.names().len()), ("{}", 1));
+    }
+
+    // A version another program saved in the instant of the replacement is named in the line. (That
+    // it is kept: `contain`'s tests.)
+    #[test]
+    fn a_displaced_edit_is_said() {
+        let w = Written {
+            file: PathBuf::from("settings.json"),
+            value: t(V),
+            notice: Some("kept at X".to_string()),
+        };
+        assert!(w.line().ends_with("; ATTENTION: kept at X"), "{}", w.line());
+    }
+
+    // (I4) what a crash inside a write leaves is for a person to look at, not to be written over
+    #[test]
+    fn a_leftover_of_an_interrupted_write_stops_c3() {
+        const TMP: &str = ".settings.json.c3-12-345.tmp";
+        const ASIDE: &str = ".settings.json.c3-12-345.tmp.displaced";
+        for (old, left, earlier) in [
+            (Some("{}"), &[TMP][..], false),
+            (Some("{}"), &[ASIDE][..], false),
+            (None, &[TMP][..], false),
+            (None, &[TMP, ASIDE][..], true),
+        ] {
+            let h = Home::with("leftover", old);
+            for name in left {
+                std::fs::write(h.dir().join(name), "{\"mine\": 1}").unwrap();
+            }
+            let env = h.env(&[]);
+            assert_eq!(
+                (fix(&env), hook_line(&env)),
+                (None, None),
+                "{old:?} {left:?}"
+            );
+            assert_eq!(h.file().exists(), old.is_some(), "{left:?}");
+            if let Some(old) = old {
+                assert_eq!(h.text(), old);
+            }
+            let mut names = h.names();
+            names.retain(|n| n != FILE);
+            names.sort();
+            assert_eq!(names, left);
+            let r = inspect(&env);
+            let line = r.line(None);
+            assert!(line.starts_with("[i] "), "{line}");
+            assert!(line.contains("a write of C3 was interrupted"), "{line}");
+            assert!(left.iter().all(|n| line.contains(n)), "{line}");
+            assert_eq!(line.contains("the earlier settings may be in"), earlier);
+            assert_eq!(line.matches("interrupted").count(), 1, "{line}");
+            assert_eq!(r.json()["state"], "refused");
+        }
+        // named where nothing is to be written, too
+        let h = Home::with(
+            "leftover-set",
+            Some(&format!("{{\"env\":{{\"{KEY}\":\"1\"}}}}")),
+        );
+        std::fs::write(h.dir().join(ASIDE), "{}").unwrap();
+        let r = inspect(&h.env(&[]));
+        assert_eq!(r.json()["state"], "present");
+        assert!(r.line(None).contains(ASIDE), "{}", r.line(None));
+    }
+
+    #[test]
+    fn a_kept_hand_edit_stops_nothing() {
+        const KEPT: &str = "settings.json.displaced-20261223T100000Z";
+        for old in [Some("{}"), None] {
+            let h = Home::with("kept", old);
+            std::fs::write(h.dir().join(KEPT), "{}").unwrap();
+            fix(&h.env(&[])).unwrap().unwrap();
+            assert!(h.text().contains(KEY));
+            let mut names = h.names();
+            names.sort();
+            assert_eq!(names, [FILE, KEPT]);
+            assert_eq!(inspect(&h.env(&[])).leftover, None);
+        }
+    }
+
+    // while another program holds the file: a session start tries twice, `--fix` eight times
+    #[cfg(windows)]
+    #[test]
+    fn a_session_start_gives_up_soon() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let h = Home::with("tries", Some("{}"));
+        let tries = h.0.join("tries");
+        std::fs::write(&tries, "").unwrap();
+        let _count = c3_core::test_hooks::set_thread_hook(
+            contain::RACE_HOOK,
+            &format!("idle-compact-try|write_append:{}|x", tries.display()),
+        );
+        let count = || std::fs::read_to_string(&tries).unwrap().len();
+        // read and write shared, deletion not
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(h.file())
+            .unwrap();
+        assert_eq!(hook_line(&h.env(&[])), None);
+        assert_eq!(count(), 2);
+        let why = fix(&h.env(&[])).unwrap().unwrap_err();
+        assert!(why.contains("could not be replaced"), "{why}");
+        assert_eq!(count(), 2 + 8);
+        assert_eq!((h.text().as_str(), h.names().len()), ("{}", 1));
+        drop(held);
+        assert!(hook_line(&h.env(&[])).is_some());
+        assert_eq!(count(), 2 + 8 + 1);
+    }
+
+    #[cfg(windows)]
+    fn run(program: &str, args: &[&std::ffi::OsStr]) -> String {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    // `settings.json` can hold tokens: a write must not open it to the accounts its folder allows
+    #[cfg(windows)]
+    #[test]
+    fn the_file_keeps_its_access_list_attributes_streams_and_creation_time() {
+        use std::os::windows::fs::{FileTimesExt, MetadataExt};
+        let account = run("whoami", &[]).trim().to_string();
+        let only_me = format!("{account}:F");
+        for (tag, how) in [
+            // no inherited entry, the current account alone
+            ("own", &["/inheritance:r", "/grant:r", only_me.as_str()][..]),
+            // the inherited entries and one of its own (the Guests group)
+            ("more", &["/grant", "*S-1-5-32-546:R"][..]),
+        ] {
+            let h = Home::with(tag, Some("{}"));
+            let file = h.file();
+            let list = || run("icacls", &[file.as_os_str()]);
+            let folder_gives = list();
+            let mut args = vec![file.as_os_str()];
+            args.extend(how.iter().map(std::ffi::OsStr::new));
+            run("icacls", &args);
+            let access = list();
+            assert_ne!(access, folder_gives, "the test's own list is not in place");
+            let mut stream = file.clone().into_os_string();
+            stream.push(":probe");
+            std::fs::write(&stream, "kept").unwrap();
+            let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1 << 30);
+            std::fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_created(old))
+                .unwrap();
+            run("attrib", &["+H".as_ref(), "+S".as_ref(), file.as_os_str()]);
+            let before = std::fs::metadata(&file).unwrap();
+            assert_eq!(before.file_attributes() & 0x6, 0x6);
+
+            let w = fix(&h.env(&[])).unwrap().unwrap();
+            assert_eq!(w.notice, None);
+            assert!(h.text().contains(KEY));
+            let after = std::fs::metadata(&file).unwrap();
+            assert_eq!(list(), access, "{tag}");
+            assert_eq!(after.file_attributes(), before.file_attributes(), "{tag}");
+            assert_eq!(after.created().unwrap(), old, "{tag}");
+            assert_eq!(std::fs::read_to_string(&stream).unwrap(), "kept", "{tag}");
+            assert_eq!(h.names(), [FILE], "{tag}");
+        }
+    }
+
+    // the comparison stands after everything that may wait: an edit saved while the temporary file is
+    // looked at again is seen, and a file that appears where there was none is not replaced
+    #[cfg(windows)]
+    #[test]
+    fn an_edit_saved_while_the_temporary_file_is_verified_stays() {
+        let theirs = "{\"theirs\":1}";
+        for old in [Some("{}"), None] {
+            let h = Home::with("late", old);
+            let _hook = c3_core::test_hooks::set_thread_hook(
+                contain::RACE_HOOK,
+                &format!(
+                    "idle-compact-verified|write:{}|{theirs}",
+                    h.file().display()
+                ),
+            );
+            let done = fix(&h.env(&[])).unwrap();
+            assert_eq!(done, Err(CHANGED.to_string()), "{old:?}");
+            assert_eq!(h.text(), theirs, "{old:?}");
+            assert_eq!(h.names(), [FILE], "{old:?}");
+        }
     }
 
     #[cfg(unix)]
@@ -1222,7 +1526,7 @@ mod tests {
         assert_eq!(h.text(), "{\"idleCompaction\": false}");
         // a file C3 cannot edit
         for (text, why) in [
-            ("{oops", "not valid JSON"),
+            ("{oops", "JSON reader does not accept it"),
             ("[]", "top level"),
             ("{\"env\": 1}", "\"env\" is not"),
         ] {
