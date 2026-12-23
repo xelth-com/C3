@@ -1406,6 +1406,481 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F13-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  747
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  638
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  562
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/doctor.rs",
+                                               "line":  185
+                                           }
+                                       ],
+                         "claim":  "A plain `c3 doctor` (no `--fix`) now opens the person\u0027s settings.json for writing on Windows, although `inspect` is documented as \u0027Reads only\u0027 and 09-claude-closure.md says the probe is asked \u0027only on the way to a write\u0027.",
+                         "trigger":  "`c3 doctor` or `c3 doctor --json` on Windows while the key is absent and the switch allows a write: `inspect` calls `compute`, which reaches `obstacle` and so `writable`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:635-640",
+                                              "observation":  "`Plan::Insert` returns early only when the switch is not Write; otherwise `obstacle(\u0026dir, None)` runs, and `obstacle` ends in `writable(\u0026file)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:747-750",
+                                              "observation":  "`pub fn inspect` is `compute(get).0` under the comment \u0027The state of the settings file. Reads only.\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/doctor.rs:185",
+                                              "observation":  "`let idle = idle_compact::inspect(\u0026real_env);` runs for every doctor invocation, with or without `--fix`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:1758-1790 (test a_locked_file_is_left_alone)",
+                                              "observation":  "The test asserts that `inspect(..).line(None)` contains \u0027it cannot be opened for writing (\u0027, which proves the probe runs inside `inspect`."
+                                          }
+                                      ],
+                         "verification":  "RC1 and RC3: with a scratch `CLAUDE_CONFIG_DIR` whose settings.json lacks the key, run `c3 doctor` on Windows and check the file\u0027s modified/created times, its `icacls` output and whether a program holding the file makes doctor report a refusal.",
+                         "remedy":  "Give `compute`/`obstacle` a flag so that `inspect` skips `writable` (doctor then reports the state without opening the file), or correct the comment on `inspect` and say in the rulings that `c3 doctor` opens the settings file for writing on Windows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-mcode-closure-standin.md",
+                                        "thread":  "mvs_2b6e69a6bff24c3baab305fc05b47c13",
+                                        "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                        "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T19:15:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T19:22:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The behaviour stays (a plain c3 doctor must be able to say why C3 would not write, so it asks the probe too); the comment on inspect says so instead of \u0027reads only\u0027, and a test shows that a probe that says yes changes nothing.",
+                                             "evidence":  "test asking_whether_a_file_can_be_written_leaves_it_as_it_was (text, modified and created times, folder listing; Windows: attributes and access list; Unix: mode); non-elevated Windows laptop: idle_compact contain:: doctor hook:: 81 passed",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "850579ba432d32b54c97f6b97ceaae3b2acf7e7fd77330efc973fde5db31dac0",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  455
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  562
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  580
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1246
+                                           }
+                                       ],
+                         "claim":  "The probe turns a sharing violation into an immediate refusal before any replace is tried, so the hook\u0027s two tries and `--fix`\u0027s eight tries no longer apply to the case they exist for; the session start then prints nothing, so a person whose file is held at every start never gets the key and is told only by `c3 doctor`.",
+                         "trigger":  "Another program (sync tool, editor, scanner) holds settings.json open without write sharing at the instant of `obstacle`, in `compute` or in `commit`\u0027s `unchanged()`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:440-457",
+                                              "observation":  "`obstacle` returns `Some(..cannot be opened for writing..)` on the first failed probe; nothing retries it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1246-1254",
+                                              "observation":  "The guard\u0027s `check` is `(p.check)(Stage::BeforeRename)`; an `Err` from it becomes `PublishError::Check` and the publish is abandoned before `ReplaceFileW` is called."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:578-581",
+                                              "observation":  "`HOOK_TRIES`/`FIX_TRIES` are documented as \u0027how often the replacement is tried while another program holds the file\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/idle-compact/rulings.md:34-36",
+                                              "observation":  "I4 already states \u0027another program holds it at that moment - then without a second try\u0027, so the behaviour is intended, not accidental."
+                                          }
+                                      ],
+                         "verification":  "RC3: hold a scratch settings.json with `share_mode(0)` and run `c3 hook`; observe that no 250 ms wait happens, nothing is printed, and `c3 doctor` names the reason.",
+                         "remedy":  "On Windows treat ERROR_SHARING_VIOLATION from the probe as \u0027try again\u0027 inside the existing tries budget (the write path already retries this case), or print one session-start line in that state.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-mcode-closure-standin.md",
+                                        "thread":  "mvs_2b6e69a6bff24c3baab305fc05b47c13",
+                                        "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                        "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T19:15:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T19:19:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The same point as F11-2: kept on purpose (fail closed), I4 says it in words.",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  812
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  726
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1541
+                                           }
+                                       ],
+                         "claim":  "`shown` does not cover every string this module prints: the `why` of `kept_line` and the `PublishError::Rename` text are taken from `contain.rs` unchanged, and `contain.rs` builds them with a raw `to_string_lossy()` name; the claim in 09-claude-closure.md that every printed name is cleaned is therefore not literally true.",
+                         "trigger":  "A kept file whose `place_displaced` failed (the reason then names the tried name), or a rename error that names the kept version, in a folder whose leaf name holds a control character.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1536-1545",
+                                              "observation":  "`unproven` is built with `format!(\"{}it could not be renamed to {} ({e})\", .., name.to_string_lossy())` - no control-character cleaning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1365-1371",
+                                              "observation":  "A rename error message embeds `kept.to_string_lossy()`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:812-818 and 726-736",
+                                              "observation":  "`kept_line` formats `({why})` and `commit` formats `({e})` without `shown`; `doctor.rs:559-560` prints that text."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/contain.rs:1551-1554 and 1324-1325",
+                                              "observation":  "The names involved are C3\u0027s own (`settings.json.displaced-\u003cstamp\u003e` or `\u003ctmp\u003e.displaced`), so no control character can appear today; the gap is an unenforced invariant."
+                                          }
+                                      ],
+                         "verification":  "Grep `to_string_lossy` in `crates/c3/src/contain.rs` for every string that reaches `idle_compact::commit`\u0027s error or `Kept::unproven`, and check whether each can carry a name that is not C3\u0027s own.",
+                         "remedy":  "Pass `why` through `shown` in `kept_line` and clean the rename-error text in `commit` (or clean it where `contain.rs` builds it).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-mcode-closure-standin.md",
+                                        "thread":  "mvs_2b6e69a6bff24c3baab305fc05b47c13",
+                                        "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                        "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T19:15:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T19:19:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True of my brief\u0027s sentence, not of the behaviour: those strings carry names C3 builds itself (a fixed prefix, a process id, a time) on a path that exists on Windows only, where a name holds no control character.",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  525
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  776
+                                           }
+                                       ],
+                         "claim":  "While settings.json is missing and a plain `.settings.json.c3-...tmp` leftover (no `.displaced`) lies beside it, C3 creates nothing but every session start stays silent, although that temporary file holds the staged text, which is the earlier settings plus the key.",
+                         "trigger":  "An interrupted write left `\u003ctmp\u003e`, then settings.json disappeared (or was deleted by a person) before the next session start.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:525-529",
+                                              "observation":  "`earlier()` keeps only leftovers ending in `.displaced` plus kept edits, and only when `missing`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:776-781",
+                                              "observation":  "`missing_line` returns `None` when `earlier()` is empty, so the hook prints nothing in that state."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/idle-compact/rulings.md:29-32 and 69-72",
+                                              "observation":  "I4 blocks creation for any leftover that \u0027may hold earlier settings\u0027, while I9 names only \u0027a `.displaced` leftover or a kept edit\u0027; the code follows I9 exactly."
+                                          }
+                                      ],
+                         "verification":  "In a scratch config dir with no settings.json, create `.settings.json.c3-1-2.tmp` holding `{}`, run `c3 hook` and `c3 doctor`: the hook prints nothing, doctor names the leftover and no file is created.",
+                         "remedy":  "Either include non-`.displaced` leftovers in `earlier()` when the settings file is missing, or state in I9 that such a leftover is not named at session start.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-mcode-closure-standin.md",
+                                        "thread":  "mvs_2b6e69a6bff24c3baab305fc05b47c13",
+                                        "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                        "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T19:15:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T19:19:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True and inside I9\u0027s words: the session start speaks for a .displaced leftover or a kept edit; a plain .tmp beside a missing settings file is named by c3 doctor only. Whether the line should speak for every leftover is written into TECH_DEBT.",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  799
+                                           }
+                                       ],
+                         "claim":  "The fallback of `short_line` can still exceed the hook\u0027s 400-character cap when the folder entry\u0027s own name is long, because `beside` counts any entry with the two prefixes, not only C3\u0027s own names; `capped_line` then cuts the `what` text, so the person sees a truncated name with `... #\u003ctag\u003e` and no explanation.",
+                         "trigger":  "An entry such as `settings.json.displaced-` followed by a few hundred characters in the config dir while settings.json is missing.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:799-808",
+                                              "observation":  "The length test uses the whole path plus `what`; the fallback prints `shown(name)` plus a fixed phrase plus `what` without bounding the name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:496-512",
+                                              "observation":  "`beside` accepts every entry starting with `TMP_PREFIX` or `KEPT_PREFIX`, whatever its length."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:1438-1490 (test a_file_to_look_at_is_named_whatever_the_length_of_the_path)",
+                                              "observation":  "The test covers only the longest names C3 itself writes, so the fallback is never exercised with an over-long name."
+                                          }
+                                      ],
+                         "verification":  "RC4: create such an entry in a scratch config dir without settings.json and run `c3 hook`; check whether the printed line still contains `may hold the settings`.",
+                         "remedy":  "In the fallback, shorten the name (keep its tail, mark the cut) so that `what` always survives the cap.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-mcode-closure-standin.md",
+                                        "thread":  "mvs_2b6e69a6bff24c3baab305fc05b47c13",
+                                        "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                        "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T19:15:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T19:19:28+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True for a name of some 250 characters that a person gave a file with one of C3\u0027s two prefixes; C3\u0027s own names are short. The cut line still names the folder entry\u0027s beginning.",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  562
+                                           },
+                                           {
+                                               "path":  ".collab/idle-compact/rulings.md",
+                                               "line":  35
+                                           }
+                                       ],
+                         "claim":  "On Unix the probe is an access check, not an open, so I4\u0027s clause \u0027another program holds it at that moment\u0027 never applies there, and the probe passes for a file whose write is blocked by something other than permissions (an immutable file); the write then fails with an error and the reason is said, so nothing is lost, but the ruling describes Windows behaviour only.",
+                         "trigger":  "A settings.json on Linux or macOS held by another program, or marked immutable (`chattr +i`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:562-576",
+                                              "observation":  "`#[cfg(unix)]` uses `accessat(CWD, file, Access::WRITE_OK, AtFlags::EACCESS)` and never opens the file; the open exists only under `#[cfg(not(unix))]`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/idle-compact/rulings.md:34-36",
+                                              "observation":  "I4 lists both causes without naming a platform."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "behaviour of `accessat` on an immutable file and of rustix\u0027s `AT_EACCESS` on macOS/BSD",
+                                              "observation":  "Not checked; no macOS job exists in `.github` (grep for macos/darwin found nothing)."
+                                          }
+                                      ],
+                         "verification":  "RC2 on macOS/BSD, plus `chattr +i` on a scratch settings.json on Linux followed by `c3 doctor --fix`: expect an error with a stated reason, not a wrong write.",
+                         "remedy":  "Say \u0027on Windows\u0027 in I4\u0027s parenthetical, and name the immutable-file case among the limits.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-mcode-closure-standin.md",
+                                        "thread":  "mvs_2b6e69a6bff24c3baab305fc05b47c13",
+                                        "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                        "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T19:15:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T19:19:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The ruling described Windows; I4\u0027s parenthesis now says \u0027its access list or mode forbids it, or on Windows another program holds it\u0027. An immutable file on Unix passes the check and the rename fails with an error that is said.",
+                                             "evidence":  "rulings.md I4; crates/c3/src/setup/idle_compact.rs fn writable (cfg(unix): an access check, no open)",
+                                             "base_commit":  "25a08746baaf7f18ad2db5816cea1c3f0aec879b",
+                                             "tree_sha256":  "330ce7cb1e44fd8fd2082527c97d56d121e1cd0df0f81827c4f7f8ffbcd90007",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -1500,6 +1975,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1798044911
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "77e95a2d-eba3-4e45-9df5-8b60d63bb12a",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-23T19:08:57+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT as a stand-in for the acceptor, with true points: a plain c3 doctor opens the file for writing although the comment says \u0027reads only\u0027, the ruling about a held file is Windows behaviour, and the question whether the access check with effective ids works on old kernels.",
+                        "when":  "2026-12-23T19:19:26+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1798049966
                     }
                 ]
 }

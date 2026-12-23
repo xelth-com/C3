@@ -558,12 +558,13 @@ impl Beside {
 /// file is opened for writing and closed, sharing everything - only the system can weigh an access
 /// list, and a file another program does not share is found too. Nothing is written or truncated, the
 /// times of its creation and last change stay, and no change should be notified; the time of the last
-/// access is the system's affair. Unix: an access check with the effective ids, no open.
+/// access is the system's affair. Unix: an access check, no open. It has no flag for the effective ids:
+/// that takes a system call older kernels and some sandboxes refuse, and C3, never set-id, has no others.
 fn writable(file: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use rustix::fs::{accessat, Access, AtFlags, CWD};
-        accessat(CWD, file, Access::WRITE_OK, AtFlags::EACCESS)?;
+        accessat(CWD, file, Access::WRITE_OK, AtFlags::empty())?;
         Ok(())
     }
     #[cfg(not(unix))]
@@ -744,7 +745,8 @@ fn commit(c: &Computed, tries: u32) -> Result<Written, String> {
     })
 }
 
-/// The state of the settings file. Reads only.
+/// The state of the settings file. Writes nothing. When a write would be due it asks the same questions
+/// as the write, the one of [`writable`] included.
 pub fn inspect(get: Env<'_>) -> Report {
     compute(get).0
 }
@@ -1750,6 +1752,47 @@ mod tests {
         let line = r.line(None);
         assert!(line.starts_with("[i] ") && line.contains(KEPT), "{line}");
         assert_eq!(h.names(), [KEPT]);
+    }
+
+    // a plain `c3 doctor` asks whether the file could be written, and leaves it as it was
+    #[test]
+    fn asking_whether_a_file_can_be_written_leaves_it_as_it_was() {
+        let h = Home::with("asked", Some("{\"a\":1}"));
+        #[cfg(windows)]
+        {
+            use crate::contain::access_lists::{set_own, GUESTS_READ};
+            set_own(&h.dir(), FILE, &[&["/grant", GUESTS_READ]]);
+        }
+        // an old time of the last change: whatever sets it anew is seen
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1 << 30);
+        std::fs::File::options()
+            .write(true)
+            .open(h.file())
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(old))
+            .unwrap();
+        let look = || {
+            let m = std::fs::metadata(h.file()).unwrap();
+            #[cfg(windows)]
+            let rights = {
+                use std::os::windows::fs::MetadataExt;
+                let list = crate::contain::access_lists::entries(&h.dir(), FILE);
+                (m.file_attributes(), list)
+            };
+            #[cfg(unix)]
+            let rights = std::os::unix::fs::PermissionsExt::mode(&m.permissions());
+            (h.text(), m.modified().unwrap(), m.created().ok(), rights)
+        };
+        let before = look();
+        assert_eq!(before.1, old);
+        // (so that a file made anew would have another time of creation)
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let r = inspect(&h.env(&[]));
+        // a write is due and nothing stands in its way: it was asked, and the answer was yes
+        assert_eq!(r.state, State::Absent);
+        assert!(r.line(None).contains("c3 doctor --fix sets it"));
+        assert_eq!(look(), before);
+        assert_eq!(h.names(), [FILE]);
     }
 
     /// Settings the account may not write to, although they are not "read-only": nothing is written,

@@ -19,7 +19,7 @@ Everything except the I9 widening either narrows when C3 writes or makes an exis
 ## What changed, per finding
 
 All code is in `crates/c3/src/setup/idle_compact.rs`; `contain.rs` is NOT touched by this delta.
-- **F08-1** - `Written::line` no longer carries the notice. `hook_lines` (765) returns the lines; `short_line` (799)
+- **F08-1** - `Written::line` no longer carries the notice. `hook_lines` (767) returns the lines; `short_line` (801)
   puts the kept file's full path first and falls back to its name ("beside settings.json, in the same folder") when
   the hook's 400-character cap cannot hold the path. `c3 doctor --fix` prints the line on its own
   (`cli/doctor.rs`); the hook's call is in `hook/mod.rs` (search `idle_compact`). Test
@@ -28,10 +28,10 @@ All code is in `crates/c3/src/setup/idle_compact.rs`; `contain.rs` is NOT touche
 - **F08-5** - `beside` (496), asked in `obstacle` (440), so by `compute` and by the re-check before the write: on the
   create path a kept copy is an obstacle. Tests `no_file_is_created_beside_a_kept_hand_edit` (there from the start,
   and appearing during the write), `a_kept_hand_edit_stops_nothing` (settings file present: unchanged behaviour).
-- **F08-2** - `missing_line` (776), asked after the write attempt, so the start that caused the state says it. It
+- **F08-2** - `missing_line` (778), asked after the write attempt, so the start that caused the state says it. It
   names ONE file (a `.displaced` leftover before a kept edit); `c3 doctor` names all. Test
   `settings_left_aside_by_a_half_done_replacement_stop_the_next_write`, and the silent cases asserted beside it.
-- **F08-3** - `writable` (562), asked last in `obstacle`, only on the way to a write and again before the replace.
+- **F08-3** - `writable` (563), asked last in `obstacle`, only on the way to a write and again before the replace.
   Windows: the file is opened for writing, sharing everything, truncating nothing, and closed. Unix: `faccessat`
   with the effective ids, the file is not opened. Tests `a_file_whose_access_list_denies_writing_is_left_alone`
   (Windows: a deny entry for (WD,AD) by SID; the test first measures that its own open for writing fails),
@@ -45,7 +45,7 @@ All code is in `crates/c3/src/setup/idle_compact.rs`; `contain.rs` is NOT touche
 
 Another model read this delta before you (`11-muse-delta-review.md`: ACCEPT, six points F11-1..F11-6). Answered:
 - F11-1, code - a line break or another control character in a path split the line a person must act on. `shown`
-  (787) replaces every control character by `?` in every path and folder entry's name that `idle_compact.rs` prints
+  (789) replaces every control character by `?` in every path and folder entry's name that `idle_compact.rs` prints
   (the path C3 works with is untouched). Tests `a_control_character_in_a_path_splits_no_line` (through the hook's
   real `Printed::lines`, which is `pub(crate)` now, behaviour unchanged) and, Unix only,
   `a_folder_with_a_line_break_in_its_name_gives_one_line`.
@@ -55,6 +55,20 @@ Another model read this delta before you (`11-muse-delta-review.md`: ACCEPT, six
   Kept on purpose (fail closed, the next session start writes); I4 says it now.
 - F11-6, words - the Unix limit about the last instant names a changed mode beside changed bytes.
 - F11-3, F11-4 - not changed: the names are C3's own, written by C3 in this case; the window is an instant.
+
+While you were out of quota a stand-in acceptor read the delta in your place (`13-mcode-closure-standin.md`: ACCEPT,
+six points F13-1..F13-6). Answered:
+- code - the Unix probe in `writable` is the plain `faccessat` call now (`AtFlags::empty()`): with the effective-ids
+  flag the library uses a newer system call that old kernels and strict sandboxes refuse, and C3 would then never
+  write there. C3 is never set-id, so the real ids are the effective ones.
+- F13-1, comment and test - a plain `c3 doctor` reaches the probe too (it must be able to say why C3 would not
+  write). The comment on `inspect` no longer says "reads only", and
+  `asking_whether_a_file_can_be_written_leaves_it_as_it_was` shows that a probe that says yes leaves text, times,
+  attributes, access list (Windows) and mode (Unix) as they were.
+- F13-6, words - I4's parenthesis names both systems: "its access list or mode forbids it, or on Windows another
+  program holds it at that moment".
+- F13-2 (= F11-2), F13-3, F13-4, F13-5 - not changed; F13-4 (a plain `.tmp` beside a missing settings file is named
+  by `c3 doctor` only) is inside I9's words and written down as a later question.
 
 ## What to decide
 
@@ -76,15 +90,13 @@ Everything under "Not promised" in the rulings, the two named false alarms inclu
 
 ## Compiled and run
 
-- CI run 51366685532 on f38fd5e (fix round 5): all four jobs green - Linux: fmt, clippy, tests; Windows: tests on an
-  elevated runner. The round-5 tests named above ran there.
-- The author's laptop (Windows, NOT elevated), at HEAD: `idle_compact contain:: doctor hook::` 80 passed. At e5cc0da:
+- CI run 51366685532 on f38fd5e (fix round 5) and run 51389259324 on 25a0874 (the answer to the diff review): all
+  four jobs green - Linux: fmt, clippy, tests; Windows: tests on an elevated runner.
+- The author's laptop (Windows, NOT elevated), at HEAD: `idle_compact contain:: doctor hook::` 81 passed. At e5cc0da:
   `idle_compact contain::` in a temp folder that hands no entries down 51 passed; the `init_doctor` end-to-end binary
   24 passed.
-- Two commits follow f38fd5e. e5cc0da: two TEST lines - `a_file_whose_access_list_denies_writing_is_left_alone` could
-  not unlock its own file on a non-elevated account (`icacls /deny` also takes the denied rights out of the account's
-  own entry). HEAD: the answer to the diff review, above. The Unix-only test of HEAD was first built by CI, and CI on
-  HEAD had not finished when this was written - not a basis for your verdict; the tag waits for it.
+- HEAD (the answer to the stand-in: the plain `faccessat` call, a comment, one test) is first compiled for Unix by
+  CI, and that run had not finished when this was written - not a basis for your verdict; the tag waits for it.
 
 ## Reply
 

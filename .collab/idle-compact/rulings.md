@@ -32,8 +32,8 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   `settings.json.displaced-<time>`): then nothing is created.
   The file is not JSON, its top level is not an object, or `env` is present and not an object: nothing is written and
   the reason is said (I9). The file is a symbolic link, is read-only, or cannot be opened for writing by the
-  account C3 runs under (its access list forbids it, or another program holds it at that moment - then without a
-  second try): nothing is written and the reason is said. A
+  account C3 runs under (its access list or mode forbids it, or on Windows another program holds it at that moment -
+  then without a second try): nothing is written and the reason is said. A
   leftover of an interrupted write of C3 lies in the folder (`.settings.json.c3-...`): nothing is written and nothing
   is created, and `c3 doctor` names the leftover; C3 neither deletes nor restores it. A read or write error: nothing
   is half-written (I6) and the reason is said.
