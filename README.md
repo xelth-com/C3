@@ -975,8 +975,13 @@ never changed, and nothing else in the file is.
 
 - **When.** By itself at a session start of every host (`c3 hook`), with one line when it wrote, and on
   `c3 doctor --fix`; never inside a child C3 started. `c3 doctor` shows the state, or why C3 does not
-  write (a link, a read-only file, a leftover of an interrupted write of C3 in the folder, a
-  `CLAUDE_CONFIG_DIR` that is not absolute): information, not a finding.
+  write (a link, a read-only file or one that cannot be opened for writing, a leftover of an
+  interrupted write of C3 in the folder, a `CLAUDE_CONFIG_DIR` that is not absolute): information, not a
+  finding.
+- **An edit saved during C3's write** is kept beside the file on Windows (`settings.json.displaced-<time>`),
+  and a second line names it. While `settings.json` is missing and such a file, or the `.displaced`
+  leftover of an interrupted write, lies in its folder, C3 creates no new file and every session start
+  names it in one line.
 - **Switch (default ON).** `C3_IDLE_COMPACT_MIN_TOKENS=<100000 to 10000000>` names another value; `off`
   (or `0`) keeps C3 out.
 

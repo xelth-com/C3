@@ -17,9 +17,11 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   C3 now adds it as `"100000"`: by itself at a session start of every host (`c3 hook`, one line when it wrote, never
   inside a child C3 started) and on `c3 doctor --fix`. A key that is there is never changed, and every other byte of
   the file stays; on Windows its access list, attributes, named streams and creation time stay too. A file C3
-  cannot edit safely (a link, a read-only one, or one beside a leftover of an interrupted write of C3) or a
-  `CLAUDE_CONFIG_DIR` that is
-  not absolute is left alone; `c3 doctor` says why, as information that does not change its exit code.
+  cannot edit safely (a link, one that is read-only or cannot be opened for writing, one beside a leftover of an
+  interrupted write of C3) or a `CLAUDE_CONFIG_DIR` that is not absolute is left alone; `c3 doctor` says why, as
+  information that does not change its exit code. An edit another program saves in the instant of the write is kept
+  beside the file on Windows, and a second line names it. While `settings.json` is missing and a file of C3's write
+  beside it may hold the earlier settings, C3 creates nothing and every session start names that file in one line.
   `C3_IDLE_COMPACT_MIN_TOKENS` names another value (100000 to 10000000) or, with `off` or `0`, keeps C3 out. Limits:
   that Claude Code honours the value was not observed yet; a value in managed, project or local settings wins over the
   user file, and C3 does not look there; it is one value for the machine, not one per model.

@@ -427,12 +427,14 @@ fn collect_lines_with_pointer(
         lines.extend(out.lines(&l));
     }
     // (idle compaction) C3 adds Claude Code's idle-compaction threshold to the USER settings file
-    // when the key is absent there, for every host, and prints one line only when it wrote; a
-    // refusal or an error is silent here (`c3 doctor` says why). Never in a child or a reviewer's
+    // when the key is absent there, for every host, and says so in one line (a second one names an
+    // edit it had to keep beside the file). A refusal or an error is silent here (`c3 doctor` says
+    // why), except while the settings file is missing and a file of C3's write beside it may hold the
+    // settings: one line names that file. Never in a child or a reviewer's
     // worktree - asked again here, after the event's workspace was entered. `env` is handed down, so
     // that nothing but the `c3 hook` command reaches the person's real settings.
     if crate::engines::child_or_reviewer_worktree().is_none() {
-        if let Some(l) = idle_compact::hook_line(env) {
+        for l in idle_compact::hook_lines(env) {
             lines.extend(out.lines(&l));
         }
     }

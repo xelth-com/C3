@@ -27,9 +27,12 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   object when the file has none. A key that is present is never changed - whatever its value and type. A person's value
   wins; C3 does not tell its own earlier value from a person's and never updates one.
 - **I4 - when C3 does not write.** The config dir does not exist (Claude Code is not set up here): nothing happens, no
-  file and no folder are created. The config dir exists and the file does not: C3 creates the file with the one object.
+  file and no folder are created. The config dir exists and the file does not: C3 creates the file with the one object -
+  unless a file in that folder may hold earlier settings (a leftover of an interrupted write, or an edit C3 kept as
+  `settings.json.displaced-<time>`): then nothing is created.
   The file is not JSON, its top level is not an object, or `env` is present and not an object: nothing is written and
-  the reason is said (I9). The file is a symbolic link or is read-only: nothing is written and the reason is said. A
+  the reason is said (I9). The file is a symbolic link, is read-only, or cannot be opened for writing by the
+  account C3 runs under: nothing is written and the reason is said. A
   leftover of an interrupted write of C3 lies in the folder (`.settings.json.c3-...`): nothing is written and nothing
   is created, and `c3 doctor` names the leftover; C3 neither deletes nor restores it. A read or write error: nothing
   is half-written (I6) and the reason is said.
@@ -45,8 +48,8 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   was computed from, nothing is written this time. No wait lies between that comparison and the replace. The replace
   of an existing file: on Windows the system's replace-file call, which keeps the file's access list, attributes,
   named streams and creation time; on Unix a rename, with the file's mode kept. On Windows an edit another program
-  saved in that last instant is not lost: it is kept beside the file as `settings.json.displaced-<time>` and the line
-  C3 prints says so. A session start tries the replace at most twice (one wait of a quarter second), `c3 doctor
+  saved in that last instant is not lost: it is kept beside the file as `settings.json.displaced-<time>` and C3
+  says so in a line of its own that names the kept file (I9). A session start tries the replace at most twice (one wait of a quarter second), `c3 doctor
   --fix` up to eight times. A settings file C3 creates (I4) holds C3's one key and nothing else: its temporary file
   and the file itself get the folder's defaults (the inherited access list, the default mode), and on Windows it is
   moved into place without replacing, so a file that appeared meanwhile is not overwritten.
@@ -60,9 +63,12 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   the file is Claude Code's own and I4 keeps C3 out where Claude Code is not set up. Never in a child process
   (`C3_CHILD`) and never in a reviewer's worktree, so a reviewer or a worker never edits the person's settings.
 - **I9 - what is said.** When C3 wrote: one line - in the session-start text, or in the output of `c3 doctor --fix` -
-  naming the key, the value, the file and the switch that keeps C3 out. When the key is present: the session start
-  says nothing, `c3 doctor` shows its value. When C3 could not or would not write: the session start says nothing,
-  `c3 doctor` says why in one line.
+  naming the key, the value, the file and the switch that keeps C3 out; an edit kept beside the file (I6) is told in
+  a second line of its own. When the key is present: the session start says nothing, `c3 doctor` shows its value.
+  When C3 could not or would not write: `c3 doctor` says why in one line, and the session start says nothing - except
+  in one state: the settings file is missing and a file of C3's write beside it may hold the earlier settings (a
+  `.displaced` leftover or a kept edit). Then every session start names one such file in one line - whatever the
+  switch (I7) says - until a person has put it right; `c3 doctor` names them all.
 - **I10 - what C3 only reports.** `c3 doctor` adds a remark when the same settings file holds `idleCompaction: false`:
   the threshold has no effect then. C3 does not change that key, and reads no other switch.
 
@@ -77,8 +83,11 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
 - A threshold that follows the coordinator's model. One value for the machine.
 - Other hosts. This is a Claude Code setting.
 - Two C3 processes starting in the same instant: each may see the other's temporary file as a leftover and skip, or
-  one writes and the other skips or finds the key present; on Unix both may also write, the same text. The file never
-  holds the key twice; when both skipped, the next session start writes it.
+  one writes and the other skips or finds the key present; on Unix both may also write, the same text. On Windows the
+  second may, in the last instant, replace the first one's text by the same text and keep it as
+  `settings.json.displaced-<time>`: a false alarm, nothing is lost. A session start that looks in the very instant
+  another C3 process replaces the file can print I9's line about a missing settings file once: a false alarm too. The
+  file never holds the key twice; when both skipped, a later session start writes it.
 - On Unix a change another program saves between C3's last comparison and the rename (an instant) is replaced by
   C3's text. A settings file with several hard links: the replace detaches the other names. A settings file owned by
   another account than the one C3 runs under: not tried. A program that holds C3's temporary file open (a virus
@@ -86,9 +95,13 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
 - A crash or power loss inside the write: the settings file is whole (old or new) except inside the system's replace
   call on Windows, where for an instant the old file lies under the leftover's name; I4 then keeps C3 from creating a
   new file over the gap, and `c3 doctor` names the leftover. Derived from the code, not tried.
+- A settings file that is not strict JSON (comments, a trailing comma): C3 writes nothing (I4). Whether Claude Code
+  reads such a file was not checked.
+- On Windows a config folder that is not on NTFS (a network share): the replace call was not tried there.
 
 ## Rule for the code base (not behaviour)
 
 The write takes its environment as a parameter. The only calls that pass the real environment are the commands
-`c3 hook` and `c3 doctor`; no unit test can reach the real home through a library function, and every test or harness
-that starts the built binary with `hook` or `doctor` points `CLAUDE_CONFIG_DIR` at a scratch folder.
+`c3 hook` and `c3 doctor`; no unit test can reach the real home through a library function, and every test in this
+repository that starts the built binary with `hook` or `doctor` points `CLAUDE_CONFIG_DIR` at a scratch folder. The
+shim that fronts `c3` for harnesses outside the repository switches the write off unless its caller set the switch.

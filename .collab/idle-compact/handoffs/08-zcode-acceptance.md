@@ -1,0 +1,98 @@
+# Handoff 08 - GLM (zcode): acceptance
+
+Date: 2026-12-23 15:37 local. Author: GLM (zcode) (model GLM-5.4, effort max), zcode 0.18.4.
+Reviewer: zai :: GLM-5.4 [zcode] (provider from -Provider, model from -Model; engine zcode (C:\Program Files\ZCode\resources\glm\zcode.cjs); provider fingerprint 2f5210acc5f3; harness zcode 0.18.4).
+Preflight: ok: signed in (env ZAI_API_KEY set).
+Roster: C:\Users\Dmytro\.codex\codex-consult-roster.json - entry 4 of 39 for -Provider zai (engine applied).
+Effort: max sent (requested max, mapping native, by -NativeEffort, sent verbatim; not confirmed by the provider). Consultation id: 83a6dc00-83a1-487a-b191-11f24e1a9fde.
+Invocation: `codex-consult.ps1` (mode: new, sandbox: read-only, purpose: acceptance). Argv: `zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --no-color --no-browser --output-format stream-json -p Your brief is the file C:\Users\Dmytro\AppData\Local\Temp\codex-consult-prompt-91e86660267a490ca71d6f8ed140f949.txt. Read it completely first, then follow it; answer in the format it requires.` (a pointer to the prompt file, inline in argv: -p).
+Isolation: the reviewer ran in a throwaway git worktree `C:\Users\Dmytro\AppData\Local\Temp\c3-kimi-wt-f5a796dd7efd4775a88d24e900efabc9` of HEAD 3a3337fdb72747fd95bf5c68cc7b8fd6b62838d0 (removed after the run). The main working tree was dirty at launch; the reviewer saw the committed HEAD only.
+Parent thread: (none - new thread; no thread of lineage zai :: GLM-5.4 in this task's ledger; other lineage(s): meta :: muse-spark-1.3-contributor [muse]). Result thread: `sess_82ece274-762b-4bda-9ad2-b00700bc6b0b` (source: events).
+Brief: `.collab/idle-compact/handoffs/07-claude-acceptance.md` (sha256 f504588c9f87). Reviewed: 3a3337f, base 3a3337fdb72747fd95bf5c68cc7b8fd6b62838d0, tree sha256 bf063d763cbe, 0 changed files.
+Bridge outcome: usable reply. Wall time: 1311.7 s. Tokens: in 8558812 (cached 8298432), out 83243, reasoning 0.
+Engine turns: 1.
+Timeout: 3600 s (-TimeoutSec); continuation after a timeout kill: up to 900 s.
+Verdict: ACCEPT - Rulings I1-I10 hold in the code as far as reading shows: the only way to a write is the verified insertion, the replace cannot drop the access list or cover a gap that a leftover marks, no test or unit code reaches the real settings, and other callers of contain.rs end where they did - what remains is two minor points and four notes, none a blocker. Findings: 0 blocker, 0 major, 2 minor, 4 note (F08-1..F08-6, tracked in `findings.json`). Structured reply (prompt-only transport): `handoffs/08-zcode-acceptance.reply.json`.
+Raw event stream: `handoffs/08-zcode-acceptance.events.jsonl`.
+Verbatim reply follows.
+
+---
+
+**Verdict: ACCEPT.** Rulings I1-I10 hold in the code as far as reading shows. No blocker; two minor points and four notes, none about what is written or where.
+
+**1. The rulings**
+- **I3.** `plan` answers `Present` for any value and type of the key. `Plan::Insert` is built in one place only, `verified()` (`crates/c3/src/setup/idle_compact.rs:141`), which parses the new text and compares it with the old value plus the one key. `commit` (`:613`) drops an edit whose bytes are no longer the basis.
+- **I5.** The edit is an insertion (`insert`, `:163`): mark, line endings and a missing final newline stay. A file that names `env` twice is refused.
+- **I4.** No folder: nothing made. Not JSON, no object at top level, `env` not an object: refused with the reason. Link (on Windows any reparse point), read-only, leftover: `obstacle` (`:438`), asked by `compute` and again by `unchanged()` before the create and before each replace.
+- **I6.** Windows: the temporary file gets the file's access list while empty (`crates/c3/src/contain.rs:1001`); `ReplaceFileW` with flags 0; the check right before every call (`:1681`); a late edit is kept and named (`:1377`). No file: `MoveFileExW` with flags 0, never replacing. Unix: staged 0600, old mode set, then a rename.
+- **I8.** The hook asks `child_or_reviewer_worktree()` again after the workspace was entered (`crates/c3/src/hook/mod.rs:434`); `doctor --fix` sits behind the same `in_child` (`crates/c3/src/cli/doctor.rs:177`). Tested for every host and for `doctor --fix` (`child_guard.rs:610`, `:863`).
+
+**2. `contain.rs`**
+Other callers: on Windows nothing changes (`create_temp(.., false)` is the old code; flags and eight tries as before; the failure path is the old one with `guard = None`). On Unix a staged file with a named final mode is now created 0600 and gets that mode after the write: same end state, more private meanwhile.
+The guarded exchange is sound: the guard before every try, only the race point between guard and call, and every refusal or failure removes the temporary file through `remove_temp_verified`. The file is left missing only by a 1177 whose move-back fails (its `.tmp.displaced` name is in the message and stops the next write) or by a crash inside the call. On Unix the last comparison sits in `stage_temp`; one open-and-read of the staged file, no wait, lies before the rename.
+
+**3. Access list and a create over a gap**
+No path left that I can find. The only replace of an existing file is `ReplaceFileW` with flags 0 (ACL errors not ignored; `Unsupported` and `Missing` never fall back to a rename or a create), and the temporary file already carries the list. A create needs no file and no leftover; a `.displaced` leftover with the file missing stops it (tested, `idle_compact.rs:1416`). One narrow hole is note 5.
+
+**4. Tests, helpers, scripts**
+Sixteen test files start the real binary with `hook` or `doctor`; every spawn helper in them now sets `CLAUDE_CONFIG_DIR` (`compat_wave2b.rs:1218` copies the patched environment). `hook_scripts.rs` runs a fake `c3`; CI and the other binaries run neither command; no unit test passes the real environment (`real_env` exists only in `cli/hook.rs` and `cli/doctor.rs`). The shim is note 6.
+
+**5. Rulings and texts**
+They say what the code does, except the two-process bullet (note 4) and one sentence about harnesses (note 6). CHANGELOG, README and `docs/hosts.md` match.
+
+**Findings** (details in the array). 1, minor: the ATTENTION line can pass the hook's 400-character cap and be cut before the kept path, and `c3 doctor` never names a kept `settings.json.displaced-*`. 2, minor, inside I9: a session start is silent when the file is missing beside a leftover, so Claude Code runs without the person's settings and nobody is told. 3, note: a file locked by its access list, not the read-only attribute, may still be replaced on Windows (inferred). 4, note: the two-hook race has two outcomes the rulings do not list. 5, note: a replace whose read-back fails leaves the old version under a name that stops no later create. 6, note: the shim guards by the switch, not by `CLAUDE_CONFIG_DIR`.
+
+**Not checked.** I ran nothing (no shell): CI on 3a3337f, its test-only change and every test result are the coordinator's word. I did not read the two Muse reviews. Not tried: Claude Code's parser (comments? C3 refuses such a file, safely), `ReplaceFileW` with flags 0 on non-NTFS or network folders, the Unix branches, a crash or a real move-back.
+
+**First run.** The full list is in `first_run_checklist`: one `c3: set ...` line and exit 0; the file equals the old one plus one member; access list, attributes and creation time unchanged; no `.settings.json.c3-*` left; a silent second start; `[ok]` from `c3 doctor`; nothing written from a child or a reviewer's worktree.
+
+## Requested checks
+- RC1 (read-only, 1 min, repository root): `gh run view 51332236694 --json conclusion,jobs` and `git diff --stat e828d7c..3a3337f` - all four jobs success; only the test module of `crates/c3/src/contain.rs` in the diff.
+- RC2 (workspace-write, 10 min, repository root, at 3a3337f, Windows): `cargo test -p c3 --lib -- idle_compact contain::` and `cargo test -p c3-cli --test init_doctor --test child_guard` - all pass, the two access-list tests included.
+
+---
+
+### Findings
+
+- **F08-1** [minor] `crates/c3/src/setup/idle_compact.rs:710`, `crates/c3/src/hook/mod.rs:895` - On Windows, when another program saves settings.json between C3's last check and ReplaceFileW, the session-start line is `c3: set ...; ATTENTION: a hand edit of <file> landed during C3's write: it is kept at <kept>; ...` - about 241 + 3 x (length of the settings path) characters. The hook caps a line at 400 characters (`capped_line`): with a settings path of 54 or more characters the tail is cut, with 61 or more the path of the kept copy is cut. `c3 doctor` never lists a kept `settings.json.displaced-<time>` (`leftovers()` names `.settings.json.c3-*` only), so that one line is the only announcement of where the late edit lies. Trigger: Windows; a late edit in the instant of the replace; a long CLAUDE_CONFIG_DIR or profile path (settings.json path of 54+ characters). Evidence: read-code: MAX_LINE_CHARS = 400; capped_line keeps the first 387 characters and appends ... #<8 hex>.; read-code: Written::line appends `; ATTENTION: {notice}` after key, value, file and switch; the notice repeats the file path and adds the kept path at its end.; inferred: Length 241 + 3F characters for a settings path of F characters; the kept path ends at 207 + 3F, past the cut for F of 61 or more. Verify: Scratch unit test (not committed): build a Written whose file is a 70-character path with notice Some(<text as Exchanged::notice builds it>), pass line() to capped_line - observe length 400 and a kept path cut off (workspace-write, 5 min). Remedy: Put the kept path at the head of the notice (for example `c3: set KEY ... in <file>; ATTENTION: a late edit of <file> is kept at <path>`), and let `c3 doctor` name `settings.json.displaced-*` files in the folder, as the roster repair names its displaced files.
+- **F08-2** [minor] `crates/c3/src/setup/idle_compact.rs:695`, `crates/c3/src/setup/idle_compact.rs:497` - A session start prints nothing when the settings file is missing and a `.displaced` leftover lies beside it (I9). In that state Claude Code starts without the person's settings; only `c3 doctor` names the leftover and the possible earlier settings. The behaviour is inside I4 and I9, so this is a suggestion, not a ruling violation. Trigger: ReplaceFileW fails with 1177 and the move-back fails too, or a crash inside the call: settings.json missing, the old text in a `.settings.json.c3-*.tmp.displaced`; then the next session start of any host. Evidence: read-code: hook_line returns None on every Err and on every refusal.; read-code: Test: after the half-done state hook_line and fix are both None, the file is missing, and only inspect's line names the leftover and the earlier settings.; read-code: The move-back's result is not checked; left is set when the backup name still exists. Verify: As in settings_left_aside_by_a_half_done_replacement_stop_the_next_write, with the HALF_REPLACED thread hook set: assert that hook_line returns None today, then decide whether that one state should print a line. Remedy: Let hook_line print one line when the report says the file is missing beside a .displaced leftover (the `earlier` case), for example `c3: settings.json is missing and a write of C3 was interrupted - c3 doctor says more`; keep silence for every other refusal.
+- **F08-3** [note] `crates/c3/src/setup/idle_compact.rs:444` - `obstacle` treats only the read-only attribute as read-only. A settings file locked by its access list (deny write, allow read) in a folder where the account may delete children can, by Windows semantics, still be replaced through ReplaceFileW - a broader write than I4's read-only suggests to a person. Trigger: Windows; settings.json with a deny-write ACE for the account; the folder grants the account delete of children (a profile folder grants Full Control). Evidence: read-code: The check is is_link and permissions().readonly() only.; inferred: Replacing takes DELETE on the file or FILE_DELETE_CHILD on the folder, not write access on the file; not tried. Verify: In a scratch CLAUDE_CONFIG_DIR on Windows: `icacls settings.json /deny <account>:(W)`, then `c3 doctor --fix` - observe whether a `[fixed] set` line appears and the locked file is replaced (workspace-write, 5 min). Remedy: Before the write, open the settings file for write access (or read its access list for a write grant) and refuse with a reason when the account has none; or name the limit in the rulings.
+- **F08-4** [note] `crates/c3/src/contain.rs:1377`, `.collab/idle-compact/rulings.md:79` - Two `c3 hook` processes that start together (Z Code starts two, docs/hosts.md) can both pass their checks. When the second ReplaceFileW lands after the first, the displaced version is the first process's text, not the basis, so it is kept as `settings.json.displaced-<time>` and announced as a hand edit: a false alarm and a stray copy holding the new settings. Or both see each other's temporary file and both skip, which can repeat at the next start. Not promised lists neither outcome. Trigger: A Z Code session start (two hooks) at the moment the key is absent. Evidence: read-code: settle_displaced compares the displaced bytes with the basis only.; read-code: Any `.settings.json.c3-*` of another process counts as a leftover.; read-code: The bullet names: each skips, one writes, both write the same text on Unix. Verify: With CLAUDE_CONFIG_DIR at a scratch folder holding `{}`, start two `c3 hook` processes at once, 50 times, resetting the file each time - count the `settings.json.displaced-*` copies and ATTENTION lines left (workspace-write, 10 min). Remedy: Treat a displaced version equal to C3's own new text as no edit (remove it, print no notice) by passing the new text to settle_displaced as a second basis; add both outcomes to Not promised.
+- **F08-5** [note] `crates/c3/src/contain.rs:1359`, `crates/c3/src/setup/idle_compact.rs:485` - After a ReplaceFileW whose read-back fails (`verify_published_in`), the displaced version is placed under the lasting name `settings.json.displaced-<time>` and C3 reports an error - silently at a session start. That name is no leftover for `leftovers()`, so if settings.json is missing at the next start C3 creates a file with the one key and says nothing about the earlier settings beside it. The window is the instant between the replace and the read-back; practically only an external deletion or the race hook reaches it. Trigger: settings.json removed or swapped between ReplaceFileW and the read-back, then a later session start with the file still missing. Evidence: read-code: On a failed read-back the displaced version goes to place_displaced(.., displaced_name(leaf), true) and an Err is returned.; read-code: leftovers() names what starts with .settings.json.c3- only; the doc says a settings.json.displaced-<time> is no leftover. Verify: With the race hook at idle-compact-renamed deleting settings.json right after the swap: run fix (expect an Err naming a settings.json.displaced-* file), then run fix again and look at the created file and the printed lines. Remedy: When no settings file exists, let leftovers() or compute() look for `settings.json.displaced-*` as well and refuse, or at least name them in the doctor line and the hook line.
+- **F08-6** [note] `tests/shim/codex-consult-hook.ps1:44`, `.collab/idle-compact/rulings.md:92` - The shim keeps the write out by setting C3_IDLE_COMPACT_MIN_TOKENS=off only when the caller set nothing, and leaves CLAUDE_CONFIG_DIR alone. A harness that fronts c3 with the shim and exports the switch with a number makes `c3 hook` write the real user settings. The rule in the rulings - every harness points CLAUDE_CONFIG_DIR at a scratch folder - says more than the shim does. Trigger: C3_IDLE_COMPACT_MIN_TOKENS set to a number in the environment of a harness that runs tests/shim/codex-consult-hook.ps1 with the real c3. Evidence: read-code: Only the switch is set; CLAUDE_CONFIG_DIR is not touched.; read-code: The rule says every test or harness points CLAUDE_CONFIG_DIR at a scratch folder. Verify: With the switch set to a number and CLAUDE_CONFIG_DIR at a scratch folder holding `{}`, run the shim against the built c3 - observe the key written through the shim. Remedy: In the shim, set CLAUDE_CONFIG_DIR to a scratch folder when the caller set none (a caller-set value wins) and keep the switch line; or narrow the sentence in the rulings.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+Rulings I1-I10 hold in the code as far as reading shows: the only way to a write is the verified insertion, the replace cannot drop the access list or cover a gap that a leftover marks, no test or unit code reaches the real settings, and other callers of contain.rs end where they did - what remains is two minor points and four notes, none a blocker.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- CI on 3a3337f (run 51332236694) green on all four jobs, and that this commit changes only the two access-list tests: taken from the coordinator, I ran nothing and have no shell.
+- Every test result (author and CI) and the Windows build at HEAD: read, not run.
+- Whether Claude Code's settings parser accepts comments or trailing commas; if it does, such a person never gets the key (C3 refuses the file, safely, and the session start is silent).
+- ReplaceFileW with flags 0 on a non-NTFS, ReFS or network config folder (expected to fail closed, not tried), and a settings file owned by another account (the owner is not carried over).
+- The Unix branches executed locally: the 0600 staging, the mode kept, a link refused, the rename path.
+- A crash or power loss inside the write, and a move-back that really runs (the state is reached through a test hook only).
+- An empty temporary file exists for an instant under the folder's default access list before its access list is set (name holds pid and nanoseconds) - not tried.
+- That each host shows the one `c3: set ...` line to the person (Z Code only through its JSON hook).
+
+### First-run checklist (observable)
+
+- [ ] Before the first start: copy settings.json aside; on Windows record `icacls`, `attrib` and the creation time, on Unix the mode; note the exit code of `c3 doctor`.
+- [ ] First session start of any host: exactly one line `c3: set CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS to "100000" in <settings.json> (C3_IDLE_COMPACT_MIN_TOKENS=off keeps C3 out)`, no ATTENTION, exit code 0, no noticeable stall of the session start.
+- [ ] settings.json afterwards: parses as JSON and equals the old content plus exactly env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = "100000" (a byte diff shows inserted lines only; mark, line endings and a missing final newline as before); Claude Code's model, hooks and permissions are still in force.
+- [ ] On Windows: `icacls settings.json` and `attrib` unchanged, creation time unchanged, named streams kept; on Unix the mode unchanged.
+- [ ] The config folder afterwards holds no `.settings.json.c3-*` and no `settings.json.displaced-*` file.
+- [ ] A session started after the write: the environment holds CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000 (for example `env | findstr IDLE` from the Bash tool).
+- [ ] The second session start: no line about the key; the file's hash unchanged.
+- [ ] `c3 doctor`: `[ok] CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS is "100000" in <file>`; exit code the same as before the release; `c3 doctor --fix` prints no `[fixed] set ...` and leaves the file unchanged.
+- [ ] A reviewer or worker C3 starts (C3_CHILD set) and a session inside a `c3-kimi-wt-*` worktree: no line about the key; the file's hash unchanged.
+- [ ] With C3_IDLE_COMPACT_MIN_TOKENS=off and the key absent in a scratch CLAUDE_CONFIG_DIR: no write, no line.

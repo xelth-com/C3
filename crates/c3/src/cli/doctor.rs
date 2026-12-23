@@ -425,6 +425,9 @@ pub fn run(args: DoctorArgs) -> i32 {
         }
         if let Some(Ok(w)) = &idle_fix {
             println!("[fixed] {}", w.line());
+            if let Some(kept) = &w.notice {
+                println!("[!] {kept}");
+            }
         }
         match report.state_layout {
             Layout::Absent => println!(

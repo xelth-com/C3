@@ -14,7 +14,7 @@
 //! compared with the bytes the edit was computed from, then the replacement ([`publish`]): a rename,
 //! on Windows `ReplaceFileW`, because a rename there loses the file's own access list.
 //!
-//! Used by `c3 hook` at every host's session start ([`hook_line`]), `c3 doctor` (one line of
+//! Used by `c3 hook` at every host's session start ([`hook_lines`]), `c3 doctor` (one line of
 //! information, never a finding) and `c3 doctor --fix`. The environment is a parameter everywhere:
 //! only those two commands pass the real one.
 
@@ -398,7 +398,7 @@ pub struct Report {
     pub state: State,
     /// The same file holds `"idleCompaction": false` (I10): the threshold has no effect then.
     pub idle_compaction_off: bool,
-    /// An interrupted write of C3 left files in the folder: which, and what it means (I4).
+    /// Earlier writes of C3 left files in the folder that stop a write: which, and what it means (I4).
     pub leftover: Option<String>,
 }
 
@@ -407,7 +407,8 @@ pub struct Report {
 pub struct Written {
     pub file: PathBuf,
     pub value: Threshold,
-    /// Another program saved the file in the instant of the replacement: where its version is.
+    /// Another program saved the file in the instant of the replacement: the line that says where its
+    /// version is ([`kept_line`]). A line of its own, apart from [`Written::line`].
     pub notice: Option<String>,
 }
 
@@ -433,11 +434,13 @@ fn config_dir(get: Env<'_>) -> Result<Option<PathBuf>, String> {
 }
 
 /// Why nothing may be written in the config dir `dir` (I4), as it is now: the settings file is a
-/// link or read-only, or an interrupted write left something there. Asked by [`compute`] and again by
-/// [`commit`] before the replacement; `own`: the temporary file of that very write.
+/// link or read-only, an earlier write of C3 left something there ([`Beside::words`]), or the account
+/// may not write to the file. Asked by [`compute`] when a write is due and again by [`commit`] before
+/// the replacement; `own`: the temporary file of that very write.
 fn obstacle(dir: &Path, own: Option<&str>) -> Option<String> {
-    let file = std::fs::symlink_metadata(dir.join(FILE));
-    if let Ok(m) = &file {
+    let file = dir.join(FILE);
+    let there = std::fs::symlink_metadata(&file);
+    if let Ok(m) = &there {
         if crate::setup::repo_models::is_link(m) {
             return Some("it is a link, which C3's write would replace".to_string());
         }
@@ -445,8 +448,12 @@ fn obstacle(dir: &Path, own: Option<&str>) -> Option<String> {
             return Some("it is read-only".to_string());
         }
     }
-    let missing = file.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-    leftovers(dir, missing, own).unwrap_or_else(Some)
+    let left = beside(dir, own).map(|b| b.words()).unwrap_or_else(Some);
+    if left.is_some() || there.is_err() {
+        return left;
+    }
+    let refused = writable(&file).err()?;
+    Some(format!("it cannot be opened for writing ({refused})"))
 }
 
 /// Why an edit is dropped when the file is not the one it was computed from.
@@ -471,37 +478,100 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
 /// `.tmp.displaced` for the version `ReplaceFileW` moved aside).
 const TMP_PREFIX: &str = ".settings.json.c3-";
 
-/// What an interrupted write of C3 left in the config dir, in words; `None`: nothing (I4). `missing`:
-/// there is no settings file. `own`: the temporary file of the write that asks, which is no leftover,
-/// and neither is its `.displaced` twin. `Err`: the folder cannot be listed. A
-/// `settings.json.displaced-<time>` (a hand edit C3 kept) is no leftover.
-fn leftovers(dir: &Path, missing: bool, own: Option<&str>) -> Result<Option<String>, String> {
+/// The name every edit starts with that C3 kept when its write displaced it (`<this><UTC time>`).
+const KEPT_PREFIX: &str = "settings.json.displaced-";
+
+/// What earlier writes of C3 left in the config dir.
+struct Beside {
+    /// There is no settings file.
+    missing: bool,
+    /// The files of an interrupted write ([`TMP_PREFIX`]).
+    left: Vec<String>,
+    /// The edits C3 kept ([`KEPT_PREFIX`]).
+    kept: Vec<String>,
+}
+
+/// Look into the config dir `dir`. `own`: the temporary file of the write that asks, which is no
+/// leftover, and neither is its `.displaced` twin. `Err`: the folder cannot be listed.
+fn beside(dir: &Path, own: Option<&str>) -> Result<Beside, String> {
     let is_own =
         |name: &str| own.is_some_and(|own| name.strip_suffix(".displaced").unwrap_or(name) == own);
-    let list = || -> std::io::Result<Vec<String>> {
-        let mut names = Vec::new();
+    let list = || -> std::io::Result<(Vec<String>, Vec<String>)> {
+        let (mut left, mut kept) = (Vec::new(), Vec::new());
         for entry in std::fs::read_dir(dir)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             if name.starts_with(TMP_PREFIX) && !is_own(&name) {
-                names.push(name);
+                left.push(name);
+            } else if name.starts_with(KEPT_PREFIX) {
+                kept.push(name);
             }
         }
-        names.sort();
-        Ok(names)
+        left.sort();
+        kept.sort();
+        Ok((left, kept))
     };
-    let names = list().map_err(|e| format!("its folder cannot be listed ({e})"))?;
-    if names.is_empty() {
-        return Ok(None);
+    let (left, kept) = list().map_err(|e| format!("its folder cannot be listed ({e})"))?;
+    let missing = std::fs::symlink_metadata(dir.join(FILE))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    Ok(Beside {
+        missing,
+        left,
+        kept,
+    })
+}
+
+impl Beside {
+    /// The files that may hold the earlier settings while the settings file is missing.
+    fn earlier(&self) -> Vec<&str> {
+        let aside = self.left.iter().filter(|n| n.ends_with(".displaced"));
+        let all = aside.chain(&self.kept).map(String::as_str);
+        all.filter(|_| self.missing).collect()
     }
-    let earlier = if missing && names.iter().any(|n| n.ends_with(".displaced")) {
-        format!("; {FILE} is missing, and the earlier settings may be in the .displaced file")
-    } else {
-        String::new()
-    };
-    Ok(Some(format!(
-        "a write of C3 was interrupted (or is still running) and left {} in the same folder{earlier}; C3 writes nothing until a person has looked at it and moved or deleted it",
-        names.join(", ")
-    )))
+
+    /// Why nothing may be written beside these files (I4); `None`: they stop nothing. A kept edit
+    /// stops only the creation of a new file.
+    fn words(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if !self.left.is_empty() {
+            parts.push(format!(
+                "a write of C3 was interrupted (or is still running) and left {} in the same folder",
+                self.left.join(", ")
+            ));
+        }
+        let earlier = self.earlier();
+        if !earlier.is_empty() {
+            parts.push(format!(
+                "{FILE} is missing, and the earlier settings may be in {} in the same folder",
+                earlier.join(", ")
+            ));
+        }
+        (!parts.is_empty()).then(|| {
+            format!(
+                "{}; C3 writes nothing until a person has looked at it and moved or deleted it",
+                parts.join("; ")
+            )
+        })
+    }
+}
+
+/// Whether the account C3 runs under may write to `file`, asked without changing it. Windows: the
+/// file is opened for writing and closed (sharing everything, nothing truncated or written: no time
+/// changes and no change is notified) - only the system can weigh an access list, and a file another
+/// program does not share is found too. Unix: an access check with the effective ids, no open.
+fn writable(file: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use rustix::fs::{accessat, Access, AtFlags, CWD};
+        accessat(CWD, file, Access::WRITE_OK, AtFlags::EACCESS)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(file)
+            .map(|_| ())
+    }
 }
 
 /// How often the replacement is tried while another program holds the file (Windows; 250 ms between
@@ -541,7 +611,7 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
         Err(why) => return refused(report, why),
     };
     // (after the read: a write of another C3 that was cut off just before it left its files by now)
-    report.leftover = leftovers(&dir, basis.is_none(), None).unwrap_or_default();
+    report.leftover = beside(&dir, None).ok().and_then(|b| b.words());
     let text = match basis.as_deref().map(std::str::from_utf8).transpose() {
         Ok(t) => t,
         Err(_) => return refused(report, "it is not UTF-8 text".to_string()),
@@ -663,11 +733,9 @@ fn commit(c: &Computed, tries: u32) -> Result<Written, String> {
             PublishError::Rename(e) => format!("it could not be replaced ({e})"),
         })
     })?;
-    let notice = done.and_then(|d| {
-        d.notice(&file.display().to_string(), |kept| {
-            c.dir.join(kept).display().to_string()
-        })
-    });
+    let notice = done
+        .and_then(|d| d.kept)
+        .map(|k| kept_line(&c.dir, &k.name.to_string_lossy(), k.unproven.as_deref()));
     Ok(Written {
         file,
         value: c.value,
@@ -690,26 +758,64 @@ fn write(get: Env<'_>, tries: u32) -> Option<Result<Written, String>> {
     compute(get).1.map(|c| commit(&c, tries))
 }
 
-/// [`fix`] at a session start (`c3 hook`): the one line when C3 wrote, else `None` - a present key, a
-/// refusal and an error alike are for `c3 doctor` to tell (I9).
-pub fn hook_line(get: Env<'_>) -> Option<String> {
-    Some(format!("c3: {}", write(get, HOOK_TRIES)?.ok()?.line()))
+/// [`fix`] at a session start (`c3 hook`): what it prints (I9). When C3 wrote: the line, and a second
+/// one for an edit it kept. Else nothing - a present key, a refusal and an error are for `c3 doctor`
+/// to tell - except while the settings file is missing and a file beside it may hold the settings.
+pub fn hook_lines(get: Env<'_>) -> Vec<String> {
+    let lines: Vec<String> = match write(get, HOOK_TRIES) {
+        Some(Ok(w)) => std::iter::once(w.line()).chain(w.notice).collect(),
+        // (asked after the attempt: C3's own write may have left it so)
+        _ => Vec::from_iter(missing_line(get)),
+    };
+    lines.iter().map(|l| format!("c3: {l}")).collect()
+}
+
+/// The line of [`hook_lines`] while the settings file is missing and a file of C3's write beside it
+/// may hold the earlier settings; `None` in every other state.
+fn missing_line(get: Env<'_>) -> Option<String> {
+    let dir = config_dir(get).ok()??;
+    let beside = beside(&dir, None).ok()?;
+    let name = *beside.earlier().first()?;
+    Some(short_line(&dir, name, MAY_HOLD))
 }
 
 // ------------------------------------------------------------------------------- the words
 
+const MAY_HOLD: &str = " may hold the settings: no settings.json, C3 wrote nothing (c3 doctor)";
+const REPLACED: &str = " is an edit that C3's write replaced in settings.json: merge it by hand";
+const DISPLACED: &str = " is the version C3's write replaced in settings.json";
+
+/// A line a person must act on: the file `name` of `dir` first, then `what`. The hook cuts a line at
+/// [`crate::hook::MAX_LINE_CHARS`]; where the whole path would not leave room for `what`, the name
+/// alone stands there and the place is said.
+fn short_line(dir: &Path, name: &str, what: &str) -> String {
+    let line = format!("{}{what}", dir.join(name).display());
+    // ("c3: " or a mark of `c3 doctor` goes in front)
+    if line.chars().count() + 4 <= crate::hook::MAX_LINE_CHARS {
+        line
+    } else {
+        format!("{name} (beside settings.json, in the same folder){what}")
+    }
+}
+
+/// The line about an edit C3's write displaced and kept as `name` (I6). `unproven`: why it may be the
+/// old version and no edit.
+fn kept_line(dir: &Path, name: &str, unproven: Option<&str>) -> String {
+    match unproven {
+        None => short_line(dir, name, REPLACED),
+        // (the reason last: it may be long)
+        Some(why) => format!("{} ({why})", short_line(dir, name, DISPLACED)),
+    }
+}
+
 impl Written {
     /// The line that says what C3 wrote (I9).
     pub fn line(&self) -> String {
-        let mut line = format!(
+        format!(
             "set {KEY} to \"{}\" in {} ({SWITCH}=off keeps C3 out)",
             self.value,
             self.file.display()
-        );
-        if let Some(notice) = &self.notice {
-            line.push_str(&format!("; ATTENTION: {notice}"));
-        }
-        line
+        )
     }
 }
 
@@ -1174,6 +1280,13 @@ mod tests {
         }
     }
 
+    /// The one line of a session start, or none.
+    fn hook_line(get: Env<'_>) -> Option<String> {
+        let mut lines = hook_lines(get);
+        assert!(lines.len() <= 1, "{lines:?}");
+        lines.pop()
+    }
+
     #[test]
     fn without_a_config_dir_nothing_is_created() {
         let h = Home::new("nodir");
@@ -1300,24 +1413,74 @@ mod tests {
         std::fs::set_permissions(h.file(), p).unwrap();
         let late = commit(&due, FIX_TRIES);
         let (written, r) = (fix(&h.env(&[])), inspect(&h.env(&[])));
+        let silent = hook_line(&h.env(&[]));
         std::fs::set_permissions(h.file(), was).unwrap();
         assert_eq!(late, Err("it is read-only".to_string()));
+        assert_eq!(silent, None);
         assert_eq!(written, None);
         assert!(r.line(None).contains("read-only"), "{}", r.line(None));
         assert_eq!((h.text().as_str(), h.names().len()), ("{}", 1));
     }
 
-    // A version another program saved in the instant of the replacement is named in the line. (That
-    // it is kept: `contain`'s tests.)
+    // What a person must act on stands on a line of its own and survives the hook's cut: the file with
+    // its whole path up to a settings path of 260 characters, its name and place above that. (That an
+    // edit saved in the instant of the replacement is kept: `contain`'s tests.)
     #[test]
-    fn a_displaced_edit_is_said() {
+    fn a_file_to_look_at_is_named_whatever_the_length_of_the_path() {
+        use crate::hook::{capped_line, MAX_LINE_CHARS};
+        // the longest names: a kept edit whose plain names were taken, a leftover with large numbers
+        let kept = format!("{KEPT_PREFIX}20261223T100000.123Z-{}", "f".repeat(32));
+        let aside = format!("{TMP_PREFIX}4294967295-1798028694012796000.tmp.displaced");
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        for length in [60, 200, 259, 260, 261, 330, 1000] {
+            // a folder whose settings file has a path of this length
+            let folder = length - root.len() - 1 - FILE.len();
+            let dir = PathBuf::from(format!("{root}{}", "d".repeat(folder)));
+            let settings = dir.join(FILE).display().to_string();
+            assert_eq!(settings.chars().count(), length);
+            for (name, line, said) in [
+                (&kept, kept_line(&dir, &kept, None), "merge it by hand"),
+                (
+                    &kept,
+                    kept_line(&dir, &kept, Some("why ".repeat(200).as_str())),
+                    "the version C3's write replaced",
+                ),
+                (
+                    &aside,
+                    short_line(&dir, &aside, MAY_HOLD),
+                    "C3 wrote nothing (c3 doctor)",
+                ),
+                (
+                    &kept,
+                    short_line(&dir, &kept, MAY_HOLD),
+                    "C3 wrote nothing (c3 doctor)",
+                ),
+            ] {
+                let printed = capped_line(&format!("c3: {line}"));
+                assert!(printed.chars().count() <= MAX_LINE_CHARS);
+                assert!(printed.contains(said), "{length}: {printed}");
+                let whole = dir.join(name).display().to_string();
+                if length <= 260 {
+                    assert!(printed.contains(&whole), "{length}: {printed}");
+                } else {
+                    let beside = format!("c3: {name} (beside settings.json");
+                    assert!(
+                        printed.contains(&whole) || printed.starts_with(&beside),
+                        "{length}: {printed}"
+                    );
+                }
+            }
+        }
+        // the line about the write says nothing of it
         let w = Written {
-            file: PathBuf::from("settings.json"),
+            file: PathBuf::from(FILE),
             value: t(V),
-            notice: Some("kept at X".to_string()),
+            notice: Some("X".to_string()),
         };
-        assert!(w.line().ends_with("; ATTENTION: kept at X"), "{}", w.line());
+        assert!(w.line().ends_with("=off keeps C3 out)"), "{}", w.line());
     }
+
+    const KEPT: &str = "settings.json.displaced-20261223T100000.123Z";
 
     // (I4) what a crash inside a write leaves is for a person to look at, not to be written over
     #[test]
@@ -1335,11 +1498,12 @@ mod tests {
                 std::fs::write(h.dir().join(name), "{\"mine\": 1}").unwrap();
             }
             let env = h.env(&[]);
-            assert_eq!(
-                (fix(&env), hook_line(&env)),
-                (None, None),
-                "{old:?} {left:?}"
-            );
+            assert_eq!(fix(&env), None, "{old:?} {left:?}");
+            // a session start speaks only where the settings may be in the file beside
+            match hook_line(&env) {
+                Some(l) => assert!(earlier && l.contains(ASIDE) && !l.contains('\n'), "{l}"),
+                None => assert!(!earlier, "{old:?} {left:?}"),
+            }
             assert_eq!(h.file().exists(), old.is_some(), "{left:?}");
             if let Some(old) = old {
                 assert_eq!(h.text(), old);
@@ -1366,6 +1530,10 @@ mod tests {
         let r = inspect(&h.env(&[]));
         assert_eq!(r.json()["state"], "present");
         assert!(r.line(None).contains(ASIDE), "{}", r.line(None));
+        assert_eq!(hook_line(&h.env(&[])), None);
+        // settings that are there and cannot be edited: silent, whatever lies beside them
+        std::fs::write(h.file(), "{oops").unwrap();
+        assert_eq!(hook_line(&h.env(&[])), None);
     }
 
     // the same question again before the replacement, where the write's own temporary file is no
@@ -1416,39 +1584,176 @@ mod tests {
     fn settings_left_aside_by_a_half_done_replacement_stop_the_next_write() {
         let h = Home::with("half", Some("{\"mine\":1}"));
         let hook = c3_core::test_hooks::set_thread_hook(contain::HALF_REPLACED_HOOK, "1");
-        let why = fix(&h.env(&[])).unwrap().unwrap_err();
+        // the session start whose own write leaves it so says it at once
+        let first = hook_line(&h.env(&[]));
         drop(hook);
         let names = h.names();
         let [aside] = names.as_slice() else {
             panic!("{names:?}");
         };
         assert!(aside.starts_with(TMP_PREFIX) && aside.ends_with(".tmp.displaced"));
-        assert!(why.contains(aside.as_str()), "{why}");
+        let said = format!("c3: {}{MAY_HOLD}", h.dir().join(aside).display());
+        assert_eq!(first.as_deref(), Some(said.as_str()));
         assert_eq!(
             std::fs::read_to_string(h.dir().join(aside)).unwrap(),
             "{\"mine\":1}"
         );
         let env = h.env(&[]);
-        assert_eq!((hook_line(&env), fix(&env)), (None, None));
+        // and so does every later one, while nothing is created
+        assert_eq!((hook_line(&env), fix(&env)), (Some(said), None));
         assert!(!h.file().exists());
         let line = inspect(&env).line(None);
         assert!(line.contains(aside.as_str()), "{line}");
         assert!(line.contains("the earlier settings may be in"), "{line}");
+        // `--fix` names the file in its reason
+        let h = Home::with("half-fix", Some("{\"mine\":1}"));
+        let hook = c3_core::test_hooks::set_thread_hook(contain::HALF_REPLACED_HOOK, "1");
+        let why = fix(&h.env(&[])).unwrap().unwrap_err();
+        drop(hook);
+        assert!(why.contains(h.names()[0].as_str()), "{why}");
     }
 
     #[test]
     fn a_kept_hand_edit_stops_nothing() {
-        const KEPT: &str = "settings.json.displaced-20261223T100000Z";
-        for old in [Some("{}"), None] {
-            let h = Home::with("kept", old);
-            std::fs::write(h.dir().join(KEPT), "{}").unwrap();
-            fix(&h.env(&[])).unwrap().unwrap();
-            assert!(h.text().contains(KEY));
-            let mut names = h.names();
-            names.sort();
-            assert_eq!(names, [FILE, KEPT]);
-            assert_eq!(inspect(&h.env(&[])).leftover, None);
+        let h = Home::with("kept", Some("{}"));
+        std::fs::write(h.dir().join(KEPT), "{}").unwrap();
+        fix(&h.env(&[])).unwrap().unwrap();
+        assert!(h.text().contains(KEY));
+        let mut names = h.names();
+        names.sort();
+        assert_eq!(names, [FILE, KEPT]);
+        assert_eq!(inspect(&h.env(&[])).leftover, None);
+        assert_eq!(hook_line(&h.env(&[])), None);
+    }
+
+    // where the settings file is missing the kept file may be the only copy of the settings
+    #[test]
+    fn no_file_is_created_beside_a_kept_hand_edit() {
+        let h = Home::with("kept-alone", None);
+        // it appears while C3 is about to create the file, then lies there from the start
+        let due = compute(&h.env(&[])).1.unwrap();
+        let kept = h.dir().join(KEPT);
+        let hook = c3_core::test_hooks::set_thread_hook(
+            contain::RACE_HOOK,
+            &format!("idle-compact-create|write:{}|{{}}", kept.display()),
+        );
+        let why = commit(&due, FIX_TRIES).unwrap_err();
+        drop(hook);
+        assert!(why.contains(KEPT), "{why}");
+        let env = h.env(&[]);
+        assert_eq!(fix(&env), None);
+        let said = format!("c3: {}{MAY_HOLD}", kept.display());
+        assert_eq!(hook_line(&env), Some(said));
+        let r = inspect(&env);
+        assert_eq!(r.json()["state"], "refused");
+        let line = r.line(None);
+        assert!(line.starts_with("[i] ") && line.contains(KEPT), "{line}");
+        assert_eq!(h.names(), [KEPT]);
+    }
+
+    /// Settings the account may not write to, although they are not "read-only": nothing is written,
+    /// and only where a write is due is it asked. `lock(_, true)` makes the file so and measures that
+    /// it is, `lock(_, false)` takes it back.
+    fn a_locked_file_is_left_alone(lock: impl Fn(&Home, bool)) {
+        let h = Home::with("locked", Some("{}"));
+        let due = compute(&h.env(&[])).1.unwrap();
+        lock(&h, true);
+        let times = |h: &Home| {
+            let m = std::fs::metadata(h.file()).unwrap();
+            (m.modified().unwrap(), m.created().ok())
+        };
+        let before = times(&h);
+        for why in [
+            commit(&due, FIX_TRIES).unwrap_err(),
+            inspect(&h.env(&[])).line(None),
+        ] {
+            assert!(why.contains("it cannot be opened for writing ("), "{why}");
         }
+        assert_eq!((fix(&h.env(&[])), hook_line(&h.env(&[]))), (None, None));
+        assert_eq!((h.text().as_str(), times(&h)), ("{}", before));
+        assert_eq!(h.names(), [FILE]);
+        // nothing else kept C3 from writing
+        lock(&h, false);
+        fix(&h.env(&[])).unwrap().unwrap();
+        assert!(h.text().contains(KEY));
+        // the key is there: no question
+        let h = Home::with(
+            "locked-set",
+            Some(&format!("{{\"env\":{{\"{KEY}\":\"1\"}}}}")),
+        );
+        lock(&h, true);
+        let line = inspect(&h.env(&[])).line(None);
+        lock(&h, false);
+        assert!(line.starts_with("[ok] "), "{line}");
+        assert!(!line.contains("cannot be opened"), "{line}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_whose_access_list_denies_writing_is_left_alone() {
+        use crate::contain::access_lists::{entries, icacls, me};
+        let me = me();
+        // (not `W`: that would deny the right every open asks for)
+        let deny = format!("{me}:(WD,AD)");
+        let locked = std::cell::RefCell::new(Vec::new());
+        a_locked_file_is_left_alone(|h, on| {
+            if !on {
+                // the access list is still the one C3 found
+                assert_eq!(entries(&h.dir(), FILE), *locked.borrow());
+                icacls(&h.dir(), FILE, &["/remove:d", &me]);
+                return;
+            }
+            icacls(&h.dir(), FILE, &["/deny", &deny]);
+            let open = std::fs::OpenOptions::new().write(true).open(h.file());
+            assert_eq!(
+                open.unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+            *locked.borrow_mut() = entries(&h.dir(), FILE);
+        });
+    }
+
+    // another program that does not share the file for writing: no write, no wait
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_is_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let h = Home::with("held", Some("{}"));
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(h.file())
+            .unwrap();
+        assert_eq!((fix(&h.env(&[])), hook_line(&h.env(&[]))), (None, None));
+        let line = inspect(&h.env(&[])).line(None);
+        assert!(line.contains("it cannot be opened for writing ("), "{line}");
+        drop(held);
+        assert_eq!((h.text().as_str(), h.names().len()), ("{}", 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_mode_denies_its_owner_writing_is_left_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        if rustix::process::geteuid().is_root() {
+            eprintln!("not checked: root may write to a file of any mode");
+            return;
+        }
+        a_locked_file_is_left_alone(|h, on| {
+            if !on {
+                let own = std::fs::Permissions::from_mode(0o600);
+                return std::fs::set_permissions(h.file(), own).unwrap();
+            }
+            // the group may write, the owner may not: not what `readonly()` calls read-only
+            let mode = std::fs::Permissions::from_mode(0o464);
+            assert!(!mode.readonly());
+            std::fs::set_permissions(h.file(), mode).unwrap();
+            let open = std::fs::OpenOptions::new().write(true).open(h.file());
+            assert_eq!(
+                open.unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+        });
     }
 
     // while another program holds the file: a session start tries twice, `--fix` eight times
