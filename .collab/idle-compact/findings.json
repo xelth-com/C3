@@ -555,7 +555,7 @@
                      },
                      {
                          "id":  "F08-1",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -621,6 +621,16 @@
                                              "base_commit":  "3a3337fdb72747fd95bf5c68cc7b8fd6b62838d0",
                                              "tree_sha256":  "52a7caa71d24ab52928cf979b0daeb2bc2d099084cc6b1190d59bc99f3dc5392",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:35:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The kept edit is told in a second line of its own, the kept file\u0027s path first; a path too long for the hook\u0027s cap: the file\u0027s name.",
+                                             "evidence":  "test a_file_to_look_at_is_named_whatever_the_length_of_the_path (the real capped_line, paths of 60-1000 characters); CI run 51366685532 (f38fd5e) green on all four jobs; author\u0027s non-elevated Windows laptop: idle_compact contain:: doctor hook:: 79 passed, 51 passed in a temp folder without inheritable entries, init_doctor 24 passed",
+                                             "base_commit":  "f38fd5e23d66c7929b0cb5266ce93af655672445",
+                                             "tree_sha256":  "17326dd52fe4299640684f511f0103ae61c8edc05d6dcb38dd7d1f8d8bc104dd",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -629,7 +639,7 @@
                      },
                      {
                          "id":  "F08-2",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -695,6 +705,16 @@
                                              "base_commit":  "3a3337fdb72747fd95bf5c68cc7b8fd6b62838d0",
                                              "tree_sha256":  "52a7caa71d24ab52928cf979b0daeb2bc2d099084cc6b1190d59bc99f3dc5392",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:35:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "I9 widened in one state: settings.json missing beside a file of C3\u0027s write that may hold the earlier settings - every session start names one such file, from the start that caused it; the other refusals stay silent.",
+                                             "evidence":  "test settings_left_aside_by_a_half_done_replacement_stop_the_next_write and the silent cases beside it; CI run 51366685532 (f38fd5e) green on all four jobs; author\u0027s non-elevated Windows laptop: idle_compact contain:: doctor hook:: 79 passed, 51 passed in a temp folder without inheritable entries, init_doctor 24 passed",
+                                             "base_commit":  "f38fd5e23d66c7929b0cb5266ce93af655672445",
+                                             "tree_sha256":  "17326dd52fe4299640684f511f0103ae61c8edc05d6dcb38dd7d1f8d8bc104dd",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -703,7 +723,7 @@
                      },
                      {
                          "id":  "F08-3",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "note",
                          "locations":  [
                                            {
@@ -759,6 +779,16 @@
                                              "evidence":  "",
                                              "base_commit":  "3a3337fdb72747fd95bf5c68cc7b8fd6b62838d0",
                                              "tree_sha256":  "52a7caa71d24ab52928cf979b0daeb2bc2d099084cc6b1190d59bc99f3dc5392",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:35:32+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "obstacle() asks last whether the account can open the file for writing (Windows: an open that shares everything and truncates nothing; Unix: faccessat with the effective ids), only on the way to a write and again before the replace.",
+                                             "evidence":  "tests a_file_whose_access_list_denies_writing_is_left_alone (Windows, deny entry by SID), a_file_another_program_holds_is_left_alone (Windows), a_file_whose_mode_denies_its_owner_writing_is_left_alone (Linux, mode 0464); CI run 51366685532 (f38fd5e) green on all four jobs; author\u0027s non-elevated Windows laptop: idle_compact contain:: doctor hook:: 79 passed, 51 passed in a temp folder without inheritable entries, init_doctor 24 passed",
+                                             "base_commit":  "f38fd5e23d66c7929b0cb5266ce93af655672445",
+                                             "tree_sha256":  "17326dd52fe4299640684f511f0103ae61c8edc05d6dcb38dd7d1f8d8bc104dd",
                                              "by_model":  ""
                                          }
                                      ],
@@ -842,7 +872,7 @@
                      },
                      {
                          "id":  "F08-5",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "note",
                          "locations":  [
                                            {
@@ -902,6 +932,16 @@
                                              "evidence":  "",
                                              "base_commit":  "3a3337fdb72747fd95bf5c68cc7b8fd6b62838d0",
                                              "tree_sha256":  "52a7caa71d24ab52928cf979b0daeb2bc2d099084cc6b1190d59bc99f3dc5392",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:35:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "On the create path a kept copy settings.json.displaced-\u003ctime\u003e is an obstacle: nothing is created, c3 doctor names it; with a settings file present it stops nothing.",
+                                             "evidence":  "tests no_file_is_created_beside_a_kept_hand_edit, a_kept_hand_edit_stops_nothing; CI run 51366685532 (f38fd5e) green on all four jobs; author\u0027s non-elevated Windows laptop: idle_compact contain:: doctor hook:: 79 passed, 51 passed in a temp folder without inheritable entries, init_doctor 24 passed",
+                                             "base_commit":  "f38fd5e23d66c7929b0cb5266ce93af655672445",
+                                             "tree_sha256":  "17326dd52fe4299640684f511f0103ae61c8edc05d6dcb38dd7d1f8d8bc104dd",
                                              "by_model":  ""
                                          }
                                      ],

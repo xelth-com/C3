@@ -1701,6 +1701,8 @@ mod tests {
                 // the access list is still the one C3 found
                 assert_eq!(entries(&h.dir(), FILE), *locked.borrow());
                 icacls(&h.dir(), FILE, &["/remove:d", &me]);
+                // (`/deny` also took these rights out of an entry the account had of its own)
+                icacls(&h.dir(), FILE, &["/grant", &format!("{me}:(F)")]);
                 return;
             }
             icacls(&h.dir(), FILE, &["/deny", &deny]);
