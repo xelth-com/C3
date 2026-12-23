@@ -18,7 +18,7 @@
 //! information, never a finding) and `c3 doctor --fix`. The environment is a parameter everywhere:
 //! only those two commands pass the real one.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -432,17 +432,21 @@ fn config_dir(get: Env<'_>) -> Result<Option<PathBuf>, String> {
     }
 }
 
-/// Why the settings file itself may not be replaced (I4), as it is now: a link, or read-only. Asked
-/// by [`compute`] and again by [`commit`] immediately before the rename.
-fn obstacle(file: &Path) -> Option<&'static str> {
-    let m = std::fs::symlink_metadata(file).ok()?;
-    if crate::setup::repo_models::is_link(&m) {
-        Some("it is a link, which C3's write would replace")
-    } else if m.permissions().readonly() {
-        Some("it is read-only")
-    } else {
-        None
+/// Why nothing may be written in the config dir `dir` (I4), as it is now: the settings file is a
+/// link or read-only, or an interrupted write left something there. Asked by [`compute`] and again by
+/// [`commit`] before the replacement; `own`: the temporary file of that very write.
+fn obstacle(dir: &Path, own: Option<&str>) -> Option<String> {
+    let file = std::fs::symlink_metadata(dir.join(FILE));
+    if let Ok(m) = &file {
+        if crate::setup::repo_models::is_link(m) {
+            return Some("it is a link, which C3's write would replace".to_string());
+        }
+        if m.permissions().readonly() {
+            return Some("it is read-only".to_string());
+        }
     }
+    let missing = file.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    leftovers(dir, missing, own).unwrap_or_else(Some)
 }
 
 /// Why an edit is dropped when the file is not the one it was computed from.
@@ -468,14 +472,17 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
 const TMP_PREFIX: &str = ".settings.json.c3-";
 
 /// What an interrupted write of C3 left in the config dir, in words; `None`: nothing (I4). `missing`:
-/// there is no settings file. `Err`: the folder cannot be listed. A `settings.json.displaced-<time>`
-/// (a hand edit C3 kept) is no leftover.
-fn leftovers(dir: &Path, missing: bool) -> Result<Option<String>, String> {
+/// there is no settings file. `own`: the temporary file of the write that asks, which is no leftover,
+/// and neither is its `.displaced` twin. `Err`: the folder cannot be listed. A
+/// `settings.json.displaced-<time>` (a hand edit C3 kept) is no leftover.
+fn leftovers(dir: &Path, missing: bool, own: Option<&str>) -> Result<Option<String>, String> {
+    let is_own =
+        |name: &str| own.is_some_and(|own| name.strip_suffix(".displaced").unwrap_or(name) == own);
     let list = || -> std::io::Result<Vec<String>> {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(dir)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
-            if name.starts_with(TMP_PREFIX) {
+            if name.starts_with(TMP_PREFIX) && !is_own(&name) {
                 names.push(name);
             }
         }
@@ -534,8 +541,7 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
         Err(why) => return refused(report, why),
     };
     // (after the read: a write of another C3 that was cut off just before it left its files by now)
-    let left = leftovers(&dir, basis.is_none());
-    report.leftover = left.clone().unwrap_or_default();
+    report.leftover = leftovers(&dir, basis.is_none(), None).unwrap_or_default();
     let text = match basis.as_deref().map(std::str::from_utf8).transpose() {
         Ok(t) => t,
         Err(_) => return refused(report, "it is not UTF-8 text".to_string()),
@@ -558,10 +564,7 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
             if !matches!(report.switch, Switch::Write(_)) {
                 return (report, None);
             }
-            if let Some(why) = obstacle(&file) {
-                return refused(report, why.to_string());
-            }
-            if let Some(why) = left.unwrap_or_else(Some) {
+            if let Some(why) = obstacle(&dir, None) {
                 return refused(report, why);
             }
             let due = Computed {
@@ -611,10 +614,15 @@ fn commit(c: &Computed, tries: u32) -> Result<Written, String> {
     let root = Root::open_anchor(&c.dir).map_err(|e| format!("its folder {}", e.words()))?;
     let leaf = OsStr::new(FILE);
     let file = c.dir.join(FILE);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = format!("{TMP_PREFIX}{}-{nanos}.tmp", std::process::id());
     // The file as it is NOW must still be one C3 may replace, and the one the edit was computed from.
     let unchanged = || {
-        if let Some(why) = obstacle(&file) {
-            return Err(why.to_string());
+        if let Some(why) = obstacle(&c.dir, Some(&tmp)) {
+            return Err(why);
         }
         match (contain::read_file_in(root.dir(), leaf), &c.basis) {
             (Ok(now), Some(basis)) if now == *basis => Ok(()),
@@ -635,15 +643,10 @@ fn commit(c: &Computed, tries: u32) -> Result<Written, String> {
             cfg!(unix).then_some(p)
         }
     };
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp = OsString::from(format!("{TMP_PREFIX}{}-{nanos}.tmp", std::process::id()));
     let staged = Publish {
         dir: root.dir(),
         leaf,
-        tmp: &tmp,
+        tmp: OsStr::new(&tmp),
         bytes: c.new_text.as_bytes(),
         permissions,
         check: &|_| unchanged(),
@@ -1363,6 +1366,74 @@ mod tests {
         let r = inspect(&h.env(&[]));
         assert_eq!(r.json()["state"], "present");
         assert!(r.line(None).contains(ASIDE), "{}", r.line(None));
+    }
+
+    // the same question again before the replacement, where the write's own temporary file is no
+    // answer to it: a leftover from between the edit's computation and the commit, and one that
+    // appears while C3 makes its temporary file
+    #[test]
+    fn a_leftover_that_appears_during_the_write_stops_it() {
+        const TMP: &str = ".settings.json.c3-12-345.tmp";
+        for old in [Some("{}"), None] {
+            for during in [false, true] {
+                let h = Home::with("leftover-late", old);
+                let left = h.dir().join(TMP);
+                let due = compute(&h.env(&[])).1.unwrap();
+                let hook = during.then(|| {
+                    c3_core::test_hooks::set_thread_hook(
+                        contain::RACE_HOOK,
+                        &format!("idle-compact-create|write:{}|x", left.display()),
+                    )
+                });
+                if !during {
+                    std::fs::write(&left, "x").unwrap();
+                }
+                let why = commit(&due, FIX_TRIES).unwrap_err();
+                drop(hook);
+                assert!(
+                    why.contains("was interrupted") && why.contains(TMP),
+                    "{why}"
+                );
+                // C3's own temporary file is neither named nor left
+                assert_eq!(why.matches(TMP_PREFIX).count(), 1, "{why}");
+                let mut names = h.names();
+                names.sort();
+                match old {
+                    Some(old) => {
+                        assert_eq!(names, [TMP, FILE]);
+                        assert_eq!(h.text(), old);
+                    }
+                    None => assert_eq!(names, [TMP]),
+                }
+            }
+        }
+    }
+
+    // Windows can stop between the two renames of its replace-file call: when the old settings cannot
+    // be moved back either, they lie under the name that stops the next write
+    #[cfg(windows)]
+    #[test]
+    fn settings_left_aside_by_a_half_done_replacement_stop_the_next_write() {
+        let h = Home::with("half", Some("{\"mine\":1}"));
+        let hook = c3_core::test_hooks::set_thread_hook(contain::HALF_REPLACED_HOOK, "1");
+        let why = fix(&h.env(&[])).unwrap().unwrap_err();
+        drop(hook);
+        let names = h.names();
+        let [aside] = names.as_slice() else {
+            panic!("{names:?}");
+        };
+        assert!(aside.starts_with(TMP_PREFIX) && aside.ends_with(".tmp.displaced"));
+        assert!(why.contains(aside.as_str()), "{why}");
+        assert_eq!(
+            std::fs::read_to_string(h.dir().join(aside)).unwrap(),
+            "{\"mine\":1}"
+        );
+        let env = h.env(&[]);
+        assert_eq!((hook_line(&env), fix(&env)), (None, None));
+        assert!(!h.file().exists());
+        let line = inspect(&env).line(None);
+        assert!(line.contains(aside.as_str()), "{line}");
+        assert!(line.contains("the earlier settings may be in"), "{line}");
     }
 
     #[test]

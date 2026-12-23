@@ -3,7 +3,7 @@
     "findings":  [
                      {
                          "id":  "F02-1",
-                         "status":  "proposed",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -59,6 +59,16 @@
                                              "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
                                              "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T12:13:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The re-check closure asks the same obstacle() as compute(), first; publish runs it before staging and before the replace.",
+                                             "evidence":  "8a137ca + d49c98e: test a_read_only_file_is_left_alone makes the file read-only between compute and commit - refused, untouched, no temporary file (worker\u0027s run on Windows: idle_compact + contain:: 46 passed); CI run 51313023821 on 8a137ca: three Linux jobs green",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -67,7 +77,7 @@
                      },
                      {
                          "id":  "F02-2",
-                         "status":  "proposed",
+                         "status":  "verified",
                          "severity":  "note",
                          "locations":  [
                                            {
@@ -118,6 +128,16 @@
                                              "evidence":  "",
                                              "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
                                              "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T12:13:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "verified() is the only constructor of Plan::Insert, on both paths; plan takes a Threshold that only the switch parser and the default make.",
+                                             "evidence":  "8a137ca: test no_text_reaches_the_file_unchecked (constructor refuses a quote, a backslash, a space, out-of-range; verified() refuses a fresh text with a quote, a backslash, a smuggled key); the verifier\u0027s 60 000 generated cases against 8a137ca: no wrong Insert",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
                                              "by_model":  ""
                                          }
                                      ],
@@ -201,6 +221,317 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  610
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  473
+                                           }
+                                       ],
+                         "claim":  "commit() never re-checks leftovers, so a leftover appearing between compute() and commit() does not stop a write; a fresh settings.json can be created over a gap whose earlier settings sit under a leftover\u0027s name, contrary to I4 and the crash limit.",
+                         "trigger":  "A crash leaves .settings.json.c3-*.tmp.displaced with settings.json missing after another C3 already computed basis None; that C3\u0027s commit then creates a fresh file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs compute/leftovers check",
+                                              "observation":  "compute() lists leftovers and refuses Insert when any match TMP_PREFIX, including when basis is None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs commit unchanged()",
+                                              "observation":  "commit\u0027s unchanged closure checks only obstacle() plus basis bytes; no leftover check on the commit path."
+                                          }
+                                      ],
+                         "verification":  "Add a race-hook test that drops a leftover file after compute and before commit, then assert commit refuses (currently it would create).",
+                         "remedy":  "Re-check leftovers in commit excluding the writer\u0027s own tmp (and its .tmp.displaced), else it self-blocks; refuse with the same text.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-muse-delta-review.md",
+                                        "thread":  "01a2a29b-a977-74f2-a922-b60087406aab",
+                                        "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                        "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T12:17:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/idle-compact/rulings.md",
+                                               "line":  42
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  627
+                                           }
+                                       ],
+                         "claim":  "I6 says the temp is private from its first byte (Windows: file\u0027s own access list; Unix: 0600), but a fresh create stages under the folder\u0027s access list / default mode because permissions is None.",
+                         "trigger":  "No settings.json exists, so commit passes permissions None and like_leaf false.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs commit permissions",
+                                              "observation":  "permissions is None when basis is None, and the create path calls the unguarded publish."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs create_temp",
+                                              "observation":  "0600 applies only when p.permissions.is_some(); like_leaf copy applies only to the guarded path."
+                                          }
+                                      ],
+                         "verification":  "Observe the staged temp\u0027s mode/ACL during a fresh create via the verified race hook.",
+                         "remedy":  "Qualify I6: the privacy sentence applies when replacing an existing file; a created file intentionally takes the folder default.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-muse-delta-review.md",
+                                        "thread":  "01a2a29b-a977-74f2-a922-b60087406aab",
+                                        "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                        "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T12:17:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T12:27:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: a create stages under the folder\u0027s defaults. The words are narrowed, the code stays: I6 now says the temporary file is private when a settings file exists, and that a file C3 creates and its temporary file get the folder\u0027s defaults (it holds C3\u0027s one key and nothing else).",
+                                             "evidence":  "rulings.md I6 as rewritten after this reading; idle_compact.rs commit: permissions is None when there is no file",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/idle-compact/rulings.md",
+                                               "line":  45
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  592
+                                           }
+                                       ],
+                         "claim":  "I6 says the Windows replace is the system\u0027s replace-file call, but the create-new path uses a no-replace rename, not ReplaceFileW.",
+                         "trigger":  "No settings.json exists on Windows.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs publish windows",
+                                              "observation":  "basis None calls publish_exchange_strict MustNotExist (no-replace rename); only basis Some calls publish_exchange_guarded."
+                                          }
+                                      ],
+                         "verification":  "Hook test on Windows asserting a fresh create leaves no ReplaceFileW retry-try trace.",
+                         "remedy":  "Qualify I6: ReplaceFileW applies when replacing; creation uses an atomic no-replace rename.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-muse-delta-review.md",
+                                        "thread":  "01a2a29b-a977-74f2-a922-b60087406aab",
+                                        "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                        "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T12:17:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T12:27:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: the create path moves the file into place without replacing. I6 now says \u0027the replace of an existing file\u0027 for the replace-file call and names the no-replace move for a created file.",
+                                             "evidence":  "rulings.md I6 as rewritten after this reading",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/idle-compact/rulings.md",
+                                               "line":  77
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  601
+                                           }
+                                       ],
+                         "claim":  "The two-process limit says one C3 writes and the other skips, but on Unix both can pass BeforeRename and the second plain rename clobbers the first.",
+                         "trigger":  "Two C3 processes compute the same absent key on Unix at once with different SWITCH values.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs publish not(windows)",
+                                              "observation":  "Non-Windows publish calls contain::publish, a plain rename with no compare-and-swap."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/contain.rs publish_with",
+                                              "observation":  "After the BeforeRename check there is no second basis comparison before rename, matching the documented Unix last-instant limit."
+                                          }
+                                      ],
+                         "verification":  "Run two concurrent Unix fix calls with differing SWITCH values and check whether both renames land.",
+                         "remedy":  "Qualify the limit to the Windows guarded path, or note the Unix outcome is last-writer-wins but benign when both compute the same value.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-muse-delta-review.md",
+                                        "thread":  "01a2a29b-a977-74f2-a922-b60087406aab",
+                                        "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                        "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T12:17:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T12:27:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True for Unix: both processes can pass the check and both rename - with the same text, since both computed from the same bytes. The limit now says so instead of \u0027one writes and the other skips\u0027.",
+                                             "evidence":  "rulings.md, limit on two C3 processes, as rewritten after this reading",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1706
+                                           }
+                                       ],
+                         "claim":  "The ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 branch ignores the MoveFileExW move-back result and has no test; correctness rests solely on the entry(backup) probe afterwards.",
+                         "trigger":  "ReplaceFileW fails after moving the original to backup but before moving the replacement into place.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs exchange windows 1177 branch",
+                                              "observation":  "MoveFileExW return value is discarded; left is set from entry(dir, backup), and guarded failures keep that name as the leftover."
+                                          }
+                                      ],
+                         "verification":  "Fault-injection test forcing code 1177, asserting the file is restored at target or the leftover blocks the next write.",
+                         "remedy":  "Check/log the move-back result and add a test for both outcomes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-muse-delta-review.md",
+                                        "thread":  "01a2a29b-a977-74f2-a922-b60087406aab",
+                                        "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                        "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T12:17:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d49c98e15e53dd57d468f189d84fcbd73d4e54ef",
+                                             "tree_sha256":  "1c0d478d2ba2985706d98a1e5e649082091dfbbfbb9cfec8ed6fcc5ae6b16f30",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -226,6 +557,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1798022501
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "1adab50c-99c7-452a-85c7-8bcda9e11446",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-23T12:13:59+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with a true gap (the leftover question was not asked again before the replace) and three places where the rulings said more than the code; one note on an untested branch.",
+                        "when":  "2026-12-23T12:27:51+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1798025271
                     }
                 ]
 }

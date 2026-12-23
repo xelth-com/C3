@@ -39,15 +39,17 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   text and compares it with the old one as JSON values: it must equal the old value plus exactly this one key (and the
   `env` object when that was absent). When it does not, nothing is written and the reason is said.
 - **I6 - written whole or not at all, and the file stays the person's file.** The new text goes to a temporary file
-  in the same folder, private from its first byte (on Windows under the settings file's own access list, on Unix mode
-  0600 until the settings file's mode is set). C3 then asks I4's questions again and reads the settings file again:
-  when its bytes are no longer the ones the edit was computed from, nothing is written this time. No wait lies
-  between that comparison and the replace. The replace: on Windows the system's replace-file call, which keeps the
-  file's access list, attributes, named streams and creation time; on Unix a rename, with the file's mode kept. On
-  Windows an edit another program saved in that last instant is not lost: it is kept beside the file as
-  `settings.json.displaced-<time>` and the line C3 prints says so. A session start tries the replace at most twice
-  (one wait of a quarter second), `c3 doctor --fix` up to eight times. A settings file C3 creates (I4) gets the
-  default mode of a new file; it holds C3's one key and nothing else.
+  in the same folder. When a settings file exists, that temporary file is private from its first byte: on Windows it
+  is staged under the settings file's own access list, on Unix with mode 0600 until the settings file's mode is set.
+  C3 then asks I4's questions again and reads the settings file again: when its bytes are no longer the ones the edit
+  was computed from, nothing is written this time. No wait lies between that comparison and the replace. The replace
+  of an existing file: on Windows the system's replace-file call, which keeps the file's access list, attributes,
+  named streams and creation time; on Unix a rename, with the file's mode kept. On Windows an edit another program
+  saved in that last instant is not lost: it is kept beside the file as `settings.json.displaced-<time>` and the line
+  C3 prints says so. A session start tries the replace at most twice (one wait of a quarter second), `c3 doctor
+  --fix` up to eight times. A settings file C3 creates (I4) holds C3's one key and nothing else: its temporary file
+  and the file itself get the folder's defaults (the inherited access list, the default mode), and on Windows it is
+  moved into place without replacing, so a file that appeared meanwhile is not overwritten.
 - **I7 - the switch.** `C3_IDLE_COMPACT_MIN_TOKENS`: unset or empty - 100000; a decimal number from 100 000 to
   10 000 000 - that number; `off` (any case) or `0` - C3 does not write. Any other value, a number outside the range
   included: C3 does not write and says the value is not usable (below 100 000 Claude Code would raise it anyway).
@@ -74,8 +76,9 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   user file (the user file is the lowest level). Other switches that turn compaction off (`autoCompactEnabled`).
 - A threshold that follows the coordinator's model. One value for the machine.
 - Other hosts. This is a Claude Code setting.
-- Two C3 processes starting in the same instant: both may compute the edit; I6 lets one write and the other skip or
-  find the key present.
+- Two C3 processes starting in the same instant: each may see the other's temporary file as a leftover and skip, or
+  one writes and the other skips or finds the key present; on Unix both may also write, the same text. The file never
+  holds the key twice; when both skipped, the next session start writes it.
 - On Unix a change another program saves between C3's last comparison and the rename (an instant) is replaced by
   C3's text. A settings file with several hard links: the replace detaches the other names. A settings file owned by
   another account than the one C3 runs under: not tried. A program that holds C3's temporary file open (a virus

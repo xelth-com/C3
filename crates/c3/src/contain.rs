@@ -1630,6 +1630,11 @@ enum Exchange {
     Failed(io::Error, Option<OsString>),
 }
 
+/// (Windows) The test hook that makes an exchange stop half-done (any value): the file was moved to
+/// the backup name, the new one is not in its place (error 1177), and it is not moved back, as when that fails.
+#[cfg(windows)]
+pub(crate) const HALF_REPLACED_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_HALF_REPLACED";
+
 /// (Windows) `ReplaceFileW`: `tmp` takes the place of `leaf`, whose version lands at `backup`. With
 /// a `guard` no error of carrying the metadata over is ignored ([`publish_exchange_guarded`]).
 #[cfg(windows)]
@@ -1670,6 +1675,7 @@ fn exchange(
             8,
         ),
     };
+    let half_done = c3_core::test_hooks::hook(HALF_REPLACED_HOOK).is_some();
     let mut attempt = 1;
     loop {
         if let Some(Err(why)) = guard.map(|g| (g.check)()) {
@@ -1678,19 +1684,28 @@ fn exchange(
         // SAFETY: three NUL-terminated UTF-16 strings that outlive the call; the two reserved
         // arguments are null, as the API requires.
         let ok = unsafe {
-            ReplaceFileW(
-                target.as_ptr(),
-                replacement.as_ptr(),
-                displaced.as_ptr(),
-                flags,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
+            if half_done {
+                MoveFileExW(target.as_ptr(), displaced.as_ptr(), 0);
+                0
+            } else {
+                ReplaceFileW(
+                    target.as_ptr(),
+                    replacement.as_ptr(),
+                    displaced.as_ptr(),
+                    flags,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            }
         };
         if ok != 0 {
             return Exchange::Swapped(backup.to_os_string());
         }
-        let e = io::Error::last_os_error();
+        let e = if half_done {
+            io::Error::from_raw_os_error(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
+        } else {
+            io::Error::last_os_error()
+        };
         match e.raw_os_error() {
             Some(ERROR_FILE_NOT_FOUND) => return Exchange::Missing,
             Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED) => {
@@ -1703,7 +1718,7 @@ fn exchange(
                 std::thread::sleep(std::time::Duration::from_millis(250));
             }
             code => {
-                if code == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) {
+                if code == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) && !half_done {
                     // the file was moved to `backup` but the new one not into its place: put it
                     // back (no replace - should a file have appeared there, both stay)
                     // SAFETY: as above.
