@@ -785,9 +785,14 @@ fn missing_line(get: Env<'_>) -> Option<String> {
 // ------------------------------------------------------------------------------- the words
 
 /// A path, or a name found in the folder, as a line shows it: a line break or another control character
-/// in it would split or garble the line a person has to read.
+/// in it would split or garble the line a person has to read, and so would - in a viewer, not in what C3
+/// prints - a Unicode line or paragraph separator or a format character (a bidi override, an invisible
+/// character: [`crate::unicode::is_format_char`], the test the other shown names of C3 pass).
 fn shown(path: impl std::fmt::Display) -> String {
-    let clean = |c: char| if c.is_control() { '?' } else { c };
+    let garbles = |c: char| {
+        c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || crate::unicode::is_format_char(c)
+    };
+    let clean = |c: char| if garbles(c) { '?' } else { c };
     path.to_string().chars().map(clean).collect()
 }
 
@@ -1550,6 +1555,40 @@ mod tests {
                 assert!(named.iter().all(|n| printed[0].contains(n)), "{printed:?}");
             }
             assert!(named.iter().all(|n| line.contains(n)), "{line}");
+        }
+    }
+
+    // (F14-1.) C3 prints one line whatever these are, but a viewer breaks it at U+2028 or U+2029 and
+    // reorders or hides text at a format character: none of them reaches a line.
+    #[test]
+    fn a_separator_or_a_format_character_in_a_path_reaches_no_line() {
+        let odd = [
+            '\u{2028}', '\u{2029}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}', '\u{200e}',
+            '\u{200f}', '\u{061c}', '\u{200b}', '\u{feff}',
+        ];
+        let with =
+            |letter: char| -> String { odd.iter().map(|c| format!("{letter}{c}")).collect() };
+        let dir = PathBuf::from(with('d'));
+        let kept = format!("{KEPT_PREFIX}{}", with('k'));
+        let (dir_shown, kept_shown) = (
+            "d?".repeat(odd.len()),
+            format!("{KEPT_PREFIX}{}", "k?".repeat(odd.len())),
+        );
+        let w = Written {
+            file: dir.join(FILE),
+            value: t(V),
+            notice: None,
+        };
+        for (line, named) in [
+            (w.line(), vec![&dir_shown]),
+            (kept_line(&dir, &kept, None), vec![&dir_shown, &kept_shown]),
+            (
+                short_line(&dir, &kept, MAY_HOLD),
+                vec![&dir_shown, &kept_shown],
+            ),
+        ] {
+            assert!(!line.contains(&odd[..]), "{line:?}");
+            assert!(named.iter().all(|n| line.contains(n.as_str())), "{line}");
         }
     }
 

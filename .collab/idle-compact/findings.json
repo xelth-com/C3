@@ -1881,6 +1881,76 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F14-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  789
+                                           }
+                                       ],
+                         "claim":  "`shown` replaces only Unicode Cc control characters by `?`. U+2028, U+2029 and the bidi overrides U+202A-E and U+2066-9 pass into every path and entry name idle_compact.rs prints, so a line a person must act on can still be shown split or reordered by a viewer that treats U+2028 as a line break or honours bidi controls. The line C3 itself emits stays one line.",
+                         "trigger":  "The config folder path, or a file name starting with `settings.json.displaced-` or `.settings.json.c3-`, contains U+2028, U+2029 or a bidi override, and settings.json is missing (I9\u0027s line) or C3 kept an edit (I6\u0027s line).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:789-792",
+                                              "observation":  "shown() maps each char through `if c.is_control() { \u0027?\u0027 } else { c }` and nothing else."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:901-903, 938-944",
+                                              "observation":  "whole_line removes only carriage returns; Printed::lines splits only on line feeds; no other separator is handled."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Rust char::is_control (Unicode general category Cc)",
+                                              "observation":  "U+2028 and U+2029 are Zl and Zp, the bidi overrides are Cf: none is Cc, so is_control() is false for them and shown() keeps them. Not executed in this consultation."
+                                          }
+                                      ],
+                         "verification":  "Outside the tree, compile and run a scratch program that prints `[\u0027a\u0027, char::from_u32(0x2028).unwrap(), \u0027b\u0027].iter().find(|c| c.is_control())`: it prints None, which is what shown() leaves unreplaced; a line feed in the same expression prints Some.",
+                         "remedy":  "In shown() replace U+2028, U+2029, U+202A-E and U+2066-9 as well (optionally U+200E, U+200F, U+061C), and add those characters to a_control_character_in_a_path_splits_no_line.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/14-zcode-closure.md",
+                                        "thread":  "sess_ae16b280-833f-4d85-9188-b080a72e5c21",
+                                        "base_commit":  "3205ab68abeda2e887bbe18c134743807f0f7be4",
+                                        "tree_sha256":  "4d814f63019e7a5a7d7b4e493e3b896ecc31ec52222115845fc7f52ab2814d16"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T20:33:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3205ab68abeda2e887bbe18c134743807f0f7be4",
+                                             "tree_sha256":  "4d814f63019e7a5a7d7b4e493e3b896ecc31ec52222115845fc7f52ab2814d16",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T20:41:32+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "True: shown() replaced only Cc. The repository already had the wider test for shown names (is_control or unicode::is_format_char: reviewed.rs, worktree.rs, state_dir.rs); shown() now uses it and adds U+2028/U+2029 (Zl, Zp - not Cf). The other three call sites do not cover U+2028/U+2029: noted in the tech-debt file.",
+                                             "evidence":  "cargo test -p c3 --lib -- idle_compact unicode: 38 passed, incl. the new a_separator_or_a_format_character_in_a_path_reaches_no_line (11 characters in the folder path and in a kept name: none in Written::line, kept_line, short_line) and a_control_character_in_a_path_splits_no_line; fmt clean",
+                                             "base_commit":  "3205ab68abeda2e887bbe18c134743807f0f7be4",
+                                             "tree_sha256":  "7c9ee8cc6cccd6d85ab9778dfc47ceee2b59382f8c6f9e932947ed4eff9de8fe",
+                                             "by_model":  "claude-fable-5-2"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -1998,6 +2068,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1798049966
+                    },
+                    {
+                        "n":  8,
+                        "consult_id":  "506ecee8-b9e0-41b2-ac63-42c84100730b",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-23T20:21:30+01:00",
+                        "useful":  "yes",
+                        "note":  "Closure re-read: ACCEPT, each of the four changes traced to its ruling with line numbers, the rustix syscall path read; one true note (F14-1), fixed by the repository\u0027s own rule",
+                        "when":  "2026-12-23T20:41:32+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1798054892
                     }
                 ]
 }
