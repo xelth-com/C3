@@ -1481,38 +1481,29 @@ mod tests {
         assert_eq!(count(), 2 + 8 + 1);
     }
 
-    #[cfg(windows)]
-    fn run(program: &str, args: &[&std::ffi::OsStr]) -> String {
-        let out = std::process::Command::new(program)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{program} {args:?}: {out:?}");
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
     // `settings.json` can hold tokens: a write must not open it to the accounts its folder allows
     #[cfg(windows)]
     #[test]
     fn the_file_keeps_its_access_list_attributes_streams_and_creation_time() {
+        use crate::contain::access_lists;
         use std::os::windows::fs::{FileTimesExt, MetadataExt};
-        let account = run("whoami", &[]).trim().to_string();
-        let only_me = format!("{account}:F");
-        for (tag, how) in [
-            // no inherited entry, the current account alone
-            ("own", &["/inheritance:r", "/grant:r", only_me.as_str()][..]),
-            // the inherited entries and one of its own (the Guests group)
-            ("more", &["/grant", "*S-1-5-32-546:R"][..]),
-        ] {
-            let h = Home::with(tag, Some("{}"));
-            let file = h.file();
-            let list = || run("icacls", &[file.as_os_str()]);
-            let folder_gives = list();
-            let mut args = vec![file.as_os_str()];
-            args.extend(how.iter().map(std::ffi::OsStr::new));
-            run("icacls", &args);
-            let access = list();
-            assert_ne!(access, folder_gives, "the test's own list is not in place");
+        for tag in ["own", "more"] {
+            let h = Home::with(tag, None);
+            let (dir, file) = (h.dir(), h.file());
+            // the folder hands an entry down, whatever the machine's temporary folder does
+            let to_files = format!("{}:(OI)(CI)(F)", access_lists::me());
+            access_lists::icacls(&h.0, ".claude", &["/grant", &to_files]);
+            std::fs::write(&file, "{}").unwrap();
+            let access = if tag == "own" {
+                // nothing inherited, the current account and one narrow entry
+                access_lists::close(&dir, FILE)
+            } else {
+                // the inherited entries and one of its own
+                let steps = [&["/grant", access_lists::GUESTS_READ][..]];
+                access_lists::set_own(&dir, FILE, &steps)
+            };
+            let inherited = access.iter().any(|e| e.contains("(I)"));
+            assert_eq!(inherited, tag == "more", "{access:?}");
             let mut stream = file.clone().into_os_string();
             stream.push(":probe");
             std::fs::write(&stream, "kept").unwrap();
@@ -1523,7 +1514,11 @@ mod tests {
                 .unwrap()
                 .set_times(std::fs::FileTimes::new().set_created(old))
                 .unwrap();
-            run("attrib", &["+H".as_ref(), "+S".as_ref(), file.as_os_str()]);
+            let attrib = std::process::Command::new("attrib")
+                .args(["+H", "+S", FILE])
+                .current_dir(&dir)
+                .status();
+            assert!(attrib.unwrap().success());
             let before = std::fs::metadata(&file).unwrap();
             assert_eq!(before.file_attributes() & 0x6, 0x6);
 
@@ -1531,7 +1526,7 @@ mod tests {
             assert_eq!(w.notice, None);
             assert!(h.text().contains(KEY));
             let after = std::fs::metadata(&file).unwrap();
-            assert_eq!(list(), access, "{tag}");
+            assert_eq!(access_lists::entries(&dir, FILE), access, "{tag}");
             assert_eq!(after.file_attributes(), before.file_attributes(), "{tag}");
             assert_eq!(after.created().unwrap(), old, "{tag}");
             assert_eq!(std::fs::read_to_string(&stream).unwrap(), "kept", "{tag}");

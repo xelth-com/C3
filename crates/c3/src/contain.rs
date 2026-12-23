@@ -3021,6 +3021,85 @@ fn swap_for_link(point: &str, dir: &Path, target: &Path, mode: SwapMode) {
     }
 }
 
+/// (Windows, tests) The access list of a file, through `icacls`: accounts by their SID and only the
+/// entries compared, so neither the system's language nor the account counts.
+#[cfg(all(test, windows))]
+pub(crate) mod access_lists {
+    use std::path::Path;
+
+    /// The Guests group with the right to read: no folder gives this entry by itself.
+    pub(crate) const GUESTS_READ: &str = "*S-1-5-32-546:(R)";
+
+    fn run(dir: &Path, program: &str, args: &[&str]) -> String {
+        let out = std::process::Command::new(program)
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// `icacls <name> <args>` in `dir`.
+    pub(crate) fn icacls(dir: &Path, name: &str, args: &[&str]) -> String {
+        run(dir, "icacls", &[&[name], args].concat())
+    }
+
+    /// The SID of the current account, as `icacls` takes it.
+    pub(crate) fn me() -> String {
+        // "<account>","<SID>"
+        let out = run(Path::new("."), "whoami", &["/user", "/fo", "csv", "/nh"]);
+        let sid = out.trim().trim_end_matches('"').rsplit('"').next().unwrap();
+        assert!(sid.starts_with("S-1-"), "{out}");
+        format!("*{sid}")
+    }
+
+    /// The entries of the file `name` in `dir`, one string each, `(I)` of an inherited one included.
+    /// (`icacls` prints the name as it was given, then an entry a line, an empty line, a summary.)
+    pub(crate) fn entries(dir: &Path, name: &str) -> Vec<String> {
+        let out = icacls(dir, name, &[]);
+        let list = out.strip_prefix(name).unwrap_or_else(|| panic!("{out}"));
+        let entries: Vec<String> = list
+            .lines()
+            .map(|l| l.trim().to_string())
+            .take_while(|l| !l.is_empty())
+            .collect();
+        assert!(!entries.is_empty(), "{out}");
+        entries
+    }
+
+    /// Change the list of `name` with each of `steps`, and return its entries - which have to differ
+    /// from those a new file in `dir` gets, or the test that asks proves nothing.
+    pub(crate) fn set_own(dir: &Path, name: &str, steps: &[&[&str]]) -> Vec<String> {
+        for step in steps {
+            icacls(dir, name, step);
+        }
+        let own = entries(dir, name);
+        let sibling = "new-sibling";
+        std::fs::write(dir.join(sibling), "").unwrap();
+        let default = entries(dir, sibling);
+        std::fs::remove_file(dir.join(sibling)).unwrap();
+        assert_ne!(own, default, "the test's own list is not in place");
+        own
+    }
+
+    /// [`set_own`]: the current account and [`GUESTS_READ`], nothing inherited. (Where a folder hands
+    /// nothing down, a new file has the entries of the process's default list as its OWN: SYSTEM and
+    /// the administrators have to be removed by name.)
+    pub(crate) fn close(dir: &Path, name: &str) -> Vec<String> {
+        let me = format!("{}:(F)", me());
+        set_own(
+            dir,
+            name,
+            &[
+                &["/grant:r", &me, GUESTS_READ],
+                &["/inheritance:r"],
+                &["/remove", "*S-1-5-18", "*S-1-5-32-544"],
+            ],
+        )
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -3901,47 +3980,18 @@ pub(crate) mod tests {
         let (base, root_p, _outside) = scratch("guard-list");
         let root = Root::open(&root_p).unwrap();
         let inner = root_p.join("inner");
-        let run = |program: &str, args: &[&OsStr]| {
-            let out = std::process::Command::new(program)
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{program} {args:?}: {out:?}");
-            String::from_utf8_lossy(&out.stdout).into_owned()
-        };
-        // the entries alone: what icacls prints after the file's name
-        let list = |name: &str| {
-            let path = inner.join(name);
-            let out = run("icacls", &[path.as_os_str()]);
-            let entries = out.replace(&*path.to_string_lossy(), "");
-            entries
-                .split_whitespace()
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        };
-        let folder_gives = list("own.txt");
-        let only_me = format!("{}:F", run("whoami", &[]).trim());
-        run(
-            "icacls",
-            &[
-                inner.join("own.txt").as_os_str(),
-                OsStr::new("/inheritance:r"),
-                OsStr::new("/grant:r"),
-                OsStr::new(&only_me),
-            ],
-        );
-        let own = list("own.txt");
-        assert_ne!(own, folder_gives);
+        let own = access_lists::close(&inner, "own.txt");
         let asked = std::cell::Cell::new(0);
         let check = |_: Stage| {
             asked.set(asked.get() + 1);
             if asked.get() == 2 {
-                assert_eq!(list(".own.g.tmp"), own);
+                assert_eq!(access_lists::entries(&inner, ".own.g.tmp"), own);
             }
             Ok(())
         };
         guarded_own(&root, &check).unwrap();
-        assert_eq!(list("own.txt"), own);
+        assert_eq!(asked.get(), 3);
+        assert_eq!(access_lists::entries(&inner, "own.txt"), own);
         assert_eq!(names(&inner), ["own.txt"]);
         drop(root);
         let _ = std::fs::remove_dir_all(&base);
