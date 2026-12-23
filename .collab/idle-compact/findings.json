@@ -1,0 +1,231 @@
+{
+    "task_id":  "idle-compact",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  484
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  503
+                                           }
+                                       ],
+                         "claim":  "A settings file made read-only after compute() but before the rename is still replaced: the BeforeRename re-check verifies bytes and link-ness but not the read-only bit, so I4\u0027s read-only promise holds only at compute time.",
+                         "trigger":  "A read-only attribute landing between compute()\u0027s obstacle() check and publish\u0027s BeforeRename check (microsecond window), with file bytes unchanged so the basis comparison still passes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:484",
+                                              "observation":  "obstacle() (link or read-only refusal) is consulted only in compute(), before the Computed edit is built."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:503",
+                                              "observation":  "The unchanged() closure re-checked at commit matches bytes, Missing, Link, Io/NotFile — it never inspects the read-only bit."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1015",
+                                              "observation":  "publish runs the caller\u0027s check again at BeforeRename, so the closure is the re-check point and read-only slips through it."
+                                          }
+                                      ],
+                         "verification":  "Unit test: compute() on writable \"{}\" in a scratch dir, set the file read-only, then commit() — assert Err mentioning read-only; today it writes.",
+                         "remedy":  "Check the read-only bit inside unchanged() (metadata through the root handle) so the BeforeCreate/BeforeRename re-checks refuse with \"it is read-only\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review.md",
+                                        "thread":  "01a2a274-6916-7102-8575-1fccddf04d84",
+                                        "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                        "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T11:38:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                             "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  93
+                                           }
+                                       ],
+                         "claim":  "plan(None, value) interpolates value into JSON text without escaping and returns Insert without running the parse-and-compare net, so any non-decimal-digits value would write invalid or unintended JSON.",
+                         "trigger":  "A future caller passing a non-digit value to the public plan(); current callers only pass switch-derived digits, so no live path triggers it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:93",
+                                              "observation":  "The no-file branch builds new_text with format!() interpolating {value} raw inside quotes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:116",
+                                              "observation":  "The parse-and-compare net guards only the Some-text path via insert()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:56",
+                                              "observation":  "switch() constrains Write values to DEFAULT_VALUE or u64 to_string(), i.e. digits only today."
+                                          }
+                                      ],
+                         "verification":  "Call plan(None, \"1\\\",\\\"x\\\": 2\") and parse the returned text — it splices unescaped.",
+                         "remedy":  "Run the fresh template through the same parse-and-compare (or serialize the value with serde_json) before returning Insert.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review.md",
+                                        "thread":  "01a2a274-6916-7102-8575-1fccddf04d84",
+                                        "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                        "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T11:38:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                             "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/branches.rs",
+                                               "line":  101
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/delegation_rule.rs",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/finish.rs",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/init_doctor.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Four c3-cli test helpers point CLAUDE_CONFIG_DIR at one shared temp-dir path, so parallel test binaries share a single settings file and whichever hook/doctor --fix run lands first creates the key (and, for hook, prints the idle line once), making that output order-dependent.",
+                         "trigger":  "Running the c3-cli suite with parallel test binaries; currently harmless because assertions filter (hook_lines) or use contains, and the suite is green.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/branches.rs:101",
+                                              "observation":  "run_c3 sets CLAUDE_CONFIG_DIR to shared temp_dir().join(\"c3-test-no-claude-config\"); the patch shows the identical default in delegation_rule.rs, finish.rs (twice) and init_doctor.rs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/branches.rs:388",
+                                              "observation":  "hook_lines() filters for branch-specific lines only, so the extra idle line cannot break those assertions today."
+                                          }
+                                      ],
+                         "verification":  "Run the branches and init_doctor test binaries concurrently and check which run\u0027s hook output contains the idle-key line — exactly one first-writer prints it.",
+                         "remedy":  "Use per-test scratch config dirs (as the hook_*.rs tests do) or set C3_IDLE_COMPACT_MIN_TOKENS=off where the idle write is irrelevant.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review.md",
+                                        "thread":  "01a2a274-6916-7102-8575-1fccddf04d84",
+                                        "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                        "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T11:38:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                             "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T11:41:40+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Not as stated: the folder temp/c3-test-no-claude-config does not exist and nothing in the repository creates it, and I4 forbids C3 to create a config folder - so no settings file is shared and no line is printed there (checked: grep for a create_dir on that name finds none; the folder is absent on the author\u0027s machine after the runs; the end-to-end test pins \u0027folder missing -\u003e nothing created\u0027).",
+                                             "evidence":  "",
+                                             "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                             "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "27d90552-1c83-4877-a1b8-e1a33cae2e99",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-23T11:31:06+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with two true gaps in the edit\u0027s own safety: the read-only check is not repeated before the rename, and the no-file branch builds its text without the parse-and-compare net; the third note did not hold.",
+                        "when":  "2026-12-23T11:41:41+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1798022501
+                    }
+                ]
+}

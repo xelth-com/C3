@@ -322,7 +322,7 @@ pub fn run(args: DoctorArgs) -> i32 {
             "idle_compact_fixed": idle_fix.as_ref().and_then(|f| f.as_ref().ok()).map(|w| serde_json::json!({
                 "file": w.file.display().to_string(),
                 "key": idle_compact::KEY,
-                "value": w.value,
+                "value": w.value.to_string(),
             })),
             "idle_compact_fix_problem": idle_fix.as_ref().and_then(|f| f.as_ref().err()),
         });

@@ -29,7 +29,7 @@ pub const KEY: &str = "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS";
 /// C3's own switch: unset or empty (the default value), a number, `off` or `0`.
 pub const SWITCH: &str = "C3_IDLE_COMPACT_MIN_TOKENS";
 /// The value C3 writes when the switch names no other.
-pub const DEFAULT_VALUE: &str = "100000";
+pub const DEFAULT_VALUE: Threshold = Threshold(100_000);
 /// The numbers the switch may name. Claude Code itself raises a value below the first one.
 pub const RANGE: std::ops::RangeInclusive<u64> = 100_000..=10_000_000;
 
@@ -41,11 +41,31 @@ pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 // ------------------------------------------------------------------------------- the switch
 
+/// A value C3 may write: a number in [`RANGE`]. Made only by [`Threshold::parse`] and
+/// [`DEFAULT_VALUE`], and shown as decimal digits, so no other text can reach the settings file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Threshold(u64);
+
+impl Threshold {
+    /// The number `text` spells in decimal digits, when it lies in [`RANGE`].
+    pub fn parse(text: &str) -> Option<Threshold> {
+        let n = text.parse::<u64>().ok()?;
+        let digits = text.bytes().all(|b| b.is_ascii_digit());
+        (digits && RANGE.contains(&n)).then_some(Threshold(n))
+    }
+}
+
+impl std::fmt::Display for Threshold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 /// What [`SWITCH`] says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Switch {
-    /// Write this value (decimal digits) when the key is absent.
-    Write(String),
+    /// Write this value when the key is absent.
+    Write(Threshold),
     /// `off` or `0`: C3 does not write.
     Off,
     /// Any other value (kept as given): C3 does not write and says so.
@@ -57,15 +77,14 @@ pub fn switch(get: Env<'_>) -> Switch {
     let raw = get(SWITCH).unwrap_or_default();
     let v = raw.trim();
     if v.is_empty() {
-        return Switch::Write(DEFAULT_VALUE.to_string());
+        return Switch::Write(DEFAULT_VALUE);
     }
     if v == "0" || v.eq_ignore_ascii_case("off") {
         return Switch::Off;
     }
-    let digits = v.bytes().all(|b| b.is_ascii_digit());
-    match v.parse::<u64>() {
-        Ok(n) if digits && RANGE.contains(&n) => Switch::Write(n.to_string()),
-        _ => Switch::Unusable(v.to_string()),
+    match Threshold::parse(v) {
+        Some(t) => Switch::Write(t),
+        None => Switch::Unusable(v.to_string()),
     }
 }
 
@@ -74,7 +93,7 @@ pub fn switch(get: Env<'_>) -> Switch {
 /// What is to be done with a settings text.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Plan {
-    /// The key is absent: the whole new text, checked against the old one.
+    /// The key is absent: the whole new text, checked by [`verified`].
     Insert { new_text: String },
     /// The key is there, with this value (any JSON type). Nothing is to be done.
     Present { raw: Value },
@@ -84,14 +103,14 @@ pub enum Plan {
 
 /// Decide what to do with the settings `text` (`None`: there is no file) so that its `env` object
 /// holds [`KEY`] = `value`. Pure: no disk, no environment.
-pub fn plan(text: Option<&str>, value: &str) -> Plan {
+pub fn plan(text: Option<&str>, value: Threshold) -> Plan {
     let refuse = |reason: &str| Plan::Refuse {
         reason: reason.to_string(),
     };
+    let value = value.to_string();
     let Some(text) = text else {
-        return Plan::Insert {
-            new_text: format!("{{\n  \"env\": {{\n    \"{KEY}\": \"{value}\"\n  }}\n}}\n"),
-        };
+        let fresh = format!("{{\n  \"env\": {{\n    \"{KEY}\": \"{value}\"\n  }}\n}}\n");
+        return verified(Some(fresh), &serde_json::json!({"env": {KEY: value}}));
     };
     let old = match parse(text) {
         Ok(v) => v,
@@ -109,15 +128,23 @@ pub fn plan(text: Option<&str>, value: &str) -> Plan {
         }
         Some(_) => return refuse("its \"env\" is not a JSON object"),
     }
-    // The safety net (I5): whatever the scanner did, the new text must read as the old settings
-    // plus this one key. A file that names "env" twice ends here (JSON readers keep the last one).
-    let mut expected = old.clone();
-    expected["env"][KEY] = Value::String(value.to_string());
-    match insert(text, value) {
-        Some(new_text) if parse(&new_text).is_ok_and(|new| new == expected) => {
+    let new_text = insert(text, &value);
+    let mut expected = old;
+    expected["env"][KEY] = Value::String(value);
+    verified(new_text, &expected)
+}
+
+/// The safety net (I5), the only way to a [`Plan::Insert`]: however `new_text` came about, it must
+/// read as `expected`, the old settings plus the one key. A file that names "env" twice ends here
+/// (JSON readers keep the last one).
+fn verified(new_text: Option<String>, expected: &Value) -> Plan {
+    match new_text {
+        Some(new_text) if parse(&new_text).is_ok_and(|new| new == *expected) => {
             Plan::Insert { new_text }
         }
-        _ => refuse("C3 found no place where adding the key changes nothing else"),
+        _ => Plan::Refuse {
+            reason: "C3 found no place where adding the key changes nothing else".to_string(),
+        },
     }
 }
 
@@ -376,7 +403,7 @@ pub struct Report {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Written {
     pub file: PathBuf,
-    pub value: String,
+    pub value: Threshold,
 }
 
 /// An edit that was computed and not yet written.
@@ -385,7 +412,7 @@ struct Computed {
     /// The bytes the edit was computed from; `None`: there was no file.
     basis: Option<Vec<u8>>,
     new_text: String,
-    value: String,
+    value: Threshold,
 }
 
 /// Claude Code's config dir (I1): `CLAUDE_CONFIG_DIR` when it is set, else `.claude` in the home
@@ -400,19 +427,18 @@ fn config_dir(get: Env<'_>) -> Result<Option<PathBuf>, String> {
     }
 }
 
-/// Why the settings file itself may not be replaced (I4), as it is now: a link, or read-only.
+/// Why the settings file itself may not be replaced (I4), as it is now: a link, or read-only. Asked
+/// by [`compute`] and again by [`commit`] immediately before the rename.
 fn obstacle(file: &Path) -> Option<&'static str> {
     let m = std::fs::symlink_metadata(file).ok()?;
     if crate::setup::repo_models::is_link(&m) {
-        Some(IS_LINK)
+        Some("it is a link, which C3's write would replace")
     } else if m.permissions().readonly() {
         Some("it is read-only")
     } else {
         None
     }
 }
-
-const IS_LINK: &str = "it is a link, which C3's write would replace";
 
 /// The settings file's bytes; `None` when it is not there.
 fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
@@ -466,11 +492,11 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
     report.idle_compaction_off = text
         .and_then(|t| parse(t).ok())
         .is_some_and(|v| v.get("idleCompaction") == Some(&Value::Bool(false)));
-    let value = match &report.switch {
-        Switch::Write(v) => v.clone(),
-        _ => DEFAULT_VALUE.to_string(),
+    let value = match report.switch {
+        Switch::Write(v) => v,
+        _ => DEFAULT_VALUE,
     };
-    match plan(text, &value) {
+    match plan(text, value) {
         Plan::Present { raw } => {
             report.state = State::Present { raw };
             (report, None)
@@ -499,13 +525,20 @@ fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
 fn commit(c: &Computed) -> Result<Written, String> {
     let root = Root::open_anchor(&c.dir).map_err(|e| format!("its folder {}", e.words()))?;
     let leaf = OsStr::new(FILE);
-    // The file as it is NOW must still be the one the edit was computed from.
-    let unchanged = || match (contain::read_file_in(root.dir(), leaf), &c.basis) {
-        (Ok(now), Some(basis)) if now == *basis => Ok(()),
-        (Err(Step::Missing), None) => Ok(()),
-        (Err(Step::Link { .. }), _) => Err(IS_LINK.to_string()),
-        (Err(why @ (Step::Io(_) | Step::NotFile)), _) => Err(format!("it {why}")),
-        _ => Err("it changed while C3 was editing it".to_string()),
+    let file = c.dir.join(FILE);
+    // The file as it is NOW must still be one C3 may replace, and the one the edit was computed from.
+    let unchanged = || {
+        if let Some(why) = obstacle(&file) {
+            return Err(why.to_string());
+        }
+        match (contain::read_file_in(root.dir(), leaf), &c.basis) {
+            (Ok(now), Some(basis)) if now == *basis => Ok(()),
+            (Err(Step::Missing), None) => Ok(()),
+            (Ok(_), _) | (Err(Step::Missing), _) => {
+                Err("it changed while C3 was editing it".to_string())
+            }
+            (Err(why), _) => Err(format!("it {why}")),
+        }
     };
     unchanged()?;
     let permissions = match &c.basis {
@@ -542,8 +575,8 @@ fn commit(c: &Computed) -> Result<Written, String> {
         })
     })?;
     Ok(Written {
-        file: c.dir.join(FILE),
-        value: c.value.clone(),
+        file,
+        value: c.value,
     })
 }
 
@@ -648,7 +681,7 @@ impl Report {
             "value": value,
             "reason": reason,
             "wanted": match &self.switch {
-                Switch::Write(v) => Some(v),
+                Switch::Write(v) => Some(v.to_string()),
                 _ => None,
             },
             "switch": match &self.switch {
@@ -667,10 +700,14 @@ mod tests {
 
     const V: &str = "100000";
 
+    fn t(digits: &str) -> Threshold {
+        Threshold::parse(digits).unwrap()
+    }
+
     /// `plan` on a text whose key is absent. Asserts for every case that the result parses, equals
     /// the old settings plus the key, and is the old text byte for byte without the inserted bytes.
     fn inserted(old: &str) -> String {
-        let new = match plan(Some(old), V) {
+        let new = match plan(Some(old), t(V)) {
             Plan::Insert { new_text } => new_text,
             other => panic!("{old:?}: {other:?}"),
         };
@@ -687,7 +724,7 @@ mod tests {
         );
         // a second run finds the key and changes nothing
         assert_eq!(
-            plan(Some(&new), "150000"),
+            plan(Some(&new), t("150000")),
             Plan::Present { raw: V.into() },
             "{new:?}"
         );
@@ -695,7 +732,7 @@ mod tests {
     }
 
     fn refusal(text: &str) -> String {
-        match plan(Some(text), V) {
+        match plan(Some(text), t(V)) {
             Plan::Refuse { reason } => reason,
             other => panic!("{text:?}: {other:?}"),
         }
@@ -703,7 +740,7 @@ mod tests {
 
     #[test]
     fn no_file_gives_a_fresh_object() {
-        let Plan::Insert { new_text } = plan(None, "150000") else {
+        let Plan::Insert { new_text } = plan(None, t("150000")) else {
             panic!()
         };
         assert_eq!(
@@ -854,7 +891,11 @@ mod tests {
             ("{\"a\": 1}", serde_json::json!({"a": 1})),
         ] {
             let text = format!("{{\"env\": {{\"A\": \"1\", \"{KEY}\": {raw}}}}}");
-            assert_eq!(plan(Some(&text), V), Plan::Present { raw: value }, "{text}");
+            assert_eq!(
+                plan(Some(&text), t(V)),
+                Plan::Present { raw: value },
+                "{text}"
+            );
         }
     }
 
@@ -886,6 +927,29 @@ mod tests {
         assert!(refusal(&hidden).contains("no place"));
     }
 
+    // (I5) a value that would need escaping cannot be made, and a text that is not the old settings
+    // plus the key gets past nobody, the fresh one of a missing file included
+    #[test]
+    fn no_text_reaches_the_file_unchecked() {
+        for bad in [
+            "100000\"", "100000\\", "\"", "\\", "", " 100000", "99999", "10000001",
+        ] {
+            assert_eq!(Threshold::parse(bad), None, "{bad:?}");
+        }
+        let expected = serde_json::json!({"env": {KEY: V}});
+        let fresh = |v: &str| Some(format!("{{\"env\": {{\"{KEY}\": \"{v}\"}}}}"));
+        assert!(matches!(verified(fresh(V), &expected), Plan::Insert { .. }));
+        for wrong in [
+            fresh("100000\""),
+            fresh("100000\\"),
+            fresh("100000\", \"X\": \"1"),
+            None,
+        ] {
+            let plan = verified(wrong.clone(), &expected);
+            assert!(matches!(plan, Plan::Refuse { .. }), "{wrong:?}");
+        }
+    }
+
     fn switch_of(v: Option<&str>) -> Switch {
         switch(&|k| {
             assert_eq!(k, SWITCH);
@@ -895,7 +959,7 @@ mod tests {
 
     #[test]
     fn the_switch() {
-        let write = |v: &str| Switch::Write(v.to_string());
+        let write = |v: &str| Switch::Write(t(v));
         assert_eq!(switch_of(None), write("100000"));
         assert_eq!(switch_of(Some("")), write("100000"));
         assert_eq!(switch_of(Some("100000")), write("100000"));
@@ -1014,7 +1078,7 @@ mod tests {
         assert!(r.line(None).starts_with("[i] "), "{}", r.line(None));
         assert!(h.names().is_empty(), "inspect wrote");
         let w = fix(&env).unwrap().unwrap();
-        assert_eq!((w.file.clone(), w.value.as_str()), (h.file(), V));
+        assert_eq!((w.file.clone(), w.value), (h.file(), t(V)));
         for part in [KEY, "\"100000\"", FILE, "C3_IDLE_COMPACT_MIN_TOKENS=off"] {
             assert!(w.line().contains(part), "{}", w.line());
         }
@@ -1107,12 +1171,16 @@ mod tests {
     #[test]
     fn a_read_only_file_is_left_alone() {
         let h = Home::with("readonly", Some("{}"));
+        // computed while the file could still be written, committed after it was made read-only
+        let due = compute(&h.env(&[])).1.unwrap();
         let was = std::fs::metadata(h.file()).unwrap().permissions();
         let mut p = was.clone();
         p.set_readonly(true);
         std::fs::set_permissions(h.file(), p).unwrap();
+        let late = commit(&due);
         let (written, r) = (fix(&h.env(&[])), inspect(&h.env(&[])));
         std::fs::set_permissions(h.file(), was).unwrap();
+        assert_eq!(late, Err("it is read-only".to_string()));
         assert_eq!(written, None);
         assert!(r.line(None).contains("read-only"), "{}", r.line(None));
         assert_eq!((h.text().as_str(), h.names().len()), ("{}", 1));

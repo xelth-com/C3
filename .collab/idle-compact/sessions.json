@@ -1,0 +1,556 @@
+{
+    "task_id":  "idle-compact",
+    "cwd":  "C:\\Users\\Dmytro\\C3-hosts\\idle-compact",
+    "codex":  {
+                  "tool":  "codex-cli 0.177.3",
+                  "consults":  [
+                                   {
+                                       "n":  1,
+                                       "when":  "2026-12-23T11:31:06+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "27d90552-1c83-4877-a1b8-e1a33cae2e99",
+                                       "consult_ref":  "03801c63-922c-4714-a812-56981f2ee276",
+                                       "reviewer":  {
+                                                        "provider":  "meta",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "muse-spark-1.3-contributor",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "muse",
+                                                        "harness":  "muse-cli 1.5.4-R11531.1",
+                                                        "provider_fingerprint":  "1c6f62bb040d089b87b18a8d8aa5b3e8af92429295979dd8efea418308333179",
+                                                        "provider_config":  {
+                                                                                "engine":  "muse",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\AppData\\Local\\Programs\\muse\\muse.cmd",
+                                                                                "credential_mechanism":  "oauth"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "meta :: muse-spark-1.3-contributor",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (usable reply 32 min ago)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  10,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2a274-6916-7102-8575-1fccddf04d84",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "muse exec --json --prompt-file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-308ce78edd544816b514da42c41c039d.txt --output-schema C:\\Users\\Dmytro\\.codex\\c3\\schemas\\consult-reply.v1.json --model muse-spark-1.3-contributor --reasoning-effort max --no-foreign-personal-context --disable-web-tools --disable-write --disable-shell --approval-mode never",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/idle-compact/handoffs/01-claude-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  5088,
+                                       "reply":  "handoffs/02-muse-diff-review.md",
+                                       "reply_json":  "handoffs/02-muse-diff-review.reply.json",
+                                       "events":  "handoffs/02-muse-diff-review.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "muse-spark-1.3-contributor",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-23T11:30:19+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "native",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                       "reviewed_revision":  "c4aae21",
+                                       "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                       "tree_sha256_after":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "663b05b0708da92423688f6404373d56e02e813b689391fddec07f6adcac5a45",
+                                       "brief_sha256_after":  "663b05b0708da92423688f6404373d56e02e813b689391fddec07f6adcac5a45",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (3 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "warned",
+                                                          "files":  [
+                                                                        ".collab/idle-compact/handoffs/03-mimo-diff-review-second.events.jsonl",
+                                                                        ".collab/idle-compact/handoffs/03-mimo-diff-review-second.md"
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+                                                        "muse: warning: rules file at \\\\?\\C:\\Users\\Dmytro\\C3-hosts\\idle-compact\\AGENTS.md exists, but the workspace is untrusted, so it is skipped for this session; restart with --trust-workspace to load project rules",
+                                                        "muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them",
+                                                        "the collab directory changed during the run (2 files: .collab/idle-compact/handoffs/03-mimo-diff-review-second.events.jsonl, .collab/idle-compact/handoffs/03-mimo-diff-review-second.md) - muse ran write-disabled, the change is not the reviewer\u0027s"
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "No input was found that corrupts, misplaces, or misdirects the write; the gaps are a narrow read-only race and two notes.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  1,
+                                                        "note":  2
+                                                    },
+                                       "finding_ids":  [
+                                                           "F02-1",
+                                                           "F02-2",
+                                                           "F02-3"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  1
+                                                      },
+                                       "wall_seconds":  470.4,
+                                       "finished_at":  "2026-12-23T11:38:57+01:00",
+                                       "commit_wait_ms":  0,
+                                       "diff":  {
+                                                    "range":  "main..HEAD",
+                                                    "patch":  ".collab/idle-compact/handoffs/01-claude-diff-review.d63d9e0b1aeb9413ab8619eca2a7b7f1d93fea612a74b761195933db77325f56.patch",
+                                                    "sha256":  "d63d9e0b1aeb9413ab8619eca2a7b7f1d93fea612a74b761195933db77325f56",
+                                                    "files":  26,
+                                                    "bytes":  89861,
+                                                    "redactions":  0
+                                                },
+                                       "arena":  "db0c1eea7d750837581962204e2a2c24"
+                                   },
+                                   {
+                                       "n":  2,
+                                       "when":  "2026-12-23T11:31:36+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "038b59d8-876f-4755-bfba-58103cbc4913",
+                                       "consult_ref":  "aaa9f602-0688-4676-87dd-53a98b8c1374",
+                                       "reviewer":  {
+                                                        "provider":  "mimo",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "mimo-v2.6-pro",
+                                                        "model_source":  "roster",
+                                                        "engine":  "mimo",
+                                                        "harness":  "mimo 0.1.18",
+                                                        "provider_fingerprint":  "589ef4f994476b3aceab223992ef5c79f4ed7251db095e5687363944a2921e93",
+                                                        "provider_config":  {
+                                                                                "engine":  "mimo",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\.mimocode\\bin\\mimo.exe",
+                                                                                "credential_mechanism":  "login"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "mimo :: mimo-v2.6-pro",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: a mimo sign-in file exists at C:\\Users\\Dmytro\\.local\\share\\mimocode\\auth.json (C3 read only its entries\u0027 types - no remote configuration; a probed check names the signed-in provider)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  33,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine",
+                                                                      "model"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "",
+                                       "thread_source":  "unknown",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "mimo --print-logs --log-level WARN run --format json --title c3-038b59d8-876f-4755-bfba-58103cbc4913 -m xiaomi-token-plan-ams/mimo-v2.6-pro --variant high",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/idle-compact/handoffs/01-claude-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  7756,
+                                       "reply":  "handoffs/03-mimo-diff-review-second.md",
+                                       "reply_json":  "",
+                                       "events":  "handoffs/03-mimo-diff-review-second.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "mimo-v2.6-pro",
+                                       "effort":  "high",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "mimo-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-23T11:30:48+01:00",
+                                       "structured":  false,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                       "reviewed_revision":  "c4aae21",
+                                       "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                       "tree_sha256_after":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "663b05b0708da92423688f6404373d56e02e813b689391fddec07f6adcac5a45",
+                                       "brief_sha256_after":  "663b05b0708da92423688f6404373d56e02e813b689391fddec07f6adcac5a45",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (6 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "warned",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "failed: mimo error - quota exhausted (AI_APICallError, HTTP 429)",
+                                       "provider_failure":  {
+                                                                "class":  "quota",
+                                                                "kind":  "",
+                                                                "code":  "429",
+                                                                "message":  "quota exhausted (AI_APICallError, HTTP 429)",
+                                                                "when":  "2026-12-23T11:31:58+01:00",
+                                                                "retry_after":  null,
+                                                                "hint":  ""
+                                                            },
+                                       "warnings":  [
+                                                        "the live collab directory changed during the run (1 file: .collab/idle-compact/handoffs/02-muse-diff-review.events.jsonl) - the reviewer ran in a throwaway worktree, the change is not the reviewer\u0027s"
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  0,
+                                       "finished_at":  "2026-12-23T11:31:58+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-845ee34e8ee449d4b4c2ee34d81d9b36"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "main..HEAD",
+                                                    "patch":  ".collab/idle-compact/handoffs/01-claude-diff-review.d63d9e0b1aeb9413ab8619eca2a7b7f1d93fea612a74b761195933db77325f56.patch",
+                                                    "sha256":  "d63d9e0b1aeb9413ab8619eca2a7b7f1d93fea612a74b761195933db77325f56",
+                                                    "files":  26,
+                                                    "bytes":  89861,
+                                                    "redactions":  0
+                                                },
+                                       "reply_kept":  "none",
+                                       "arena":  "97316e8d9358388403f76c1b853272dd"
+                                   },
+                                   {
+                                       "n":  3,
+                                       "when":  "2026-12-23T11:41:46+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "1e583ba2-9b55-4b63-a0e6-478d39d80ca7",
+                                       "consult_ref":  "1429a7d5-2684-4502-8d40-63c5744bdc6a",
+                                       "reviewer":  {
+                                                        "provider":  "grok",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "grok-4.7",
+                                                        "model_source":  "roster",
+                                                        "engine":  "grok",
+                                                        "harness":  "grok-cli 1.0.116",
+                                                        "provider_fingerprint":  "8c4f8ce6de16cd9fec9b89efcf7813ca03b2d0f56e8ea351696d4778e10d692c",
+                                                        "provider_config":  {
+                                                                                "engine":  "grok",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\.grok\\bin\\grok.exe",
+                                                                                "credential_mechanism":  "oauth"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "grok :: grok-4.7",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (~/.grok/auth.json) - subscription (grok.com oauth)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  12,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine",
+                                                                      "model"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "",
+                                       "thread_source":  "unknown",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "grok --prompt-file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-7d37cdfad9bb40e38a2c5989cdbc54fc.txt --output-format streaming-json -m grok-4.7 --reasoning-effort xhigh --disable-web-search --tools read_file,list_dir,grep --disallowed-tools use_tool,search_tool,write,run_terminal_command --permission-mode dontAsk --no-subagents",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/idle-compact/handoffs/01-claude-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  9631,
+                                       "reply":  "handoffs/04-grok-diff-review-second.md",
+                                       "reply_json":  "",
+                                       "events":  "handoffs/04-grok-diff-review-second.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "grok-4.7",
+                                       "effort":  "xhigh",
+                                       "effort_requested":  "xhigh",
+                                       "effort_sent":  "xhigh",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-23T11:41:45+01:00",
+                                       "structured":  false,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "c4aae211a00d40b5f79bdf81b8803b707570af08",
+                                       "reviewed_revision":  "c4aae21",
+                                       "tree_sha256":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                       "tree_sha256_after":  "9af09733641f940393dbb16604ca6be71c3ddf371beeed00b1eaf923e1574ee4",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "663b05b0708da92423688f6404373d56e02e813b689391fddec07f6adcac5a45",
+                                       "brief_sha256_after":  "663b05b0708da92423688f6404373d56e02e813b689391fddec07f6adcac5a45",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (15 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "failed: grok error - Internal error: { \"message\": \"API error (status 402 Payment Required): Grok Build usage balance exhausted\", \"http_status\": 402 }",
+                                       "provider_failure":  {
+                                                                "class":  "quota",
+                                                                "kind":  "",
+                                                                "code":  "",
+                                                                "message":  "Internal error: { \"message\": \"API error (status 402 Payment Required): Grok Build usage balance exhausted\", \"http_status\": 402 }",
+                                                                "when":  "2026-12-23T11:41:55+01:00",
+                                                                "retry_after":  null,
+                                                                "hint":  ""
+                                                            },
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  0,
+                                       "finished_at":  "2026-12-23T11:41:55+01:00",
+                                       "commit_wait_ms":  0,
+                                       "diff":  {
+                                                    "range":  "main..HEAD",
+                                                    "patch":  ".collab/idle-compact/handoffs/01-claude-diff-review.d63d9e0b1aeb9413ab8619eca2a7b7f1d93fea612a74b761195933db77325f56.patch",
+                                                    "sha256":  "d63d9e0b1aeb9413ab8619eca2a7b7f1d93fea612a74b761195933db77325f56",
+                                                    "files":  26,
+                                                    "bytes":  89861,
+                                                    "redactions":  0
+                                                },
+                                       "reply_kept":  "none",
+                                       "arena":  "508bec5597abb690aaa5e1c6e0506ac5"
+                                   }
+                               ]
+              }
+}
