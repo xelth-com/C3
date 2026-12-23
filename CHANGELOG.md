@@ -9,6 +9,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-12-23
+
 ### Added
 
 - **Claude Code's idle-compaction threshold.** Claude Code (2.1.290 or later) compacts a conversation that sat idle
