@@ -965,6 +965,20 @@ both reports this (`c3 doctor`) and repairs it in place.
   `<codex home>/c3/config.json`, turns the automatic hook refresh off (`c3 doctor --fix` is always
   explicit).
 
+### Claude Code's idle compaction
+
+Claude Code can compact a conversation that sat idle just before its prompt cache expires, when the
+context holds at least 200 000 tokens. C3 lowers that threshold: when the `env` object of Claude Code's
+user settings (`settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`) has no
+`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, C3 adds it with the value `"100000"`. A value that is there is
+never changed, and nothing else in the file is.
+
+- **When.** By itself at a session start of every host (`c3 hook`), with one line when it wrote, and on
+  `c3 doctor --fix`; never inside a child C3 started. `c3 doctor` shows the state, or why C3 does not
+  write (a link, a read-only file, a `CLAUDE_CONFIG_DIR` that is not absolute): information, not a finding.
+- **Switch (default ON).** `C3_IDLE_COMPACT_MIN_TOKENS=<100000 to 10000000>` names another value; `off`
+  (or `0`) keeps C3 out.
+
 ### Branches and worktrees
 
 Branches integrated by cherry-pick look unmerged forever, and a branch's state usually lives only in

@@ -50,6 +50,13 @@ fn run_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, St
     // tests that need it set it explicitly
     cmd.current_dir(repo)
         .args(args)
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` and
+        // `c3 doctor --fix` may write
+        .env(
+            "CLAUDE_CONFIG_DIR",
+            std::env::temp_dir().join("c3-test-no-claude-config"),
+        )
+        .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE");
     for (k, v) in envs {

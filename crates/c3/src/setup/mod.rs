@@ -4,6 +4,7 @@
 
 pub mod branches;
 pub mod doctor;
+pub mod idle_compact;
 pub mod init;
 pub mod repo_models;
 pub mod rules;

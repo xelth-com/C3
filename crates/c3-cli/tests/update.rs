@@ -34,6 +34,8 @@ fn run(home: &PathBuf, tags: Option<&str>, args: &[&str]) -> Output {
     cmd.env("CODEX_HOME", home)
         .env("HOME", home.join("userhome"))
         .env("USERPROFILE", home.join("userhome"))
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` may write
+        .env("CLAUDE_CONFIG_DIR", home.join("claude-config"))
         .env("CODEX_CONSULT_TEST_MODE", "1")
         .env("CODEX_CONSULT_ROSTER", "none")
         .env("CODEX_CONSULT_HEALTH", "none")

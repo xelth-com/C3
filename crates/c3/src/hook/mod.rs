@@ -10,6 +10,7 @@
 use c3_core::one_line;
 
 use crate::providers::{resolve_codex_launcher, short_line, Options};
+use crate::setup::idle_compact::{self, Env};
 
 /// The one sentence of the operator's waiting rule (the SessionStart scripts in `plugin/hooks/`
 /// print the whole rule; the `coordinate` skill states it in its first lines) that `c3 consult
@@ -247,11 +248,13 @@ const CODEX_MISSING: &str =
 
 /// Compute the SessionStart lines, print them, and return 0. `collab_dir` is the value of
 /// `--collab-dir` (endpoint health is read from every task ledger under it; no network,
-/// no lock, nothing written); `explain_command` the pointer line's command (`""`: this binary's
+/// no lock, nothing written there); `explain_command` the pointer line's command (`""`: this binary's
 /// own `consult --explain coordinate`). `source` is the SessionStart source (`startup`/`resume`/
 /// `compact`); only `compact` adds the (R30) re-hydration line, so startup/resume stay unchanged.
-pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
-    run_for_host(collab_dir, explain_command, source, HookHost::Auto)
+/// `env` is the environment [`idle_compact`] finds Claude Code's user settings by - and writes them:
+/// only the `c3 hook` command passes the real one.
+pub fn run(collab_dir: &str, explain_command: &str, source: &str, env: Env<'_>) -> i32 {
+    run_for_host(collab_dir, explain_command, source, HookHost::Auto, env)
 }
 
 /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
@@ -273,7 +276,13 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 /// the event's `cwd`, honours its `source` (only `compact` adds the R30 line; `--source` is the
 /// fallback when the event names none), and prints PLAIN lines - a MiniMax Code `SessionStart` hook
 /// adds plain stdout with exit code 0 as context.
-pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
+pub fn run_for_host(
+    collab_dir: &str,
+    explain_command: &str,
+    source: &str,
+    host: HookHost,
+    env: Env<'_>,
+) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
             // (0.2.16, W1-5) a reviewer or worker on the claude engine runs this hook too: inside a
@@ -290,6 +299,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 explain_command,
                 source,
                 DEFAULT_COORDINATE_SKILL,
+                env,
             ) {
                 println!("{l}");
             }
@@ -303,6 +313,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 "startup",
                 ANTIGRAVITY_WAITING_RULE,
                 DEFAULT_COORDINATE_SKILL,
+                env,
             )
         }),
         HookHost::KimiCode => run_json_hook(context_json_line, |event| {
@@ -313,6 +324,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 "startup",
                 KIMI_WAITING_RULE,
                 "c3:coordinate",
+                env,
             )
         }),
         HookHost::Codex => run_json_hook(context_json_line, |event| {
@@ -323,9 +335,10 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 hook_field(event, "source")?.unwrap_or("startup"),
                 CODEX_WAITING_RULE,
                 "c3:coordinate",
+                env,
             )
         }),
-        HookHost::QwenCode => run_qwen(collab_dir, explain_command, source),
+        HookHost::QwenCode => run_qwen(collab_dir, explain_command, source, env),
         HookHost::Zcode => run_json_hook(context_json_line, |event| {
             message_around_pointer(
                 collab_dir,
@@ -333,11 +346,12 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 &zcode_pointer_line(explain_command),
                 &zcode_hook_source(event).unwrap_or_else(|| source.to_string()),
                 ZCODE_WAITING_RULE,
+                env,
             )
         }),
-        HookHost::Grok => run_grok(collab_dir, explain_command, source),
-        HookHost::Vibe => run_vibe(collab_dir, explain_command, source),
-        HookHost::Mcode => run_mcode(collab_dir, explain_command, source),
+        HookHost::Grok => run_grok(collab_dir, explain_command, source, env),
+        HookHost::Vibe => run_vibe(collab_dir, explain_command, source, env),
+        HookHost::Mcode => run_mcode(collab_dir, explain_command, source, env),
     }
 }
 
@@ -354,18 +368,25 @@ fn collect_lines(
     explain_command: &str,
     source: &str,
     skill: &str,
+    env: Env<'_>,
 ) -> Vec<String> {
     collect_lines_with_pointer(
         collab_dir,
         &pointer_line_with_skill(explain_command, skill),
         source,
+        env,
     )
 }
 
 /// The lines a host hook prints around `pointer` - the line naming the coordinator's rules as
 /// that host spells them - with `source` the SessionStart source (only `compact` adds the R30
-/// re-hydration line).
-fn collect_lines_with_pointer(collab_dir: &str, pointer: &str, source: &str) -> Vec<String> {
+/// re-hydration line) and `env` the environment of the idle-compaction write.
+fn collect_lines_with_pointer(
+    collab_dir: &str,
+    pointer: &str,
+    source: &str,
+    env: Env<'_>,
+) -> Vec<String> {
     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
     crate::state_dir::forbid_moves();
     // (0.2.5) every line goes out through `Printed`: at most MAX_LINE_CHARS characters, cut at a
@@ -404,6 +425,16 @@ fn collect_lines_with_pointer(collab_dir: &str, pointer: &str, source: &str) -> 
     // written outside the repo root, a file is replaced by rename, never written through.
     if let Some(l) = crate::setup::repo_models::hook_line() {
         lines.extend(out.lines(&l));
+    }
+    // (idle compaction) C3 adds Claude Code's idle-compaction threshold to the USER settings file
+    // when the key is absent there, for every host, and prints one line only when it wrote; a
+    // refusal or an error is silent here (`c3 doctor` says why). Never in a child or a reviewer's
+    // worktree - asked again here, after the event's workspace was entered. `env` is handed down, so
+    // that nothing but the `c3 hook` command reaches the person's real settings.
+    if crate::engines::child_or_reviewer_worktree().is_none() {
+        if let Some(l) = idle_compact::hook_line(env) {
+            lines.extend(out.lines(&l));
+        }
     }
     // (branches) one line when a branch or worktree has no recorded state, the default branch is
     // unknown, or the start folder is not on the default branch. Default ON (`C3_BRANCH_CHECK=off`
@@ -546,9 +577,10 @@ fn message_around_pointer(
     pointer: &str,
     source: &str,
     waiting_rule: &str,
+    env: Env<'_>,
 ) -> Result<String, HookStop> {
     enter_event_workspace(cwd)?;
-    let mut lines = collect_lines_with_pointer(collab_dir, pointer, source);
+    let mut lines = collect_lines_with_pointer(collab_dir, pointer, source, env);
     lines.push(waiting_rule.to_string());
     Ok(lines.join("\n"))
 }
@@ -590,6 +622,7 @@ fn json_hook_message(
     source: &str,
     waiting_rule: &str,
     skill_name: &str,
+    env: Env<'_>,
 ) -> Result<String, HookStop> {
     message_around_pointer(
         collab_dir,
@@ -597,6 +630,7 @@ fn json_hook_message(
         &pointer_line_with_skill(explain_command, skill_name),
         source,
         waiting_rule,
+        env,
     )
 }
 
@@ -678,7 +712,7 @@ fn grok_hook_cwd(event: &HookEvent) -> Result<Option<String>, String> {
 /// bounded stdin, enters the workspace (a throwaway reviewer worktree there: `{}` as well, 0.2.16
 /// F04-3), appends the Grok waiting rule (on failure too) and prints one `systemMessage` line.
 /// Always exits 0.
-fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<'_>) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
@@ -693,6 +727,7 @@ fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
             &pointer_line_with_skill(explain_command, "c3:coordinate"),
             &source,
             GROK_WAITING_RULE,
+            env,
         )
     })();
     let message = match message {
@@ -740,7 +775,7 @@ fn vibe_hook_source(event: &HookEvent) -> Option<String> {
 /// skill (the R30 line only for a `compact` `--source` fallback - Vibe itself never sends one),
 /// appends the Vibe waiting rule (on failure too) and prints one `additional_context` JSON line.
 /// Always exits 0.
-fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<'_>) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
@@ -754,6 +789,7 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
             &pointer_line_with_skill(explain_command, VIBE_COORDINATE_SKILL),
             &source,
             VIBE_WAITING_RULE,
+            env,
         )
     })();
     let message = match message {
@@ -778,14 +814,20 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
 /// `--source` when the input carries none. Inside a C3 child - or when the event's `cwd` is a
 /// throwaway reviewer worktree (0.2.16, F04-3) - it prints nothing; every failure prints one
 /// `c3: hook check failed` line and the waiting rule, and it always exits 0.
-fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<'_>) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         return 0;
     }
     let res = (|| -> Result<Vec<String>, HookStop> {
         let obj = hook_stdin_object()?;
         let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
-        let mut lines = collect_lines(collab_dir, explain_command, &source, QWEN_COORDINATE_SKILL);
+        let mut lines = collect_lines(
+            collab_dir,
+            explain_command,
+            &source,
+            QWEN_COORDINATE_SKILL,
+            env,
+        );
         lines.push(QWEN_WAITING_RULE.to_string());
         Ok(lines)
     })();
@@ -815,14 +857,20 @@ const MCODE_COORDINATE_SKILL: &str = "c3:coordinate";
 /// Inside a C3 child - or when the event's `cwd` is a throwaway reviewer worktree (0.2.16, F04-3) -
 /// it prints nothing; every failure prints one `c3: hook check failed` line and the waiting rule,
 /// and it always exits 0.
-fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<'_>) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         return 0;
     }
     let res = (|| -> Result<Vec<String>, HookStop> {
         let obj = hook_stdin_object()?;
         let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
-        let mut lines = collect_lines(collab_dir, explain_command, &source, MCODE_COORDINATE_SKILL);
+        let mut lines = collect_lines(
+            collab_dir,
+            explain_command,
+            &source,
+            MCODE_COORDINATE_SKILL,
+            env,
+        );
         lines.push(MCODE_WAITING_RULE.to_string());
         Ok(lines)
     })();

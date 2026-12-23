@@ -162,8 +162,11 @@ impl Env {
             .env_remove("C3_CHILD")
             .env_remove("C3_CHILD_ROLE")
             .env_remove("C3_CI_CHECK")
+            .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("CODEX_HOME", &self.home)
+            // (idle-compact) never the developer's Claude Code settings, which `c3 hook` may write
+            .env("CLAUDE_CONFIG_DIR", self.home.join("claude-config"))
             .env("C3_CONFIG", "none")
             .env("C3_MAINTAIN", "off")
             .env("C3_UPDATE_CHECK", "off")

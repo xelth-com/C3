@@ -426,7 +426,7 @@ fn clean_session_id(raw: &str) -> Option<&str> {
 
 /// The directory `var` names when it is set (absolute, else `None`); unset or blank: the user's
 /// home (`USERPROFILE`, else `HOME`, absolute) joined with `rel`.
-fn absolute_dir_or_home(
+pub fn absolute_dir_or_home(
     get: &dyn Fn(&str) -> Option<String>,
     var: &str,
     rel: &[&str],

@@ -1,0 +1,1174 @@
+//! Claude Code's idle-compaction threshold (rulings I1-I10 in `.collab/idle-compact/rulings.md`).
+//!
+//! Claude Code compacts a conversation that sat idle until shortly before its prompt cache expires,
+//! when the context holds at least `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` tokens (200 000 without the
+//! key). C3 makes sure the top-level `env` object of Claude Code's USER settings file
+//! (`<CLAUDE_CONFIG_DIR or ~/.claude>/settings.json`, no other file) holds that key: `"100000"`, or
+//! the number in [`SWITCH`]. It writes ONLY when the key is absent; a present key is never changed,
+//! whatever its value.
+//!
+//! The edit is an insertion into the file's text ([`plan`], pure): every other byte stays. Before
+//! anything is written the new text is parsed and must equal the old settings plus exactly this one
+//! key, so a mistake of the small scanner ends in a refusal, never in a write. The write goes
+//! through [`crate::contain::publish`]: a temporary file in the same folder, the settings file read
+//! again and compared with the bytes the edit was computed from, then a rename.
+//!
+//! Used by `c3 hook` at every host's session start ([`hook_line`]), `c3 doctor` (one line of
+//! information, never a finding) and `c3 doctor --fix`. The environment is a parameter everywhere:
+//! only those two commands pass the real one.
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::contain::{self, Publish, PublishError, Root, Step};
+
+/// The key C3 looks after in the `env` object.
+pub const KEY: &str = "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS";
+/// C3's own switch: unset or empty (the default value), a number, `off` or `0`.
+pub const SWITCH: &str = "C3_IDLE_COMPACT_MIN_TOKENS";
+/// The value C3 writes when the switch names no other.
+pub const DEFAULT_VALUE: &str = "100000";
+/// The numbers the switch may name. Claude Code itself raises a value below the first one.
+pub const RANGE: std::ops::RangeInclusive<u64> = 100_000..=10_000_000;
+
+const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
+const FILE: &str = "settings.json";
+
+/// The environment as the callers pass it in (a test never reads the real one).
+pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+// ------------------------------------------------------------------------------- the switch
+
+/// What [`SWITCH`] says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Switch {
+    /// Write this value (decimal digits) when the key is absent.
+    Write(String),
+    /// `off` or `0`: C3 does not write.
+    Off,
+    /// Any other value (kept as given): C3 does not write and says so.
+    Unusable(String),
+}
+
+/// Read the switch (I7).
+pub fn switch(get: Env<'_>) -> Switch {
+    let raw = get(SWITCH).unwrap_or_default();
+    let v = raw.trim();
+    if v.is_empty() {
+        return Switch::Write(DEFAULT_VALUE.to_string());
+    }
+    if v == "0" || v.eq_ignore_ascii_case("off") {
+        return Switch::Off;
+    }
+    let digits = v.bytes().all(|b| b.is_ascii_digit());
+    match v.parse::<u64>() {
+        Ok(n) if digits && RANGE.contains(&n) => Switch::Write(n.to_string()),
+        _ => Switch::Unusable(v.to_string()),
+    }
+}
+
+// ------------------------------------------------------------------------------- the edit (pure)
+
+/// What is to be done with a settings text.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Plan {
+    /// The key is absent: the whole new text, checked against the old one.
+    Insert { new_text: String },
+    /// The key is there, with this value (any JSON type). Nothing is to be done.
+    Present { raw: Value },
+    /// Nothing may be written: why (the words follow "it" = the file).
+    Refuse { reason: String },
+}
+
+/// Decide what to do with the settings `text` (`None`: there is no file) so that its `env` object
+/// holds [`KEY`] = `value`. Pure: no disk, no environment.
+pub fn plan(text: Option<&str>, value: &str) -> Plan {
+    let refuse = |reason: &str| Plan::Refuse {
+        reason: reason.to_string(),
+    };
+    let Some(text) = text else {
+        return Plan::Insert {
+            new_text: format!("{{\n  \"env\": {{\n    \"{KEY}\": \"{value}\"\n  }}\n}}\n"),
+        };
+    };
+    let old = match parse(text) {
+        Ok(v) => v,
+        Err(e) => return refuse(&format!("it is not valid JSON ({e})")),
+    };
+    let Some(top) = old.as_object() else {
+        return refuse("its top level is not a JSON object");
+    };
+    match top.get("env") {
+        None => {}
+        Some(Value::Object(env)) => {
+            if let Some(raw) = env.get(KEY) {
+                return Plan::Present { raw: raw.clone() };
+            }
+        }
+        Some(_) => return refuse("its \"env\" is not a JSON object"),
+    }
+    // The safety net (I5): whatever the scanner did, the new text must read as the old settings
+    // plus this one key. A file that names "env" twice ends here (JSON readers keep the last one).
+    let mut expected = old.clone();
+    expected["env"][KEY] = Value::String(value.to_string());
+    match insert(text, value) {
+        Some(new_text) if parse(&new_text).is_ok_and(|new| new == expected) => {
+            Plan::Insert { new_text }
+        }
+        _ => refuse("C3 found no place where adding the key changes nothing else"),
+    }
+}
+
+/// `text` without its byte-order mark.
+fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+fn parse(text: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(without_bom(text))
+}
+
+/// The settings `text` with the member inserted right after the `{` of its top-level `env` object,
+/// or with a new `env` object right after the top-level `{`. `None` when the scanner is lost.
+fn insert(text: &str, value: &str) -> Option<String> {
+    let bom = text.len() - without_bom(text).len();
+    let body = &text[bom..];
+    let top = scan_top(body)?;
+    let style = Style::of(body, &top);
+    let (open, at) = match top.env {
+        Some(at) if body.as_bytes().get(at) == Some(&b'{') => (at, Member::Key),
+        Some(_) => return None,
+        None => (top.open, Member::EnvObject),
+    };
+    let pos = open + 1;
+    let inserted = style.insertion(body, open, at, value);
+    Some(format!("{}{inserted}{}", &text[..bom + pos], &body[pos..]))
+}
+
+/// Where the parts of the top-level object lie (byte offsets into the text without its mark).
+struct Top {
+    /// The top-level `{`.
+    open: usize,
+    /// The first byte of the value of the first top-level `env` key.
+    env: Option<usize>,
+    /// Whether the first member has white space after its `:`; `None` without a member.
+    spaced: Option<bool>,
+}
+
+fn skip_ws(b: &[u8], mut i: usize) -> usize {
+    while matches!(b.get(i), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        i += 1;
+    }
+    i
+}
+
+/// The offset after the string that starts at `i` (its opening quote).
+fn skip_string(b: &[u8], i: usize) -> Option<usize> {
+    if b.get(i) != Some(&b'"') {
+        return None;
+    }
+    let mut i = i + 1;
+    loop {
+        match b.get(i)? {
+            b'"' => return Some(i + 1),
+            b'\\' => i += 2,
+            _ => i += 1,
+        }
+    }
+}
+
+/// The offset after the value that starts at `i`.
+fn skip_value(b: &[u8], mut i: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    loop {
+        match b.get(i)? {
+            b'"' => i = skip_string(b, i)?,
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.checked_sub(1)?;
+                i += 1;
+            }
+            // a number, true, false, null - or, inside an object or an array, anything between
+            _ => {
+                i += 1;
+                while depth == 0
+                    && !matches!(b.get(i)?, b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+                {
+                    i += 1;
+                }
+            }
+        }
+        if depth == 0 {
+            return Some(i);
+        }
+    }
+}
+
+/// Walk the members of the top-level object of `body` (valid JSON, as [`plan`] has checked).
+fn scan_top(body: &str) -> Option<Top> {
+    let b = body.as_bytes();
+    let open = skip_ws(b, 0);
+    if b.get(open) != Some(&b'{') {
+        return None;
+    }
+    let mut top = Top {
+        open,
+        env: None,
+        spaced: None,
+    };
+    let mut i = skip_ws(b, open + 1);
+    while b.get(i) != Some(&b'}') {
+        let key_end = skip_string(b, i)?;
+        // decoded, so an escaped spelling of the key is seen as the key it is
+        let key: String = serde_json::from_str(&body[i..key_end]).ok()?;
+        let colon = skip_ws(b, key_end);
+        if b.get(colon) != Some(&b':') {
+            return None;
+        }
+        let value = skip_ws(b, colon + 1);
+        top.spaced.get_or_insert(value > colon + 1);
+        if key == "env" && top.env.is_none() {
+            top.env = Some(value);
+        }
+        i = skip_ws(b, skip_value(b, value)?);
+        if b.get(i) == Some(&b',') {
+            i = skip_ws(b, i + 1);
+        }
+    }
+    Some(top)
+}
+
+/// What is inserted: the key into an existing `env` object, or a new `env` object with it.
+#[derive(Clone, Copy)]
+enum Member {
+    Key,
+    EnvObject,
+}
+
+/// How the file is laid out.
+struct Style {
+    /// Its first line ending; `None` when it holds none.
+    newline: Option<&'static str>,
+    /// One level of indentation.
+    unit: String,
+    colon: &'static str,
+}
+
+/// The indentation in the white space before a member: what follows the last line feed. `None` when
+/// the member does not stand on a line of its own.
+fn own_line_indent(ws: &str) -> Option<&str> {
+    ws.rfind('\n').map(|p| &ws[p + 1..])
+}
+
+impl Style {
+    fn of(body: &str, top: &Top) -> Style {
+        let newline = body.find('\n').map(|p| {
+            if body[..p].ends_with('\r') {
+                "\r\n"
+            } else {
+                "\n"
+            }
+        });
+        let start = top.open + 1;
+        let first = skip_ws(body.as_bytes(), start);
+        let unit = top
+            .spaced
+            .and_then(|_| own_line_indent(&body[start..first]))
+            .filter(|i| !i.is_empty())
+            .unwrap_or("  ");
+        Style {
+            newline,
+            unit: unit.to_string(),
+            colon: if top.spaced.unwrap_or(newline.is_some()) {
+                ": "
+            } else {
+                ":"
+            },
+        }
+    }
+
+    /// The member's text; `lines`: the line ending and the indentation it stands at, `None` when
+    /// everything goes on one line.
+    fn member(&self, member: Member, value: &str, lines: Option<(&str, &str)>) -> String {
+        let colon = self.colon;
+        let key = format!("\"{KEY}\"{colon}\"{value}\"");
+        match (member, lines) {
+            (Member::Key, _) => key,
+            (Member::EnvObject, None) => format!("\"env\"{colon}{{{key}}}"),
+            (Member::EnvObject, Some((nl, indent))) => {
+                format!(
+                    "\"env\"{colon}{{{nl}{indent}{}{key}{nl}{indent}}}",
+                    self.unit
+                )
+            }
+        }
+    }
+
+    /// The bytes to insert right after the `{` at `open`.
+    fn insertion(&self, body: &str, open: usize, member: Member, value: &str) -> String {
+        let first = skip_ws(body.as_bytes(), open + 1);
+        let ws = &body[open + 1..first];
+        let empty = body.as_bytes().get(first) == Some(&b'}');
+        // the indentation of the line the `{` stands on
+        let line = &body[body[..open].rfind('\n').map_or(0, |p| p + 1)..];
+        let base = &line[..skip_ws(line.as_bytes(), 0)];
+        let deeper = format!("{base}{}", self.unit);
+        match (self.newline, own_line_indent(ws)) {
+            // the object has its members (or its `}`) on lines of their own
+            (Some(nl), Some(indent)) => {
+                let indent = if empty { deeper.as_str() } else { indent };
+                let comma = if empty { "" } else { "," };
+                let member = self.member(member, value, Some((nl, indent)));
+                format!("{nl}{indent}{member}{comma}")
+            }
+            // `{}` in a file with lines: opened up
+            (Some(nl), None) if empty && ws.is_empty() => {
+                let member = self.member(member, value, Some((nl, &deeper)));
+                format!("{nl}{deeper}{member}{nl}{base}")
+            }
+            // on one line
+            _ => {
+                let comma = match (empty, ws.is_empty() && self.colon == ": ") {
+                    (true, _) => "",
+                    (false, true) => ", ",
+                    (false, false) => ",",
+                };
+                format!("{ws}{}{comma}", self.member(member, value, None))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------- the file
+
+/// What C3 found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum State {
+    /// No config dir: Claude Code is not set up here (or no home folder is known).
+    NotSetUp,
+    Present {
+        raw: Value,
+    },
+    Absent,
+    /// The file cannot be read or edited: why.
+    Refused {
+        reason: String,
+    },
+}
+
+/// The state of the settings file, as `c3 doctor` reports it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    /// The settings file; `None` when C3 does not know its folder.
+    pub file: Option<PathBuf>,
+    pub switch: Switch,
+    pub state: State,
+    /// The same file holds `"idleCompaction": false` (I10): the threshold has no effect then.
+    pub idle_compaction_off: bool,
+}
+
+/// What [`fix`] wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    pub file: PathBuf,
+    pub value: String,
+}
+
+/// An edit that was computed and not yet written.
+struct Computed {
+    dir: PathBuf,
+    /// The bytes the edit was computed from; `None`: there was no file.
+    basis: Option<Vec<u8>>,
+    new_text: String,
+    value: String,
+}
+
+/// Claude Code's config dir (I1): `CLAUDE_CONFIG_DIR` when it is set, else `.claude` in the home
+/// directory. `Ok(None)`: no home directory is known. `Err`: the variable is not an absolute path.
+fn config_dir(get: Env<'_>) -> Result<Option<PathBuf>, String> {
+    let dir = c3_core::host::absolute_dir_or_home(get, CONFIG_DIR_ENV, &[".claude"]);
+    match get(CONFIG_DIR_ENV) {
+        Some(v) if dir.is_none() && !v.trim().is_empty() => Err(format!(
+            "{CONFIG_DIR_ENV}={v:?} is not an absolute path, so C3 does not know the folder"
+        )),
+        _ => Ok(dir),
+    }
+}
+
+/// Why the settings file itself may not be replaced (I4), as it is now: a link, or read-only.
+fn obstacle(file: &Path) -> Option<&'static str> {
+    let m = std::fs::symlink_metadata(file).ok()?;
+    if crate::setup::repo_models::is_link(&m) {
+        Some(IS_LINK)
+    } else if m.permissions().readonly() {
+        Some("it is read-only")
+    } else {
+        None
+    }
+}
+
+const IS_LINK: &str = "it is a link, which C3's write would replace";
+
+/// The settings file's bytes; `None` when it is not there.
+fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    match std::fs::metadata(path) {
+        Ok(m) if !m.is_file() => return Err("it is not a regular file".to_string()),
+        Err(e) if missing(&e) => return Ok(None),
+        _ => {}
+    }
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if missing(&e) => Ok(None),
+        Err(e) => Err(format!("it cannot be read ({e})")),
+    }
+}
+
+/// Read the settings file and compute the edit, when one is due and the switch allows it. Nothing is
+/// written.
+fn compute(get: Env<'_>) -> (Report, Option<Computed>) {
+    let mut report = Report {
+        file: None,
+        switch: switch(get),
+        state: State::NotSetUp,
+        idle_compaction_off: false,
+    };
+    let refused = |mut report: Report, reason: String| {
+        report.state = State::Refused { reason };
+        (report, None)
+    };
+    let dir = match config_dir(get) {
+        Ok(Some(dir)) => dir,
+        Ok(None) => return (report, None),
+        Err(why) => return refused(report, why),
+    };
+    let file = dir.join(FILE);
+    report.file = Some(file.clone());
+    match std::fs::metadata(&dir) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => return refused(report, "its folder is not a directory".to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (report, None),
+        Err(e) => return refused(report, format!("its folder cannot be read ({e})")),
+    }
+    let basis = match read(&file) {
+        Ok(b) => b,
+        Err(why) => return refused(report, why),
+    };
+    let text = match basis.as_deref().map(std::str::from_utf8).transpose() {
+        Ok(t) => t,
+        Err(_) => return refused(report, "it is not UTF-8 text".to_string()),
+    };
+    report.idle_compaction_off = text
+        .and_then(|t| parse(t).ok())
+        .is_some_and(|v| v.get("idleCompaction") == Some(&Value::Bool(false)));
+    let value = match &report.switch {
+        Switch::Write(v) => v.clone(),
+        _ => DEFAULT_VALUE.to_string(),
+    };
+    match plan(text, &value) {
+        Plan::Present { raw } => {
+            report.state = State::Present { raw };
+            (report, None)
+        }
+        Plan::Refuse { reason } => refused(report, reason),
+        Plan::Insert { new_text } => {
+            report.state = State::Absent;
+            if !matches!(report.switch, Switch::Write(_)) {
+                return (report, None);
+            }
+            if let Some(why) = obstacle(&file) {
+                return refused(report, why.to_string());
+            }
+            let due = Computed {
+                dir,
+                basis,
+                new_text,
+                value,
+            };
+            (report, Some(due))
+        }
+    }
+}
+
+/// Write a computed edit (I6), or say why it was not written; the settings file is then as it was.
+fn commit(c: &Computed) -> Result<Written, String> {
+    let root = Root::open_anchor(&c.dir).map_err(|e| format!("its folder {}", e.words()))?;
+    let leaf = OsStr::new(FILE);
+    // The file as it is NOW must still be the one the edit was computed from.
+    let unchanged = || match (contain::read_file_in(root.dir(), leaf), &c.basis) {
+        (Ok(now), Some(basis)) if now == *basis => Ok(()),
+        (Err(Step::Missing), None) => Ok(()),
+        (Err(Step::Link { .. }), _) => Err(IS_LINK.to_string()),
+        (Err(why @ (Step::Io(_) | Step::NotFile)), _) => Err(format!("it {why}")),
+        _ => Err("it changed while C3 was editing it".to_string()),
+    };
+    unchanged()?;
+    let permissions = match &c.basis {
+        None => None,
+        Some(_) => {
+            let p = contain::open_file_in(root.dir(), leaf)
+                .and_then(|f| f.metadata().map_err(Step::Io))
+                .map_err(|why| format!("it {why}"))?
+                .permissions();
+            // the replacement keeps the permission bits (Unix; Windows has only the read-only one)
+            cfg!(unix).then_some(p)
+        }
+    };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = OsString::from(format!(".{FILE}.c3-{}-{nanos}.tmp", std::process::id()));
+    contain::publish(&Publish {
+        dir: root.dir(),
+        leaf,
+        tmp: &tmp,
+        bytes: c.new_text.as_bytes(),
+        permissions,
+        check: &|_| unchanged(),
+        race: "idle-compact",
+    })
+    .map_err(|f| {
+        f.with_cleanup(match &f.error {
+            PublishError::Check(why) => why.clone(),
+            PublishError::Create(e) => format!("the temporary file could not be created ({e})"),
+            PublishError::Write(e) => format!("the temporary file could not be written ({e})"),
+            PublishError::Rename(e) => format!("it could not be replaced ({e})"),
+        })
+    })?;
+    Ok(Written {
+        file: c.dir.join(FILE),
+        value: c.value.clone(),
+    })
+}
+
+/// The state of the settings file. Reads only.
+pub fn inspect(get: Env<'_>) -> Report {
+    compute(get).0
+}
+
+/// Write the key when it is absent and the switch allows it. `None`: nothing was due (the state is
+/// [`inspect`]'s to tell); `Err`: the write was due and not made, and why.
+pub fn fix(get: Env<'_>) -> Option<Result<Written, String>> {
+    compute(get).1.map(|c| commit(&c))
+}
+
+/// [`fix`] at a session start (`c3 hook`): the one line when C3 wrote, else `None` - a present key, a
+/// refusal and an error alike are for `c3 doctor` to tell (I9).
+pub fn hook_line(get: Env<'_>) -> Option<String> {
+    Some(format!("c3: {}", fix(get)?.ok()?.line()))
+}
+
+// ------------------------------------------------------------------------------- the words
+
+impl Written {
+    /// The line that says what C3 wrote (I9).
+    pub fn line(&self) -> String {
+        format!(
+            "set {KEY} to \"{}\" in {} ({SWITCH}=off keeps C3 out)",
+            self.value,
+            self.file.display()
+        )
+    }
+}
+
+impl Report {
+    /// Why the switch's value cannot be used, when it cannot.
+    fn switch_problem(&self) -> Option<String> {
+        match &self.switch {
+            Switch::Unusable(v) => Some(format!(
+                "{SWITCH}={v:?} is not usable (a number from {} to {}, or off)",
+                RANGE.start(),
+                RANGE.end()
+            )),
+            _ => None,
+        }
+    }
+
+    /// The one line of `c3 doctor`, its mark included: information, never a finding (I7). `problem`:
+    /// why a write of this run was not made (named while the key is still absent).
+    pub fn line(&self, problem: Option<&str>) -> String {
+        let file = match (&self.file, &self.state) {
+            (Some(f), _) => f.display().to_string(),
+            (None, State::Refused { reason }) => {
+                return format!("[i] {KEY} cannot be set: {reason}")
+            }
+            (None, _) => return format!("[i] {KEY}: no home folder is known, nothing to check"),
+        };
+        let mut line = match (&self.state, &self.switch) {
+            (State::NotSetUp, _) => {
+                return format!("[i] {KEY}: Claude Code is not set up here (no folder for {file})")
+            }
+            (State::Present { raw }, _) => {
+                let bad = self.switch_problem().map(|p| format!("; {p}"));
+                format!("[ok] {KEY} is {raw} in {file}{}", bad.unwrap_or_default())
+            }
+            (State::Refused { reason }, _) => {
+                format!("[i] {KEY} cannot be set in {file}: {reason}")
+            }
+            (State::Absent, Switch::Off) => {
+                format!("[i] {KEY} is not set in {file} ({SWITCH} is off, so C3 does not set it)")
+            }
+            (State::Absent, Switch::Write(value)) => match problem {
+                Some(why) => format!("[i] {KEY} was not set in {file}: {why}"),
+                None => format!(
+                    "[i] {KEY} is not set in {file} - c3 doctor --fix sets it to \"{value}\" ({SWITCH}=off keeps C3 out)"
+                ),
+            },
+            (State::Absent, Switch::Unusable(_)) => format!(
+                "[i] {KEY} is not set in {file}, and C3 does not set it: {}",
+                self.switch_problem().unwrap_or_default()
+            ),
+        };
+        if self.idle_compaction_off {
+            line.push_str(
+                "; \"idleCompaction\": false in the same file turns idle compaction off, so the threshold has no effect",
+            );
+        }
+        line
+    }
+
+    /// The `idle_compact` field of `c3 doctor --json`.
+    pub fn json(&self) -> Value {
+        let (state, value, reason) = match &self.state {
+            State::NotSetUp => ("not_set_up", None, None),
+            State::Present { raw } => ("present", Some(raw), None),
+            State::Absent => ("absent", None, None),
+            State::Refused { reason } => ("refused", None, Some(reason)),
+        };
+        serde_json::json!({
+            "key": KEY,
+            "file": self.file.as_ref().map(|f| f.display().to_string()),
+            "state": state,
+            "value": value,
+            "reason": reason,
+            "wanted": match &self.switch {
+                Switch::Write(v) => Some(v),
+                _ => None,
+            },
+            "switch": match &self.switch {
+                Switch::Write(_) => "write",
+                Switch::Off => "off",
+                Switch::Unusable(_) => "unusable",
+            },
+            "idle_compaction_off": self.idle_compaction_off,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: &str = "100000";
+
+    /// `plan` on a text whose key is absent. Asserts for every case that the result parses, equals
+    /// the old settings plus the key, and is the old text byte for byte without the inserted bytes.
+    fn inserted(old: &str) -> String {
+        let new = match plan(Some(old), V) {
+            Plan::Insert { new_text } => new_text,
+            other => panic!("{old:?}: {other:?}"),
+        };
+        let mut expected = parse(old).unwrap();
+        expected["env"][KEY] = Value::String(V.to_string());
+        assert_eq!(parse(&new).unwrap(), expected, "{old:?} -> {new:?}");
+        let (o, n) = (old.as_bytes(), new.as_bytes());
+        let at = o.iter().zip(n).take_while(|(a, b)| a == b).count();
+        let rest = at + (n.len() - o.len());
+        assert_eq!(
+            [&n[..at], &n[rest..]].concat(),
+            o,
+            "more than an insertion: {old:?} -> {new:?}"
+        );
+        // a second run finds the key and changes nothing
+        assert_eq!(
+            plan(Some(&new), "150000"),
+            Plan::Present { raw: V.into() },
+            "{new:?}"
+        );
+        new
+    }
+
+    fn refusal(text: &str) -> String {
+        match plan(Some(text), V) {
+            Plan::Refuse { reason } => reason,
+            other => panic!("{text:?}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn no_file_gives_a_fresh_object() {
+        let Plan::Insert { new_text } = plan(None, "150000") else {
+            panic!()
+        };
+        assert_eq!(
+            new_text,
+            "{\n  \"env\": {\n    \"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\": \"150000\"\n  }\n}\n"
+        );
+        assert_eq!(
+            parse(&new_text).unwrap(),
+            serde_json::json!({"env": {KEY: "150000"}})
+        );
+    }
+
+    #[test]
+    fn a_file_without_env_gets_the_object_first() {
+        assert_eq!(
+            inserted("{\n  \"model\": \"opus\"\n}\n"),
+            format!(
+                "{{\n  \"env\": {{\n    \"{KEY}\": \"100000\"\n  }},\n  \"model\": \"opus\"\n}}\n"
+            )
+        );
+        // four spaces, no final newline
+        assert_eq!(
+            inserted("{\n    \"a\": 1\n}"),
+            format!(
+                "{{\n    \"env\": {{\n        \"{KEY}\": \"100000\"\n    }},\n    \"a\": 1\n}}"
+            )
+        );
+        // empty objects
+        assert_eq!(
+            inserted("{}\n"),
+            format!("{{\n  \"env\": {{\n    \"{KEY}\": \"100000\"\n  }}\n}}\n")
+        );
+        assert_eq!(
+            inserted("{\n}\n"),
+            format!("{{\n  \"env\": {{\n    \"{KEY}\": \"100000\"\n  }}\n}}\n")
+        );
+        inserted("  \n {  } \n");
+        // members at the left margin
+        inserted("{\n\"a\": 1,\n\"b\": 2\n}\n");
+    }
+
+    #[test]
+    fn a_one_line_file_stays_on_one_line() {
+        assert_eq!(
+            inserted("{}"),
+            format!("{{\"env\":{{\"{KEY}\":\"100000\"}}}}")
+        );
+        assert_eq!(
+            inserted("{\"a\":1}"),
+            format!("{{\"env\":{{\"{KEY}\":\"100000\"}},\"a\":1}}")
+        );
+        assert_eq!(
+            inserted("{\"a\": 1}"),
+            format!("{{\"env\": {{\"{KEY}\": \"100000\"}}, \"a\": 1}}")
+        );
+        assert_eq!(
+            inserted("{\"env\":{}}"),
+            format!("{{\"env\":{{\"{KEY}\":\"100000\"}}}}")
+        );
+        inserted("{ \"a\": 1 }\n");
+        inserted("{ }");
+    }
+
+    #[test]
+    fn an_existing_env_gets_the_key_first() {
+        assert_eq!(
+            inserted("{\n  \"env\": {\n    \"A\": \"1\",\n    \"B\": \"2\"\n  }\n}\n"),
+            format!(
+                "{{\n  \"env\": {{\n    \"{KEY}\": \"100000\",\n    \"A\": \"1\",\n    \"B\": \"2\"\n  }}\n}}\n"
+            )
+        );
+        // on one line inside a file with lines
+        assert_eq!(
+            inserted("{\n  \"env\": { \"A\": \"1\" }\n}\n"),
+            format!("{{\n  \"env\": {{ \"{KEY}\": \"100000\", \"A\": \"1\" }}\n}}\n")
+        );
+        assert_eq!(
+            inserted("{\n  \"env\": {\"A\": \"1\"}\n}\n"),
+            format!("{{\n  \"env\": {{\"{KEY}\": \"100000\", \"A\": \"1\"}}\n}}\n")
+        );
+        // empty: opened up; an empty object already open keeps its closing line
+        let open = format!(
+            "{{\n  \"a\": 1,\n  \"env\": {{\n    \"{KEY}\": \"100000\"\n  }},\n  \"b\": []\n}}\n"
+        );
+        assert_eq!(
+            inserted("{\n  \"a\": 1,\n  \"env\": {},\n  \"b\": []\n}\n"),
+            open
+        );
+        assert_eq!(
+            inserted("{\n  \"a\": 1,\n  \"env\": {\n  },\n  \"b\": []\n}\n"),
+            open
+        );
+        inserted("{\n  \"env\": { }\n}\n");
+        // an escaped spelling of the key is the key
+        assert!(!inserted("{\"\\u0065nv\": {\"A\": \"1\"}}").contains("\"env\""));
+    }
+
+    #[test]
+    fn line_endings_tabs_and_the_mark_are_kept() {
+        assert_eq!(
+            inserted("{\r\n  \"a\": 1\r\n}\r\n"),
+            format!(
+                "{{\r\n  \"env\": {{\r\n    \"{KEY}\": \"100000\"\r\n  }},\r\n  \"a\": 1\r\n}}\r\n"
+            )
+        );
+        inserted("{\r\n  \"env\": {}\r\n}\r\n");
+        assert_eq!(
+            inserted("{\n\t\"env\": {\n\t\t\"A\": \"1\"\n\t}\n}\n"),
+            format!("{{\n\t\"env\": {{\n\t\t\"{KEY}\": \"100000\",\n\t\t\"A\": \"1\"\n\t}}\n}}\n")
+        );
+        assert_eq!(
+            inserted("{\n\t\"a\": 1\n}\n"),
+            format!("{{\n\t\"env\": {{\n\t\t\"{KEY}\": \"100000\"\n\t}},\n\t\"a\": 1\n}}\n")
+        );
+        assert_eq!(
+            inserted("\u{feff}{\"a\":1}"),
+            format!("\u{feff}{{\"env\":{{\"{KEY}\":\"100000\"}},\"a\":1}}")
+        );
+        inserted("\u{feff}{\n  \"env\": {\n    \"A\": \"1\"\n  }\n}");
+    }
+
+    #[test]
+    fn only_the_top_level_env_counts() {
+        // a nested "env", the key's name in a string, a key that merely contains "env"
+        for old in [
+            "{\n  \"mcp\": {\n    \"env\": {\n      \"A\": \"1\"\n    }\n  }\n}\n".to_string(),
+            "{\"hooks\": [{\"env\": {}}], \"b\": 1}".to_string(),
+            format!("{{\n  \"note\": \"\\\"env\\\": {{ {KEY} \\\\\",\n  \"x\": \"}}\"\n}}\n"),
+            "{\"environment\": {\"A\": 1}, \"env2\": {}, \"my env\": 1}".to_string(),
+            "{\"env.x\": {}, \"n\": -1.5e3, \"t\": true, \"z\": null}".to_string(),
+        ] {
+            let new = inserted(&old);
+            let added = parse(&new).unwrap();
+            assert_eq!(added["env"].as_object().unwrap().len(), 1, "{new}");
+        }
+        // behind other members of every kind
+        inserted("{\"s\": \"a\\\\\\\"}{\", \"l\": [[1, {\"env\": {}}], \"]\"], \"n\": 12 , \"env\": {\"A\": \"\"}}");
+    }
+
+    #[test]
+    fn a_present_key_is_never_changed() {
+        for (raw, value) in [
+            ("\"100000\"", Value::from("100000")),
+            ("\"300000\"", Value::from("300000")),
+            ("250000", Value::from(250_000)),
+            ("null", Value::Null),
+            ("\"\"", Value::from("")),
+            ("{\"a\": 1}", serde_json::json!({"a": 1})),
+        ] {
+            let text = format!("{{\"env\": {{\"A\": \"1\", \"{KEY}\": {raw}}}}}");
+            assert_eq!(plan(Some(&text), V), Plan::Present { raw: value }, "{text}");
+        }
+    }
+
+    #[test]
+    fn what_c3_does_not_edit() {
+        for text in ["", "  \n", "{", "{\"a\": 1,}", "// c\n{}", "{} {}"] {
+            assert!(refusal(text).contains("not valid JSON"), "{text:?}");
+        }
+        for text in ["[]", "null", "\"env\"", "[{\"env\": {}}]"] {
+            assert!(refusal(text).contains("top level"), "{text:?}");
+        }
+        for text in [
+            "{\"env\": \"x\"}",
+            "{\"env\": null}",
+            "{\"env\": []}",
+            "{\"env\": 1}",
+        ] {
+            assert!(refusal(text).contains("\"env\" is not"), "{text:?}");
+        }
+        // "env" named twice: a JSON reader keeps the last one, the scanner finds the first
+        for text in [
+            "{\"env\": {\"A\": \"1\"}, \"env\": {\"B\": \"2\"}}",
+            "{\"env\": {}, \"env\": {}}",
+            "{\"env\": 1, \"env\": {}}",
+        ] {
+            assert!(refusal(text).contains("no place"), "{text:?}");
+        }
+        let hidden = format!("{{\"env\": {{\"{KEY}\": \"1\"}}, \"env\": {{}}}}");
+        assert!(refusal(&hidden).contains("no place"));
+    }
+
+    fn switch_of(v: Option<&str>) -> Switch {
+        switch(&|k| {
+            assert_eq!(k, SWITCH);
+            v.map(str::to_string)
+        })
+    }
+
+    #[test]
+    fn the_switch() {
+        let write = |v: &str| Switch::Write(v.to_string());
+        assert_eq!(switch_of(None), write("100000"));
+        assert_eq!(switch_of(Some("")), write("100000"));
+        assert_eq!(switch_of(Some("100000")), write("100000"));
+        assert_eq!(switch_of(Some("150000")), write("150000"));
+        assert_eq!(switch_of(Some("10000000")), write("10000000"));
+        for off in ["off", "OFF", "Off", "0"] {
+            assert_eq!(switch_of(Some(off)), Switch::Off, "{off}");
+        }
+        for bad in [
+            "99999",
+            "10000001",
+            "abc",
+            "-1",
+            "+150000",
+            "150_000",
+            "1e6",
+            "150000.0",
+            "on",
+            "99999999999999999999999",
+        ] {
+            assert_eq!(
+                switch_of(Some(bad)),
+                Switch::Unusable(bad.to_string()),
+                "{bad}"
+            );
+        }
+    }
+
+    // ------------------------------------------------------------ on disk, in a scratch folder
+
+    /// A scratch home; removed when dropped.
+    struct Home(PathBuf);
+
+    impl Home {
+        fn new(tag: &str) -> Home {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let d =
+                std::env::temp_dir().join(format!("c3-idle-{tag}-{}-{nanos}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            Home(d)
+        }
+
+        /// A home with a `.claude` folder, and `settings.json` in it when `text` is given.
+        fn with(tag: &str, text: Option<&str>) -> Home {
+            let h = Home::new(tag);
+            std::fs::create_dir(h.dir()).unwrap();
+            if let Some(t) = text {
+                std::fs::write(h.file(), t).unwrap();
+            }
+            h
+        }
+
+        fn dir(&self) -> PathBuf {
+            self.0.join(".claude")
+        }
+
+        fn file(&self) -> PathBuf {
+            self.dir().join(FILE)
+        }
+
+        fn text(&self) -> String {
+            std::fs::read_to_string(self.file()).unwrap()
+        }
+
+        /// The names in the `.claude` folder (no temporary file may be left).
+        fn names(&self) -> Vec<String> {
+            std::fs::read_dir(self.dir())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        }
+
+        /// An environment with this home and nothing else but `more`.
+        fn env<'a>(
+            &'a self,
+            more: &'a [(&'a str, &'a str)],
+        ) -> impl Fn(&str) -> Option<String> + 'a {
+            move |k| match more.iter().find(|(n, _)| *n == k) {
+                Some((_, v)) => Some(v.to_string()),
+                None => (k == "USERPROFILE").then(|| self.0.to_string_lossy().into_owned()),
+            }
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn without_a_config_dir_nothing_is_created() {
+        let h = Home::new("nodir");
+        let env = h.env(&[]);
+        assert_eq!(fix(&env), None);
+        let r = inspect(&env);
+        assert_eq!(r.state, State::NotSetUp);
+        assert_eq!(hook_line(&env), None);
+        assert!(r.line(None).starts_with("[i] "), "{}", r.line(None));
+        assert_eq!(std::fs::read_dir(&h.0).unwrap().count(), 0);
+        // no home at all
+        let r = inspect(&|_| None);
+        assert_eq!((r.file.clone(), r.state.clone()), (None, State::NotSetUp));
+        assert!(r.line(None).contains("no home folder"));
+    }
+
+    #[test]
+    fn a_missing_file_is_created() {
+        let h = Home::with("nofile", None);
+        let env = h.env(&[]);
+        let r = inspect(&env);
+        assert_eq!(r.state, State::Absent);
+        assert!(r.line(None).starts_with("[i] "), "{}", r.line(None));
+        assert!(h.names().is_empty(), "inspect wrote");
+        let w = fix(&env).unwrap().unwrap();
+        assert_eq!((w.file.clone(), w.value.as_str()), (h.file(), V));
+        for part in [KEY, "\"100000\"", FILE, "C3_IDLE_COMPACT_MIN_TOKENS=off"] {
+            assert!(w.line().contains(part), "{}", w.line());
+        }
+        assert_eq!(
+            parse(&h.text()).unwrap(),
+            serde_json::json!({"env": {KEY: V}})
+        );
+        assert_eq!(h.names(), [FILE]);
+        let r = inspect(&env);
+        assert_eq!(r.state, State::Present { raw: V.into() });
+        assert!(r.line(None).starts_with("[ok] ") && r.line(None).contains("is \"100000\" in "));
+        assert_eq!(fix(&env), None);
+    }
+
+    #[test]
+    fn the_key_is_added_to_the_file_there_is() {
+        let old = "{\r\n  \"env\": {\r\n    \"A\": \"1\"\r\n  }\r\n}";
+        let h = Home::with("add", Some(old));
+        fix(&h.env(&[(SWITCH, "150000")])).unwrap().unwrap();
+        assert_eq!(
+            h.text(),
+            format!("{{\r\n  \"env\": {{\r\n    \"{KEY}\": \"150000\",\r\n    \"A\": \"1\"\r\n  }}\r\n}}")
+        );
+        assert_eq!(h.names(), [FILE]);
+    }
+
+    #[test]
+    fn the_config_dir_variable_decides_when_it_is_set() {
+        let h = Home::with("var", None);
+        let other = h.0.join("other");
+        std::fs::create_dir(&other).unwrap();
+        let other_s = other.to_string_lossy().into_owned();
+        fix(&h.env(&[(CONFIG_DIR_ENV, &other_s)])).unwrap().unwrap();
+        assert!(other.join(FILE).is_file());
+        assert!(h.names().is_empty());
+        // set to nothing: the home folder; not absolute: no folder at all, and the reason
+        assert_eq!(
+            config_dir(&h.env(&[(CONFIG_DIR_ENV, "")])),
+            Ok(Some(h.dir()))
+        );
+        let env = h.env(&[(CONFIG_DIR_ENV, "some/where")]);
+        assert_eq!((fix(&env), hook_line(&env)), (None, None));
+        let r = inspect(&env);
+        assert_eq!(r.json()["state"], "refused");
+        assert!(r
+            .line(None)
+            .contains("CLAUDE_CONFIG_DIR=\"some/where\" is not an absolute path"));
+        assert!(h.names().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_changed_after_the_edit_was_computed_is_not_written() {
+        let h = Home::with("race", Some("{\"a\":1}"));
+        let c = compute(&h.env(&[])).1.unwrap();
+        std::fs::write(h.file(), "{\"a\":2}").unwrap();
+        assert!(commit(&c).unwrap_err().contains("changed"));
+        assert_eq!(h.text(), "{\"a\":2}");
+        std::fs::remove_file(h.file()).unwrap();
+        assert!(commit(&c).unwrap_err().contains("changed"));
+        assert!(h.names().is_empty());
+        // and a file that appeared where there was none
+        let c = compute(&h.env(&[])).1.unwrap();
+        std::fs::write(h.file(), "{}").unwrap();
+        let why = commit(&c).unwrap_err();
+        assert_eq!(h.text(), "{}");
+        assert_eq!(h.names(), [FILE]);
+        // the doctor line says why, once
+        let line = inspect(&h.env(&[])).line(Some(&why));
+        assert!(line.starts_with("[i] ") && line.contains(&why), "{line}");
+    }
+
+    #[test]
+    fn the_session_start_speaks_only_when_c3_wrote() {
+        let h = Home::with("hook", Some("{}"));
+        assert_eq!(hook_line(&h.env(&[(SWITCH, "off")])), None);
+        assert_eq!(hook_line(&h.env(&[(SWITCH, "abc")])), None);
+        assert_eq!(h.text(), "{}");
+        let line = hook_line(&h.env(&[])).unwrap();
+        assert!(
+            line.starts_with("c3: set CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS to \"100000\" in "),
+            "{line}"
+        );
+        let text = h.text();
+        assert_eq!(hook_line(&h.env(&[])), None);
+        assert_eq!(h.text(), text);
+        std::fs::write(h.file(), "{oops").unwrap();
+        assert_eq!(hook_line(&h.env(&[])), None);
+    }
+
+    #[test]
+    fn a_read_only_file_is_left_alone() {
+        let h = Home::with("readonly", Some("{}"));
+        let was = std::fs::metadata(h.file()).unwrap().permissions();
+        let mut p = was.clone();
+        p.set_readonly(true);
+        std::fs::set_permissions(h.file(), p).unwrap();
+        let (written, r) = (fix(&h.env(&[])), inspect(&h.env(&[])));
+        std::fs::set_permissions(h.file(), was).unwrap();
+        assert_eq!(written, None);
+        assert!(r.line(None).contains("read-only"), "{}", r.line(None));
+        assert_eq!((h.text().as_str(), h.names().len()), ("{}", 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_read_and_not_replaced_and_the_mode_is_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let h = Home::with("link", None);
+        let real = h.0.join("dotfiles.json");
+        std::fs::write(&real, "{}").unwrap();
+        std::os::unix::fs::symlink(&real, h.file()).unwrap();
+        assert_eq!(fix(&h.env(&[])), None);
+        assert!(inspect(&h.env(&[])).line(None).contains("it is a link"));
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "{}");
+        std::fs::remove_file(h.file()).unwrap();
+        std::fs::write(h.file(), "{}").unwrap();
+        std::fs::set_permissions(h.file(), std::fs::Permissions::from_mode(0o600)).unwrap();
+        fix(&h.env(&[])).unwrap().unwrap();
+        let mode = std::fs::metadata(h.file()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn what_the_doctor_says_when_c3_does_not_write() {
+        let h = Home::with("say", Some("{\"idleCompaction\": false}"));
+        // off: reported
+        let r = inspect(&h.env(&[(SWITCH, "off")]));
+        assert_eq!(r.state, State::Absent);
+        assert!(r.line(None).starts_with("[i] "), "{}", r.line(None));
+        assert!(r.line(None).contains("the threshold has no effect"));
+        assert_eq!(fix(&h.env(&[(SWITCH, "0")])), None);
+        // a value that cannot be used
+        let env = h.env(&[(SWITCH, "99999")]);
+        let r = inspect(&env);
+        assert!(r.line(None).contains("\"99999\" is not usable"));
+        assert_eq!(fix(&env), None);
+        assert_eq!(h.text(), "{\"idleCompaction\": false}");
+        // a file C3 cannot edit
+        for (text, why) in [
+            ("{oops", "not valid JSON"),
+            ("[]", "top level"),
+            ("{\"env\": 1}", "\"env\" is not"),
+        ] {
+            std::fs::write(h.file(), text).unwrap();
+            assert_eq!(fix(&h.env(&[])), None, "{text}");
+            let r = inspect(&h.env(&[]));
+            assert!(r.line(None).contains(why), "{text}");
+            assert_eq!(r.json()["state"], "refused");
+            assert_eq!(h.text(), text);
+        }
+        std::fs::write(h.file(), b"{\"a\": \"\xff\"}").unwrap();
+        assert!(inspect(&h.env(&[])).line(None).contains("not UTF-8"));
+        // true, a string, or no such key: no remark
+        std::fs::write(h.file(), "{\"idleCompaction\": true}").unwrap();
+        assert!(!inspect(&h.env(&[])).line(None).contains("no effect"));
+    }
+}

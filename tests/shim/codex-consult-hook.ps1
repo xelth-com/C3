@@ -38,6 +38,11 @@ param(
 # caller did not (a caller-set value wins).
 if (-not $env:CODEX_CONSULT_TEST_MODE) { $env:CODEX_CONSULT_TEST_MODE = "1" }
 
+# (idle-compact) `c3 hook` may add a key to Claude Code's user settings. A harness that fronts c3 with
+# this shim does not know that and names no scratch CLAUDE_CONFIG_DIR, so the write is off here (a
+# caller-set value wins).
+if (-not $env:C3_IDLE_COMPACT_MIN_TOKENS) { $env:C3_IDLE_COMPACT_MIN_TOKENS = 'off' }
+
 
 $ErrorActionPreference = 'Stop'
 $line = ''

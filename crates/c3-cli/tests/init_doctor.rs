@@ -62,6 +62,13 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
         // (coordinator model) never the developer's Claude Code session journal
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(args)
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` and
+        // `c3 doctor --fix` may write
+        .env(
+            "CLAUDE_CONFIG_DIR",
+            std::env::temp_dir().join("c3-test-no-claude-config"),
+        )
+        .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE");
     for (k, v) in envs {
@@ -1003,4 +1010,125 @@ fn gate_passes_an_old_fixture_line_but_catches_a_new_secret() {
     assert!(err.contains("other.rs"), "err: {err}");
     assert!(err.contains("openai-key"), "err kind: {err}");
     let _ = std::fs::remove_dir_all(&repo);
+}
+
+// (idle-compact) `c3 doctor` reports the missing idle-compaction threshold, `--fix` sets it in the
+// config dir the environment names - never inside a C3 child - and the next run finds it.
+#[test]
+fn doctor_reports_and_sets_the_idle_compaction_threshold() {
+    const KEY: &str = "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS";
+    let repo = scratch_repo("idle");
+    let dir = scratch_dir("idle-config");
+    let file = dir.join("settings.json");
+    let old = "{\n  \"model\": \"opus\"\n}\n";
+    std::fs::write(&file, old).unwrap();
+    let dir_s = dir.to_string_lossy().to_string();
+    let env = [("C3_CONFIG", "none"), ("CLAUDE_CONFIG_DIR", dir_s.as_str())];
+    let child = [env[0], env[1], ("C3_CHILD", "1")];
+
+    // information: the exit code is the one of a run that finds no Claude Code at all
+    let (bare, _out, _e) = run_c3_env(&repo, &["doctor"], &env[..1]);
+    let (code, out, _e) = run_c3_env(&repo, &["doctor"], &env);
+    assert_eq!(code, bare, "{out}");
+    assert!(out.contains(&format!("[i] {KEY} is not set in ")), "{out}");
+    let (_c, _out, _e) = run_c3_env(&repo, &["doctor", "--fix"], &child);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
+
+    let (_c, out, _e) = run_c3_env(&repo, &["doctor", "--fix"], &env);
+    for line in [
+        format!("[fixed] set {KEY} to \"100000\" in "),
+        format!("[ok] {KEY} is \"100000\" in "),
+    ] {
+        assert!(out.contains(&line), "{line}\n{out}");
+    }
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        text,
+        format!("{{\n  \"env\": {{\n    \"{KEY}\": \"100000\"\n  }},\n  \"model\": \"opus\"\n}}\n")
+    );
+
+    let (_c, json, _e) = run_c3_env(&repo, &["doctor", "--fix", "--json"], &env);
+    let v: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
+    assert_eq!(v["idle_compact"]["state"], "present");
+    assert_eq!(v["idle_compact"]["value"], "100000");
+    assert!(v["idle_compact_fixed"].is_null(), "{v}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    let _ = std::fs::remove_dir_all(&repo);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// (idle-compact) Every host's session start adds the threshold to Claude Code's user settings when it
+// is absent there, and says so in one line of that host's own output form; the next start finds it and
+// says nothing. Not in a C3 child, not with the switch off, and no folder is made. Exit 0 throughout.
+#[test]
+fn the_session_start_sets_the_idle_compaction_threshold_once() {
+    const KEY: &str = "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS";
+    let repo = scratch_repo("idle-hook");
+    let base = scratch_dir("idle-hook-home");
+    let dir = base.join("claude");
+    let file = dir.join("settings.json");
+    let old = "{\n  \"env\": {\n    \"A\": \"1\"\n  }\n}\n";
+    let new =
+        format!("{{\n  \"env\": {{\n    \"{KEY}\": \"100000\",\n    \"A\": \"1\"\n  }}\n}}\n");
+    let (dir_s, home_s) = (
+        dir.to_string_lossy().to_string(),
+        base.to_string_lossy().to_string(),
+    );
+    let quiet = [
+        ("C3_CONFIG", "none"),
+        ("CODEX_HOME", home_s.as_str()),
+        ("CODEX_CONSULT_TELEMETRY", "off"),
+        ("C3_MAINTAIN", "off"),
+        ("C3_UPDATE_CHECK", "off"),
+        ("C3_CI_CHECK", "off"),
+        ("C3_BRANCH_CHECK", "off"),
+        ("C3_REPO_MODELS", "off"),
+        ("CLAUDE_CONFIG_DIR", dir_s.as_str()),
+    ];
+    let hook = |host: &str, more: &[(&str, &str)]| {
+        let envs = [&quiet[..], more].concat();
+        let (code, out, err) = run_c3_env(&repo, &["hook", "--host", host], &envs);
+        assert_eq!(code, 0, "{host}: {out}\n{err}");
+        out
+    };
+    // no config dir: nothing is made
+    assert!(!hook("auto", &[]).contains(KEY));
+    assert!(!dir.exists());
+
+    std::fs::create_dir(&dir).unwrap();
+    for host in [
+        "auto",
+        "claude-code",
+        "antigravity",
+        "kimi-code",
+        "codex",
+        "qwen-code",
+        "zcode",
+        "grok",
+        "vibe",
+        "mcode",
+    ] {
+        std::fs::write(&file, old).unwrap();
+        for off in [
+            ("C3_CHILD", "1"),
+            ("C3_IDLE_COMPACT_MIN_TOKENS", "off"),
+            ("C3_IDLE_COMPACT_MIN_TOKENS", "7"),
+        ] {
+            assert!(!hook(host, &[off]).contains(KEY), "{host} {off:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "{host}");
+        }
+        let out = hook(host, &[]);
+        assert_eq!(out.matches(KEY).count(), 1, "{host}: {out}");
+        assert!(out.contains(&format!("c3: set {KEY} to ")), "{host}: {out}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), new, "{host}");
+        assert!(!hook(host, &[]).contains(KEY), "{host} said it twice");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), new, "{host}");
+    }
+    // a file C3 cannot edit: silent, untouched, still exit 0
+    std::fs::write(&file, "{oops").unwrap();
+    assert!(!hook("auto", &[]).contains(KEY));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{oops");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    let _ = std::fs::remove_dir_all(&repo);
+    let _ = std::fs::remove_dir_all(&base);
 }

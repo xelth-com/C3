@@ -8,6 +8,7 @@ use clap::Args;
 use crate::providers;
 use crate::setup::branches::{self, BranchReport, SET_HINT};
 use crate::setup::doctor;
+use crate::setup::idle_compact;
 use crate::setup::repo_models::NOT_READ;
 use crate::setup::rules::{RuleStatus, BRANCHES_HEADING, DELEGATION_RULE};
 use crate::state_dir::Layout;
@@ -22,7 +23,8 @@ pub struct DoctorArgs {
     /// legacy `<collab>/.c3/` cache into it; stale agent model pins -> the alias; AGENTS.md
     /// -> the roster's successor; a kimi review's stale throwaway worktree -> removed; the
     /// "BRANCHES AND WORKTREES" section appended to a C3-written `02-delegation.md` that lacks it;
-    /// an old template sentence naming `.eck/` in a rules file -> the current one), then report
+    /// an old template sentence naming `.eck/` in a rules file -> the current one; the
+    /// idle-compaction threshold missing in Claude Code's user settings -> set), then report
     /// what is left. The edits are left uncommitted; a repair that cannot be made safely is
     /// reported; inside a C3 child nothing is repaired, moved or removed.
     #[arg(long)]
@@ -109,6 +111,12 @@ fn print_branch_findings(b: &BranchReport) {
     }
 }
 
+/// This process's environment: Claude Code's user settings are found - and with `--fix` written - by
+/// it, so it is named only here and in `c3 hook`. A value that is not Unicode still counts as set.
+fn real_env(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
+}
+
 /// Run `c3 doctor`. Returns the process exit code (0 clean, 1 with findings).
 pub fn run(args: DoctorArgs) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -164,8 +172,17 @@ pub fn run(args: DoctorArgs) -> i32 {
     } else {
         Vec::new()
     };
+    // `--fix` also sets Claude Code's idle-compaction threshold in the USER settings file when the
+    // key is absent there (never changed when present) - never inside a C3 child.
+    let idle_fix = if args.fix && !in_child {
+        idle_compact::fix(&real_env)
+    } else {
+        None
+    };
 
     let report = doctor::scan(&repo_root);
+    // information only: never a finding, whatever the state
+    let idle = idle_compact::inspect(&real_env);
     // (0.2.5) what the repairs did not read because a link is on the way (an `AGENTS.md` that is a
     // link to `CLAUDE.md`): named in the report, never a finding
     let mut not_checked: Vec<(String, String)> = repair
@@ -300,6 +317,14 @@ pub fn run(args: DoctorArgs) -> i32 {
                 "override_ignored": host.override_ignored,
             },
             "test_mode": test_mode,
+            // Claude Code's idle-compaction threshold (the user's settings file)
+            "idle_compact": idle.json(),
+            "idle_compact_fixed": idle_fix.as_ref().and_then(|f| f.as_ref().ok()).map(|w| serde_json::json!({
+                "file": w.file.display().to_string(),
+                "key": idle_compact::KEY,
+                "value": w.value,
+            })),
+            "idle_compact_fix_problem": idle_fix.as_ref().and_then(|f| f.as_ref().err()),
         });
         println!("{obj}");
     } else {
@@ -396,6 +421,9 @@ pub fn run(args: DoctorArgs) -> i32 {
             } else {
                 println!("[!] could not remove the stale c3 worktree {}", r.path);
             }
+        }
+        if let Some(Ok(w)) = &idle_fix {
+            println!("[fixed] {}", w.line());
         }
         match report.state_layout {
             Layout::Absent => println!(
@@ -523,6 +551,9 @@ pub fn run(args: DoctorArgs) -> i32 {
         if let Some(b) = &report.branches {
             print_branch_findings(b);
         }
+
+        let problem = idle_fix.as_ref().and_then(|f| f.as_ref().err());
+        println!("{}", idle.line(problem.map(String::as_str)));
 
         println!(
             "[i] {state_read}/snapshots/: {} file(s), {}",

@@ -88,6 +88,19 @@ impl Fixture {
         }
     }
 
+    /// Claude Code's config dir of every run.
+    fn claude_dir(&self) -> PathBuf {
+        self.base.join("claude-config")
+    }
+
+    /// Make that folder with a settings file that lacks the idle-compaction key, and return the file.
+    fn claude_settings(&self) -> PathBuf {
+        std::fs::create_dir_all(self.claude_dir()).unwrap();
+        let p = self.claude_dir().join("settings.json");
+        std::fs::write(&p, "{}").unwrap();
+        p
+    }
+
     /// `c3 <args>` in `cwd` with the child mark, the host markers and the test-mode switches
     /// cleared, then `envs` set. Returns (exit code, stdout, stderr).
     fn c3(&self, cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
@@ -125,7 +138,10 @@ impl Fixture {
             .env("C3_UPDATE_CHECK", "off")
             .env("C3_MAINTAIN", "off")
             .env("HOME", &self.user)
-            .env("USERPROFILE", &self.user);
+            .env("USERPROFILE", &self.user)
+            // (idle-compact) absent, so nothing is written, unless a test makes the folder
+            .env("CLAUDE_CONFIG_DIR", self.claude_dir())
+            .env_remove("C3_IDLE_COMPACT_MIN_TOKENS");
         for (k, v) in envs {
             cmd.env(k, v);
         }
@@ -593,6 +609,7 @@ fn pin_agent(dir: &Path) -> PathBuf {
 #[test]
 fn hands_off_in_a_throwaway_worktree_with_the_mark_unset() {
     let f = Fixture::new("handsoff");
+    let settings = f.claude_settings();
     git(&f.repo, &["branch", "feature"]);
     let throwaway = add_worktree(&f, "c3-kimi-wt-fedcba9876543210fedcba9876543210");
     let by_hand = add_worktree(&f, "x");
@@ -652,6 +669,8 @@ fn hands_off_in_a_throwaway_worktree_with_the_mark_unset() {
             s.contains("\"reported\":false"),
             "the report was taken: {s}"
         );
+        // (idle-compact) neither the hook nor `doctor --fix` wrote the person's Claude Code settings
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}");
     }
 
     // the operator's own worktree: the same commands do their work
@@ -843,6 +862,7 @@ fn budget_set_in_a_child_writes_no_snapshot() {
 #[test]
 fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
     let f = Fixture::new("hookcwd");
+    let settings = f.claude_settings();
     let throwaway = add_worktree(&f, "c3-kimi-wt-00112233445566778899aabbccddeeff");
     let by_hand = add_worktree(&f, "y");
     let cache = f.home.join("c3").join("update-check.json");
@@ -879,6 +899,7 @@ fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
             assert_eq!(code, 0, "{host}: {err}");
             assert_eq!(out.trim(), silent, "{host} printed for {}", dir.display());
             assert!(!cache.exists(), "{host} wrote the update cache");
+            assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}", "{host}");
         }
     }
     let (code, out, err) = f.c3_stdin(
@@ -893,6 +914,7 @@ fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
         cache.is_file(),
         "the control hook wrote no update cache - the checks above prove nothing: {out}"
     );
+    assert_ne!(std::fs::read_to_string(&settings).unwrap(), "{}", "{out}");
 }
 
 /// (0.2.16, F06-1) A loopback stand-in for the z.ai quota host (`CODEX_CONSULT_TEST_BUDGET_BASE`,

@@ -32,6 +32,12 @@ pub struct HookArgs {
     pub host: crate::hook::HookHost,
 }
 
+/// This process's environment: Claude Code's user settings are found - and written - by it, so it is
+/// named only here and in `c3 doctor`. A value that is not Unicode still counts as set.
+fn real_env(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
+}
+
 /// Print the SessionStart line and return the process exit code (always 0, as the
 /// plugin hook is: a session must never fail because a reviewer check did).
 pub fn run(args: HookArgs) -> i32 {
@@ -40,5 +46,6 @@ pub fn run(args: HookArgs) -> i32 {
         &args.explain_command,
         &args.source,
         args.host,
+        &real_env,
     )
 }
