@@ -32,7 +32,8 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   `settings.json.displaced-<time>`): then nothing is created.
   The file is not JSON, its top level is not an object, or `env` is present and not an object: nothing is written and
   the reason is said (I9). The file is a symbolic link, is read-only, or cannot be opened for writing by the
-  account C3 runs under: nothing is written and the reason is said. A
+  account C3 runs under (its access list forbids it, or another program holds it at that moment - then without a
+  second try): nothing is written and the reason is said. A
   leftover of an interrupted write of C3 lies in the folder (`.settings.json.c3-...`): nothing is written and nothing
   is created, and `c3 doctor` names the leftover; C3 neither deletes nor restores it. A read or write error: nothing
   is half-written (I6) and the reason is said.
@@ -88,8 +89,8 @@ The object is the behaviour below. Each ruling is one decision; a fix round chan
   `settings.json.displaced-<time>`: a false alarm, nothing is lost. A session start that looks in the very instant
   another C3 process replaces the file can print I9's line about a missing settings file once: a false alarm too. The
   file never holds the key twice; when both skipped, a later session start writes it.
-- On Unix a change another program saves between C3's last comparison and the rename (an instant) is replaced by
-  C3's text. A settings file with several hard links: the replace detaches the other names. A settings file owned by
+- On Unix a change another program makes between C3's last look and the rename (an instant) - new bytes, or a mode
+  that now forbids writing - is replaced by C3's text. A settings file with several hard links: the replace detaches the other names. A settings file owned by
   another account than the one C3 runs under: not tried. A program that holds C3's temporary file open (a virus
   scanner) can delay the write, and with it a session start, by about a second.
 - A crash or power loss inside the write: the settings file is whole (old or new) except inside the system's replace

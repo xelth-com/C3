@@ -535,14 +535,14 @@ impl Beside {
         if !self.left.is_empty() {
             parts.push(format!(
                 "a write of C3 was interrupted (or is still running) and left {} in the same folder",
-                self.left.join(", ")
+                shown(self.left.join(", "))
             ));
         }
         let earlier = self.earlier();
         if !earlier.is_empty() {
             parts.push(format!(
                 "{FILE} is missing, and the earlier settings may be in {} in the same folder",
-                earlier.join(", ")
+                shown(earlier.join(", "))
             ));
         }
         (!parts.is_empty()).then(|| {
@@ -555,9 +555,10 @@ impl Beside {
 }
 
 /// Whether the account C3 runs under may write to `file`, asked without changing it. Windows: the
-/// file is opened for writing and closed (sharing everything, nothing truncated or written: no time
-/// changes and no change is notified) - only the system can weigh an access list, and a file another
-/// program does not share is found too. Unix: an access check with the effective ids, no open.
+/// file is opened for writing and closed, sharing everything - only the system can weigh an access
+/// list, and a file another program does not share is found too. Nothing is written or truncated, the
+/// times of its creation and last change stay, and no change should be notified; the time of the last
+/// access is the system's affair. Unix: an access check with the effective ids, no open.
 fn writable(file: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -781,6 +782,13 @@ fn missing_line(get: Env<'_>) -> Option<String> {
 
 // ------------------------------------------------------------------------------- the words
 
+/// A path, or a name found in the folder, as a line shows it: a line break or another control character
+/// in it would split or garble the line a person has to read.
+fn shown(path: impl std::fmt::Display) -> String {
+    let clean = |c: char| if c.is_control() { '?' } else { c };
+    path.to_string().chars().map(clean).collect()
+}
+
 const MAY_HOLD: &str = " may hold the settings: no settings.json, C3 wrote nothing (c3 doctor)";
 const REPLACED: &str = " is an edit that C3's write replaced in settings.json: merge it by hand";
 const DISPLACED: &str = " is the version C3's write replaced in settings.json";
@@ -789,11 +797,12 @@ const DISPLACED: &str = " is the version C3's write replaced in settings.json";
 /// [`crate::hook::MAX_LINE_CHARS`]; where the whole path would not leave room for `what`, the name
 /// alone stands there and the place is said.
 fn short_line(dir: &Path, name: &str, what: &str) -> String {
-    let line = format!("{}{what}", dir.join(name).display());
+    let line = format!("{}{what}", shown(dir.join(name).display()));
     // ("c3: " or a mark of `c3 doctor` goes in front)
     if line.chars().count() + 4 <= crate::hook::MAX_LINE_CHARS {
         line
     } else {
+        let name = shown(name);
         format!("{name} (beside settings.json, in the same folder){what}")
     }
 }
@@ -814,7 +823,7 @@ impl Written {
         format!(
             "set {KEY} to \"{}\" in {} ({SWITCH}=off keeps C3 out)",
             self.value,
-            self.file.display()
+            shown(self.file.display())
         )
     }
 }
@@ -836,7 +845,7 @@ impl Report {
     /// why a write of this run was not made (named while the key is still absent).
     pub fn line(&self, problem: Option<&str>) -> String {
         let file = match (&self.file, &self.state) {
-            (Some(f), _) => f.display().to_string(),
+            (Some(f), _) => shown(f.display()),
             (None, State::Refused { reason }) => {
                 return format!("[i] {KEY} cannot be set: {reason}")
             }
@@ -1478,6 +1487,98 @@ mod tests {
             notice: Some("X".to_string()),
         };
         assert!(w.line().ends_with("=off keeps C3 out)"), "{}", w.line());
+    }
+
+    // (Unix allows a line break in a name.) Each message stays one line of the hook and names the file.
+    #[test]
+    fn a_control_character_in_a_path_splits_no_line() {
+        let dir = PathBuf::from("home\nof\r\tme");
+        let kept = format!("{KEPT_PREFIX}a\nb\rc\td");
+        let aside = format!("{TMP_PREFIX}a\nb\rc\td.tmp.displaced");
+        let long = PathBuf::from("d\n".repeat(300));
+        let w = Written {
+            file: dir.join(FILE),
+            value: t(V),
+            notice: None,
+        };
+        let report = |missing: bool, state: State| {
+            let beside = Beside {
+                missing,
+                left: vec![aside.clone()],
+                kept: vec![kept.clone()],
+            };
+            Report {
+                file: Some(dir.join(FILE)),
+                switch: Switch::Off,
+                state,
+                idle_compaction_off: false,
+                leftover: beside.words(),
+            }
+        };
+        let refused = State::Refused {
+            reason: report(true, State::Absent).leftover.unwrap(),
+        };
+        let (kept_shown, aside_shown) = (
+            format!("{KEPT_PREFIX}a?b?c?d"),
+            format!("{TMP_PREFIX}a?b?c?d.tmp.displaced"),
+        );
+        for (line, named) in [
+            (w.line(), vec!["home?of??me"]),
+            (
+                kept_line(&dir, &kept, None),
+                vec!["home?of??me", &kept_shown],
+            ),
+            (kept_line(&dir, &kept, Some("why")), vec![&kept_shown]),
+            (short_line(&dir, &aside, MAY_HOLD), vec![&aside_shown]),
+            (short_line(&long, &kept, MAY_HOLD), vec![&kept_shown]),
+            (
+                report(false, State::Absent).line(None),
+                vec!["home?of??me", &aside_shown],
+            ),
+            (
+                report(true, State::Absent).line(None),
+                vec![&aside_shown, &kept_shown],
+            ),
+            (report(true, refused).line(None), vec![&kept_shown]),
+        ] {
+            assert!(!line.contains(char::is_control), "{line:?}");
+            let printed = crate::hook::Printed::default().lines(&line);
+            assert_eq!(printed.len(), 1, "{printed:?}");
+            if line.chars().count() <= crate::hook::MAX_LINE_CHARS {
+                assert!(named.iter().all(|n| printed[0].contains(n)), "{printed:?}");
+            }
+            assert!(named.iter().all(|n| line.contains(n)), "{line}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_line_break_in_its_name_gives_one_line() {
+        let h = Home::with("break", None);
+        let dir = h.0.join("con\nfig");
+        std::fs::create_dir(&dir).unwrap();
+        let dir_s = dir.to_string_lossy().into_owned();
+        let more = [(CONFIG_DIR_ENV, dir_s.as_str())];
+        let one = || {
+            let lines = hook_lines(&h.env(&more));
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            let printed = crate::hook::Printed::default().lines(&lines[0]);
+            assert_eq!(printed.len(), 1, "{printed:?}");
+            printed[0].clone()
+        };
+        // it is written where it belongs, and the line says so
+        let line = one();
+        assert!(
+            line.starts_with("c3: set ") && line.contains("con?fig/"),
+            "{line}"
+        );
+        assert!(dir.join(FILE).is_file());
+        // the settings are gone and a kept copy lies beside
+        std::fs::rename(dir.join(FILE), dir.join(format!("{KEPT_PREFIX}a\nb"))).unwrap();
+        let line = one();
+        let named = format!("con?fig/{KEPT_PREFIX}a?b{MAY_HOLD}");
+        assert!(line.ends_with(&named), "{line}");
+        assert!(!dir.join(FILE).exists());
     }
 
     const KEPT: &str = "settings.json.displaced-20261223T100000.123Z";

@@ -927,7 +927,7 @@ pub fn capped_line(text: &str) -> String {
 
 /// The lines `c3 hook` printed in this run, each as a whole ([`whole_line`]).
 #[derive(Default)]
-struct Printed {
+pub(crate) struct Printed {
     seen: std::collections::HashSet<String>,
 }
 
@@ -935,7 +935,7 @@ impl Printed {
     /// Collect one hook message's lines (F46-8): each line (an inner line break starts a line of
     /// its own) whose WHOLE text was not seen before — compared before the cap, so lines that
     /// differ past the cut are both kept — formatted through [`capped_line`].
-    fn lines(&mut self, text: &str) -> Vec<String> {
+    pub(crate) fn lines(&mut self, text: &str) -> Vec<String> {
         text.split('\n')
             .map(whole_line)
             .filter(|w| self.seen.insert(w.clone()))

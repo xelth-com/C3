@@ -1017,6 +1017,395 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F11-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  791
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  938
+                                           }
+                                       ],
+                         "claim":  "A line break in the config-dir path (or in a matching beside-file name on Unix) splits the must-act hook line into two printed lines, so no single line names the kept file with its reason.",
+                         "trigger":  "CLAUDE_CONFIG_DIR containing \u0027\\n\u0027 (legal on Unix) with a kept/leftover file beside a missing settings.json, or a matching file name containing \u0027\\n\u0027; run c3 hook.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:791-799",
+                                              "observation":  "short_line concatenates dir.join(name) with the reason without sanitizing newline characters."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:911-944",
+                                              "observation":  "capped_line strips only \u0027\\r\u0027; Printed::lines splits each message on \u0027\\n\u0027 into separate printed lines."
+                                          }
+                                      ],
+                         "verification":  "Create such a directory, run c3 hook, and count the printed lines for the kept file.",
+                         "remedy":  "Sanitize \u0027\\n\u0027 (e.g. replace with a visible placeholder) in short_line before returning.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/11-muse-delta-review.md",
+                                        "thread":  "01a2a3c5-238f-7ac2-891b-e12e70366c06",
+                                        "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                        "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T17:42:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T18:02:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "shown() replaces every control character by ? in every path and folder entry\u0027s name idle_compact.rs prints; the path C3 works with is untouched.",
+                                             "evidence":  "tests a_control_character_in_a_path_splits_no_line (eight messages through the hook\u0027s real Printed::lines, doctor lines included) and, Unix only, a_folder_with_a_line_break_in_its_name_gives_one_line; non-elevated Windows laptop: idle_compact contain:: doctor hook:: 80 passed",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "93add62fec90b5688670576ff2ec34e402a6c3961203f9f2663aea390c9c490c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  440
+                                           }
+                                       ],
+                         "claim":  "A file that is transiently unshareable for writing is refused up front as \u0027cannot be opened for writing\u0027, skipping the I6 retry tries for that lock class and staying silent for that start.",
+                         "trigger":  "On Windows, another program holds settings.json open with FILE_SHARE_READ only (share_mode 1) during a session start.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:440-457",
+                                              "observation":  "obstacle calls writable (plain open-for-write) before any publish attempt, so a sharing violation refuses in compute/commit without retries."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:1761-1789",
+                                              "observation":  "The retry-count test uses share_mode 3 (write-shared), so it never exercises the write-share-denied path that the new probe refuses."
+                                          }
+                                      ],
+                         "verification":  "Hold settings.json with share_mode 1, run c3 hook with timing, and confirm it returns at once with no line instead of retrying.",
+                         "remedy":  "Either retry the probe within the existing try budget before refusing, or narrow the ruling/message to name transient locks (the OS error text already distinguishes them).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/11-muse-delta-review.md",
+                                        "thread":  "01a2a3c5-238f-7ac2-891b-e12e70366c06",
+                                        "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                        "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T17:42:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:55:12+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True: a file another program holds at that moment is refused by the probe at once, without I6\u0027s tries. Kept on purpose (fail closed; the next session start writes); I4 now says it in words: \u0027or another program holds it at that moment - then without a second try\u0027.",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  496
+                                           }
+                                       ],
+                         "claim":  "beside() counts directories matching the prefixes and matches case-sensitively, so a directory named settings.json.displaced-* blocks creation and is named as holding settings, while an upper-case variant would not count.",
+                         "trigger":  "A directory (not file) named \u0027settings.json.displaced-x\u0027 in the config dir with settings.json missing; or \u0027SETTINGS.JSON.DISPLACED-x\u0027 on Windows.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:496-521",
+                                              "observation":  "read_dir entries are classified by starts_with on the name only, with no file-type check and no case folding."
+                                          }
+                                      ],
+                         "verification":  "Create such a directory entry and run c3 doctor plus c3 hook to observe the block and the line.",
+                         "remedy":  "Filter to regular files (or document that any such name blocks); optionally case-fold on Windows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/11-muse-delta-review.md",
+                                        "thread":  "01a2a3c5-238f-7ac2-891b-e12e70366c06",
+                                        "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                        "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T17:42:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:55:16+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True and harmless: the names are C3\u0027s own, written by C3 in exactly this case; a folder of such a name stops a create and c3 doctor names it - a person looks, which is the point of the question.",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  764
+                                           }
+                                       ],
+                         "claim":  "A kept file appearing between the final re-check and the rename on the create path leaves a file created beside it that is never named anywhere afterwards.",
+                         "trigger":  "A settings.json.displaced-* file lands after stage_temp\u0027s BeforeRename check but before the no-replace rename creates settings.json.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:764-780",
+                                              "observation":  "On Some(Ok) hook_lines reports only the write; on later starts settings exist so earlier() is empty and missing_line is silent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:533-554",
+                                              "observation":  "words() reports kept files only while settings are missing, so doctor\u0027s leftover is None once the file exists."
+                                          }
+                                      ],
+                         "verification":  "Review whether any post-create audit names kept files; attempt the race only via the existing RACE_HOOK points.",
+                         "remedy":  "Accept as an microsecond residual, or have hook_lines also name earlier() files after a create-path write.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/11-muse-delta-review.md",
+                                        "thread":  "01a2a3c5-238f-7ac2-891b-e12e70366c06",
+                                        "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                        "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T17:42:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:55:17+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True in an instant only: such a name is made by C3 alone, and not while the settings file is missing (nothing to replace). Not worth a second listing after the move.",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  557
+                                           }
+                                       ],
+                         "claim":  "The comment promises the Windows probe causes \u0027no time changes\u0027, but an open-for-write handle may update last-access time where the volume enables it; tests assert only mtime/ctime.",
+                         "trigger":  "Windows volume with last-access updates enabled; any obstacle() probe of an existing settings file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:557-575",
+                                              "observation":  "Comment claims no time changes and no notification; probe is a real write-access open/close."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs test helper times()",
+                                              "observation":  "The locked-file test captures modified() and created() only, never accessed()."
+                                          }
+                                      ],
+                         "verification":  "On a volume with last-access updates on, compare accessed() before/after an inspect run.",
+                         "remedy":  "Soften the comment to \u0027no content, size, modification-time or creation-time change\u0027 or assert accessed() too.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/11-muse-delta-review.md",
+                                        "thread":  "01a2a3c5-238f-7ac2-891b-e12e70366c06",
+                                        "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                        "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T17:42:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T18:02:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The comment on writable() claims only what holds and is tested: nothing written or truncated, creation and last-change times stay; the last-access time is the system\u0027s.",
+                                             "evidence":  "crates/c3/src/setup/idle_compact.rs, the comment above fn writable; test a_file_whose_access_list_denies_writing_is_left_alone compares modified and created",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "93add62fec90b5688670576ff2ec34e402a6c3961203f9f2663aea390c9c490c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-6",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/idle_compact.rs",
+                                               "line":  561
+                                           }
+                                       ],
+                         "claim":  "On Unix the writable probe can pass and the replace can still land after the file becomes unwritable, because rename requires only directory write permission.",
+                         "trigger":  "File passes accessat(W_OK), then its mode/ACL is changed to deny writing in the window before the rename.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/idle_compact.rs:561-575",
+                                              "observation":  "Unix probe is accessat EACCESS on the file; replacement is a rename checked last in stage_temp\u0027s BeforeRename."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:695-716",
+                                              "observation":  "publish_with renames after the check with no further permission gate on the destination file."
+                                          }
+                                      ],
+                         "verification":  "Code inspection only; live exploitation of the microsecond window is out of scope.",
+                         "remedy":  "Accept as the standard check-then-use residual (same pre-existing window as the read-only check) or re-check writability immediately before the rename.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/11-muse-delta-review.md",
+                                        "thread":  "01a2a3c5-238f-7ac2-891b-e12e70366c06",
+                                        "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                        "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-23T17:42:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-23T17:55:18+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True: the same instant as the named Unix limit; the limit now names a changed mode beside changed bytes.",
+                                             "evidence":  "",
+                                             "base_commit":  "e5cc0da47c522e4dc6a669316abdd328247c1341",
+                                             "tree_sha256":  "4983e0c707f7553340c035cf7c57895e81573c08059919c8308fb6a44bbac99c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -1088,6 +1477,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1798036985
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "79a70b09-3f9e-4a84-8ec4-e786bb90b173",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-23T17:38:54+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with six true points on the fix round: a line break in a path splits the line a person must act on, a file held for an instant is refused without the tries, a comment that promised more than the probe does; the rest exotic and named so.",
+                        "when":  "2026-12-23T17:55:11+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1798044911
                     }
                 ]
 }
