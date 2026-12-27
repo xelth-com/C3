@@ -1484,6 +1484,37 @@ fn nested_state_folders_are_kept_out_of_a_diff_patch() {
     let _ = std::fs::remove_dir_all(&r);
 }
 
+/// (0.3.0) [`hold_task`]: a command that is not a run holds what is there, and in a task with a
+/// link it holds nothing, so it reads and writes through the link as it always did.
+#[cfg(unix)]
+#[test]
+fn a_command_that_is_no_run_goes_by_path_in_a_task_with_a_link() {
+    let r = scratch("hold-task");
+    let collab = r.join(".collab");
+    let elsewhere = r.join("elsewhere");
+    std::fs::create_dir_all(collab.join("t")).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let dir_of = |p: PathBuf| run_fs::dir_of(&p).unwrap().is_some();
+    // `handoffs/` is not there yet: the task directory is held
+    let held = hold_task(&collab, "t", &["handoffs"]);
+    assert!(dir_of(collab.join("t")));
+    drop(held);
+    // `handoffs/` is a link: nothing is held, a file below it is reached
+    std::os::unix::fs::symlink(&elsewhere, collab.join("t/handoffs")).unwrap();
+    let held = hold_task(&collab, "t", &["handoffs"]);
+    assert!(!dir_of(collab.join("t")));
+    run_fs::write(collab.join("t/handoffs/a.kick"), "x").unwrap();
+    assert_eq!(std::fs::read(elsewhere.join("a.kick")).unwrap(), b"x");
+    drop(held);
+    // the task directory is a link
+    std::os::unix::fs::symlink(&elsewhere, collab.join("u")).unwrap();
+    let held = hold_task(&collab, "u", &["handoffs"]);
+    run_fs::write(collab.join("u/b"), "y").unwrap();
+    assert_eq!(std::fs::read(elsewhere.join("b")).unwrap(), b"y");
+    drop(held);
+    let _ = std::fs::remove_dir_all(&r);
+}
+
 /// (0.3.0) The files whose code writes under `<collab>/<task>/` in a run, with the by-path writers
 /// they may keep and why. Everything else goes through [`c3_core::run_fs`] or a `contain::Root`.
 const RUN_CODE: &[&str] = &[
@@ -1501,13 +1532,13 @@ const RUN_CODE: &[&str] = &[
 const BY_PATH_IN_RUN_CODE: &[(&str, usize, &str)] = &[
     (
         "consult/reviewed.rs",
-        2,
+        3,
         "git's temporary index; the collab root before a run exists",
     ),
     ("engines/mcode.rs", 1, "a config in the temp directory"),
     (
         "engines/mimo.rs",
-        5,
+        7,
         "the private mimo home and temp streams",
     ),
     ("engines/vibe.rs", 2, "a private home in the temp directory"),
@@ -1521,7 +1552,7 @@ const BY_PATH_IN_RUN_CODE: &[(&str, usize, &str)] = &[
     ("work/isolate.rs", 1, "the lock in git's common directory"),
     (
         "work/isolate/own_changes.rs",
-        2,
+        4,
         "the check lock in git's common directory",
     ),
     ("work/mod.rs", 2, "a private runtime directory in temp"),
@@ -1534,6 +1565,7 @@ const NOT_A_RUN: &[&str] = &[
     "ci_check.rs",
     "cli/index.rs",
     "cli/router.rs",
+    "cli/telemetry.rs",
     "contain.rs",
     "maintain/",
     "pack/",
@@ -1547,13 +1579,16 @@ const NOT_A_RUN: &[&str] = &[
 /// The lines of `source` (its test module cut off) that write or remove a file by its path.
 fn by_path_writers(source: &str) -> Vec<String> {
     let test_mod = regex::Regex::new(
-        r"(?m)^#\[cfg\((all\()?test[^\n]*\n(#\[[^\n]*\n)*(pub(\([a-z]+\))? )?mod \w+ \{",
+        r"(?m)^#\[cfg\((all\()?test[^\n]*\n(#\[[^\n]*\n)*(pub(\([a-z]+\))? )?mod (\w+_)?tests?(_\w+)? \{",
     )
     .unwrap();
     let writer = regex::Regex::new(concat!(
         r"\bfs::(write|rename|copy|create_dir|create_dir_all|remove_file|remove_dir|",
         r"remove_dir_all|hard_link|set_permissions)\b|\bFile::(create|create_new|options)\b|",
-        r"\bOpenOptions::new\b|\bDirBuilder::new\b|\bfs::\{[^}]*\b(write|rename|copy)\b",
+        r"\bOpenOptions::new\b|\bDirBuilder::new\b|\bfs::\{[^}]*\b(write|rename|copy)\b|",
+        // a file opened by path (to be changed through its handle, or read past the held one), a
+        // link made, a directory opened by path, another name for `std::fs`
+        r"\bFile::open\b|\bfs::(soft_link|symlink(_file|_dir)?)\b|\bopen_ambient|\bfs as \w|\btempfile::",
     ))
     .unwrap();
     let end = test_mod.find(source).map_or(source.len(), |m| m.start());
@@ -1562,8 +1597,11 @@ fn by_path_writers(source: &str) -> Vec<String> {
         .filter(|l| !l.trim_start().starts_with("//"))
         // A `Dir`'s own functions work on a handle; `run_fs` is the way a run writes.
         .filter(|l| {
-            let rest = l.replace("run_fs::", "");
-            writer.is_match(&rest) && !rest.contains("cap_std::fs::")
+            let rest = l
+                .replace("run_fs::", "")
+                .replace("cap_std::fs::OpenOptions::new", "")
+                .replace("cap_std::fs::DirBuilder::new", "");
+            writer.is_match(&rest)
         })
         .map(|l| l.trim().to_string())
         .collect()
@@ -1581,7 +1619,9 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The guard of the rule: a new by-path writer in a run's code fails here. Write the file with
-/// `c3_core::run_fs`, or list it above with the reason why it is not a file of a run.
+/// `c3_core::run_fs`, or list it above with the reason why it is not a file of a run. It reads
+/// spellings, not meanings: a function imported by its bare name is seen at the import, a new module
+/// of c3-core that writes a task's files has to be added here.
 #[test]
 fn a_run_writes_through_its_held_directories_only() {
     assert_eq!(
@@ -1602,7 +1642,8 @@ fn a_run_writes_through_its_held_directories_only() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("tests") {
+        let stem = f.file_stem().unwrap().to_string_lossy();
+        if stem == "tests" || stem.starts_with("tests_") || stem.ends_with("_tests") {
             continue;
         }
         let found = by_path_writers(&std::fs::read_to_string(f).unwrap());

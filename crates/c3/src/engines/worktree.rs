@@ -386,18 +386,7 @@ pub(crate) mod interleave_hook {
 /// it) and is told that this is the worktree, so it neither resolves a path to it nor looks for a
 /// repository further up when the `.git` file is missing.
 fn checkout_in(root: &Root, sha: &str) -> Result<(), String> {
-    let args = [
-        "checkout",
-        "--quiet",
-        "--force",
-        "--no-recurse-submodules",
-        "--detach",
-        sha,
-    ];
-    let out = crate::work::isolate::build_git_cmd_in_root(root, &args)?
-        .env("GIT_DIR", ".git")
-        .env("GIT_WORK_TREE", ".")
-        .stdin(std::process::Stdio::null())
+    let out = checkout_cmd(root, sha)?
         .output()
         .map_err(|e| format!("git checkout: {e}"))?;
     if out.status.success() {
@@ -407,6 +396,37 @@ fn checkout_in(root: &Root, sha: &str) -> Result<(), String> {
         "git checkout of {sha} failed: {}",
         String::from_utf8_lossy(&out.stderr).trim()
     ))
+}
+
+/// The command of [`checkout_in`].
+fn checkout_cmd(root: &Root, sha: &str) -> Result<std::process::Command, String> {
+    let args = [
+        "checkout",
+        "--quiet",
+        "--force",
+        "--no-recurse-submodules",
+        "--detach",
+        sha,
+    ];
+    let mut cmd = crate::work::isolate::build_git_cmd_in_root(root, &args)?;
+    // C3 may run inside a git hook, whose variables name ANOTHER repository's index and objects.
+    // The configuration ones (`GIT_CONFIG_*`) stay: they are the user's.
+    for name in [
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SHALLOW_FILE",
+        "GIT_GRAFT_FILE",
+        "GIT_NAMESPACE",
+        "GIT_PREFIX",
+    ] {
+        cmd.env_remove(name);
+    }
+    cmd.env("GIT_DIR", ".git")
+        .env("GIT_WORK_TREE", ".")
+        .stdin(std::process::Stdio::null());
+    Ok(cmd)
 }
 
 /// How a failed creation's clean-up ended, in words.
@@ -584,6 +604,9 @@ impl ThrowawayWorktree {
         // (0.3.0, F57-7) The files go into the verified directory itself, whatever its path names
         // meanwhile; then the path must still lead to it, because the reviewer is started by path.
         if let Err(why) = checkout_in(&root, &sha) {
+            // (Windows) a held handle refuses the removal: both are released first
+            drop(claim);
+            drop(temp);
             let removal =
                 removal_words(remove_worktree_dir(repo, &path, Some(root), &REAL_REMOVAL));
             return Err(CreateError::Failed(format!("{why}; {removal}")));
@@ -3169,6 +3192,23 @@ mod tests {
             let _ = git_capture(&repo, &["worktree", "prune"]);
             let _ = std::fs::remove_dir_all(repo.parent().unwrap());
         }
+    }
+
+    // (0.3.0) The checkout uses the worktree's own index and objects, whatever a git hook that C3
+    // runs in names in the environment.
+    #[test]
+    fn the_checkout_takes_no_repository_variable_over() {
+        let root = Root::open(&std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        let cmd = checkout_cmd(&root, "HEAD").unwrap();
+        let set = |name: &str| {
+            cmd.get_envs()
+                .find(|(k, _)| *k == OsStr::new(name))
+                .map(|(_, v)| v.map(OsStr::to_os_string))
+        };
+        for name in ["GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"] {
+            assert_eq!(set(name), Some(None), "{name}");
+        }
+        assert_eq!(set("GIT_DIR"), Some(Some(".git".into())));
     }
 
     // (0.3.0, F57-7) No file of the checkout reaches a directory that is not the claimed one. An

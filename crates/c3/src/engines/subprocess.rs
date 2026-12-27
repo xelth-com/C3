@@ -1433,7 +1433,7 @@ fn test_survivor_pids() -> Vec<u32> {
 
 fn read_text(path: &Path) -> String {
     let mut s = Vec::new();
-    if let Ok(mut f) = File::open(path) {
+    if let Ok(mut f) = run_fs::open(path) {
         let _ = f.read_to_end(&mut s);
     }
     String::from_utf8_lossy(&s).to_string()

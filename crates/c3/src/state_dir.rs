@@ -1865,8 +1865,9 @@ fn hold_run_dirs(
 
 /// (0.3.0) What a command that is not a run (a status reader, a kick, `c3 findings`, a resume)
 /// holds of a task's directories while it works on them: the task directory and those of `dirs`
-/// that are there as real directories. Nothing is created and nothing refuses: what is missing, or
-/// is a link, is not held and goes by path.
+/// that are there. Nothing is created and nothing refuses. When the task directory or one of `dirs`
+/// is a link, NOTHING is held and the whole command goes by path: a held task directory would refuse
+/// the link below it.
 pub fn hold_task(collab_root: &Path, task: &str, dirs: &[&str]) -> Held {
     let mut held = Held::default();
     let Ok(collab) = Dir::open_ambient_dir(collab_root, cap_std::ambient_authority()) else {
@@ -1877,8 +1878,10 @@ pub fn hold_task(collab_root: &Path, task: &str, dirs: &[&str]) -> Held {
     };
     let task_path = collab_root.join(task);
     for d in dirs {
-        if let Ok(dir) = contain::open_child(&task_dir, OsStr::new(d), false) {
-            held.join(run_fs::hold(&task_path.join(d), dir));
+        match contain::open_child(&task_dir, OsStr::new(d), false) {
+            Ok(dir) => held.join(run_fs::hold(&task_path.join(d), dir)),
+            Err(Step::Missing) => {}
+            Err(_) => return Held::default(),
         }
     }
     held.join(run_fs::hold(&task_path, task_dir));

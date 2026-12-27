@@ -41,7 +41,19 @@ pub(super) fn run_member(o: Options, home: Option<&str>) -> i32 {
     // kill-after-rewrite window (F07-1/F11-6) is real and a parent that dies during the preflight
     // is caught by the pre-launch check (in `run_live`) with "stopped before starting", not here.
     // A dry-run member has no record.
+    // (0.3.0) The rewrite is this process's first write into the task directory, so the directories
+    // are checked and held before it, until the member has ended.
+    let mut _held = c3_core::run_fs::Held::default();
     if !mo.dry_run {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let repo_root = providers::resolve_repo_root(&cwd);
+        let collab_root = providers::resolve_collab_root(&repo_root, &mo.collab_dir);
+        match crate::state_dir::run_dirs(&repo_root, &collab_root, &mo.task, &["handoffs"]) {
+            Ok(held) => _held = held,
+            Err(why) => {
+                return refuse(&format!("{why}; this panel member was not started."));
+            }
+        }
         if let Err(msg) = member_early_accept(&mo, &spec) {
             return refuse(&msg);
         }

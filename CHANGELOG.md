@@ -21,17 +21,18 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   Between processes the path is handed over, never the handle: a detached run's background and each panel member check
   the directories again when they start.
   Out of scope: a process with the operator's own rights that writes into the real directory; files an engine CLI writes
-  by itself; the collab root itself; what was a link or missing when a command that is not a run (`--status`,
-  `--kick`, `c3 findings`) started, where it goes by path as before.
+  by itself; the collab root itself; a command that is not a run (`--status`, `--kick`, `c3 findings`) in a task whose
+  directory, or one it reads there, is already a link: it goes by path as before.
   A test reads the sources and fails on a new by-path writer in a run's code.
-- A file in a run's directories that is a link (a `sessions.json` linked elsewhere, for example) is refused. It was
-  followed.
+- A file in a run's directories that is a link (a `sessions.json` linked elsewhere, for example) is refused, by `c3
+  findings`, `--status` and `--kick` too. It was followed.
 - **A worker's worktree is registered empty and filled afterwards** (F57-7). `git worktree add` takes only a path, so on
   Linux and macOS a directory swapped in after the claim could receive the checkout. Git now registers it with
   `--no-checkout`, C3 checks that it is the directory it claimed, and the files are checked out inside that directory's
   handle. What remains: an EMPTY directory (or a link to one) swapped in between the claim and the registration receives
   git's one-line `.git` file; no file of the checkout. A `post-checkout` hook of the repository sees the new commit as
-  the old one too, instead of the null id.
+  the old one too, instead of the null id. The checkout no longer takes over `GIT_INDEX_FILE` and its like from a git
+  hook that C3 runs in; the worktree's index went into that file.
 
 ## [0.2.28] - 2026-12-27
 

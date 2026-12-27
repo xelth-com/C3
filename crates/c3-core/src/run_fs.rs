@@ -18,9 +18,10 @@
 //! gets the path, not the handle, and checks the directories itself when it starts.
 //!
 //! **What is out of scope.** A process with the operator's own rights that writes into the real
-//! directory; files an engine CLI writes by itself; what was a link, or missing, when a command that
-//! is not a run (`--status`, `--kick`, `c3 findings`) started: such a command refuses nothing, holds
-//! the directories it finds and goes by path for the rest. The collab root itself is not held.
+//! directory; files an engine CLI writes by itself; a command that is
+//! not a run (`--status`, `--kick`, `c3 findings`) in a task whose directory, or one of the
+//! directories it reads there, is already a link: it holds nothing and goes by path (in any other task it
+//! holds them too, and refuses a FILE that is a link). The collab root itself is not held.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
@@ -82,7 +83,9 @@ pub fn hold(path: &Path, dir: Dir) -> Held {
     Held(vec![id])
 }
 
-/// `path` made absolute and split into names, `.` and `..` resolved by text; a Windows verbatim
+/// `path` made absolute and split into names, `.` and `..` resolved by text (a run joins its paths
+/// to the directory it holds, so both sides read the same way; a path that reaches it by a `..` after
+/// a link is not recognised); a Windows verbatim
 /// drive prefix reads as the plain one.
 fn names(path: &Path) -> Vec<OsString> {
     let abs = if path.is_absolute() {

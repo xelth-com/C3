@@ -364,6 +364,56 @@ fn a_panel_swapped_before_its_members_start_refuses_them() {
     }
 }
 
+/// The member's first write is the rewrite of its reserved recovery record. A record that matches
+/// its spec, planted where the task directory's link leads, stays as it is: the directories are
+/// checked before the rewrite. (Without the link the same member takes the same record over.)
+#[test]
+fn a_member_does_not_rewrite_a_record_behind_a_link() {
+    for linked in [false, true] {
+        let e = setup("member-planted");
+        std::fs::write(e.work.join("roster.json"), PANEL_ROSTER).unwrap();
+        let parent = std::process::id();
+        let id = "11111111-2222-4333-8444-555555555555";
+        let spec = serde_json::json!({
+            "id": id, "position": 1, "of": 1, "roster_position": 1, "provider": "openai",
+            "model": "gpt-5.1", "engine": "codex", "n": 1, "nn": 1, "parent_pid": parent,
+            "args": {"collab_dir": ".collab", "mode": "new", "prompt": "x", "reply_name": "a",
+                     "purpose": "checkpoint", "telemetry": "off"},
+        });
+        let spec_file = e.work.join("member.spec");
+        let spec: c3::panel::member::MemberSpec = serde_json::from_value(spec).unwrap();
+        std::fs::write(&spec_file, spec.to_wire().unwrap()).unwrap();
+        let dir = if linked { e.target.clone() } else { e.dir("") };
+        std::fs::create_dir_all(dir.join("handoffs")).unwrap();
+        if linked {
+            std::fs::create_dir_all(e.repo.join(".collab")).unwrap();
+            std::os::unix::fs::symlink(&dir, e.dir("")).unwrap();
+        }
+        let record = dir.join(".consult.pending-01.json");
+        let planted = serde_json::json!({
+            "state": "reserved", "n": 1, "nn": "01", "pid": parent, "start_time": "",
+            "panel": {"id": id, "parent_pid": parent, "parent_start_time": ""},
+        })
+        .to_string();
+        std::fs::write(&record, &planted).unwrap();
+        let file = spec_file.to_string_lossy().to_string();
+        let o = e.c3(
+            &["consult", "--task", "t", "--panel-spec-file", &file],
+            "",
+            "none",
+        );
+        let t = text(&o);
+        let kept = std::fs::read_to_string(&record).is_ok_and(|r| r == planted);
+        assert_eq!(kept, linked, "{t}");
+        if linked {
+            assert_ne!(o.status.code(), Some(0), "{t}");
+            assert!(t.contains("is a link"), "{t}");
+            assert_eq!(names(&dir), [".consult.pending-01.json", "handoffs"], "{t}");
+            assert!(names(&dir.join("handoffs")).is_empty(), "{t}");
+        }
+    }
+}
+
 fn assert_work_record(e: &Env, swapped: &str, what: &str) {
     let work = e.checked(swapped, "work");
     let runs: Vec<String> = names(&work)
