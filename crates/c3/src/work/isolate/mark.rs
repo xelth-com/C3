@@ -34,6 +34,44 @@ fn checked_reason(reason: &str) -> Result<String, String> {
     Ok(reason.to_string())
 }
 
+/// The marks the trusted ledger holds for one collaboration folder, for `--status` and `--record`: C3
+/// may have ended between the two writes of [`mark_run`]. Reads only; a ledger that is not there or
+/// cannot be read gives none.
+#[derive(Default)]
+pub(crate) struct LedgerMarks(BTreeMap<(String, String), (String, CoordinatorMark)>);
+
+impl LedgerMarks {
+    pub(crate) fn read(repo_root: &Path, collab_root: &Path) -> LedgerMarks {
+        let Ok(ledger) = locate_ledger(repo_root).and_then(|(_, p)| read_trusted_ledger(&p)) else {
+            return LedgerMarks::default();
+        };
+        let cid = collab_identity(repo_root, collab_root);
+        LedgerMarks(
+            ledger
+                .runs
+                .into_iter()
+                .filter(|r| r.collab_id == cid)
+                .filter_map(|r| {
+                    let mark = r.coordinator_mark?;
+                    Some(((r.task, r.run_id), (r.generation, mark)))
+                })
+                .collect(),
+        )
+    }
+
+    /// Give `rec`, read from the directory `run_id` of `task`, the ledger's mark when it has none.
+    pub(crate) fn fill(&self, task: &str, run_id: &str, rec: &mut RunRecord) {
+        if rec.coordinator_mark.is_some() {
+            return;
+        }
+        if let Some((generation, mark)) = self.0.get(&(task.to_string(), run_id.to_string())) {
+            if rec.generation.is_empty() || rec.generation == *generation {
+                rec.coordinator_mark = Some(mark.clone());
+            }
+        }
+    }
+}
+
 /// Mark one run, under the repository lock and the task's admission lock: first its row in the
 /// trusted ledger, then `run.json`. A run the ledger no longer knows (its row is pruned some day) has
 /// `run.json` alone. One mark per run: another one replaces it, keeps the time of the first
@@ -189,6 +227,50 @@ mod tests {
         assert_eq!(m.marked_at, old);
         assert!(!m.changed_at.is_empty());
         assert_eq!(fx.load("01-r").coordinator_mark, Some(m));
+    }
+
+    /// C3 ended between the two writes: the ledger has the mark, `run.json` has not.
+    #[test]
+    fn a_mark_only_the_ledger_has_is_read_from_there() {
+        let fx = Fx::new("markledger");
+        run(&fx, "01-r", "done");
+        run(&fx, "02-r", "done");
+        mark(&fx, "01-r", "redone", "wrong file").unwrap();
+        let kept = fx.load("01-r").coordinator_mark;
+        public_record(&fx, &fx.load("01-r"), "done", None);
+        assert!(public(&fx, "01-r").coordinator_mark.is_none());
+
+        let marks = LedgerMarks::read(&fx.repo, &fx.collab);
+        let filled = |id: &str, f: &dyn Fn(&mut RunRecord)| {
+            let mut rec = public(&fx, id);
+            f(&mut rec);
+            marks.fill(TASK, id, &mut rec);
+            rec.coordinator_mark
+        };
+        assert_eq!(filled("01-r", &|_| {}), kept);
+        assert_eq!(filled("02-r", &|_| {}), None);
+        assert_eq!(
+            filled("01-r", &|r| r.generation = "another".into()),
+            None,
+            "another run under the same id"
+        );
+        let own = CoordinatorMark {
+            mark: "as_asked".into(),
+            ..Default::default()
+        };
+        let has_own = filled("01-r", &|r| r.coordinator_mark = Some(own.clone()));
+        assert_eq!(has_own, Some(own.clone()), "run.json's own mark stands");
+
+        // `--record` counts it
+        let count = |marks: &LedgerMarks| {
+            crate::work::arena::aggregate_with_marks(&fx.collab, None, None, marks)
+                .unwrap()
+                .models[0]
+                .marks
+                .redone
+        };
+        assert_eq!(count(&marks), 1);
+        assert_eq!(count(&LedgerMarks::default()), 0);
     }
 
     #[test]

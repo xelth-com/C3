@@ -286,7 +286,11 @@ const UNSPENT_BELOW: f64 = 0.5;
 /// At most this many plans are named, the ones with the most left first.
 pub const UNSPENT_MAX: usize = 3;
 
-/// The long windows (weekly, monthly) that were READ - not written by hand with `c3 budget set` -,
+/// A window at least this long is a weekly or a monthly one. Below a week by a day, because a period
+/// may be computed from two rounded instants; a daily window is well under it.
+const WEEKLY_SECS: f64 = 6.0 * 86_400.0;
+
+/// The weekly and monthly windows that were READ - not written by hand with `c3 budget set` -,
 /// are not stale, have a known reset ahead, and are less than half used. A window that has not
 /// started has no reset, so nothing of it expires.
 fn spare_windows(
@@ -294,7 +298,7 @@ fn spare_windows(
     now: DateTime<Utc>,
 ) -> impl Iterator<Item = &BudgetWindow> {
     windows.iter().filter(move |w| {
-        w.is_long()
+        w.period_secs >= WEEKLY_SECS
             && w.source != "snapshot"
             && !w.stale
             && w.resets_at > now
@@ -321,8 +325,8 @@ pub fn unspent_window(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&B
         .min_by(|a, b| a.used_ratio.total_cmp(&b.used_ratio))
 }
 
-/// The window of a plan by which `c3 work --recommend` breaks a tie within a tier: of the long
-/// windows with more than half left the one that resets first. `None` when any window of the plan
+/// The window of a plan by which `c3 work --recommend` breaks a tie within a tier: of the weekly and
+/// monthly windows with more than half left the one that resets first. `None` when any window of the plan
 /// is used up right now.
 pub fn expiring_window(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&BudgetWindow> {
     if windows.iter().any(|b| spent(b, now)) {

@@ -420,7 +420,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
 - **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
   than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon
   19:00`), at most three plans, the most left first. The session start adds them to its first line while
-  that stays under 400 characters. How to spend one on a worker: `docs/work-mode.md`, "An allowance that
+  that stays at 400 characters or less. How to spend one on a worker: `docs/work-mode.md`, "An allowance that
   would expire".
 - **Plan caps (`ext.c3.plan_caps`, `ext.c3.reset_hint`)**: a roster entry whose plan has a monthly /
   weekly / daily cap may say so under its own `ext` (`"ext": {"c3": {"plan_caps": ["monthly"],

@@ -5065,8 +5065,17 @@ fn run_mark(o: &Options) -> i32 {
         return refuse("--mark requires --id <run>.");
     }
     let mark = o.mark.as_deref().unwrap_or_default().trim();
+    // the directory `--id` matched, whatever id its run.json claims: mark_run refuses a run.json that
+    // names another run
     let done = pick_run_matching(&repo_root, &collab_root, task, &o.id, "", |_, _| true).and_then(
-        |(_, rec)| isolate::mark_run(&repo_root, &collab_root, task, &rec.id, mark, &o.reason),
+        |(rec_root, _)| {
+            let run_id = rec_root
+                .path()
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            isolate::mark_run(&repo_root, &collab_root, task, run_id, mark, &o.reason)
+        },
     );
     match done {
         Ok(rec) => {
@@ -5325,7 +5334,9 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
     let kind_filter = (!o.task_kind.trim().is_empty()).then(|| o.task_kind.trim());
 
     if o.arena {
-        let rep = match arena::aggregate_arena(&collab_root, task_filter, kind_filter) {
+        let marks = isolate::LedgerMarks::read(&repo_root, &collab_root);
+        let rep = match arena::aggregate_with_marks(&collab_root, task_filter, kind_filter, &marks)
+        {
             Ok(r) => r,
             Err(why) => return refuse(&why),
         };

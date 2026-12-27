@@ -1752,7 +1752,9 @@ fn agy_1_6_4_prints_an_empty_reset_for_an_unstarted_window() {
     assert!(live_window_block(&gemini, now).is_some());
     let claude = parse_agy(body, "", "Claude and GPT models", now, now);
     assert_eq!(providers_quota_cell(&claude, now), "5h 0%; wk 0%");
-    assert_eq!(budget_multiplier(&claude).0, 1.0);
+    let (mult, governing) = budget_multiplier(&claude);
+    assert_eq!(mult, 1.0);
+    assert_eq!(explain_budget_cell(&claude, &governing), "5h 0%/0%");
     // nothing of a window that has not started expires
     assert!(unspent_window(&claude, now).is_none());
     assert!(expiring_window(&claude, now).is_none());
@@ -1799,6 +1801,12 @@ fn a_window_is_unspent_when_it_resets_within_a_day_with_more_than_half_left() {
         w
     };
     assert!(!is(edit(&|w| w.period_secs = 5.0 * 3600.0)));
+    let daily = edit(&|w| {
+        w.name = "24h".into();
+        w.period_secs = 86_400.0;
+    });
+    assert!(expiring_window(std::slice::from_ref(&daily), now).is_none());
+    assert!(!is(daily), "a daily window is neither weekly nor monthly");
     assert!(!is(edit(&|w| w.source = "snapshot".into())));
     assert!(!is(edit(&|w| w.stale = true)));
     // another window of the plan is used up until then or longer: nothing can be spent

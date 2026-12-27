@@ -9698,4 +9698,24 @@ fn the_coordinators_mark_is_kept_and_shown() {
         record.contains("marked=0 as asked, 1 corrected, 0 redone"),
         "{record}"
     );
+
+    // a run.json that names another run: that one is not marked in its place
+    let work = e.repo.join(".collab").join("tm").join("work");
+    let forged = work.join("03-zai");
+    std::fs::create_dir_all(&forged).unwrap();
+    std::fs::copy(
+        work.join("01-zai").join("run.json"),
+        forged.join("run.json"),
+    )
+    .unwrap();
+    let read = |id: &str| std::fs::read_to_string(work.join(id).join("run.json")).unwrap();
+    let before = (read("01-zai"), read("03-zai"));
+    let out = mark(&["--reason", "another", "--id", "03"], &[]);
+    assert!(!out.status.success());
+    assert!(
+        stderr_of(&out).contains("claims identity"),
+        "{}",
+        stderr_of(&out)
+    );
+    assert_eq!((read("01-zai"), read("03-zai")), before);
 }

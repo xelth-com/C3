@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use c3_core::roster::{Roster, RosterEntry};
 
 use super::engines::WorkerEngine;
+use super::isolate::LedgerMarks;
 use super::record::{ended_with_result, read_record, run_dirs, RunRecord};
 
 const REWORK_ESCALATION_THRESHOLD: f64 = 0.45;
@@ -334,6 +335,17 @@ pub fn aggregate_arena(
     task_filter: Option<&str>,
     task_kind_filter: Option<&str>,
 ) -> Result<ArenaReport, String> {
+    let marks = LedgerMarks::default();
+    aggregate_with_marks(collab_root, task_filter, task_kind_filter, &marks)
+}
+
+/// [`aggregate_arena`], with the marks of the trusted ledger for runs whose `run.json` lacks one.
+pub(crate) fn aggregate_with_marks(
+    collab_root: &Path,
+    task_filter: Option<&str>,
+    task_kind_filter: Option<&str>,
+    marks: &LedgerMarks,
+) -> Result<ArenaReport, String> {
     let scope_task = task_filter
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -352,9 +364,15 @@ pub fn aggregate_arena(
             continue;
         };
         for (_, dir) in dirs {
-            let Ok(Some(rec)) = read_record(&dir) else {
+            let Ok(Some(mut rec)) = read_record(&dir) else {
                 continue;
             };
+            let named = |p: Option<&Path>| {
+                p.and_then(Path::file_name)
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            };
+            marks.fill(&named(wr.parent()), &named(Some(dir.as_path())), &mut rec);
             let rec_kind = rec
                 .arena
                 .as_ref()
@@ -678,11 +696,24 @@ pub fn recommend_worker(
             (None, None) => std::cmp::Ordering::Equal,
         })
     });
-    let healthy_in = |tier: WorkerTier| {
-        worker_entries
-            .iter()
-            .filter(|(t, _, e)| *t == tier && !out_providers.contains(&e.provider))
-            .count()
+    // Whether a worker would have been taken without the tie-breaker: a healthy one of the same tier
+    // stands before `chosen` in the roster. Only then the allowance is the reason.
+    let goes_before = |tier: WorkerTier, chosen: &RosterEntry| {
+        roster
+            .active_entries()
+            .take_while(|e| !std::ptr::eq(*e, chosen))
+            .any(|e| {
+                let stats = stats_by_key
+                    .get(&(e.provider.as_str(), e.model.as_str()))
+                    .copied();
+                let (evaluated, rework, samples, survival, tampered, _) =
+                    effective_stats_for_candidate(stats, kind_norm.as_deref());
+                classify_tier(e) == tier
+                    && WorkerEngine::parse(&e.engine).is_some()
+                    && e.roles.iter().any(|r| r == "worker")
+                    && !out_providers.contains(&e.provider)
+                    && escalation_reason(evaluated, rework, samples, survival, tampered).is_none()
+            })
     };
 
     let mut escalated_from = Vec::new();
@@ -773,8 +804,8 @@ pub fn recommend_worker(
                 )
             };
             let why = match &allowance {
-                Some(a) if healthy_in(tier) > 1 => format!(
-                    "{why}; first of its tier because its allowance would expire soonest: {a}"
+                Some(a) if goes_before(tier, entry) => format!(
+                    "{why}; taken before the other healthy workers of its tier because its allowance would expire soonest: {a}"
                 ),
                 _ => why,
             };
@@ -1236,7 +1267,7 @@ mod tests {
         assert_eq!(r.chosen.as_ref().unwrap().provider, "anthropic-agy");
         assert!(
             r.reason.ends_with(
-                "first of its tier because its allowance would expire soonest: wk 40 % used, resets in 5h"
+                "taken before the other healthy workers of its tier because its allowance would expire soonest: wk 40 % used, resets in 5h"
             ),
             "{}",
             r.reason
@@ -1285,6 +1316,25 @@ mod tests {
         let r = pick(&roster, &[], &by_reset);
         assert_eq!(r.chosen.as_ref().unwrap().provider, "openai");
         assert_eq!(r.escalated_from.len(), 1);
+        assert!(!r.reason.contains("allowance"), "{}", r.reason);
+        // the allowance is named only where it is the reason: not when the worker would have been
+        // taken anyway, because it is the first in the roster or the ones before it are not healthy
+        let last = |e: &RosterEntry| (e.provider == "other-agy").then(|| spare_of(0.1, 5));
+        let r = pick(&roster, &["openai"], &last);
+        assert_eq!(r.chosen.as_ref().unwrap().provider, "other-agy");
+        assert!(!r.reason.contains("allowance"), "{}", r.reason);
+        assert!(r.chosen.unwrap().allowance.is_some(), "still in the JSON");
+        let r = pick(&roster, &[], &last);
+        assert_eq!(r.chosen.as_ref().unwrap().provider, "other-agy");
+        assert!(
+            r.reason.contains("allowance"),
+            "openai was before it: {}",
+            r.reason
+        );
+        let first = |e: &RosterEntry| (e.provider == "openai").then(|| spare_of(0.1, 5));
+        let r = pick(&roster, &[], &first);
+        assert_eq!(r.chosen.as_ref().unwrap().provider, "openai");
+        assert!(!r.reason.contains("allowance"), "{}", r.reason);
         let _ = std::fs::remove_dir_all(&collab);
     }
 
