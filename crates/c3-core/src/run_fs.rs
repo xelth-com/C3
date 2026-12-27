@@ -15,13 +15,20 @@
 //! directory below them that became a link refuses the write. The stores that are read to be
 //! written back (`sessions.json`, `findings.json`, the recovery records, the status file) are read
 //! through the same handles. A process that C3 starts (a detached run's background, a panel member)
-//! gets the path, not the handle, and checks the directories itself when it starts.
+//! gets the path, not the handle, and checks the directories itself when it starts. Within one process
+//! the first check binds: a later one takes the directories held already, makes none that is missing
+//! and refuses when the path leads to another one by then (`state_dir::run_dirs`).
 //!
 //! **What is out of scope.** A process with the operator's own rights that writes into the real
 //! directory; files an engine CLI writes by itself; a command that is
 //! not a run (`--status`, `--kick`, `c3 findings`) in a task whose directory, or one of the
 //! directories it reads there, is already a link: it holds nothing and goes by path (in any other task it
 //! holds them too, and refuses a FILE that is a link). The collab root itself is not held.
+//! A link that takes a file's name between the check and the rename that publishes a record is
+//! replaced, not followed: its target stays as it is. Names are compared case-folded on Windows only,
+//! so on a macOS volume that ignores case a path spelled in another case than the held one goes by
+//! path. A command that is not a run holds its directories under the one spelling it was given, a
+//! run also under the resolved one.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
@@ -422,12 +429,18 @@ pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     }
 }
 
-/// `std::fs::rename` within one directory or between two, both held or both not.
+/// `std::fs::rename` within one directory or between two, both held or both not. In a run's
+/// directory a link that has the name `to` refuses.
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     let (from, to) = (from.as_ref(), to.as_ref());
     match (entry(from)?, entry(to)?) {
         (None, None) => std::fs::rename(from, to),
-        (Some((fd, f)), Some((td, t))) => fd.rename(f, &td, t).map_err(|e| at(to, e)),
+        (Some((fd, f)), Some((td, t))) => {
+            if td.symlink_metadata(&t).is_ok_and(|m| is_link(&m)) {
+                return Err(link_refusal(to));
+            }
+            fd.rename(f, &td, t).map_err(|e| at(to, e))
+        }
         _ => Err(half_held(from, to)),
     }
 }
@@ -590,6 +603,14 @@ pub fn dir_of(path: &Path) -> io::Result<Option<Dir>> {
     }
 }
 
+/// The directory this process holds under exactly `path`; `None`: it holds none there.
+pub fn held_at(path: &Path) -> io::Result<Option<Dir>> {
+    match held_above(path) {
+        Some((held, below)) if below.is_empty() => held.try_clone().map(Some),
+        _ => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -726,6 +747,26 @@ mod tests {
         let e = write(task.join("f"), b"x").unwrap_err().to_string();
         assert!(e.contains("task/f is a link"), "{e}");
         assert_eq!(s.foreign(), 0);
+    }
+
+    /// A record is never published over a link: neither the link nor its target is touched.
+    #[cfg(unix)]
+    #[test]
+    fn a_rename_onto_a_link_refuses() {
+        let s = Scratch::new("leaf");
+        let _held = s.hold("task");
+        let task = s.0.join("task");
+        let target = s.0.join("elsewhere/f");
+        std::fs::write(&target, b"kept").unwrap();
+        let reply = task.join("handoffs/reply.json");
+        std::os::unix::fs::symlink(&target, &reply).unwrap();
+        let e = crate::store::write_text_atomic(&reply, b"new")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("reply.json is a link"), "{e}");
+        assert_eq!(std::fs::read_link(&reply).unwrap(), target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"kept");
+        assert_eq!(read_dir(task.join("handoffs")).unwrap().len(), 1);
     }
 
     /// The nearest held directory decides: `handoffs/`, held itself, stays the one that was checked.
