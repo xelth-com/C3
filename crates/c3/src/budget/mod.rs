@@ -331,7 +331,8 @@ pub fn expiring_window(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&
     spare_windows(windows, now).min_by_key(|w| w.resets_at)
 }
 
-/// `wk 3 % used, resets Mon 19:00` (local time); a reading over an hour old says its age, because
+/// `wk 3 % used, resets Mon 19:00` (local time; `resets Jan 3 17:29` when that is over six days
+/// ahead, where a weekday alone would read as today's); a reading over an hour old says its age, because
 /// more may have been used since: `wk 3 % used (seen 5h ago), resets Mon 19:00`.
 pub fn spare_window_text(w: &BudgetWindow, now: DateTime<Utc>) -> String {
     let seen = if w.fresh {
@@ -339,11 +340,16 @@ pub fn spare_window_text(w: &BudgetWindow, now: DateTime<Utc>) -> String {
     } else {
         format!(" (seen {} ago)", short_age(now - w.observed_at))
     };
+    let day = if w.resets_at - now > chrono::Duration::days(6) {
+        "%b %-d %H:%M"
+    } else {
+        "%a %H:%M"
+    };
     format!(
         "{} {} % used{seen}, resets {}",
         short_label(&w.name),
         c3_core::quota::format_percent(used_percent(w)),
-        c3_core::quota::to_local(w.resets_at.fixed_offset()).format("%a %H:%M")
+        c3_core::quota::to_local(w.resets_at.fixed_offset()).format(day)
     )
 }
 

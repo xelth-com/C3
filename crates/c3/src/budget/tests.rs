@@ -1846,3 +1846,13 @@ fn unspent_plans_names_the_three_with_the_most_left() {
     );
     assert!(unspent_plans(&[], now).is_empty());
 }
+
+/// 2026-12-27 is a Sunday: a week ahead is one, too.
+#[test]
+fn a_reset_a_week_ahead_is_named_by_its_date() {
+    let now = utc("2026-12-27T12:00:00Z");
+    let week = spare_window_text(&weekly(0.0, 7 * 24, now), now);
+    assert!(week.contains("resets Jan 3 "), "{week}");
+    let near = spare_window_text(&weekly(0.0, 5 * 24, now), now);
+    assert!(near.contains("resets Fri "), "{near}");
+}
