@@ -13,6 +13,7 @@
 //! `3` no acknowledgement in time (the kick file stays for the member's next poll), `4` the command
 //! is misused.
 
+use c3_core::run_fs;
 use std::path::Path;
 
 use super::args::Options;
@@ -68,8 +69,9 @@ pub fn run(o: &Options) -> i32 {
     let repo = providers::resolve_repo_root(&cwd);
     let collab = providers::resolve_collab_root(&repo, &o.collab_dir);
     let task_dir = collab.join(&o.task);
+    let _held = crate::state_dir::hold_task(&collab, &o.task, &[]);
     // (wave 7d, F42-1 sweep) only an absent task directory is "no task directory"
-    match std::fs::metadata(&task_dir) {
+    match run_fs::metadata(&task_dir) {
         Ok(m) if m.is_dir() => {}
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             let why = c3_core::one_line(&e.to_string());
@@ -136,7 +138,7 @@ pub fn run(o: &Options) -> i32 {
         || !crate::liveness::proc::pid_alive(child_pid, child_start)
     {
         // (wave 26c, D1) no engine turn runs: remove any stale kick file of this number.
-        let _ = std::fs::remove_file(&kick_path);
+        let _ = run_fs::remove_file(&kick_path);
         return fail(&format!(
             "the run with handoff {nn} has no engine turn running (state {state})."
         ));
@@ -154,7 +156,7 @@ pub fn run(o: &Options) -> i32 {
     let mut is_creator = false;
     for _ in 0..20 {
         if let Some(id) = crate::engines::subprocess::read_kick_id(&kick_path) {
-            if kick_path.exists() {
+            if run_fs::exists(&kick_path) {
                 request_id = id;
                 is_creator = false;
                 break;
@@ -240,7 +242,7 @@ pub fn run(o: &Options) -> i32 {
             .map(|a| a.id == request_id)
             .unwrap_or(false);
         if still_ours {
-            let _ = std::fs::remove_file(&ack_path);
+            let _ = run_fs::remove_file(&ack_path);
         }
     }
     code

@@ -8,6 +8,7 @@
 //! ([`main_kill_check`], [`secondary_kill`]) live here too.
 
 use super::*;
+use c3_core::run_fs;
 
 /// (wave 28e, E1 / E18 / E23) What a tree kill left behind that keeps the recovery record (state
 /// `survivors`): its survivors, the descendants it could not verify (`unverified[]` `{pid, why}`),
@@ -290,7 +291,7 @@ fn write_kill_copy(
         .to_bytes()
         .map_err(|e| c3_core::one_line(&e.to_string()))?;
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| c3_core::one_line(&e.to_string()))?;
+        run_fs::create_dir_all(dir).map_err(|e| c3_core::one_line(&e.to_string()))?;
     }
     c3_core::store::write_text_atomic(path, &bytes).map_err(|e| c3_core::one_line(&e.to_string()))
 }
@@ -552,8 +553,8 @@ impl KillSite {
     /// is removed (a failed removal leaves it to the next run's recovery, which consumes it).
     pub(super) fn drop_copy(&self) {
         if let Some(c) = &self.copy {
-            if c.exists() {
-                if let Err(e) = std::fs::remove_file(c) {
+            if run_fs::exists(c) {
+                if let Err(e) = run_fs::remove_file(c) {
                     eprintln!(
                         "{TOOL}: could not remove the kill record's copy {} ({e}); the next run consumes it",
                         c.display()

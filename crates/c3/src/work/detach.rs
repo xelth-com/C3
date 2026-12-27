@@ -7,6 +7,7 @@
 //! already is the status file here. The Windows spawn (a `CreateProcessW` that holds none of
 //! the caller's handles) IS reused from the consult detach.
 
+use c3_core::run_fs;
 use std::path::Path;
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
@@ -164,7 +165,7 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) -> 
     let exe = match std::env::current_exe() {
         Ok(e) => e,
         Err(e) => {
-            let _ = std::fs::remove_file(rec_dir.join("run.json"));
+            let _ = run_fs::remove_file(rec_dir.join("run.json"));
             return refuse(&format!(
                 "could not find this executable to start the background ({e}); nothing was started."
             ));
@@ -175,7 +176,7 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) -> 
         match spawn_background(&exe, &o.task, &collab_abs, id, &log, &pre.repo_root) {
             Ok(denied) => denied,
             Err(e) => {
-                let _ = std::fs::remove_file(rec_dir.join("run.json"));
+                let _ = run_fs::remove_file(rec_dir.join("run.json"));
                 return refuse(&format!("{e}; nothing was started."));
             }
         };
@@ -258,7 +259,7 @@ fn spawn_background(
     log: &Path,
     cwd: &Path,
 ) -> Result<bool, String> {
-    let log_file = std::fs::File::create(log)
+    let log_file = run_fs::create(log)
         .map_err(|e| format!("could not open the log file '{}' ({e})", log.display()))?;
     let log_err = log_file
         .try_clone()
@@ -288,10 +289,23 @@ fn spawn_background(
 /// The background of `--detach-id <id>`: find the `running` record, take the wire, report
 /// this process's pid, run the work child in this process and make the record final.
 pub fn background(o: &Options) -> i32 {
-    let rec_dir = match super::prepare_paths(o) {
-        Ok(p) => p.2.join("work").join(&o.detach_id),
+    let (repo_root, collab_root, task_dir) = match super::prepare_paths(o) {
+        Ok(p) => p,
         Err(why) => return refuse(&why),
     };
+    // (0.3.0) The starter hands over paths, not handles: this process checks the directories itself
+    // and holds them until the run has ended. (No `work/`: no record either, which is refused below
+    // - nothing is made for it.)
+    let _held;
+    if task_dir.join("work").exists() {
+        _held = match crate::state_dir::run_dirs(&repo_root, &collab_root, o.task.trim(), &["work"])
+        {
+            Ok(held) => held,
+            Err(e) => return refuse(&format!("{e}; nothing was started")),
+        };
+    }
+    crate::contain::race_point("background-started");
+    let rec_dir = task_dir.join("work").join(&o.detach_id);
     let mut rec = match read_record(&rec_dir) {
         Ok(Some(r)) => r,
         Ok(None) => {
@@ -410,11 +424,11 @@ fn exit_of(runs: &[WorkRun]) -> i32 {
 /// `--status` / `--wait`: read the task's work records only (no roster, no launcher, no
 /// lock), print one block per run and return the exit code.
 pub fn query(o: &Options) -> i32 {
-    let (repo_root, _collab_root, task_dir) = match super::prepare_paths(o) {
+    let (_repo_root, collab_root, task_dir) = match super::prepare_paths(o) {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
-    let _ = repo_root;
+    let _held = crate::state_dir::hold_task(&collab_root, o.task.trim(), &["work"]);
     let want = o.id.trim().to_lowercase();
     let work_root = task_dir.join("work");
     let select = |want: &str| -> Vec<WorkRun> {
@@ -638,7 +652,7 @@ pub fn query(o: &Options) -> i32 {
 }
 
 fn read_report_preview(rec_dir: &Path) -> String {
-    let Ok(raw) = std::fs::read_to_string(rec_dir.join("report.md")) else {
+    let Ok(raw) = run_fs::read_to_string(rec_dir.join("report.md")) else {
         return String::new();
     };
     let trimmed = raw.trim();

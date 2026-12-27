@@ -170,7 +170,13 @@ fn open_contained_board_dir(
             Err(e) => Err(format!("could not inspect board root {}: {e}", p.display())),
         }
     };
-    let (root, rel_probe) = if let Some(rr) = repo_root {
+    // (0.3.0) in a run: the task directory its start checked, whatever has the name now
+    let task_dir = collab_root.join(task);
+    let held = crate::contain::Root::of_run(&task_dir)
+        .map_err(|e| format!("could not open {}: {e}", task_dir.display()))?;
+    let (root, rel_probe) = if let Some(held) = held {
+        (held, "board/__probe".to_string())
+    } else if let Some(rr) = repo_root {
         if let Some(collab_rel) = c3_core::paths::repo_relative(rr, collab_root) {
             let trimmed = collab_rel.replace('\\', "/");
             let trimmed = trimmed.trim_matches('/');

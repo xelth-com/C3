@@ -16,6 +16,9 @@ regex.workspace = true
 fancy-regex = "0.14"
 chrono.workspace = true
 url.workspace = true
+# (0.3.0) a run's files relative to the directory handles its start checked (`run_fs`)
+cap-std.workspace = true
+cap-fs-ext.workspace = true
 
 # Unix advisory file locks for the write-lock/ownership-lock guards (store.rs, health.rs). On
 # Windows the store uses the exact FileShare semantics the plugin passes to

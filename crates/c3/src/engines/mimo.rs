@@ -2926,7 +2926,7 @@ fn parse_structured(raw_text: &str) -> Option<StructuredReply> {
 }
 
 fn read_text(path: &Path) -> String {
-    std::fs::read(path)
+    c3_core::run_fs::read(path)
         .map(|b| String::from_utf8_lossy(&b).to_string())
         .unwrap_or_default()
 }

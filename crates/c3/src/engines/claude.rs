@@ -1407,7 +1407,7 @@ impl ClaudeEngine {
                 killed: false,
             });
         }
-        let text = std::fs::read(&files.events)
+        let text = c3_core::run_fs::read(&files.events)
             .map(|b| String::from_utf8_lossy(&b).to_string())
             .unwrap_or_default();
         use super::subprocess::TurnStop;

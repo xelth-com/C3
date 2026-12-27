@@ -42,6 +42,7 @@ pub mod quota;
 pub mod retention;
 pub mod roster;
 pub mod roster_ext;
+pub mod run_fs;
 pub mod schema;
 pub mod spelling;
 pub mod store;

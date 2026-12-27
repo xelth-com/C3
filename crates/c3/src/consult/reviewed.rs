@@ -23,6 +23,7 @@
 //!   F57-7) the temp directory joined with the recorded name, when the recorded parent IS the temp
 //!   directory by file identity.
 
+use c3_core::run_fs;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -1284,8 +1285,8 @@ fn copy_index(index: &Path, tmp: &Path) -> std::io::Result<()> {
 
 /// Remove a temporary index and its lock file (best effort).
 fn remove_temp_index(tmp: &Path) {
-    let _ = std::fs::remove_file(tmp);
-    let _ = std::fs::remove_file(tmp.with_extension("lock"));
+    let _ = run_fs::remove_file(tmp);
+    let _ = run_fs::remove_file(tmp.with_extension("lock"));
 }
 
 /// (0.2.5 D1, F28-2) Hide the `hidden` paths of a patch in the temporary `index`, bounded however
@@ -1437,6 +1438,12 @@ fn open_patch_dir(
     collab_root: &Path,
 ) -> Result<cap_std::fs::Dir, String> {
     let shown = dir_path.display();
+    // (0.3.0) the directory this run holds, whatever has its name now
+    match run_fs::dir_of(dir_path) {
+        Ok(Some(dir)) => return Ok(dir),
+        Ok(None) => {}
+        Err(e) => return Err(c3_core::one_line(&e.to_string())),
+    }
     let (anchor, rel) =
         match c3_core::paths::repo_relative(repo_root, dir_path).filter(|r| !r.is_empty()) {
             Some(rel) => (repo_root, rel),

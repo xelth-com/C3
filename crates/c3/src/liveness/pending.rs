@@ -13,6 +13,7 @@
 //! scan by parent pid AND a clean machine-wide scan, E23, E25), and the descendant scan
 //! (`Find-CodexProcesses`) by parent pid and by the machine-wide "looks like codex" rule.
 
+use c3_core::run_fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -111,7 +112,7 @@ pub fn pending_paths_with(task_dir: &Path, codex_home: Option<&Path>) -> Pending
     let mut single: Vec<PathBuf> = Vec::new();
     let mut members: Vec<PathBuf> = Vec::new();
     let mut own_error: Option<String> = None;
-    let entries = match std::fs::read_dir(task_dir) {
+    let entries = match run_fs::read_dir(task_dir) {
         Ok(rd) => Some(rd),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => {
@@ -121,21 +122,14 @@ pub fn pending_paths_with(task_dir: &Path, codex_home: Option<&Path>) -> Pending
     };
     if let Some(rd) = entries {
         for ent in rd {
-            let ent = match ent {
-                Ok(ent) => ent,
-                Err(e) => {
-                    own_error = Some(record_listing_refusal(task_dir, &e));
-                    break;
-                }
-            };
-            let name = ent.file_name().to_string_lossy().to_string();
+            let name = ent.name.to_string_lossy().to_string();
             if name.eq_ignore_ascii_case(".consult.pending.json") {
-                single.push(ent.path());
+                single.push(ent.path);
             } else if name.starts_with(".consult.pending-")
                 && name.ends_with(".json")
                 && !name.contains(['\\', '/'])
             {
-                members.push(ent.path());
+                members.push(ent.path);
             }
         }
     }
@@ -324,7 +318,7 @@ fn kill_copy_paths_as(
         // (Wave 7d, F42-1 sweep) the copy's own fields attribute it; a copy that cannot be read
         // or parsed is attributed by its name alone (C3 names every copy `<task>-<uuid>.json`):
         // listed, and [`read_pending_file`] refuses on it - never dropped as absent
-        let fields = match std::fs::read(&path) {
+        let fields = match run_fs::read(&path) {
             Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
                 .ok()
                 .filter(Value::is_object)
@@ -403,9 +397,9 @@ pub fn read_pending_file(path: &Path) -> PendingRead {
 fn read_pending_file_as(path: &Path, meta_fail: Option<std::io::Error>) -> PendingRead {
     let looked_up = match meta_fail {
         Some(e) => Err(e),
-        None => std::fs::metadata(path).map(|_| ()),
+        None => run_fs::metadata(path).map(|_| ()),
     };
-    let bytes = match looked_up.and_then(|()| std::fs::read(path)) {
+    let bytes = match looked_up.and_then(|()| run_fs::read(path)) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return PendingRead {

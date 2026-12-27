@@ -15,6 +15,7 @@
 //! (salvage, prose gate, repair drift) stays in the sibling [`crate::consult::secondary`] module.
 
 use super::*;
+use c3_core::run_fs;
 
 /// (C3 0.2.16, W2a-9) A turn's temporary prompt file (`<temp>/codex-consult-prompt-<id>.txt`, the
 /// `--prompt-file` of muse and vibe), removed when the guard drops - on every exit path of the
@@ -48,7 +49,7 @@ impl TempPromptFile {
 impl Drop for TempPromptFile {
     fn drop(&mut self) {
         if let Some(p) = &self.0 {
-            let _ = std::fs::remove_file(p);
+            let _ = run_fs::remove_file(p);
         }
     }
 }
@@ -720,7 +721,7 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
     let is_engine = !ctx.is_codex();
     sec.continue_wall = wall;
     sec.claude_turns.extend(claude_run);
-    let events_field = if continue_events_path.is_file() {
+    let events_field = if run_fs::is_file(&continue_events_path) {
         Some(continue_events_rel.clone())
     } else {
         None
@@ -781,7 +782,7 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
             );
             continue_problem = "stopped by the operator (-Kick)".to_string();
             sec.continue_kicked = true;
-            let _ = std::fs::remove_file(&ctx.kick_path);
+            let _ = run_fs::remove_file(&ctx.kick_path);
         }
         AttemptOutcome::TimedOut {
             survivors, kill, ..
@@ -1112,7 +1113,7 @@ pub(super) fn run_format_repair(args: FormatRepair) {
         original: sec.original_rel.clone(),
         // codex's repair event stream is a temp file (removed → null); an engine keeps it at the
         // handoff path.
-        events: if is_engine && repair_events.is_file() {
+        events: if is_engine && run_fs::is_file(&repair_events) {
             Some(repair_events_rel.clone())
         } else {
             None
@@ -1141,12 +1142,12 @@ pub(super) fn run_format_repair(args: FormatRepair) {
 
     // temp cleanup (an engine's kept repair events file is NOT removed). (wave 28c, D11) A codex
     // repair turn's temp event stream is counted for compactions before it goes.
-    let _ = std::fs::remove_file(&repair_last);
+    let _ = run_fs::remove_file(&repair_last);
     if !is_engine {
         sec.repair_compactions = compaction_count(&[repair_events.as_path()]);
-        let _ = std::fs::remove_file(&repair_events);
+        let _ = run_fs::remove_file(&repair_events);
     }
-    let _ = std::fs::remove_file(&repair_stderr);
+    let _ = run_fs::remove_file(&repair_stderr);
 }
 
 /// The lowest effort of the endpoint's vocabulary for a repair turn (`Get-RepairEffort`).
@@ -1425,12 +1426,12 @@ fn run_engine_secondary(
         }
     };
     let wall = round1(start.elapsed().as_secs_f64());
-    let events_rel = if events_path.is_file() {
+    let events_rel = if run_fs::is_file(&events_path) {
         ctx.hf(events_suffix)
     } else {
         String::new()
     };
-    let _ = std::fs::remove_file(&stderr_path);
+    let _ = run_fs::remove_file(&stderr_path);
     (outcome, detail, wall, events_rel)
 }
 
@@ -1745,19 +1746,19 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 // dead review, not attempt 1's placeholder; the full stream (thoughts and all) stays
                 // on disk and is named by the handoff's further-turns list and the summary pointer.
                 let salvage = if ctx.engine == "grok" {
-                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::grok::grok_salvage(&text).unwrap_or_default()
                 } else if ctx.engine == "vibe" {
-                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::vibe::vibe_salvage(&text).unwrap_or_default()
                 } else if ctx.engine == "mcode" {
-                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::mcode::mcode_salvage(&text).unwrap_or_default()
                 } else if ctx.engine == "zcode" {
-                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::zcode::zcode_salvage(&text).unwrap_or_default()
                 } else if ctx.engine == "mimo" {
-                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::mimo::mimo_salvage(&text).unwrap_or_default()
                 } else {
                     String::new()
@@ -1962,7 +1963,7 @@ pub(super) fn build_partial_reply(args: PartialReply) {
     }
     if sec.continue_ran {
         let cont_events = ctx.hpath("continue.events.jsonl");
-        let cont_text = std::fs::read_to_string(&cont_events).unwrap_or_default();
+        let cont_text = run_fs::read_to_string(&cont_events).unwrap_or_default();
         let note = if sec.continue_killed {
             format!(
                 "killed at {} s of {} s",

@@ -9,6 +9,30 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- **A run's records are bound to the directories its start checked.** A run (consult, panel, `c3 work`, each also
+  detached) opens its task directory and `handoffs/` or `work/` without following a link and keeps the handles until it
+  ends. What is promised: a record C3 writes lands in the directory that was checked, or the write fails with one line
+  that names the path. A directory exchanged for a link while the run writes redirects nothing: on Linux and macOS the
+  records go on into the checked directory, on Windows the held handle refuses the exchange (not run by a test yet). A
+  directory or a file below them that is a link refuses. The stores that are read to be written back (`sessions.json`,
+  `findings.json`, recovery records, the status file) are read through the same handles.
+  Between processes the path is handed over, never the handle: a detached run's background and each panel member check
+  the directories again when they start.
+  Out of scope: a process with the operator's own rights that writes into the real directory; files an engine CLI writes
+  by itself; the collab root itself; what was a link or missing when a command that is not a run (`--status`,
+  `--kick`, `c3 findings`) started, where it goes by path as before.
+  A test reads the sources and fails on a new by-path writer in a run's code.
+- A file in a run's directories that is a link (a `sessions.json` linked elsewhere, for example) is refused. It was
+  followed.
+- **A worker's worktree is registered empty and filled afterwards** (F57-7). `git worktree add` takes only a path, so on
+  Linux and macOS a directory swapped in after the claim could receive the checkout. Git now registers it with
+  `--no-checkout`, C3 checks that it is the directory it claimed, and the files are checked out inside that directory's
+  handle. What remains: an EMPTY directory (or a link to one) swapped in between the claim and the registration receives
+  git's one-line `.git` file; no file of the checkout. A `post-checkout` hook of the repository sees the new commit as
+  the old one too, instead of the null id.
+
 ## [0.2.28] - 2026-12-27
 
 ### Added

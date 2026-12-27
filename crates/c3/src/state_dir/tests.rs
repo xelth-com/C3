@@ -597,7 +597,7 @@ fn a_run_start_and_a_move_never_interleave() {
     seed_eck(&r);
     let collab = legacy_path(&r).join("collab");
     let start = begin_run(&r, &collab, "t", &["handoffs"]).unwrap();
-    assert!(start._lock.is_some(), "a start under .eck/ takes the lock");
+    assert!(start.lock.is_some(), "a start under .eck/ takes the lock");
     let r2 = r.clone();
     let mover = std::thread::spawn(move || migrate_legacy(&r2));
     std::thread::sleep(Duration::from_millis(300));
@@ -611,7 +611,7 @@ fn a_run_start_and_a_move_never_interleave() {
     // a start outside the legacy folder takes nothing
     assert!(begin_run(&r, &r.join(".collab"), "t", &["handoffs"])
         .unwrap()
-        ._lock
+        .lock
         .is_none());
     let _ = std::fs::remove_dir_all(&r);
 }
@@ -902,7 +902,7 @@ fn a_linked_task_directory_inside_the_folder_refuses_the_run_and_creates_nothing
     }
     // a normal start makes both directories, real ones
     let s = begin_run(&r, &collab, "n", &["handoffs"]).unwrap();
-    assert!(s._lock.is_none());
+    assert!(s.lock.is_none());
     assert!(real_dir(&collab.join("n")) && real_dir(&collab.join("n").join("handoffs")));
     // under the legacy folder: the same refusal, under the move lock
     let r2 = scratch("linked-task-eck");
@@ -1482,4 +1482,147 @@ fn nested_state_folders_are_kept_out_of_a_diff_patch() {
         assert!(!patch.contains(gone), "{gone} leaked: {patch}");
     }
     let _ = std::fs::remove_dir_all(&r);
+}
+
+/// (0.3.0) The files whose code writes under `<collab>/<task>/` in a run, with the by-path writers
+/// they may keep and why. Everything else goes through [`c3_core::run_fs`] or a `contain::Root`.
+const RUN_CODE: &[&str] = &[
+    "consult/",
+    "engines/",
+    "findings_tool/",
+    "hook/",
+    "http_engine/",
+    "liveness/",
+    "panel/",
+    "work/",
+];
+
+/// `(file, by-path writers it keeps, reason)`: none of these is a file of a run.
+const BY_PATH_IN_RUN_CODE: &[(&str, usize, &str)] = &[
+    (
+        "consult/reviewed.rs",
+        2,
+        "git's temporary index; the collab root before a run exists",
+    ),
+    ("engines/mcode.rs", 1, "a config in the temp directory"),
+    (
+        "engines/mimo.rs",
+        5,
+        "the private mimo home and temp streams",
+    ),
+    ("engines/vibe.rs", 2, "a private home in the temp directory"),
+    ("engines/zcode.rs", 2, "a config in zcode's own directory"),
+    ("panel/run.rs", 1, "the panel's temp directory"),
+    (
+        "work/board.rs",
+        2,
+        "the collab root, checked and opened after it",
+    ),
+    ("work/isolate.rs", 1, "the lock in git's common directory"),
+    (
+        "work/isolate/own_changes.rs",
+        2,
+        "the check lock in git's common directory",
+    ),
+    ("work/mod.rs", 2, "a private runtime directory in temp"),
+];
+
+/// Files outside the run code that write by path: settings, caches, telemetry, packs a user asked
+/// for, the state folder's move. None is called to write a run's record.
+const NOT_A_RUN: &[&str] = &[
+    "budget/mod.rs",
+    "ci_check.rs",
+    "cli/index.rs",
+    "cli/router.rs",
+    "contain.rs",
+    "maintain/",
+    "pack/",
+    "router/",
+    "setup/",
+    "state_dir.rs",
+    "telemetry/",
+    "update/mod.rs",
+];
+
+/// The lines of `source` (its test module cut off) that write or remove a file by its path.
+fn by_path_writers(source: &str) -> Vec<String> {
+    let test_mod = regex::Regex::new(
+        r"(?m)^#\[cfg\((all\()?test[^\n]*\n(#\[[^\n]*\n)*(pub(\([a-z]+\))? )?mod \w+ \{",
+    )
+    .unwrap();
+    let writer = regex::Regex::new(concat!(
+        r"\bfs::(write|rename|copy|create_dir|create_dir_all|remove_file|remove_dir|",
+        r"remove_dir_all|hard_link|set_permissions)\b|\bFile::(create|create_new|options)\b|",
+        r"\bOpenOptions::new\b|\bDirBuilder::new\b|\bfs::\{[^}]*\b(write|rename|copy)\b",
+    ))
+    .unwrap();
+    let end = test_mod.find(source).map_or(source.len(), |m| m.start());
+    source[..end]
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        // A `Dir`'s own functions work on a handle; `run_fs` is the way a run writes.
+        .filter(|l| {
+            let rest = l.replace("run_fs::", "");
+            writer.is_match(&rest) && !rest.contains("cap_std::fs::")
+        })
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            rust_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// The guard of the rule: a new by-path writer in a run's code fails here. Write the file with
+/// `c3_core::run_fs`, or list it above with the reason why it is not a file of a run.
+#[test]
+fn a_run_writes_through_its_held_directories_only() {
+    assert_eq!(
+        by_path_writers(
+            "std::fs::write(a, b);\nrun_fs::write(a, b);\n// std::fs::write\nOpenOptions::new()\n"
+        ),
+        ["std::fs::write(a, b);", "OpenOptions::new()"]
+    );
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = crate_dir.join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    assert!(files.len() > 50, "the sources were not found");
+    let mut wrong = Vec::new();
+    for f in &files {
+        let rel = f
+            .strip_prefix(&src)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("tests") {
+            continue;
+        }
+        let found = by_path_writers(&std::fs::read_to_string(f).unwrap());
+        if RUN_CODE.iter().any(|d| rel.starts_with(d)) {
+            let kept = BY_PATH_IN_RUN_CODE
+                .iter()
+                .find(|(name, ..)| *name == rel)
+                .map_or(0, |(_, n, _)| *n);
+            if found.len() != kept {
+                wrong.push(format!("{rel}: {kept} listed, found {found:#?}"));
+            }
+        } else if !found.is_empty() && !NOT_A_RUN.iter().any(|d| rel.starts_with(d)) {
+            wrong.push(format!("{rel}: not listed, found {found:#?}"));
+        }
+    }
+    // The stores and locks of a task are written by c3-core.
+    let store = crate_dir.join("../c3-core/src/store.rs");
+    let found = by_path_writers(&std::fs::read_to_string(store).unwrap());
+    if !found.is_empty() {
+        wrong.push(format!("c3-core/src/store.rs: found {found:#?}"));
+    }
+    assert!(wrong.is_empty(), "by-path writers:\n{}", wrong.join("\n"));
 }

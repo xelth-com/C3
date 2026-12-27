@@ -381,6 +381,34 @@ pub(crate) mod interleave_hook {
     }
 }
 
+/// (0.3.0, F57-7) Check `sha` out in the registered, still empty worktree `root`: git runs IN that
+/// directory (on Linux and macOS entered by its handle; on Windows the held handle keeps the path on
+/// it) and is told that this is the worktree, so it neither resolves a path to it nor looks for a
+/// repository further up when the `.git` file is missing.
+fn checkout_in(root: &Root, sha: &str) -> Result<(), String> {
+    let args = [
+        "checkout",
+        "--quiet",
+        "--force",
+        "--no-recurse-submodules",
+        "--detach",
+        sha,
+    ];
+    let out = crate::work::isolate::build_git_cmd_in_root(root, &args)?
+        .env("GIT_DIR", ".git")
+        .env("GIT_WORK_TREE", ".")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("git checkout: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "git checkout of {sha} failed: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    ))
+}
+
 /// How a failed creation's clean-up ended, in words.
 fn removal_words(r: Result<(), String>) -> String {
     match r {
@@ -414,15 +442,19 @@ impl ThrowawayWorktree {
     /// that directory by file identity); the directory is made exclusively through the temp
     /// directory's handle and opened through it without following it, and that handle is kept
     /// ([`claim_dir`]: a link or a non-empty directory found there is [`CreateError::Replaced`]).
-    /// After `git worktree add` the path is opened again by its name, without following it, and must
-    /// be that same directory (identity of the two handles) before anything is staged or a reviewer
+    /// After `git worktree add` (which only registers it, 0.3.0) the path is opened again by its
+    /// name, without following it, and must be that same directory (identity of the two handles)
+    /// before the revision is checked out into it ([`checkout_in`]), anything is staged or a reviewer
     /// starts; the root the run then uses IS that verified directory. A mismatch is
     /// [`CreateError::Replaced`]: nothing at the path is removed and the registration git made is
     /// pruned. A failed `git worktree add` removes only the claimed directory - through the temp
     /// directory's handle, while it is still that directory, and only when empty
     /// ([`remove_claimed`]). The limit: between the exclusive create and the open there is no handle
     /// yet, so an EMPTY real directory swapped in at that instant cannot be told from the one made
-    /// (it holds nothing to lose; one with content, or a link, is refused).
+    /// (it holds nothing to lose; one with content, or a link, is refused). And git takes a path when
+    /// it registers the worktree: on Linux and macOS an EMPTY directory, or a link to one, swapped in
+    /// between the claim and that moment receives the one-line `.git` file (no file of the
+    /// checkout) before the seat is refused.
     pub fn create_at(
         repo: &Path,
         rev: &str,
@@ -512,7 +544,18 @@ impl ThrowawayWorktree {
         let claim = claim_dir(&temp, &name, &path, given)?;
         let path_s = path.to_string_lossy().to_string();
         interleave("worktree-add");
-        if let Err(e) = git_capture(repo, &["worktree", "add", "--detach", &path_s, &sha]) {
+        // (0.3.0, F57-7) git takes a path here, so it is only asked to register the worktree: into the
+        // directory at the path it writes one file, `.git` (a line that points into the
+        // repository). The checkout follows below, in the directory that was verified.
+        let add = [
+            "worktree",
+            "add",
+            "--detach",
+            "--no-checkout",
+            &path_s,
+            &sha,
+        ];
+        if let Err(e) = git_capture(repo, &add) {
             // (D7) the empty directory this call made - and only it - is removed again
             let left = remove_claimed(&temp, &name, &path, claim);
             return Err(CreateError::Failed(format!("{e}{left}")));
@@ -524,18 +567,30 @@ impl ThrowawayWorktree {
         // no-follow open by the name against the kept handle, before anything is staged or any
         // reviewer starts. Anything else at the path is not this run's: nothing there is removed,
         // the registration git made is pruned, the run is refused.
-        let root = match Root::open(&path) {
-            Ok(r) if claim.is(r.dir()) => r,
-            found => {
-                let why = match found {
-                    Ok(_) => "another directory sits there".to_string(),
-                    Err(e) => format!("the path {}", e.words()),
-                };
-                drop(claim);
-                let _ = git_capture(repo, &["worktree", "prune"]);
-                return Err(CreateError::Replaced(path, why));
-            }
+        let claimed = || match Root::open(&path) {
+            Ok(r) if claim.is(r.dir()) => Ok(r),
+            Ok(_) => Err("another directory sits there".to_string()),
+            Err(e) => Err(format!("the path {}", e.words())),
         };
+        let replaced = |why: String| {
+            let _ = git_capture(repo, &["worktree", "prune"]);
+            Err(CreateError::Replaced(path.clone(), why))
+        };
+        let root = match claimed() {
+            Ok(r) => r,
+            Err(why) => return replaced(why),
+        };
+        interleave("worktree-verified");
+        // (0.3.0, F57-7) The files go into the verified directory itself, whatever its path names
+        // meanwhile; then the path must still lead to it, because the reviewer is started by path.
+        if let Err(why) = checkout_in(&root, &sha) {
+            let removal =
+                removal_words(remove_worktree_dir(repo, &path, Some(root), &REAL_REMOVAL));
+            return Err(CreateError::Failed(format!("{why}; {removal}")));
+        }
+        if let Err(why) = claimed() {
+            return replaced(why);
+        }
         drop(claim);
         drop(temp);
         // Name this process as its owner (in the worktree's git admin directory, not its files), so
@@ -3112,6 +3167,61 @@ mod tests {
                 assert!(std::fs::symlink_metadata(&at).is_err(), "{point}: removed");
             }
             let _ = git_capture(&repo, &["worktree", "prune"]);
+            let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+        }
+    }
+
+    // (0.3.0, F57-7) No file of the checkout reaches a directory that is not the claimed one. An
+    // empty directory - or a link to one - that takes the name before `git worktree add` gets the
+    // one-line `.git` file and nothing else; one that takes it after the identity check gets
+    // nothing, the files are in the claimed directory. The seat is refused each time.
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_swapped_in_never_receives_a_checkout_file() {
+        for (point, link) in [
+            ("worktree-add", false),
+            ("worktree-add", true),
+            ("worktree-verified", false),
+            ("worktree-verified", true),
+        ] {
+            let repo = brief_repo("checkout-race");
+            let at = c3_shaped_path();
+            let name = at.file_name().unwrap().to_string_lossy().to_string();
+            let aside = at.with_file_name(format!("{name}.aside"));
+            let foreign = at.with_file_name(format!("{name}.foreign"));
+            std::fs::create_dir(&foreign).unwrap();
+            let step = {
+                let (at, aside, foreign) = (at.clone(), aside.clone(), foreign.clone());
+                move || {
+                    std::fs::rename(&at, &aside).unwrap();
+                    if link {
+                        std::os::unix::fs::symlink(&foreign, &at).unwrap();
+                    } else {
+                        std::fs::rename(&foreign, &at).unwrap();
+                    }
+                }
+            };
+            let guard = interleave_hook::at(point, step);
+            let made = ThrowawayWorktree::create_at(&repo, "HEAD", Some(&at));
+            drop(guard);
+            assert!(
+                matches!(&made, Err(CreateError::Replaced(p, _)) if *p == at),
+                "{point} link={link}: {:?}",
+                made.err()
+            );
+            let got = tree_names(if link { &foreign } else { &at });
+            if point == "worktree-add" {
+                assert_eq!(got, vec![".git".to_string()], "{point} link={link}");
+            } else {
+                assert!(got.is_empty(), "{point} link={link}: {got:?}");
+                assert!(aside.join("committed.md").is_file(), "{point} link={link}");
+            }
+            if link {
+                std::fs::remove_file(&at).unwrap();
+            }
+            for d in [&at, &aside, &foreign] {
+                let _ = std::fs::remove_dir_all(d);
+            }
             let _ = std::fs::remove_dir_all(repo.parent().unwrap());
         }
     }

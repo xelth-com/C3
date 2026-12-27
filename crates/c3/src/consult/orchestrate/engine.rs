@@ -10,6 +10,7 @@
 //! under [`crate::engines`].
 
 use super::*;
+use c3_core::run_fs;
 
 /// (0.6.0, wave 29) One claude turn's parsed events and outcome.
 #[derive(Debug, Clone, Default)]
@@ -520,7 +521,7 @@ pub(super) fn mimo_detail(t: &crate::engines::mimo::MimoTurn) -> EngineDetail {
 
 /// The MSP `schema_version` of a muse event stream (`None` when unreadable).
 pub(super) fn muse_msp_version(events_path: &Path) -> Option<i64> {
-    let text = std::fs::read_to_string(events_path).unwrap_or_default();
+    let text = run_fs::read_to_string(events_path).unwrap_or_default();
     crate::engines::muse::read_muse_events(&text, true).schema_version
 }
 

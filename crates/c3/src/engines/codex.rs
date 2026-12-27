@@ -626,7 +626,7 @@ pub fn salvage_partial(events_text: &str) -> Option<String> {
 }
 
 fn read_text(path: &Path) -> String {
-    std::fs::read(path)
+    c3_core::run_fs::read(path)
         .map(|b| String::from_utf8_lossy(&b).to_string())
         .unwrap_or_default()
 }

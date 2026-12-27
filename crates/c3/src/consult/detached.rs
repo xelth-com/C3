@@ -8,6 +8,7 @@
 //! collab snapshot leaves them out. Readers judge a record that is not `done` by its background's
 //! liveness (pid + start time, on this host).
 
+use c3_core::run_fs;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset, Utc};
@@ -318,10 +319,10 @@ pub fn detached_paths(task_dir: &Path, id: &str) -> DetachedPaths {
 /// `Read-DetachedStatus`: `(record, error)`. `Ok(Some)` = a usable record; `Ok(None)` = the file
 /// is absent; `Err` = present but unusable (empty/unparseable/not an object/no id/bad state).
 pub fn read_detached_status(path: &Path) -> Result<Option<DetachedRecord>, String> {
-    if !path.is_file() {
+    if !run_fs::is_file(path) {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = run_fs::read_to_string(path).unwrap_or_default();
     let why = |w: &str| format!("the status file '{}' cannot be used: {w}", path.display());
     if text.trim().is_empty() {
         return Err(why("it is empty or could not be read"));

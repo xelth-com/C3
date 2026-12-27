@@ -15,6 +15,7 @@
 //! A **dry run** takes the same path with `dry_run=true` members and no lock/records: each seat's
 //! child prints its own single-run dry-run block, and the summary marks it `planned`/`refused`.
 
+use c3_core::run_fs;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -974,7 +975,8 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     // (0.2.5, S2 F36-6) Under the legacy folder `.eck/` a real panel creates its records (the
     // handoffs directory, the task lock, the members' reserved records) under the folder's move
     // lock, so it cannot begin between a mover's live-run check and its rename.
-    let start = if dry {
+    // (0.3.0) It keeps the directories' handles until the panel has ended.
+    let mut start = if dry {
         None
     } else {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -1186,7 +1188,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             let pref = PendingRef::member(b.task.clone(), s.nn);
             if let Err(e) = store.write_pending(&pref, &rec) {
                 for w in &written {
-                    let _ = std::fs::remove_file(w);
+                    let _ = run_fs::remove_file(w);
                 }
                 eprintln!("{TOOL}: could not write the recovery record '{}': {e}; no panel member was started.", s.record_path.display());
                 return 1;
@@ -1206,7 +1208,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                     .unwrap_or(false)
             });
             if !is_member_own {
-                if let Err(e) = std::fs::remove_file(&item.path) {
+                if let Err(e) = run_fs::remove_file(&item.path) {
                     println!(
                         "{TOOL}: could not remove the consumed recovery record {} ({e})",
                         item.path.display()
@@ -1223,10 +1225,12 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         }
     }
     // the panel's records exist (a live task lock and reserved records): the move lock goes
-    drop(start);
+    if let Some(s) = &mut start {
+        s.recorded();
+    }
 
     // -------------------------------------------------------------------- launch + poll
-    let _ = std::fs::create_dir_all(&panel_tmp);
+    let _ = run_fs::create_dir_all(&panel_tmp);
     let mut blocked = String::new();
     let mut required_failed = false;
     // (wave 26b, D13) the machine-wide health file (endpoint parallel limit); which seats have
@@ -1571,7 +1575,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 SlotState::Waiting | SlotState::Blocked | SlotState::FailedStart
             );
             if never || st == "reserved" {
-                if let Err(e) = std::fs::remove_file(&s.record_path) {
+                if let Err(e) = run_fs::remove_file(&s.record_path) {
                     s.record_kept = true;
                     println!(
                         "{TOOL}: could not remove the unused recovery record {} ({e})",
@@ -2055,7 +2059,7 @@ fn slot_usable(s: &Slot) -> bool {
 fn complete_member(s: &mut Slot, store: &FilesStore, b: &Built, dry: bool) {
     let mut lines: Vec<String> = Vec::new();
     for f in [&s.out_path, &s.err_path] {
-        let t = std::fs::read(f)
+        let t = run_fs::read(f)
             .map(|b| String::from_utf8_lossy(&b).to_string())
             .unwrap_or_default();
         if t.trim().is_empty() {
@@ -2245,8 +2249,8 @@ fn start_member(slots: &mut [Slot], m: &MemberStart) {
             return;
         }
     };
-    let out = std::fs::File::create(&slots[i].out_path);
-    let err = std::fs::File::create(&slots[i].err_path);
+    let out = run_fs::create(&slots[i].out_path);
+    let err = run_fs::create(&slots[i].err_path);
     let (out, err) = match (out, err) {
         (Ok(o), Ok(e)) => (o, e),
         _ => {
@@ -2262,7 +2266,7 @@ fn start_member(slots: &mut [Slot], m: &MemberStart) {
     // prior findings as shown it outgrows one on a task with many open findings (Windows: 32 767
     // characters, "os error 206" - seen live with 114 findings; Linux: 128 KiB per argument).
     let spec_path = panel_tmp.join(format!("member-{:02}-{i}.spec", slots[i].nn));
-    if let Err(e) = std::fs::write(&spec_path, &wire) {
+    if let Err(e) = run_fs::write(&spec_path, &wire) {
         slots[i].state = SlotState::FailedStart;
         slots[i].start_error = format!(
             "could not write the member spec file under {}: {}",
@@ -2762,7 +2766,7 @@ fn brief_sha256(o: &Options, cwd: &Path) -> String {
     } else {
         cwd.join(&o.brief)
     };
-    std::fs::read(&p)
+    run_fs::read(&p)
         .map(|b| c3_core::sha256_hex(&b))
         .unwrap_or_else(|_| "missing".into())
 }

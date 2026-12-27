@@ -68,6 +68,7 @@ use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use c3_core::run_fs::{self, Held};
 use cap_std::fs::Dir;
 
 use crate::contain::{self, Kind, Root, RootError, Step};
@@ -1668,11 +1669,23 @@ fn ownership_lock_held(task_dir: &Path) -> Result<bool, String> {
 
 // ------------------------------------------------------------------------------ run starts
 
-/// (S2, F36-6) Held by a consultation or work run that starts with its records under the legacy
-/// folder, while it creates them (dropped right after its first live record is written).
+/// A consultation or work run that has started; the caller keeps it until the run's last record is
+/// written.
 #[derive(Debug)]
 pub struct RunStart {
-    _lock: Option<MoveLock>,
+    /// (S2, F36-6) The folder's move lock of a run that starts with its records under the legacy
+    /// folder, while it creates them ([`RunStart::recorded`] lets it go).
+    lock: Option<MoveLock>,
+    /// (0.3.0) The handles of the run's own directories: its files are written through them
+    /// ([`c3_core::run_fs`]).
+    _held: Held,
+}
+
+impl RunStart {
+    /// The run's first live record is written: a mover sees it now, and the move lock goes.
+    pub fn recorded(&mut self) {
+        self.lock = None;
+    }
 }
 
 /// (S2, F36-6) Before a consultation or work run creates its records under `collab_root`: when that
@@ -1703,9 +1716,10 @@ pub fn begin_run(
         return Err(format!("{why}; nothing was started"));
     }
     let start = |lock: Option<MoveLock>| -> Result<RunStart, String> {
-        run_dirs(repo_root, collab_root, task, dirs)
+        let held = run_dirs(repo_root, collab_root, task, dirs)
             .map_err(|why| format!("{why}; nothing was started"))?;
-        Ok(RunStart { _lock: lock })
+        contain::race_point("run-started");
+        Ok(RunStart { lock, _held: held })
     };
     if crate::engines::child_or_reviewer_worktree().is_some() {
         return start(None);
@@ -1758,15 +1772,18 @@ pub fn begin_run(
 ///   `dirs` below it are opened without following them, and a link there refuses.
 ///
 /// [`begin_run`] calls this for a single run, a detached run, a panel and a work run; a panel
-/// member, whose panel made these directories under the move lock, calls it itself.
-/// What it does not do: the run's later writes go by path into the directories checked here, so a
-/// component swapped for a link AFTER this check, while the run writes, is not caught.
+/// member, whose panel made these directories under the move lock, calls it itself, as do the
+/// background of a detached run and of a detached work run.
+///
+/// (0.3.0) The handles are not dropped: `Ok` holds the task directory and each of `dirs` for
+/// [`c3_core::run_fs`], through which the run's later files go, so a directory swapped for a link
+/// AFTER this check redirects none of them (the promise and its limits are said there).
 pub fn run_dirs(
     repo_root: &Path,
     collab_root: &Path,
     task: &str,
     dirs: &[&str],
-) -> Result<(), String> {
+) -> Result<Held, String> {
     let plain = |n: &str| contain::components(Path::new(n)).is_some_and(|c| c.len() == 1);
     if let Some(bad) = std::iter::once(task)
         .chain(dirs.iter().copied())
@@ -1802,19 +1819,70 @@ pub fn run_dirs(
             }
         };
         let task_path = base_path.join(task);
-        let task_dir = run_dir(repo_root, &base, task, &task_path)?;
-        for d in dirs {
-            run_dir(repo_root, &task_dir, d, &task_path.join(d))?;
+        return hold_run_dirs(repo_root, &base, &task_path, &collab_root.join(task), dirs);
+    }
+    let (collab, cur_path) = open_write_dir(repo_root, collab_root)?;
+    hold_run_dirs(
+        repo_root,
+        &collab,
+        &cur_path.join(task),
+        &collab_root.join(task),
+        dirs,
+    )
+}
+
+/// The last step of [`run_dirs`]: the task directory `task_path` in `collab` and each of `dirs` in
+/// it, opened and held - also under `named`, the path the run writes by, where that is another
+/// spelling.
+fn hold_run_dirs(
+    repo_root: &Path,
+    collab: &Dir,
+    task_path: &Path,
+    named: &Path,
+    dirs: &[&str],
+) -> Result<Held, String> {
+    let mut held = Held::default();
+    let mut hold = |at: &Path, name: &Path, dir: &Dir| -> Result<(), String> {
+        let own = || {
+            dir.try_clone()
+                .map_err(|e| format!("{} could not be held ({e})", shown(repo_root, at)))
+        };
+        held.join(run_fs::hold(at, own()?));
+        if name != at {
+            held.join(run_fs::hold(name, own()?));
         }
-        return Ok(());
-    }
-    let (collab, mut cur_path) = open_write_dir(repo_root, collab_root)?;
-    cur_path.push(task);
-    let task_dir = run_dir(repo_root, &collab, task, &cur_path)?;
+        Ok(())
+    };
+    let task = task_path.file_name().unwrap_or_default().to_string_lossy();
+    let task_dir = run_dir(repo_root, collab, &task, task_path)?;
+    hold(task_path, named, &task_dir)?;
     for d in dirs {
-        run_dir(repo_root, &task_dir, d, &cur_path.join(d))?;
+        let dir = run_dir(repo_root, &task_dir, d, &task_path.join(d))?;
+        hold(&task_path.join(d), &named.join(d), &dir)?;
     }
-    Ok(())
+    Ok(held)
+}
+
+/// (0.3.0) What a command that is not a run (a status reader, a kick, `c3 findings`, a resume)
+/// holds of a task's directories while it works on them: the task directory and those of `dirs`
+/// that are there as real directories. Nothing is created and nothing refuses: what is missing, or
+/// is a link, is not held and goes by path.
+pub fn hold_task(collab_root: &Path, task: &str, dirs: &[&str]) -> Held {
+    let mut held = Held::default();
+    let Ok(collab) = Dir::open_ambient_dir(collab_root, cap_std::ambient_authority()) else {
+        return held;
+    };
+    let Ok(task_dir) = contain::open_child(&collab, OsStr::new(task), false) else {
+        return held;
+    };
+    let task_path = collab_root.join(task);
+    for d in dirs {
+        if let Ok(dir) = contain::open_child(&task_dir, OsStr::new(d), false) {
+            held.join(run_fs::hold(&task_path.join(d), dir));
+        }
+    }
+    held.join(run_fs::hold(&task_path, task_dir));
+    held
 }
 
 /// One directory of [`run_dirs`]: `name` in `parent`, created when missing, opened without following
