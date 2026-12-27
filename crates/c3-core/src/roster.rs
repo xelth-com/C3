@@ -165,6 +165,21 @@ pub struct RosterEntry {
     pub arena: Option<String>,
 }
 
+/// When (`YYYY-MM-DD`) and why a plan or a label was switched off; empty where nothing is recorded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OffMark {
+    pub since: String,
+    pub why: String,
+}
+
+/// The record of one item of `ext.c3.inactive`: as which kind of name it was switched off.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InactiveRecord {
+    pub item: String,
+    pub plan: Option<OffMark>,
+    pub label: Option<OffMark>,
+}
+
 /// The roster (`Read-ReviewerRoster`'s result).
 #[derive(Debug, Clone, Default)]
 pub struct Roster {
@@ -190,6 +205,11 @@ pub struct Roster {
     /// item`; the matched entries carry [`RosterEntry::inactive`]. Invisible to the plugin (`ext`
     /// is validated as an object only). Populated by [`validate_roster`].
     pub inactive: Vec<String>,
+    /// (`ext.c3.inactive_meta`) When and why an item of [`Roster::inactive`] was switched off, as
+    /// `c3 roster off` records it: `{"<item>": {"plan": {"since", "why"}, "label": {...}}}`. A
+    /// sibling key, because an older c3 refuses a roster whose `inactive` holds anything but strings.
+    /// An item without a readable record is off all the same; a broken record is a warning.
+    pub inactive_meta: Vec<InactiveRecord>,
     /// (C3-only) Non-fatal roster warnings - currently just the one per entry whose `engine`
     /// this build does not know ([`RosterEntry::unknown_engine`]). The roster still loads; these
     /// are surfaced by `c3 providers` as `warning: ...` lines.
@@ -210,16 +230,86 @@ impl Roster {
         self.inactive.iter().any(|i| i == item)
     }
 
-    /// Mark every entry whose `plan` or `provider` is on [`Roster::inactive`]. Idempotent; called
-    /// after the plugin entries are built (in [`validate_roster`]) and again by the `c3` loader
-    /// after it appends the `ext.c3.reviewers` http entries, so both kinds carry the flag.
-    pub fn apply_inactive(&mut self) {
-        for e in self.entries.iter_mut() {
-            e.inactive = (!e.plan.is_empty() && self.inactive.iter().any(|i| i == &e.plan))
-                || self.inactive.iter().any(|i| i == &e.provider)
-                || e.unknown_engine;
+    /// The record of `item` in `ext.c3.inactive_meta`, when it has a readable one.
+    pub fn inactive_record(&self, item: &str) -> Option<&InactiveRecord> {
+        self.inactive_meta.iter().find(|r| r.item == item)
+    }
+
+    /// Whether `item` is off as a plan and whether as a provider label. An item on the list is off
+    /// as both; only when entries carry the name as a plan AND as a label does its record say which
+    /// of the two is meant (an older c3 ignores the record and hides both).
+    pub fn off_as(&self, item: &str) -> (bool, bool) {
+        if !self.is_item_inactive(item) {
+            return (false, false);
+        }
+        let both = self.entries.iter().any(|e| e.plan == item)
+            && self.entries.iter().any(|e| e.provider == item);
+        match self.inactive_record(item) {
+            Some(r) if both => (r.plan.is_some(), r.label.is_some()),
+            _ => (true, true),
         }
     }
+
+    /// Mark every entry whose `plan` or `provider` is on [`Roster::inactive`] ([`Roster::off_as`]).
+    /// Idempotent; called after the plugin entries are built (in [`validate_roster`]) and again by
+    /// the `c3` loader after it appends the `ext.c3.reviewers` http entries, so both kinds carry the
+    /// flag.
+    pub fn apply_inactive(&mut self) {
+        let off: Vec<(String, (bool, bool))> = self
+            .inactive
+            .iter()
+            .map(|i| (i.clone(), self.off_as(i)))
+            .collect();
+        for e in self.entries.iter_mut() {
+            e.inactive = off.iter().any(|(i, (plan, label))| {
+                (*plan && !e.plan.is_empty() && *i == e.plan) || (*label && *i == e.provider)
+            }) || e.unknown_engine;
+        }
+    }
+}
+
+/// `ext.c3.inactive_meta` of a roster, read leniently: what is not of the shape C3 writes gives a
+/// warning and counts as no record (the item stays off), never a refused roster.
+fn inactive_meta(data: &serde_json::Map<String, Value>) -> (Vec<InactiveRecord>, Vec<String>) {
+    let (mut out, mut warnings) = (Vec::new(), Vec::new());
+    let Some(meta) = data
+        .get("ext")
+        .and_then(|e| e.get("c3"))
+        .and_then(|c| c.get("inactive_meta"))
+    else {
+        return (out, warnings);
+    };
+    let Some(items) = meta.as_object() else {
+        warnings.push(format!(
+            "ext.c3.inactive_meta must be an object (got {}) - ignored",
+            compact(meta)
+        ));
+        return (out, warnings);
+    };
+    for (item, v) in items {
+        let mark = |kind: &str| {
+            v.get(kind).and_then(Value::as_object).map(|m| {
+                let text = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                OffMark {
+                    since: text("since"),
+                    why: text("why"),
+                }
+            })
+        };
+        let record = InactiveRecord {
+            item: item.trim().to_string(),
+            plan: mark("plan"),
+            label: mark("label"),
+        };
+        if record.plan.is_none() && record.label.is_none() {
+            warnings.push(format!(
+                "ext.c3.inactive_meta: '{item}' names neither \"plan\" nor \"label\" - ignored"
+            ));
+        } else {
+            out.push(record);
+        }
+    }
+    (out, warnings)
 }
 
 /// Every roster position of a `(provider, engine)` label, in roster order (`[]` when
@@ -1377,6 +1467,9 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
         r.error = roster_refusal(path, &why);
         return r;
     }
+    let (meta, warnings) = inactive_meta(obj);
+    r.inactive_meta = meta;
+    r.warnings.extend(warnings);
     r.entries = entries;
     r.apply_inactive();
     r
@@ -1970,6 +2063,44 @@ mod tests {
             vec![1]
         );
         assert!(r.is_item_inactive("byteplus") && !r.is_item_inactive("openai"));
+    }
+
+    // A name that is a plan of one entry and the label of another: a plain string hides both, a
+    // record says which of the two is off - and it decides nothing for a name of one kind.
+    #[test]
+    fn a_record_narrows_a_name_of_both_kinds_and_a_broken_one_only_warns() {
+        let load = |meta: &str, item: &str| {
+            let r = validate_roster(
+                "r.json",
+                &format!(
+                    r##"{{"roster_version":1,"reviewers":[
+                        {{"provider":"a","model":"m","plan":"nat"}},
+                        {{"provider":"nat","model":"m"}},
+                        {{"provider":"solo","model":"m"}}
+                    ],"ext":{{"c3":{{"inactive":["{item}"]{meta}}}}}}}"##
+                ),
+                None,
+            );
+            assert!(r.error.is_empty(), "{}", r.error);
+            let off: Vec<bool> = r.entries.iter().map(|e| e.inactive).collect();
+            (off, r.warnings.len())
+        };
+        assert_eq!(load("", "nat"), (vec![true, true, false], 0));
+        let plan = r#","inactive_meta":{"nat":{"plan":{"since":"2026-12-27","why":"x"}},"solo":{"plan":{}}}"#;
+        assert_eq!(load(plan, "nat"), (vec![true, false, false], 0));
+        assert_eq!(load(plan, "solo"), (vec![false, false, true], 0));
+        let label = r#","inactive_meta":{"nat":{"label":{}}}"#;
+        assert_eq!(load(label, "nat"), (vec![false, true, false], 0));
+        for broken in [
+            r#","inactive_meta":["nat"]"#,
+            r#","inactive_meta":{"nat":"because"}"#,
+        ] {
+            assert_eq!(
+                load(broken, "nat"),
+                (vec![true, true, false], 1),
+                "{broken}"
+            );
+        }
     }
 
     #[test]

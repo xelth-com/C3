@@ -175,8 +175,13 @@ the z.ai route works without one).
   `profile` or `model_providers.*` (refused).
 - Another file: the user sets `CODEX_CONSULT_ROSTER=<path>` (it must exist).
   `CODEX_CONSULT_ROSTER=none` disables the roster.
-- Mark a plan or provider **inactive** to retire it without deleting it: a top-level
-  `"ext": {"c3": {"inactive": ["byteplus", ...]}}` lists plan slugs or provider labels (each
+- `c3 roster` shows the roster as a tree: per lab the native route and its fallbacks, what is off, and
+  what is missing (signed-in engines and listed models without an entry, plans whose
+  last recorded words were "no access" or "no balance", which is not yet a cancellation). It changes nothing: add an entry here, or switch a plan off, after the user agreed.
+- Mark a plan or provider **inactive** to retire it without deleting it: `c3 roster off --plan <p> |
+  --label <l> --why "<text>"` (`c3 roster on ...` brings it back; an entry that `stands_in_for` an
+  inactive one takes its place). It writes the top-level
+  `"ext": {"c3": {"inactive": ["byteplus", ...]}}`, which lists plan slugs or provider labels (each
   matches an entry by its `plan` OR its `provider`). A matched entry stays fully preconfigured —
   its roster entries, the `~/.codex/config.toml` provider table and the env key are untouched —
   but is invisible: it keeps its roster position (so `#n` of the others stays valid) and is never

@@ -59,10 +59,10 @@ fi
 out=$("$c3_exe" hook --collab-dir "$collab_dir" --source "$source" 2>&1)
 code=$?
 # (0.2.5) forward, as they are, the lines of `c3 hook` that start with `c3: `, `codex-consult: ` or
-# `CI: `, in the order printed, each only once, at most 10. `c3 hook` caps its own lines (400
+# `CI: `, in the order printed, each only once, at most 12 (`c3 hook` has no more; the closing rule is not counted). `c3 hook` caps its own lines (400
 # characters), so c3-hook.ps1 prints the same text.
 forwarded=$(printf '%s\n' "$out" | tr -d '\r' | sed 's/[[:space:]]*$//' | awk '
-  /^(c3: |codex-consult: |CI: )/ { if (!seen[$0]++ && n < 10) { n++; print } }')
+  /^(c3: |codex-consult: |CI: )/ { if (!seen[$0]++ && n < 12) { n++; print } }')
 if [ -n "$forwarded" ]; then
   printf '%s\n' "$forwarded"
 else

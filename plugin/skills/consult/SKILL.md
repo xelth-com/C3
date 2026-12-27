@@ -163,8 +163,10 @@ and a reviewer that is never asked is never compared. So:
 - **acceptance, core-contract** - an acceptor (or the reviewer who raised the findings).
 - A reviewer that **hits its limit** (`failed: quota` on the scoreboard, the `c3 providers` QUOTA
   column where it shows one) keeps a small share; a plan the operator is **not renewing** but has
-  allowance left on is **used up**, not saved - an ordinary seat until it fails `quota`, then it goes
-  to `ext.c3.inactive`.
+  allowance left on is **used up**, not saved - an ordinary seat until it fails `quota`, then it is
+  switched off: `c3 roster off --plan <p> --why "<text>"`.
+
+`c3 roster` shows who is there per lab (native route, fallbacks) and what is off; `c3 roster <lab>` why.
 
 Before choosing, glance at `c3 scoreboard` (per-reviewer counts of this repository) and
 `c3 providers` (the quota windows the bridge can read; where it shows none, a limit is known only from

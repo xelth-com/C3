@@ -38,6 +38,8 @@ struct Cli {
 enum Commands {
     /// List the Codex model providers and whether each one is usable right now.
     Providers(ProvidersArgs),
+    /// The roster as a tree of labs and routes; `off` / `on` switches a plan or a label.
+    Roster(c3::cli::roster::RosterArgs),
     /// Ask one reviewer for a one-page consultation.
     Consult(c3::cli::consult::ConsultArgs),
     /// Not a command of its own: run a panel with `c3 consult --panel`.
@@ -131,6 +133,7 @@ struct ProvidersArgs {
 fn child_gate(command: &Commands) -> ChildGate {
     match command {
         Commands::Providers(_) => ChildGate::Mcp("c3_providers"),
+        Commands::Roster(a) => a.child_gate(),
         Commands::Consult(a) => a.child_gate(),
         Commands::Panel => ChildGate::Refused("c3 panel"),
         Commands::Findings(a) => a.child_gate(),
@@ -225,6 +228,7 @@ fn main() {
             no_network: a.no_network,
             short: a.short,
         }),
+        Some(Commands::Roster(a)) => c3::cli::roster::run(a),
         Some(Commands::Consult(a)) => c3::cli::consult::run(a),
         Some(Commands::Panel) => {
             eprintln!("c3 panel: run a panel with `c3 consult --panel` (see `c3 consult --help`)");
@@ -280,6 +284,8 @@ mod child_gate_tests {
             &["providers", "--json", "--no-network"],
             Mcp("c3_providers"),
         ),
+        (&["roster"], Mcp("c3_roster")),
+        (&["roster", "openai", "--json"], Mcp("c3_roster")),
         (&["consult", "--task", "t", "--status"], Mcp("c3_status")),
         (
             &["findings", "--task", "t", "--list"],
@@ -350,6 +356,18 @@ mod child_gate_tests {
         (
             &["consult", "--task", "t", "--kick", "--member", "01"],
             Refused("codex-consult"),
+        ),
+        (
+            &["roster", "off", "p", "--why", "w"],
+            Refused("c3 roster off/on"),
+        ),
+        (
+            &["roster", "off", "--plan", "p", "--why", "w"],
+            Refused("c3 roster off/on"),
+        ),
+        (
+            &["roster", "on", "--label", "l"],
+            Refused("c3 roster off/on"),
         ),
         (&["panel"], Refused("c3 panel")),
         (

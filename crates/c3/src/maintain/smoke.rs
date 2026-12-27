@@ -155,18 +155,39 @@ pub enum Bind {
 /// value (`provider::model`), which wins when present and well-formed. Otherwise, for codex, a
 /// custom provider of the codex config first (a cheap plan carries the smoke); then an available
 /// (non-inactive) roster seat of that engine: ordinary seats before `panel: weighty`, the most
-/// budget headroom first, never a plan whose governing window is at 90 % or more. `None` when there
-/// is no eligible seat.
+/// budget headroom first, never a plan whose governing window is at 90 % or more. What is switched
+/// off in the roster is never picked, neither from the codex config nor by the override. `None` when
+/// there is no eligible seat, or the roster did not load.
 pub fn pick_target(
     override_spec: &str,
     roster: &Roster,
     name: &str,
     now: DateTime<Utc>,
 ) -> Option<Target> {
+    let path = crate::providers::get_codex_config_path();
+    let config = crate::providers::read_codex_config(&path);
+    pick_target_with(override_spec, roster, &config, name, now)
+}
+
+/// [`pick_target`] with the codex config given.
+fn pick_target_with(
+    override_spec: &str,
+    roster: &Roster,
+    config: &c3_core::config::CodexConfig,
+    name: &str,
+    now: DateTime<Utc>,
+) -> Option<Target> {
+    if !roster.error.is_empty() {
+        return None;
+    }
+    let off = |provider: &str| crate::providers::off_in_roster(roster, config, provider, name);
     let spec = override_spec.trim();
     if !spec.is_empty() {
         if let Some((p, m)) = spec.split_once("::") {
             if !p.trim().is_empty() && !m.trim().is_empty() {
+                if off(p.trim()).is_some() {
+                    return None;
+                }
                 return Some(Target {
                     provider: p.trim().to_string(),
                     model: m.trim().to_string(),
@@ -220,7 +241,10 @@ pub fn pick_target(
     // windows are not always known here (the rollouts of the last two days only: a weekly window
     // at 97 % observed three days ago reads as "no data", not as saturated).
     if name == "codex" {
-        for t in codex_custom_targets() {
+        for t in codex_custom_targets(config) {
+            if off(&t.provider).is_some() {
+                continue;
+            }
             let flash = t.model.contains("flash");
             cands.push((t, -1, if flash { 1.0 } else { 0.0 }));
         }
@@ -241,12 +265,10 @@ pub fn pick_target(
 /// The codex-config custom providers (`[model_providers.*]`) as smoke targets: for each provider
 /// with declared models, one target whose model prefers an id containing `flash`, else the first
 /// declared model. Network-free (reads `config.toml` and the built-in caps catalog).
-pub fn codex_custom_targets() -> Vec<Target> {
-    let path = crate::providers::get_codex_config_path();
-    let config = crate::providers::read_codex_config(&path);
+fn codex_custom_targets(config: &c3_core::config::CodexConfig) -> Vec<Target> {
     let mut out = Vec::new();
-    for provider in c3_core::config::provider_names(&config) {
-        let pt = c3_core::config::provider_table(&config, &provider);
+    for provider in c3_core::config::provider_names(config) {
+        let pt = c3_core::config::provider_table(config, &provider);
         if !pt.ok {
             continue;
         }
@@ -254,7 +276,7 @@ pub fn codex_custom_targets() -> Vec<Target> {
             continue;
         };
         let table_name = format!("[model_providers.{provider}]");
-        let ep = c3_core::config::provider_endpoint(&config, &key, &table_name, "config.toml");
+        let ep = c3_core::config::provider_endpoint(config, &key, &table_name, "config.toml");
         if !ep.error.is_empty() || ep.host.is_empty() {
             continue;
         }
@@ -362,7 +384,14 @@ pub fn run_smoke(
                 Err(why) => return Smoke::Fail(format!("not run: {why}")),
             }
         }
-        Bind::CodexConfig | Bind::Label => None,
+        // no entry to bind: the roster as it is now must not have the provider off
+        Bind::CodexConfig | Bind::Label => {
+            if let Some(why) = roster_text.and_then(|text| off_now(text, &target.provider, engine))
+            {
+                return Smoke::Fail(format!("not run: {why}"));
+            }
+            None
+        }
     };
     if c3_core::test_hooks::mode_on() {
         if let Some(script) = std::env::var("C3_MAINTAIN_TEST_SMOKE")
@@ -373,6 +402,17 @@ pub fn run_smoke(
         }
     }
     run_consult_smoke(env, self_exe, target, engine, work, token, bound.as_deref())
+}
+
+/// Why a target without an entry of its own may not be smoked by the roster text as it is now.
+fn off_now(roster_text: &str, provider: &str, engine: &str) -> Option<String> {
+    let roster = match crate::providers::roster_from_text("roster", roster_text) {
+        Ok(r) => r,
+        Err(why) => return Some(format!("the roster does not load ({why})")),
+    };
+    let path = crate::providers::get_codex_config_path();
+    let config = crate::providers::read_codex_config(&path);
+    crate::providers::off_in_roster(&roster, &config, provider, engine)
 }
 
 /// (F02-16) The one-entry roster a [`Bind::Entry`] smoke's consults see: the operator's own JSON
@@ -1005,6 +1045,73 @@ mod tests {
         let t = pick_target("openai::gpt-6-astra", &r, "codex", now()).unwrap();
         assert_eq!(t.provider, "openai");
         assert_eq!(t.model, "gpt-6-astra");
+    }
+
+    /// What is off is off for the smoke too: by its label, by its plan, by a provider of the codex
+    /// config under another name on the same endpoint, and by the override.
+    #[test]
+    fn a_disabled_plan_is_never_chosen_for_a_smoke() {
+        let config = c3_core::config::scan_config_text(
+            "config.toml",
+            r#"
+[model_providers.zai-codex]
+base_url = "https://api.z.ai/api/coding/paas/v4"
+wire_api = "responses"
+[model_providers.byteplus]
+base_url = "https://ark.ap-southeast.bytepluses.com/api/coding/v3"
+wire_api = "responses"
+"#,
+        );
+        let pick = |spec: &str, inactive: &str, engine: &str| {
+            let text = format!(
+                r#"{{"roster_version":1,"reviewers":[
+                    {{"provider":"zcode","engine":"zcode","model":"glm-5.4","plan":"unit-zai"}},
+                    {{"provider":"byteplus","model":"glm-5.3","plan":"unit-ark"}},
+                    {{"provider":"spare","model":"gpt-6","plan":"unit-spare"}}
+                ],"ext":{{"c3":{{"inactive":[{inactive}]}}}}}}"#
+            );
+            let r = c3_core::roster::validate_roster("r.json", &text, None);
+            assert!(r.error.is_empty(), "{}", r.error);
+            pick_target_with(spec, &r, &config, engine, now()).map(|t| t.provider)
+        };
+        let cheap = pick("", "", "codex").unwrap();
+        assert!(cheap == "zai-codex" || cheap == "byteplus", "{cheap}");
+        assert_eq!(
+            pick("", r#""unit-zai""#, "codex").as_deref(),
+            Some("byteplus"),
+            "zai-codex reaches the endpoint of the plan that is off"
+        );
+        assert_eq!(
+            pick("", r#""unit-ark""#, "codex").as_deref(),
+            Some("zai-codex")
+        );
+        let both = r#""unit-ark","unit-zai""#;
+        assert_eq!(pick("", both, "codex").as_deref(), Some("spare"));
+        assert_eq!(
+            pick("", r#""unit-ark","unit-zai","spare""#, "codex"),
+            None,
+            "nothing is left"
+        );
+        assert_eq!(pick("", both, "zcode"), None);
+        assert_eq!(pick("zai-codex::glm-5.4", both, "codex"), None);
+        assert_eq!(pick("byteplus::glm-5.3", both, "codex"), None);
+        assert_eq!(pick("zcode::glm-5.4", both, "zcode"), None);
+        assert_eq!(
+            pick("zcode::glm-5.4", "", "zcode").as_deref(),
+            Some("zcode")
+        );
+        // a roster that did not load cannot say what is off
+        let broken = Roster {
+            error: "broken".into(),
+            ..Default::default()
+        };
+        assert!(pick_target_with("", &broken, &config, "codex", now()).is_none());
+        // switched off between the choice and the smoke
+        let off = r#"{"roster_version":1,"reviewers":[{"provider":"a","model":"m","plan":"pp"}],
+            "ext":{"c3":{"inactive":["pp"]}}}"#;
+        assert!(off_now(off, "a", "codex").is_some());
+        assert_eq!(off_now(&off.replace("[\"pp\"]", "[]"), "a", "codex"), None);
+        assert!(off_now("not json", "a", "codex").is_some());
     }
 
     #[test]

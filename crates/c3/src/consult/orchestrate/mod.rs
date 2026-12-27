@@ -2114,6 +2114,20 @@ fn build_context(
             }
             roster_entry = Some(e);
         }
+        // (ext.c3.inactive) What is off runs in no way: not as a thread's own reviewer, not as a panel
+        // member switched off while the panel ran, and not as a provider of the Codex config that
+        // reaches the endpoint of a plan that is off.
+        let off = match &roster_entry {
+            Some(e) if e.inactive => Some(format!(
+                "reviewer '{}' is inactive (ext.c3.inactive in the roster)",
+                e.provider
+            )),
+            Some(_) => None,
+            None => providers::off_in_roster(&roster, &config, &identity_provider, &engine_name),
+        };
+        if let Some(why) = off {
+            return Err((why, 1));
+        }
         // codex_config from the entry when -CodexConfig is empty.
         if let Some(e) = &roster_entry {
             if r.extra_config.is_empty() && !e.codex_config.is_empty() {

@@ -363,6 +363,7 @@ fn c3_mcp_inside_a_c3_child_stays_read_only_under_mcode_markers() {
         names,
         vec![
             "c3_providers",
+            "c3_roster",
             "c3_status",
             "c3_router_explain",
             "c3_router_replay",

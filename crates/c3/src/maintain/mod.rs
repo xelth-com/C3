@@ -106,6 +106,22 @@ pub fn models_state() -> models::ModelsState {
         .unwrap_or_default()
 }
 
+/// What the last model step collected, for a view: when that pass ended and the ids per source; `Err`
+/// with the reason when there is none or it cannot be read. Reads one file, asks nobody.
+pub fn collected_models() -> Result<(String, Vec<models::SourceList>), String> {
+    let path = state_path(&state_dir().ok_or("no codex home")?);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err("no c3 maintain pass is recorded".to_string())
+        }
+        Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
+    };
+    let state: State = serde_json::from_slice(&bytes)
+        .map_err(|_| format!("{} is not readable", path.display()))?;
+    Ok((state.last_pass, state.models.sources))
+}
+
 /// Write the state via a temp file and rename, so a reader never sees a half-written file.
 fn write_state(dir: &Path, s: &State) {
     if std::fs::create_dir_all(dir).is_err() {
@@ -678,7 +694,7 @@ fn pass_inner(env: &dyn Env, dir: &Path, opts: &PassOpts, now: DateTime<Utc>) ->
         return models_pass(env, dir, opts, now);
     }
     let mut state = read_state(dir);
-    let roster = crate::providers::read_reviewer_roster().unwrap_or_default();
+    let roster = pass_roster();
     let skip = skip_set();
     let only: Vec<String> = opts
         .engines
@@ -843,7 +859,7 @@ fn models_pass(env: &dyn Env, dir: &Path, opts: &PassOpts, now: DateTime<Utc>) -
         return 0;
     }
     let mut state = read_state(dir);
-    let roster = crate::providers::read_reviewer_roster().unwrap_or_default();
+    let roster = pass_roster();
     let self_exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "c3".to_string());
@@ -1549,6 +1565,18 @@ fn run_one_smoke(
     smoke::run_smoke(env, self_exe, target, engine, &work, &token, roster_text)
 }
 
+/// The roster of a pass. One that does not load cannot say what is off: it is said, and the empty
+/// roster that carries the error gives no smoke target ([`smoke::pick_target`]).
+fn pass_roster() -> c3_core::roster::Roster {
+    crate::providers::read_reviewer_roster().unwrap_or_else(|why| {
+        println!("c3 maintain: {why} - nothing is smoked");
+        c3_core::roster::Roster {
+            error: why,
+            ..Default::default()
+        }
+    })
+}
+
 /// The roster text an engine smoke's seat is bound to, read at smoke time (`None` when there is no
 /// roster file: a seat-bound smoke then fails instead of re-resolving the label).
 fn roster_text_of(roster: &c3_core::roster::Roster) -> Option<String> {
@@ -1928,7 +1956,7 @@ pub fn run_smoke_only(engines: Vec<String>, dry_run: bool) -> i32 {
         return 1;
     };
     let env = SystemEnv;
-    let roster = crate::providers::read_reviewer_roster().unwrap_or_default();
+    let roster = pass_roster();
     let only: Vec<String> = engines.iter().map(|e| e.to_ascii_lowercase()).collect();
     let self_exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())

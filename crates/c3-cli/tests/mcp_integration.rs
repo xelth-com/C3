@@ -297,7 +297,7 @@ fn mcp_in_a_throwaway_worktree_is_reduced_without_c3_child() {
     assert!(!env.iter().any(|(k, _)| k.eq_ignore_ascii_case("C3_CHILD")));
     for cwd in [throwaway.clone(), throwaway.join("sub")] {
         let (names, reply) = mcp_tools_and_consult_reply(&cwd, &env, true);
-        assert_eq!(names.len(), 10, "{}: {names:?}", cwd.display());
+        assert_eq!(names.len(), 11, "{}: {names:?}", cwd.display());
         for hidden in [
             "c3_consult",
             "c3_panel",
@@ -483,6 +483,7 @@ fn mcp_inside_c3_child_restricts_tools_list_and_refuses_mutating_calls() {
         names,
         vec![
             "c3_providers",
+            "c3_roster",
             "c3_status",
             "c3_router_explain",
             "c3_router_replay",

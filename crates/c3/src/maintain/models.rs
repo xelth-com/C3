@@ -1158,7 +1158,56 @@ pub fn apply_swap(
     commit_swap(roster_path, basis, &updated, today)
 }
 
-/// Commit an edited roster: take the once-per-day backup, re-read the file and abort if it changed
+/// [`commit_roster`] for a model swap: its backup is `<roster>.bak-maintain-<yyyymmdd>`.
+fn commit_swap(
+    roster_path: &str,
+    basis: &str,
+    updated: &str,
+    today: &str,
+) -> Result<Option<String>, String> {
+    commit_roster(
+        roster_path,
+        basis,
+        updated,
+        &format!("bak-maintain-{today}"),
+        "swap",
+    )
+}
+
+/// How long a roster write waits for another C3 write of the same roster.
+const ROSTER_LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// The one-writer lock of a roster, `<roster>.lock` beside it (an OS lock: it ends with its holder;
+/// the empty file stays). C3's own writers compare and exchange under it, so two of them that read
+/// the same roster never both publish.
+fn lock_roster(real: &std::path::Path) -> Result<std::fs::File, String> {
+    let mut name = real.as_os_str().to_os_string();
+    name.push(".lock");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&name)
+        .map_err(|e| format!("could not open the roster's lock file ({e})"))?;
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < ROSTER_LOCK_WAIT => {
+                std::thread::sleep(Duration::from_millis(25))
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err("another C3 write holds the roster; nothing was written".to_string())
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(format!("could not lock the roster ({e})"))
+            }
+        }
+    }
+}
+
+/// Commit an edited roster: take the once-per-day backup `<roster>.<backup>`, re-read the file and abort if it changed
 /// since `basis` was read (a concurrent edit during the minutes-long smoke window), then write a
 /// temp file (so a crash never leaves a truncated roster), read the roster once more and publish
 /// the temp file by an ATOMIC EXCHANGE with the roster (F57-10, [`crate::contain::publish_exchange`]):
@@ -1167,20 +1216,15 @@ pub fn apply_swap(
 /// the system has no exchange the roster is NOT written: `Err`, the roster as it was. The roster's
 /// directory is the codex home - reached by its path, opened once as an anchor handle; a roster
 /// that is a link is followed to the file it names, which is the file exchanged. Separated from
-/// [`apply_swap`] so the concurrency abort and the publication are unit-testable.
-fn commit_swap(
+/// [`apply_swap`] so the concurrency abort and the publication are unit-testable. `what` is the edit
+/// as an error names it ("swap", "change"). `c3 roster off` and `on` write through it as well.
+pub(crate) fn commit_roster(
     roster_path: &str,
     basis: &str,
     updated: &str,
-    today: &str,
+    backup: &str,
+    what: &str,
 ) -> Result<Option<String>, String> {
-    // One backup per day, taken before the day's first swap: a second swap of the same pass must
-    // not overwrite it with an already edited roster.
-    let backup = format!("{roster_path}.bak-maintain-{today}");
-    if !std::path::Path::new(&backup).exists() {
-        std::fs::write(&backup, basis.as_bytes())
-            .map_err(|e| format!("could not write the roster backup ({e})"))?;
-    }
     let given = std::path::Path::new(roster_path);
     let real = match std::fs::symlink_metadata(given) {
         Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(given)
@@ -1195,6 +1239,15 @@ fn commit_swap(
     } else {
         parent
     };
+    let _lock = lock_roster(&real)?;
+    // One backup per day, taken before the day's first edit: a second edit of the same pass must
+    // not overwrite it with an already edited roster. Under the lock: of two first edits only one
+    // finds no backup.
+    let backup = format!("{roster_path}.{backup}");
+    if !std::path::Path::new(&backup).exists() {
+        std::fs::write(&backup, basis.as_bytes())
+            .map_err(|e| format!("could not write the roster backup ({e})"))?;
+    }
     let root = crate::contain::Root::open_anchor(parent)
         .map_err(|e| format!("the roster's directory {}", e.words()))?;
     let dir = root.dir();
@@ -1218,7 +1271,9 @@ fn commit_swap(
     let check = |_: crate::contain::Stage| -> Result<(), String> {
         match crate::contain::read_file_in(dir, leaf) {
             Ok(now) if now == basis.as_bytes() => Ok(()),
-            Ok(_) => Err("roster changed during the pass; the swap was not applied".to_string()),
+            Ok(_) => Err(format!(
+                "roster changed during the pass; the {what} was not applied"
+            )),
             Err(why) => Err(format!("could not re-read the roster (it {why})")),
         }
     };
@@ -1348,6 +1403,50 @@ fn reviewer_model_span(text: &str, idx: usize) -> Result<(usize, usize), String>
     Ok(model)
 }
 
+/// `text` with the member at `path` (object keys from the top level) set to the JSON text `value`,
+/// every other byte unchanged: an existing value is replaced where it stands, a missing member is
+/// added at the end of the deepest object that is there, in the layout of its first member. Found by
+/// parsing; a key repeated on the way is refused, as is a value on the way that is no object.
+pub(crate) fn set_json_member(text: &str, path: &[&str], value: &str) -> Result<String, String> {
+    let b = text.as_bytes();
+    let mut at = json_ws(b, 0);
+    for (i, key) in path.iter().enumerate() {
+        let (members, end) = json_object_members_at(text, at, 0)
+            .map_err(|e| format!("the roster's {}: {e}", path[..i].join(".")))?;
+        let hits: Vec<(usize, usize)> = members
+            .iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, span)| *span)
+            .collect();
+        match hits.as_slice() {
+            [(start, stop)] if i + 1 == path.len() => {
+                return Ok(format!("{}{value}{}", &text[..*start], &text[*stop..]));
+            }
+            [(start, _)] => at = *start,
+            [] => {
+                let quoted = |k: &str| serde_json::to_string(k).unwrap_or_default();
+                let mut member = value.to_string();
+                for k in path[i + 1..].iter().rev() {
+                    member = format!("{{{}: {member}}}", quoted(k));
+                }
+                let member = format!("{}: {member}", quoted(key));
+                let Some((_, (_, last))) = members.last() else {
+                    return Ok(format!("{}{member}{}", &text[..end - 1], &text[end - 1..]));
+                };
+                let gap = &text[at + 1..json_ws(b, at + 1)];
+                let gap = if gap.is_empty() { " " } else { gap };
+                return Ok(format!(
+                    "{},{gap}{member}{}",
+                    &text[..*last],
+                    &text[*last..]
+                ));
+            }
+            _ => return Err(format!("the roster's {key} member is repeated")),
+        }
+    }
+    Err("no member was named".to_string())
+}
+
 /// The deepest nesting the roster scanner follows.
 const JSON_MAX_DEPTH: usize = 64;
 
@@ -1397,6 +1496,102 @@ fn json_value_end(text: &str, i: usize, depth: usize) -> Result<usize, String> {
             }
         }
         None => Err("the roster ends early".to_string()),
+    }
+}
+
+/// The text of the value at `path`, when it is there.
+pub(crate) fn json_member_text<'a>(text: &'a str, path: &[&str]) -> Option<&'a str> {
+    let mut span = (json_ws(text.as_bytes(), 0), text.len());
+    for key in path {
+        let (members, _) = json_object_members_at(text, span.0, 0).ok()?;
+        span = members.iter().find(|(k, _)| k == key)?.1;
+    }
+    Some(&text[span.0..span.1])
+}
+
+/// The text without the member at `path`, and without every object above it that is empty then (the
+/// top one stays) - the reverse of [`set_json_member`] when that had to add them.
+pub(crate) fn remove_json_member(text: &str, path: &[&str]) -> Result<String, String> {
+    let b = text.as_bytes();
+    let (key, parents) = path.split_last().ok_or("no member was named")?;
+    let mut at = json_ws(b, 0);
+    for p in parents {
+        let (members, _) = json_object_members_at(text, at, 0)?;
+        at = members
+            .iter()
+            .find(|(k, _)| k == p)
+            .map(|(_, span)| span.0)
+            .ok_or_else(|| format!("the roster has no {p}"))?;
+    }
+    let (members, _) = json_object_members_at(text, at, 0)?;
+    let i = members
+        .iter()
+        .position(|(k, _)| k == key)
+        .ok_or_else(|| format!("the roster has no {key}"))?;
+    if members.len() == 1 && !parents.is_empty() {
+        return remove_json_member(text, parents);
+    }
+    let stop = members[i].1 .1;
+    let (from, to) = if i > 0 {
+        (members[i - 1].1 .1, stop)
+    } else if members.len() > 1 {
+        // up to the next member's key
+        (json_ws(b, at + 1), json_ws(b, json_ws(b, stop) + 1))
+    } else {
+        (json_ws(b, at + 1), stop)
+    };
+    Ok(format!("{}{}", &text[..from], &text[to..]))
+}
+
+/// The spans of the strings of a JSON array that holds nothing else.
+fn json_string_spans(list: &str) -> Result<Vec<(usize, usize)>, String> {
+    let b = list.as_bytes();
+    let mut out = Vec::new();
+    let mut k = json_ws(b, 1);
+    while b.get(k) == Some(&b'"') {
+        let end = json_string_end(b, k)?;
+        out.push((k, end));
+        k = json_ws(b, end);
+        if b.get(k) == Some(&b',') {
+            k = json_ws(b, k + 1);
+        }
+    }
+    if b.first() == Some(&b'[') && b.get(k) == Some(&b']') {
+        Ok(out)
+    } else {
+        Err("a list of strings was expected".to_string())
+    }
+}
+
+/// The JSON array text `list` with `item` at its end, in its own layout.
+pub(crate) fn list_with(list: &str, item: &str) -> Result<String, String> {
+    let quoted = serde_json::to_string(item).map_err(|e| e.to_string())?;
+    Ok(match json_string_spans(list)?.last() {
+        Some((_, end)) => {
+            let gap = &list[1..json_ws(list.as_bytes(), 1)];
+            format!("{},{gap}{quoted}{}", &list[..*end], &list[*end..])
+        }
+        None => format!("{}{quoted}]", &list[..list.len() - 1]),
+    })
+}
+
+/// The JSON array text `list` without `item` (white space around a name does not count, as for the
+/// loader); the other elements keep their layout.
+pub(crate) fn list_without(list: &str, item: &str) -> Result<String, String> {
+    let mut list = list.to_string();
+    loop {
+        let spans = json_string_spans(&list)?;
+        let Some(i) = spans.iter().position(|(s, e)| {
+            serde_json::from_str::<String>(&list[*s..*e]).is_ok_and(|v| v.trim() == item)
+        }) else {
+            return Ok(list);
+        };
+        let (from, to) = match (i.checked_sub(1), spans.get(i + 1)) {
+            (Some(before), _) => (spans[before].1, spans[i].1),
+            (None, Some(next)) => (spans[i].0, next.0),
+            (None, None) => spans[i],
+        };
+        list.replace_range(from..to, "");
     }
 }
 
@@ -2585,6 +2780,109 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // Two C3 writers that read the same roster: exactly one publishes, the other one's change is
+    // refused, and nothing is displaced.
+    #[test]
+    fn of_two_writers_on_one_basis_exactly_one_publishes() {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-mnt-two-writers-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("roster.json").to_string_lossy().to_string();
+        for round in 0..20 {
+            std::fs::write(&path, "BASIS").unwrap();
+            let barrier = std::sync::Barrier::new(2);
+            let write = |updated: &'static str| {
+                barrier.wait();
+                commit_roster(&path, "BASIS", updated, "bak-test", "change")
+            };
+            let (a, b) = std::thread::scope(|s| {
+                let a = s.spawn(|| write("FIRST"));
+                let b = s.spawn(|| write("SECOND"));
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            let now = std::fs::read_to_string(&path).unwrap();
+            let refused = match (&a, &b) {
+                (Ok(None), Err(why)) if now == "FIRST" => why,
+                (Err(why), Ok(None)) if now == "SECOND" => why,
+                _ => panic!("round {round}: {a:?} {b:?} {now}"),
+            };
+            assert!(
+                refused.contains("roster changed")
+                    && refused.contains("the change was not applied"),
+                "{refused}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_json_member_is_set_in_place_or_added_in_the_layout_of_its_object() {
+        let set = |t: &str, p: &[&str], v: &str| set_json_member(t, p, v);
+        let pretty =
+            "{\n  \"a\": [1,  2],\n  \"ext\": {\n    \"c3\": {\n      \"x\": 1\n    }\n  }\n}\n";
+        assert_eq!(
+            set(pretty, &["ext", "c3", "inactive"], "[\"p\"]").unwrap(),
+            pretty.replace("\"x\": 1", "\"x\": 1,\n      \"inactive\": [\"p\"]")
+        );
+        assert_eq!(
+            set(pretty, &["ext", "c3", "x"], "2").unwrap(),
+            pretty.replace("\"x\": 1", "\"x\": 2")
+        );
+        assert_eq!(
+            set("{\"a\":1}", &["ext", "c3", "inactive"], "[]").unwrap(),
+            "{\"a\":1, \"ext\": {\"c3\": {\"inactive\": []}}}"
+        );
+        assert_eq!(
+            set("{\"a\":{}}", &["a", "b"], "1").unwrap(),
+            "{\"a\":{\"b\": 1}}"
+        );
+        assert_eq!(
+            set("{\"a\":{\n  }}", &["a", "b"], "1").unwrap(),
+            "{\"a\":{\n  \"b\": 1}}",
+            "the white space of an empty object stays"
+        );
+        let remove = |t: &str, p: &[&str]| remove_json_member(t, p).unwrap();
+        assert_eq!(remove("{ \"a\" : 1 , \"b\":2 }", &["a"]), "{ \"b\":2 }");
+        assert_eq!(
+            remove("{\"a\":1, \"b\":2, \"c\":3}", &["b"]),
+            "{\"a\":1, \"c\":3}"
+        );
+        assert_eq!(
+            remove("{\"a\":1, \"b\": {\"c\": {\"d\": 1}}}", &["b", "c", "d"]),
+            "{\"a\":1}"
+        );
+        assert!(remove_json_member("{\"a\":1}", &["b"]).is_err());
+        assert!(set("{\"a\":1,\"a\":2}", &["a"], "3").is_err());
+        assert!(set("{\"ext\":null}", &["ext", "c3"], "3").is_err());
+    }
+
+    // While another C3 process holds the roster, an edit leaves nothing behind: no backup either.
+    #[test]
+    fn the_backup_is_written_under_the_lock() {
+        let dir =
+            std::env::temp_dir().join(format!("c3-mnt-lock-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("r.json");
+        std::fs::write(&path, "{}").unwrap();
+        let held = lock_roster(&path).unwrap();
+        let commit = || commit_roster(&path.to_string_lossy(), "{}", "{ }", "bak-t", "change");
+        assert!(commit().unwrap_err().contains("another C3 write holds"));
+        assert!(!dir.join("r.json.bak-t").exists());
+        drop(held);
+        commit().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("r.json.bak-t")).unwrap(),
+            "{}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // (F57-10, the reviewer's Verify) An unrelated roster change the operator saves at the
     // pre-publication boundary - after the swap's last comparison, right before the publication (the
     // race hook writes it at `roster-publish`) - stays recoverable byte for byte: the roster holds
@@ -2659,6 +2957,7 @@ mod tests {
                 "codex-consult-roster.json".to_string(),
                 "codex-consult-roster.json.bak-maintain-20261124".to_string(),
                 kept[0].clone(),
+                "codex-consult-roster.json.lock".to_string(),
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);

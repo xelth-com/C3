@@ -32,8 +32,18 @@ use serde_json::{json, Value};
 
 use c3_core::task_slug::{contained_join, is_slug};
 
-/// The protocol version echoed when a client's `initialize` omits its own.
-const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
+/// The protocol revisions this server speaks, the newest last. For a server of tools over stdio they
+/// differ in one point only: 2025-03-26 lets a client send a batch ([`handle_line`]). The revision
+/// 2026-07-28 is not here: it has no `initialize`, and half of it would be worse than none.
+const PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
+/// The newest of them: the answer to a client that asks for another revision, or for none.
+const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// What a client's model reads about this server before it looks at any tool.
+const INSTRUCTIONS: &str = "C3 asks AI models of other labs to review work (c3_consult, c3_panel) and to do it (c3_work). Look first at c3_roster: which labs there are, their native and fallback routes, what is switched off and why. c3_providers says who is available now. Long runs go to the background; c3_status waits for them.";
+/// The same inside a child, where only the reading tools are offered.
+const CHILD_INSTRUCTIONS: &str =
+    "C3, reading tools only: this session is a reviewer or worker that C3 started.";
 
 /// Per-tool timeouts: a consultation may take an hour, and its repair, retry and continuation turns
 /// half an hour more; everything else is bounded.
@@ -75,15 +85,27 @@ pub fn serve<R: BufRead, W: Write>(reader: R, writer: &mut W) -> std::io::Result
             continue;
         }
         dlog(&format!("<- {line}"));
-        let reply = match serde_json::from_str::<Value>(line) {
-            Ok(msg) => handle_message(&msg),
-            Err(e) => Some(rpc_error(Value::Null, -32700, &format!("parse error: {e}"))),
-        };
-        if let Some(v) = reply {
+        if let Some(v) = handle_line(line) {
             write_frame(writer, &v)?;
         }
     }
     Ok(())
+}
+
+/// The answer to one line: a message, or a batch of them (an array, revision 2025-03-26) answered
+/// with the array of its replies; `None` when nothing in it takes one.
+fn handle_line(line: &str) -> Option<Value> {
+    match serde_json::from_str::<Value>(line) {
+        Ok(Value::Array(batch)) if batch.is_empty() => {
+            Some(rpc_error(Value::Null, -32600, "an empty batch"))
+        }
+        Ok(Value::Array(batch)) => {
+            let replies: Vec<Value> = batch.iter().filter_map(handle_message).collect();
+            (!replies.is_empty()).then_some(Value::Array(replies))
+        }
+        Ok(msg) => handle_message(&msg),
+        Err(e) => Some(rpc_error(Value::Null, -32700, &format!("parse error: {e}"))),
+    }
 }
 
 fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
@@ -103,6 +125,7 @@ fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
 /// else ([`crate::cli::ChildGate`]).
 pub const CHILD_READ_ONLY_TOOLS: &[&str] = &[
     "c3_providers",
+    "c3_roster",
     "c3_status",
     "c3_router_explain",
     "c3_router_replay",
@@ -118,6 +141,11 @@ fn is_child_allowed_tool(name: &str) -> bool {
     CHILD_READ_ONLY_TOOLS.contains(&name)
 }
 
+/// Whether a call of `c3_roster` writes (its `off` and `on`): not offered to a child.
+fn roster_write(name: &str, args: &Value) -> bool {
+    name == "c3_roster" && opt_str(args, "action").is_some_and(|a| a != "view")
+}
+
 /// (0.2.16, F04) The `c3` argv (without the program) this server runs for one of the tools it
 /// offers a child, built exactly as a `tools/call` builds it; `Err` for a tool a child is not
 /// offered or for arguments the tool refuses. The binary's tests check that every such argv is a
@@ -125,6 +153,9 @@ fn is_child_allowed_tool(name: &str) -> bool {
 pub fn child_tool_argv(name: &str, args: &Value) -> Result<Vec<String>, String> {
     if !is_child_allowed_tool(name) {
         return Err(format!("{name} is not offered inside a C3 child"));
+    }
+    if roster_write(name, args) {
+        return Err(format!("{name} only views inside a C3 child"));
     }
     build_argv(name, args).map(|(argv, _timeout)| argv)
 }
@@ -192,13 +223,15 @@ fn handle_message_with_child(msg: &Value, child: Option<ChildContext>) -> Option
             let pv = params
                 .get("protocolVersion")
                 .and_then(Value::as_str)
-                .unwrap_or(DEFAULT_PROTOCOL_VERSION);
+                .filter(|v| PROTOCOL_VERSIONS.contains(v))
+                .unwrap_or(LATEST_PROTOCOL_VERSION);
             Some(rpc_result(
                 id,
                 json!({
                     "protocolVersion": pv,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "c3", "version": env!("CARGO_PKG_VERSION") },
+                    "instructions": if child.is_some() { CHILD_INSTRUCTIONS } else { INSTRUCTIONS },
                 }),
             ))
         }
@@ -350,6 +383,12 @@ fn call_tool_with_child(
         if !is_child_allowed_tool(name) {
             return Err(format!("refused inside a C3 child ({})", child.reason()));
         }
+        if roster_write(name, args) {
+            return Err(format!(
+                "c3_roster with action off or on is refused inside a C3 child ({})",
+                child.reason()
+            ));
+        }
         if name == "c3_status" && opt_bool(args, "wait") {
             return Err(format!(
                 "c3_status with wait=true is refused inside a C3 child ({})",
@@ -424,6 +463,49 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 reject_escape(&c)?;
                 v.push("--collab-dir".into());
                 v.push(c);
+            }
+            Ok((v, DEFAULT_TIMEOUT))
+        }
+        "c3_roster" => {
+            let action = opt_str(args, "action").unwrap_or_else(|| "view".into());
+            validate_enum(&action, &["view", "off", "on"], "action")?;
+            v.push("roster".into());
+            // `--flag=value` and `--`: no value can be read as an option
+            if action == "view" {
+                if let Some(k) = ["item", "plan", "label", "why"]
+                    .into_iter()
+                    .find(|k| args.get(*k).is_some())
+                {
+                    return Err(format!("'{k}' goes with action off or on"));
+                }
+                if opt_bool(args, "json") {
+                    v.push("--json".into());
+                }
+                if let Some(lab) = opt_str(args, "lab") {
+                    // a lab of that name, not the subcommand
+                    if ["off", "on", "help"].contains(&lab.as_str()) {
+                        return Err(format!("no lab '{lab}': to switch, pass action '{lab}'"));
+                    }
+                    v.push("--".into());
+                    v.push(lab);
+                }
+                return Ok((v, DEFAULT_TIMEOUT));
+            }
+            v.push(action.clone());
+            for key in ["plan", "label"] {
+                if let Some(val) = opt_str(args, key) {
+                    v.push(format!("--{key}={val}"));
+                }
+            }
+            if action == "on" && args.get("why").is_some() {
+                return Err("'why' goes with action off".to_string());
+            }
+            if action == "off" {
+                v.push(format!("--why={}", req_str(args, "why")?));
+            }
+            if let Some(item) = opt_str(args, "item") {
+                v.push("--".into());
+                v.push(item);
             }
             Ok((v, DEFAULT_TIMEOUT))
         }
@@ -1447,6 +1529,23 @@ fn tool_defs() -> Value {
             }
         },
         {
+            "name": "c3_roster",
+            "description": "The reviewers and workers as a tree: per lab its native route and its fallback routes, what is switched off, and what the machine knows but the roster lacks (signed-in engines, models of a plan's list, plans whose recorded failures say no access) - the same output as `c3 roster`. `lab` shows one lab in full, with since when and why something is off. action `off` / `on` switches every entry of a plan or a label (writes the roster file; positions stay): ask the user before you switch. The view changes nothing and asks no network.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["view", "off", "on"], "description": "Default view." },
+                    "lab": { "type": "string", "description": "view: this lab in full." },
+                    "json": { "type": "boolean", "description": "view: a JSON object, nothing shortened (default false)." },
+                    "item": { "type": "string", "description": "off / on: a plan slug or a provider label; `plan` or `label` instead when the name is both." },
+                    "plan": { "type": "string", "description": "off / on: the plan slug." },
+                    "label": { "type": "string", "description": "off / on: the provider label." },
+                    "why": { "type": "string", "description": "off: the reason, one line of at most 200 characters (required)." }
+                },
+                "required": []
+            }
+        },
+        {
             "name": "c3_consult",
             "description": "Ask one read-only reviewer (a different lab's model, through the engine its roster entry names: codex, claude, agy, muse, kimi, grok, vibe, mcode, zcode, mimo, qwen or http) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout two hours). For several reviewers, or a run in the background, use `c3_panel` (detached by default) and read it with `c3_status`. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
             "inputSchema": {
@@ -1800,7 +1899,7 @@ mod tests {
     }
 
     #[test]
-    fn initialize_echoes_protocol_and_declares_tools() {
+    fn initialize_answers_a_revision_it_speaks_and_declares_tools() {
         let reply = handle_message(&req(
             1,
             "initialize",
@@ -1815,9 +1914,123 @@ mod tests {
     }
 
     #[test]
-    fn initialize_defaults_protocol_when_absent() {
-        let reply = handle_message(&req(1, "initialize", json!({}))).unwrap();
-        assert_eq!(reply["result"]["protocolVersion"], DEFAULT_PROTOCOL_VERSION);
+    fn initialize_answers_its_latest_to_every_other_revision() {
+        assert_eq!(PROTOCOL_VERSIONS.last(), Some(&LATEST_PROTOCOL_VERSION));
+        for asked in [
+            json!({}),
+            json!({ "protocolVersion": "2025-11-25" }),
+            json!({ "protocolVersion": "2026-07-28" }),
+            json!({ "protocolVersion": "nonsense" }),
+        ] {
+            let reply = handle_message(&req(1, "initialize", asked.clone())).unwrap();
+            assert_eq!(
+                reply["result"]["protocolVersion"], LATEST_PROTOCOL_VERSION,
+                "{asked}"
+            );
+        }
+        for spoken in PROTOCOL_VERSIONS {
+            let asked = json!({ "protocolVersion": spoken });
+            let reply = handle_message(&req(1, "initialize", asked)).unwrap();
+            assert_eq!(reply["result"]["protocolVersion"], *spoken);
+        }
+    }
+
+    #[test]
+    fn initialize_sends_short_instructions_and_a_child_its_own() {
+        let ask = |child| {
+            handle_message_with_child(&req(1, "initialize", json!({})), child).unwrap()["result"]
+                ["instructions"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let own = ask(None);
+        assert!(
+            own.contains("c3_roster") && own.chars().count() < 500,
+            "{own}"
+        );
+        for word in own.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if word.starts_with("c3_") {
+                assert!(
+                    tool_defs()
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|t| t["name"] == word),
+                    "{word} is no tool"
+                );
+            }
+        }
+        assert!(ask(Some(ChildContext::Marked)).contains("reading tools only"));
+    }
+
+    // Revision 2025-03-26: a client may send a batch. Notifications in it take no reply, and a
+    // batch of nothing else is answered with nothing.
+    #[test]
+    fn a_batch_is_answered_with_the_array_of_its_replies() {
+        let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        let batch = json!([req(1, "ping", json!({})), note, req(2, "nope", json!({}))]);
+        let reply = handle_line(&batch.to_string()).unwrap();
+        let ids: Vec<&Value> = reply.as_array().unwrap().iter().map(|r| &r["id"]).collect();
+        assert_eq!(ids, [&json!(1), &json!(2)]);
+        assert_eq!(handle_line(&json!([note]).to_string()), None);
+        assert_eq!(handle_line("[]").unwrap()["error"]["code"], -32600);
+    }
+
+    #[test]
+    fn c3_roster_builds_its_argv_and_no_value_becomes_an_option() {
+        let argv = |a: Value| build_argv("c3_roster", &a).map(|(v, _)| v.join(" "));
+        assert_eq!(
+            argv(json!({ "action": "on", "item": "p", "why": "w" })).unwrap_err(),
+            "'why' goes with action off"
+        );
+        assert_eq!(argv(json!({})).unwrap(), "roster");
+        assert_eq!(
+            argv(json!({ "lab": "--json", "json": true })).unwrap(),
+            "roster --json -- --json"
+        );
+        assert_eq!(
+            argv(json!({ "action": "off", "plan": "p", "why": "--x" })).unwrap(),
+            "roster off --plan=p --why=--x"
+        );
+        assert_eq!(
+            argv(json!({ "action": "on", "item": "-p" })).unwrap(),
+            "roster on -- -p"
+        );
+        for bad in [
+            json!({ "action": "off", "item": "p" }),
+            json!({ "action": "add", "item": "p" }),
+            json!({ "plan": "p" }),
+            json!({ "lab": "off" }),
+        ] {
+            assert!(argv(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_child_views_the_roster_and_switches_nothing() {
+        for action in ["off", "on", "anything"] {
+            let args = json!({ "action": action, "item": "p", "why": "w" });
+            assert!(child_tool_argv("c3_roster", &args).is_err(), "{action}");
+            let reply = handle_message_with_child(
+                &req(
+                    2,
+                    "tools/call",
+                    json!({ "name": "c3_roster", "arguments": args }),
+                ),
+                Some(ChildContext::Marked),
+            )
+            .unwrap();
+            assert_eq!(reply["result"]["isError"], true);
+            assert_eq!(
+                reply["result"]["content"][0]["text"],
+                "c3_roster with action off or on is refused inside a C3 child (C3_CHILD is set)"
+            );
+        }
+        assert_eq!(
+            child_tool_argv("c3_roster", &json!({})).unwrap(),
+            ["roster"]
+        );
     }
 
     #[test]
@@ -1834,6 +2047,7 @@ mod tests {
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         for expected in [
             "c3_providers",
+            "c3_roster",
             "c3_consult",
             "c3_panel",
             "c3_status",
