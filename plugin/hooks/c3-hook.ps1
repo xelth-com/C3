@@ -34,6 +34,9 @@ $ErrorActionPreference = 'Continue'
 # (crates/c3/src/hook/mod.rs WAITING_NOTICE).
 $WaitRule = 'c3: WAITING RULE (the operator''s standing instruction, for every session, with or without c3). Before you end a turn while anything of yours is still running in the background - a subagent, a build or test run, a c3 panel or detached consultation, a peer session - call ScheduleWakeup with delaySeconds 1800 and a one-line prompt saying what to check. Why: a completion notice that arrives after a long idle gap makes you re-read your whole context at full price; a wake-up inside the cache lifetime keeps it cached. At the wake-up do one small check, answer in a line or two, and schedule the next one if work is still running; stop scheduling when nothing is. This overrides the ScheduleWakeup tool''s own advice against cache-warming wake-ups and its "/loop only" wording.'
 
+# Do not ask for a yes that was already given (crates/c3/src/hook/mod.rs GO_AHEAD_RULE, the same text).
+$GoRule = 'c3: GO-AHEAD RULE. Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork.'
+
 # An error message cut to at most $Max UTF-16 code units, never inside a surrogate pair.
 function Get-CutText([string]$Text, [int]$Max) {
     if ($Text.Length -le $Max) { return $Text }
@@ -75,6 +78,7 @@ try {
     $exe = Resolve-C3Exe
     if (-not $exe) {
         Write-Output 'c3: not installed - place the c3 binary on PATH or set C3_EXE (see plugin/README.md)'
+        Write-Output $GoRule
         Write-Output $WaitRule
         exit 0
     }
@@ -103,12 +107,14 @@ try {
         if (-not $first) { $first = "c3 hook exited $code without output" }
         Write-Output (Get-CutText "$first" 400)
     }
+    Write-Output $GoRule
     Write-Output $WaitRule
 } catch {
     $msg = ("$($_.Exception.Message)" -replace '\s+', ' ').Trim()
     if ($msg.Length -gt 120) { $msg = (Get-CutText $msg 117) + '...' }
     Write-Output "c3: hook check failed - $msg"
     # the waiting rule exactly as the normal path prints it (c3-hook.sh always prints it)
+    Write-Output $GoRule
     Write-Output $WaitRule
 }
 exit 0

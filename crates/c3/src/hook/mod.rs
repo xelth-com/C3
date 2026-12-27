@@ -17,6 +17,11 @@ use crate::setup::idle_compact::{self, Env};
 /// --detach` and `c3 work --detach` print on stderr when they start - where the waiting begins.
 pub const WAITING_NOTICE: &str = "waiting rule (every session, with or without c3): before you end a turn while this runs, call ScheduleWakeup with delaySeconds 1800 and a one-line prompt saying what to check - a wake-up inside the cache lifetime keeps your context cached, a notice after a long idle gap makes you re-read it at full price";
 
+/// The coordinator's rule "do not ask for a yes that was already given" (the `coordinate` skill has it
+/// in full), printed right before the waiting rule at every session start: here for the hosts with a
+/// `c3 hook --host` of their own, in `plugin/hooks/c3-hook.sh` and `c3-hook.ps1` for Claude Code.
+pub const GO_AHEAD_RULE: &str = "c3: GO-AHEAD RULE. Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork.";
+
 /// The Antigravity SessionStart waiting rule appended after the computed hook lines when
 /// `c3 hook --host antigravity` runs.
 pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host). Run consultations, panels, and c3 work directly (without --detach) as a background run_command with NotificationTimeoutSeconds, then end your turn; you are woken when it exits. On Windows, Antigravity's run_command Job object kills --detach children when the command returns (if using --detach on Unix or via c3_panel MCP, wait with --wait as a background run_command). Do not poll in a loop and do not schedule cache-warming timers.";
@@ -583,6 +588,7 @@ fn message_around_pointer(
 ) -> Result<String, HookStop> {
     enter_event_workspace(cwd)?;
     let mut lines = collect_lines_with_pointer(collab_dir, pointer, source, env);
+    lines.push(GO_AHEAD_RULE.to_string());
     lines.push(waiting_rule.to_string());
     Ok(lines.join("\n"))
 }
@@ -830,6 +836,7 @@ fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<
             QWEN_COORDINATE_SKILL,
             env,
         );
+        lines.push(GO_AHEAD_RULE.to_string());
         lines.push(QWEN_WAITING_RULE.to_string());
         Ok(lines)
     })();
@@ -873,6 +880,7 @@ fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env
             MCODE_COORDINATE_SKILL,
             env,
         );
+        lines.push(GO_AHEAD_RULE.to_string());
         lines.push(MCODE_WAITING_RULE.to_string());
         Ok(lines)
     })();

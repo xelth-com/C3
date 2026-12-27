@@ -120,12 +120,17 @@ fn forwarded(name: &str, output: &str) -> String {
 
 const RULE_PREFIX: &str = "c3: WAITING RULE (the operator's standing instruction";
 
-/// The printed lines without the closing waiting rule (which is asserted to be last).
+/// The printed lines without the two closing rules (the waiting rule is asserted to be last).
 fn lines_before_rule(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let last = lines.pop().expect("a waiting rule line");
     assert!(last.starts_with(RULE_PREFIX), "last line: {last}");
     assert!(last.contains("delaySeconds 1800"), "{last}");
+    assert_eq!(
+        lines.pop().as_deref(),
+        Some(c3::hook::GO_AHEAD_RULE),
+        "the go-ahead rule stands right before the waiting rule"
+    );
     lines
 }
 
