@@ -474,6 +474,27 @@ fn run_codex_secondary(
                 Err(e) => (plan_err(e), String::new()),
             }
         }
+        "qwen" => {
+            let eng = crate::engines::qwen::QwenEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: secondary_kick.clone(),
+                on_running,
+                on_kill,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, r.turn.outcome),
+                Err(e) => (plan_err(e), String::new()),
+            }
+        }
         _ => {
             use c3_core::engine::Engine;
             let eng = CodexEngine {
@@ -783,6 +804,27 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
             sec.continue_kicked = true;
             let _ = std::fs::remove_file(&ctx.kick_path);
         }
+        AttemptOutcome::Stopped {
+            kind: c3_core::engine::StopKind::Guard { reason },
+            survivors,
+            kill,
+            ..
+        } => {
+            // (C3, qwen, F03-1) the engine's stream guard stopped the continuation: its kill (if
+            // one ran) is told and recorded as a timeout's; nothing of this turn is kept (no
+            // `continue_killed`, so no salvage of it), and the run's failure is `capability`.
+            let stop = format!("stopped by C3's init guard: {reason}");
+            continue_problem = if kill.is_none() && survivors.is_empty() {
+                stop.clone()
+            } else {
+                secondary_kill(&stop, kill, &survivors, "timeout continuation", sec)
+            };
+            *provider_failure = Some(finalize_pf(c3_core::ledger::ProviderFailure {
+                class: "capability".into(),
+                message: stop,
+                ..Default::default()
+            }));
+        }
         AttemptOutcome::TimedOut {
             survivors, kill, ..
         }
@@ -1036,6 +1078,22 @@ pub(super) fn run_format_repair(args: FormatRepair) {
             sec.repair_kicked = true;
             repair_problem = "the operator stopped the format repair (-Kick)".to_string();
         }
+        AttemptOutcome::Stopped {
+            kind: c3_core::engine::StopKind::Guard { reason },
+            survivors,
+            kill,
+            ..
+        } => {
+            // (C3, qwen, F03-1) the stream guard stopped the format repair: its kill (if one ran)
+            // is told and recorded as a timeout's; nothing of the repair is kept (no
+            // `repair_killed`), and the first reply stands as after any failed repair.
+            let stop = format!("stopped by C3's init guard: {reason}");
+            repair_problem = if kill.is_none() && survivors.is_empty() {
+                stop
+            } else {
+                secondary_kill(&stop, kill, &survivors, "format repair", sec)
+            };
+        }
         AttemptOutcome::TimedOut {
             survivors, kill, ..
         }
@@ -1169,7 +1227,9 @@ fn repair_effort(ctx: &Context) -> Option<String> {
 /// engine detail, the wall seconds and the kept events-file rel path.
 /// `new_conversation` runs the turn as a fresh thread (`Mode::New`, no resume / no continuation) -
 /// the grok read-insist re-ask uses it so a stubborn zero-tool thread is abandoned, not resumed;
-/// every other caller (the denial retry, the kimi read-insist) resumes `thread`.
+/// every other caller (the denial retry, the kimi read-insist) resumes `thread`. `on_kill` is told
+/// around a kill of the turn.
+#[allow(clippy::too_many_arguments)]
 fn run_engine_secondary(
     ctx: &Context,
     kind: TurnKind,
@@ -1178,6 +1238,7 @@ fn run_engine_secondary(
     events_suffix: &str,
     timeout_sec: f64,
     new_conversation: bool,
+    on_kill: Option<crate::engines::subprocess::KillHook>,
 ) -> (AttemptOutcome, EngineDetail, f64, String) {
     let events_path = ctx.hpath(events_suffix);
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -1216,7 +1277,7 @@ fn run_engine_secondary(
     let start = std::time::Instant::now();
     let (outcome, detail) = match ctx.engine.as_str() {
         "claude" => {
-            let eng = claude_engine(ctx, TurnFiles::default(), files, 0, None, None, None);
+            let eng = claude_engine(ctx, TurnFiles::default(), files, 0, None, None, on_kill);
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome.clone(), claude_detail(&r)),
                 Err(e) => (
@@ -1239,7 +1300,7 @@ fn run_engine_secondary(
                 stall_sec: 0,
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, agy_detail(&r.turn)),
@@ -1265,7 +1326,7 @@ fn run_engine_secondary(
                 raw: ctx.r.raw,
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, grok_detail(&r.turn)),
@@ -1290,7 +1351,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
                 resume_note: ctx.resume_note(),
             };
             match eng.run_detailed(&turn) {
@@ -1314,7 +1375,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::vibe_detail(&r.turn)),
@@ -1337,7 +1398,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::mcode_detail(&r.turn)),
@@ -1360,7 +1421,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::zcode_detail(&r.turn)),
@@ -1383,7 +1444,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
                 resume_note: ctx.resume_note(),
                 endpoint: ctx.engine_endpoint.clone(),
                 api_billing_accepted: ctx.engine_api_billing_accepted,
@@ -1392,6 +1453,33 @@ fn run_engine_secondary(
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::mimo_detail(&r.turn)),
+                Err(e) => (
+                    AttemptOutcome::LaunchFailed {
+                        child_exists: false,
+                        message: format!("{e:?}"),
+                    },
+                    EngineDetail::default(),
+                ),
+            }
+        }
+        "qwen" => {
+            let eng = crate::engines::qwen::QwenEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: None,
+                on_running: None,
+                on_kill,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, engine::qwen_detail(&r.turn)),
                 Err(e) => (
                     AttemptOutcome::LaunchFailed {
                         child_exists: false,
@@ -1410,7 +1498,7 @@ fn run_engine_secondary(
                 stall_sec: 0,
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, muse_detail(&r.turn)),
@@ -1523,6 +1611,7 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
         "denial-retry.events.jsonl",
         timeout as f64,
         false,
+        None,
     );
     sec.engine_turns += 1;
     sec.claude_turns.extend(det.claude.clone());
@@ -1681,6 +1770,8 @@ pub(super) fn run_read_insist(args: ReadInsist) {
             &suffix,
             timeout as f64,
             fresh,
+            // its kill writes the record that names the tree BEFORE the kill, as the other turns'
+            sec.kill_site.as_ref().map(|s| s.hook("read-insist")),
         );
         insist_wall += wall;
         sec.engine_turns += 1;
@@ -1732,10 +1823,41 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 } else {
                     c3_core::one_line(reason)
                 };
+                // its kill (none when a guard refused a turn that had ended by itself) is told and
+                // recorded as a continuation's: survivors keep the recovery record
+                if let AttemptOutcome::TimedOut {
+                    survivors, kill, ..
+                }
+                | AttemptOutcome::Stopped {
+                    survivors, kill, ..
+                } = &other
+                {
+                    if kill.is_some() || !survivors.is_empty() {
+                        let _ = secondary_kill(
+                            "the re-ask was stopped",
+                            kill.clone(),
+                            survivors,
+                            "read-insist",
+                            sec,
+                        );
+                    }
+                }
                 let (pf, class) = match &other {
                     AttemptOutcome::ProviderFailure { failure, .. } => {
                         (Some(finalize_pf(failure.clone())), failure.class.clone())
                     }
+                    // (C3, qwen, F03-1) a re-ask the stream guard stopped is a capability failure
+                    AttemptOutcome::Stopped {
+                        kind: c3_core::engine::StopKind::Guard { reason },
+                        ..
+                    } => (
+                        Some(finalize_pf(c3_core::ledger::ProviderFailure {
+                            class: "capability".into(),
+                            message: format!("stopped by C3's init guard: {reason}"),
+                            ..Default::default()
+                        })),
+                        "capability".to_string(),
+                    ),
                     AttemptOutcome::TimedOut { .. } | AttemptOutcome::Stopped { .. } => {
                         (None, "transport".to_string())
                     }
@@ -1759,6 +1881,9 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 } else if ctx.engine == "mimo" {
                     let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::mimo::mimo_salvage(&text).unwrap_or_default()
+                } else if ctx.engine == "qwen" {
+                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    crate::engines::qwen::qwen_salvage(&text, &ctx.engine_model).unwrap_or_default()
                 } else {
                     String::new()
                 };
@@ -1939,7 +2064,7 @@ pub(super) fn build_partial_reply(args: PartialReply) {
         } else {
             "it ended by itself".to_string()
         },
-        salvage: turn_salvage(&ctx.engine, main_events_text),
+        salvage: turn_salvage(&ctx.engine, &ctx.engine_model, main_events_text),
     });
     if subagent_stop.is_some() {
         killed_at.push(format!(
@@ -1982,7 +2107,7 @@ pub(super) fn build_partial_reply(args: PartialReply) {
         turns.push(crate::consult::secondary::PartialTurn {
             label: format!("Turn {} - the timeout continuation", turns.len() + 1),
             note,
-            salvage: turn_salvage(&ctx.engine, &cont_text),
+            salvage: turn_salvage(&ctx.engine, &ctx.engine_model, &cont_text),
         });
         if sec.continue_killed {
             killed_at.push(format!(

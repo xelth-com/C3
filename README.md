@@ -138,10 +138,11 @@ keep the tree still during a review is the skill `coordinate`.
 | `mcode` | MiniMax Code | MiniMax plan | needs `--isolate` |
 | `zcode` | Z Code: GLM | GLM Coding Plan | needs `--isolate` |
 | `mimo` | Xiaomi MiMo Code CLI | MiMo Token Plan | needs `--isolate` |
+| `qwen` | Alibaba Qwen Code CLI: Qwen, and the other models its plan offers | Alibaba Token Plan or Coding Plan | needs `--isolate` |
 | `http` | OpenRouter or any OpenAI-compatible endpoint | a key variable | no (it gets a pack, no tools) |
 
 "Needs `--isolate`" can be lifted by `--unrestricted`, which lets the worker write without containment.
-Setup steps per engine: `plugin/skills/setup-providers/`. The three engines with the most rules of
+Setup steps per engine: `plugin/skills/setup-providers/`. The four engines with the most rules of
 their own follow.
 
 ### The `claude` engine (Claude Code headless)
@@ -154,7 +155,7 @@ the repository root, the prompt on stdin. Replies are `handoffs/NN-claudecode-<s
 prefix `claude` stays the coordinator's default brief prefix: `--brief-prefix <slug>`, else
 `CODEX_CONSULT_BRIEF_PREFIX`, else `claude` - the coordinator's briefs are
 `handoffs/<NN>-<prefix>-<slug>.md`; a reply prefix (`codex`, `agy`, `muse`, `claudecode`, `grok`,
-`kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`)
+`kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `qwen`, `http`)
 or a value that is not a lowercase slug is refused before anything starts, and the dry run prints
 `brief prefix:`). Launcher: `--engine-exe`,
 `CODEX_CONSULT_CLAUDE_EXE`, `claude.exe` / `claude.cmd` / `claude` on PATH, then
@@ -295,6 +296,42 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   CLI's SQLite database, so mimo members are one scheduling group and a turn holds c3's home lock.
   The event stream is `step_start`/`text`/`tool_use`/`step_finish`/`error` JSONL (in-run failures
   exit 0 and are read from the stream; a resumed turn's empty stdout is covered by `mimo export`).
+
+### The `qwen` engine (C3 reviewer, Alibaba Qwen Code CLI)
+
+Alibaba Qwen Code CLI (`qwen`) as a READ-ONLY reviewer on an Alibaba plan (as a worker: see "Worker
+runs"). Every turn runs in a throwaway git worktree, the prompt on stdin: `qwen -o stream-json
+--safe-mode --approval-mode plan --core-tools ... --exclude-tools ... --allowed-mcp-server-names none
+-m <model> (--session-id <minted uuid> | --resume <thread>)`. Replies are `handoffs/NN-qwen-<slug>.*`.
+The model is REQUIRED (`qwen4-max`, `qwen3.8-flash`, or another id the plan serves).
+
+- **Auth `login` (the default).** The CLI's own sign-in: the USER runs `qwen` and chooses a plan with
+  `/auth`; the CLI keeps the key in its settings file. c3 hands that file to the CLI as the lowest
+  settings layer and reads only its version, the selected sign-in and each model entry's id, key
+  variable NAME and host - never a key; the child gets no key variable. The model needs an entry
+  there. The CLI rewrites a settings file of another version, so c3 runs the login route only on CLI
+  versions it was measured with (0.29.x and 0.31.x) and only on a file at `$version` 4, holds the file
+  read-only on Windows, and fails a turn during which it changed. Another CLI version: use `endpoint`.
+- **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in the
+  roster (or `--base-url` + `--key-env`): one provider entry in c3's own settings layer that names the
+  key's variable. No default region. The CLI's output stays in c3's private home until the
+  key's value is taken out of it; in login mode c3 never has the key and cannot do that.
+- **Billing guard.** Both routes run only on the Token Plan and Coding Plan hosts the CLI itself knows,
+  unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`.
+- **Read-only.** The model is offered `read_file`, `grep_search`, `glob` and `list_directory`; every
+  other tool of the CLI is excluded by name. c3 reads the first event of the turn before any answer
+  and stops the turn when it offers another tool, an MCP server, another model (the CLI falls back to
+  one silently) or another mode. The CLI runs in a private home, with no folder trusted: nothing of the
+  reviewed repository is loaded as configuration, and of the user's `~/.qwen` only the settings file
+  (login). Of that file the proxy setting, the request options of the model's entry and the variables
+  of its `env` that c3 does not set itself still apply.
+- **Effort.** `low`, `medium`, `high`, `xhigh`, `max`; the CLI takes the nearest level the model has
+  (`qwen4-max`: `low`, `high`, `xhigh`). A reviewer runs at the highest by default.
+- **Limits.** One turn at a time (a lock on the private home; a turn of another c3 process waits up to
+  60 s for it). A `glob` can list file NAMES outside the
+  worktree; reading there is refused. The CLI repeats a request after a rate limit or a server error
+  by itself, for some minutes; the turn's timeout ends that. No remaining allowance is shown before it
+  is used up; the refusal then names the reset time and c3 keeps the route out until then.
 
 ### Worker runs (`c3 work`)
 

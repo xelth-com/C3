@@ -5,7 +5,8 @@ repository.
 
 **Start.** Give the worker `--scope "<glob>"` (what it may change) and `--check "<test command>"`
 (with `--max-self-fix 1` it may repair a red check once). All engines but `http` can work; `kimi`,
-`grok`, `agy`, `vibe`, `zcode`, `mcode` and `mimo` need `--isolate`, `muse` needs `--unrestricted`.
+`grok`, `agy`, `vibe`, `zcode`, `mcode`, `mimo` and `qwen` need `--isolate`, `muse` needs
+`--unrestricted`.
 `c3 work --recommend` names the cheapest tier that has not caused rework; within a tier it takes the
 plan whose allowance would expire soonest. When `c3 providers` or the session start says `unspent:`, a
 worker of that plan is a good use of it.

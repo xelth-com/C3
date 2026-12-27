@@ -32,6 +32,7 @@ pub const NEVER_COMMIT: &[&str] = &[
     ".collab/**/work/**/.zcode-*",
     ".collab/**/work/**/.mcode-*",
     ".collab/**/work/**/.mimo-home/**",
+    ".collab/**/work/**/.qwen-home/**",
     ".collab/**/board/**",
     ".collab/**/.consult.detached-*.prompt.txt",
     ".collab/**/.consult.detached-*.status.json",

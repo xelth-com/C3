@@ -39,6 +39,7 @@ pub mod plan;
 pub mod ps_json;
 pub mod purpose;
 pub mod quota;
+pub mod qwen;
 pub mod retention;
 pub mod roster;
 pub mod roster_ext;

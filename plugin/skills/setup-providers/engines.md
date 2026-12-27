@@ -1,6 +1,6 @@
 # Per-engine wiring for setup-providers
 
-Sections 4b-4e of the `setup-providers` skill, moved here unchanged so `SKILL.md` stays small, and 4f (the `mimo` engine).
+Sections 4b-4e of the `setup-providers` skill, moved here unchanged so `SKILL.md` stays small, 4f (the `mimo` engine) and 4g (the `qwen` engine).
 Read the one section you are wiring; `SKILL.md` keeps the invariants, sections 1-4 and the final verify.
 
 ## 4b. Add an OpenRouter reviewer (the `http` engine)
@@ -273,3 +273,30 @@ user's Xiaomi MiMo Token Plan. As a worker (`c3 work`) it needs
 8. **Quota:** the CLI shows none - no command, status line or local file reports the plan's
    remaining allowance, so c3's QUOTA column stays `-`. A spent plan answers 402/429 from the
    endpoint (class `quota`).
+
+## 4g. Qwen through the `qwen` engine (Alibaba Qwen Code CLI)
+
+The `qwen` engine drives Alibaba's Qwen Code CLI as a READ-ONLY reviewer on the user's Token Plan or
+Coding Plan. As a worker (`c3 work`) it needs `"roles": ["worker"]` on its entry and `--isolate`.
+
+1. **Install** (ask the user): `npm install -g @qwen-code/qwen-code`. c3 finds `qwen` on PATH; otherwise
+   `--engine-exe <path>` or `CODEX_CONSULT_QWEN_EXE`. Check: `qwen --version`.
+2. **Sign in - the USER does it:** start `qwen` and choose the plan with `/auth`. The CLI writes the key
+   and one entry per model into `~/.qwen/settings.json`. You never read that file or a key; c3 reads only
+   its version, the sign-in type and each entry's id, key variable name and host. The login route runs on
+   CLI versions c3 was measured with (0.29.x, 0.31.x); on another one use step 4. A settings file the CLI
+   has not brought to its present version yet is refused: let the user start `qwen` once.
+3. **Roster entry:** `{ "provider": "qwen", "engine": "qwen", "model": "qwen4-max", "plan": "alibaba" }`.
+   The model has to be one the settings file defines. Give the same `plan` to every entry that uses this
+   plan through another engine, so that they share its quota.
+4. **With a key variable instead** (explicit only): `{ "provider": "qwen", "engine": "qwen", "model":
+   "qwen4-max", "plan": "alibaba", "auth": "endpoint", "endpoint": { "base_url":
+   "https://token-plan.<region>.maas.aliyuncs.com/compatible-mode/v1", "env_key": "<NAME>" } }` - the
+   USER sets the variable; the region is his plan's, there is no default.
+5. **Billing guard (automatic).** A host that is not a Token Plan or Coding Plan host bills per token and
+   is REFUSED unless the entry says `"ext": {"c3": {"api_billing": "accepted"}}`.
+6. **Check:** `c3 providers` shows the row `engine qwen` with `ok: signed in: model qwen4-max on a plan
+   provider` (or the variable by name), then a dry run: `c3 consult --task setup-check --prompt ping
+   --dry-run --provider qwen`.
+7. **Quota:** nothing shows the remaining allowance; a used-up plan names its reset time, and c3 keeps the
+   route out until then.

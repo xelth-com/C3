@@ -42,6 +42,10 @@ pub(super) fn engine_tree_note(engine: &str) -> String {
             "mimo ran in a throwaway worktree with a deny-by-default MIMOCODE_PERMISSION (read, glob and grep only; .env files denied) and MIMOCODE_DISABLE_GIT=1"
                 .to_string()
         }
+        "qwen" => {
+            "qwen ran in a throwaway worktree with --safe-mode --approval-mode plan, core tools read_file/grep_search/glob/list_directory, no MCP server, and an init guard that stops any other tool, model or mode"
+                .to_string()
+        }
         other => format!("{other}'s sandbox does not block writes"),
     }
 }

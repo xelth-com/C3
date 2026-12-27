@@ -2646,6 +2646,57 @@ pub fn is_private_dir(dir: &Path) -> std::io::Result<bool> {
     private::is_private(dir)
 }
 
+/// (0.2.17, F05-2 / F06-2 / F11-1) An engine's private home (the mimo home and its `data`, the qwen
+/// home) is NEVER adopted: a folder there is used when it is private to this account already
+/// ([`is_private_dir`]), or C3 creates it in one step, private from the creating call
+/// ([`create_private_dir`]) - so it never has a moment in which others could open it. An existing
+/// entry that is not a private folder - a folder others can open or of another owner, EMPTY OR NOT,
+/// a link, no folder - is refused, and so is a folder that appears while C3 creates it; nothing
+/// there is changed or removed. C3 never turns a folder others could open into a private one: what
+/// was put into it while it was open (a `config` layer, a link) cannot be vouched for. A private
+/// folder is used with what it holds: a folder is private only when this account (or an
+/// administrator) made it so, because another account cannot give a folder to this user as owner.
+/// The error names the folder and the way out. (Moved here from the mimo engine for the qwen
+/// engine; behaviour and wording unchanged.)
+pub fn private_or_created(dir: &Path) -> Result<(), String> {
+    let refuse = |what: &str| {
+        format!(
+            "{} {what} - C3 uses only a folder private already or one it creates itself, never makes an existing one private, and cannot vouch for what was put into it while others could open it; remove it, then C3 makes its own (nothing was changed or removed)",
+            dir.display()
+        )
+    };
+    match is_private_dir(dir) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(refuse(
+            "exists and is not a folder private to this account (empty or not)",
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => created_or_private_by_now(dir)
+            .map_err(|e| match e {
+                Some(other) => other,
+                None => refuse("appeared while C3 was creating it"),
+            }),
+        Err(e) => Err(format!("cannot read who may open {}: {e}", dir.display())),
+    }
+}
+
+/// (0.2.17, F14-2) The create step of [`private_or_created`], for a folder that was not there a
+/// moment ago. When something got there first ([`PRIVATE_DIR_EXISTS`]) the ordinary case is another
+/// C3 process of this account creating the same folder at the same moment: its folder is private
+/// already - and a private folder is one this account made so -, so it is used like any private
+/// one. Everything else that appeared (another account's folder, one others can open, a link, a
+/// file) is `Err(None)`, the caller's refusal; `Err(Some(..))` is any other failure of the
+/// creation, in its own words.
+pub fn created_or_private_by_now(dir: &Path) -> Result<(), Option<String>> {
+    match create_private_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.contains(PRIVATE_DIR_EXISTS) => match is_private_dir(dir) {
+            Ok(true) => Ok(()),
+            _ => Err(None),
+        },
+        Err(e) => Err(Some(e)),
+    }
+}
+
 /// (tests) What a refusal must leave as it was: Windows the owner and DACL of `path` (its security
 /// descriptor's bytes), unix its owner and mode.
 #[cfg(test)]

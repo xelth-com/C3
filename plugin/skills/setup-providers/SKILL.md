@@ -13,8 +13,8 @@ This skill wires the reviewers `c3` can ask. An engine is a vendor CLI the USER 
 user has, and run `c3 providers` first - it lists what is already usable. `c3` runs these engines — `codex` (`codex exec`, the default), `agy`
 (Gemini through Google's Antigravity CLI), `muse` (Meta's Muse Code CLI), `claude` (Claude Code
 headless, section 4c), `grok` (xAI's Grok Build CLI as a read-only reviewer, section 4d), `kimi` (Moonshot's Kimi CLI as a
-read-only reviewer, section 4e), `vibe` (Mistral's Vibe CLI), `mcode` (MiniMax Code CLI), `zcode` (Z Code, GLM), `mimo` (Xiaomi MiMo Code CLI, section 4f) and `http` (an OpenAI-compatible API request, section 4b).
-The `vibe`, `mcode`, `zcode` and `mimo` engines need no provider table: the user signs into the CLI, and the engine details are in the `consult` skill's `engines.md`.
+read-only reviewer, section 4e), `vibe` (Mistral's Vibe CLI), `mcode` (MiniMax Code CLI), `zcode` (Z Code, GLM), `mimo` (Xiaomi MiMo Code CLI, section 4f), `qwen` (Alibaba Qwen Code CLI, section 4g) and `http` (an OpenAI-compatible API request, section 4b).
+The `vibe`, `mcode`, `zcode`, `mimo` and `qwen` engines need no provider table: the user signs into the CLI, and the engine details are in the `consult` skill's `engines.md`.
 The subscription engines never make an HTTP call
 themselves; the `http` engine sends one request and reads its key from the environment.
 Sections 4b-4e are in `engines.md` next to this file.
@@ -157,7 +157,7 @@ the z.ai route works without one).
 
 - Allowed keys only: `roster_version` (must be `1`), `reviewers[]` with `provider`
   (required), `model`, `codex_config` (array of `key=value` strings), `auth`, `panel`,
-  `engine` (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode` or `mimo`; an `http` reviewer goes under `ext.c3.reviewers`,
+  `engine` (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo` or `qwen`; an `http` reviewer goes under `ext.c3.reviewers`,
   section 4b), the optional top-level `require`, `parallel` and `ext`. An unknown key, an
   unknown engine, a duplicate `(provider, model)`, or invalid JSON refuses EVERY run that
   reads the roster.

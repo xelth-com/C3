@@ -327,7 +327,7 @@ both creates and later continues the session (verified: a second exec on the sam
 first turn's work). The byteplus worker's ark model id is `deepseek-v4-1-flash-261017` (the roster
 now carries a second byteplus worker entry with it).
 
-## Waves 1–3: Isolation, All 10 Engines, Cross-Lab Board & Passive Arena
+## Waves 1–3: Isolation, All 11 Engines, Cross-Lab Board & Passive Arena
 
 1. **Transactional Isolated Worktrees (Wave 1a):**
    - `--isolate` runs a worker inside a retained detached worktree under temp (`c3-work-wt-<32hex>`, marked with `c3-work-keep`) seeded with `HEAD` + live dirty overlay.
@@ -348,10 +348,11 @@ now carries a second byteplus worker entry with it).
    - `--check <cmd>` + `--max-self-fix <0..=3>` runs baseline-aware verification and bounded self-fix resumes (stopping on `no_progress` or test-weakening guards).
    - `--status --json` emits a compact machine digest; `c3_work` exposes worker operations to MCP coordinators while staying refused inside worker/reviewer children.
 
-2. **All 10 CLI Engines (Wave 1b):**
-   - `WorkerEngine` supports `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy`.
-   - `muse` requires `--unrestricted` (`--disable-sandbox`); `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy` require `--isolate` or `--unrestricted`.
+2. **All 11 CLI Engines (Wave 1b; `qwen` since 0.3.0):**
+   - `WorkerEngine` supports `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `qwen`, `kimi`, `grok`, and `agy`.
+   - `muse` requires `--unrestricted` (`--disable-sandbox`); `vibe`, `zcode`, `mcode`, `mimo`, `qwen`, `kimi`, `grok`, and `agy` require `--isolate` or `--unrestricted`.
    - `codex` and `muse` receive strict allow-listed child environments (foreign vendor API keys stripped).
+   - `qwen` gets the four read tools plus `write_file`, `edit` and `run_shell_command`, in a private home of the run and with no folder trusted, so an `AGENTS.md` or `.qwen/` of the repository is not loaded: put into the brief what the worker has to know. `HOME` is that private home; `CARGO_HOME` and `RUSTUP_HOME` point to yours. Limits: its shell can write outside the worktree (as with every engine without a sandbox) and sees the variable that holds the key. With `"auth": "endpoint"` C3 takes the key's value out of the run's output, and does not copy the output of a worker into the record when C3 was killed before it could do that; in the login mode it does not have the value and cannot, and it does not compare your Qwen settings file before and after, as it does for a reviewer.
 
 3. **Disjoint Parallel `--scope` & Cross-Lab Pointer Board (Wave 2):**
    - Multiple `--isolate` runs on one task run concurrently when every live run and incoming run declare non-empty `--scope` globs that are provably disjoint (`scopes_disjoint`).

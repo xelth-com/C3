@@ -342,7 +342,7 @@ pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root
 
 /// The worker output that still lies in the private storage of the run - of an attempt that was
 /// interrupted, or whose result could not be recorded: names and bytes. Only regular files are
-/// that. A storage that is not the recorded one any more has nothing of this run; it is said, and
+/// that; one that may hold the value of a key is left out, and that is said. A storage that is not the recorded one any more has nothing of this run; it is said, and
 /// nothing is taken from it (nor is it ever removed).
 pub(super) fn leftover_captures(
     ledger_path: &Path,
@@ -370,6 +370,15 @@ pub(super) fn leftover_captures(
             Ok(Some(Kind::File)) => {}
             Ok(_) => continue,
             Err(e) => return Err(unreadable(&name, format!("cannot be inspected ({e})"))),
+        }
+        if crate::work::attempt::may_hold_a_key(&name) {
+            eprintln!(
+                "{}: the output `{}` of the worker of {} is not copied into its record: it may hold the value of the worker's key",
+                crate::work::TOOL,
+                name.to_string_lossy(),
+                row.run_id
+            );
+            continue;
         }
         let bytes = contain::read_file_in(captures.dir(), &name)
             .map_err(|e| unreadable(&name, e.to_string()))?;

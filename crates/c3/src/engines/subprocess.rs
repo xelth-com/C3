@@ -177,6 +177,11 @@ pub enum TurnStop {
     /// (C3 0.2.4) The sub-agent guard fired: the run spawned a sub-agent although sub-agents are
     /// off, and the tree was killed.
     Subagent,
+    /// (C3, qwen) The engine's stream guard ([`run_turn_guarded`]) refused a line of the event
+    /// stream and the tree was killed (or the child had exited already: nothing to kill); the reason
+    /// is [`TurnResult::guard`]. A refusal found after another stop (a timeout, a stall, a kick)
+    /// replaces that stop: the kill's survivors and check stay as that kill left them.
+    Guard,
 }
 
 /// The result of one subprocess turn.
@@ -218,6 +223,8 @@ pub struct TurnResult {
     pub budget: Option<c3_core::quota::PrimaryWindow>,
     /// (C3 0.2.4) The sub-agent the guard saw when it stopped the turn ([`TurnStop::Subagent`]).
     pub subagent: Option<c3_core::quota::SubagentSignal>,
+    /// (C3, qwen) Why the engine's stream guard stopped the turn ([`TurnStop::Guard`]).
+    pub guard: Option<String>,
 }
 
 impl TurnResult {
@@ -239,13 +246,14 @@ impl TurnResult {
             error: Some(error),
             budget: None,
             subagent: None,
+            guard: None,
         }
     }
 }
 
 /// (wave 27c, D5) The bounded stream reader's carry cap: the text after the last line end is kept
 /// only up to 1 MiB; a longer unfinished line is discarded up to its end and counted.
-const STREAM_CARRY_CAP: usize = 1024 * 1024;
+pub(crate) const STREAM_CARRY_CAP: usize = 1024 * 1024;
 
 /// (wave 27c, D6 / 28b, D12 / F36-11, F32-7) An open tool call cannot suspend the stall timer for
 /// ever, and no completion event is needed to end the suspension: while a tool call is open the
@@ -483,7 +491,7 @@ pub fn sweep_stale_ack(kick_path: &Path, my_id: Option<&str>, max_age_secs: u64)
 /// `Confirm-Kick` (wave 26c D1 / 27c D1): the member acknowledges the kick with `<kick>.ack`
 /// holding the `result` (`stopped` | `late`) and the request id read from the kick file, then
 /// removes the kick file. Never fails the run.
-fn confirm_kick(kick_path: &Path, result: &str) {
+pub(super) fn confirm_kick(kick_path: &Path, result: &str) {
     confirm_kick_with(kick_path, result, None);
 }
 
@@ -612,6 +620,17 @@ pub fn apply_launcher_args_quoted(cmd: &mut Command, launcher: &str, argv: &[Str
 pub const ENGINE_OWN_MARKER_VARS: &[&str] = &[
     "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
     "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+    // (C3) the qwen engine's own settings (`engines::qwen::qwen_forced_env`): `QWEN_CODE_` is a
+    // marker prefix, so the scrub removes the coordinator's values and the engine sets C3's own
+    "QWEN_CODE_SYSTEM_SETTINGS_PATH",
+    "QWEN_CODE_SYSTEM_DEFAULTS_PATH",
+    "QWEN_CODE_TRUSTED_FOLDERS_PATH",
+    "QWEN_CODE_SAFE_MODE",
+    "QWEN_CODE_SKIP_UPDATE_CHECK_ONCE",
+    "QWEN_CODE_MODELS_DEV_REFRESH",
+    "QWEN_CODE_DISABLE_CRON",
+    "QWEN_CODE_LANG",
+    "QWEN_CODE_MAX_OUTPUT_TOKENS",
 ];
 
 /// (0.2.16, F03-5) Whether a [`SpawnRequest::extra_env`] pair named `name` is applied: never the
@@ -650,7 +669,104 @@ pub fn run_turn(req: &SpawnRequest) -> TurnResult {
 /// (0.2.16) [`run_turn`] for a child of the given role (`C3_CHILD_ROLE`): `c3 work` starts its
 /// worker as [`super::ChildRole::Worker`].
 pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
-    run_turn_as_with_handles(req, role, None)
+    run_turn_inner(req, role, None, None)
+}
+
+/// (C3, qwen) A stream guard: told every COMPLETE line of the child's event stream, in order, while
+/// the child runs (and the lines left once it ended); `Some(reason)` stops the turn at once
+/// ([`TurnStop::Guard`]). The second argument is `cut`: the text is the first 1 MiB of an
+/// over-long line (> 1 MiB without a line end), whose rest is skipped to its end - the guard sees
+/// that line only in part.
+pub type StreamGuard<'g> = &'g mut dyn FnMut(&str, bool) -> Option<String>;
+
+/// (C3, qwen) [`run_turn`] with a stream guard: the event stream is read on every poll of the wait
+/// loop (50 ms), BEFORE the timeout, kick and stall checks of that poll, and each new line goes
+/// through `guard`; the first line it refuses kills the tree ([`TurnStop::Guard`], the reason in
+/// [`TurnResult::guard`]). After ANY end of the turn - its own exit, or a kill for a timeout, a
+/// stall or a kick - the lines left (the unfinished last one included) are judged too: a refusal
+/// then makes the stop [`TurnStop::Guard`], and the survivors and kill check of the kill that ran
+/// (none after an exit) stay as they were. A reviewer child.
+pub fn run_turn_guarded(req: &SpawnRequest, guard: StreamGuard<'_>) -> TurnResult {
+    run_turn_inner(req, super::ChildRole::Reviewer, Some(guard), None)
+}
+
+/// (C3, qwen) The new lines of the event stream since `offset` for the stream guard: COMPLETE lines
+/// (trimmed, empty ones dropped) with `cut` false; the text after the last line end is carried in
+/// `carry` (capped like [`read_stream_growth`]'s carry: a longer unfinished line is returned as its
+/// first [`STREAM_CARRY_CAP`] bytes once, with `cut` true, then skipped to its end).
+fn read_guard_lines(
+    path: &Path,
+    offset: &mut u64,
+    carry: &mut String,
+    discarding: &mut bool,
+) -> Vec<(String, bool)> {
+    use std::io::{Seek, SeekFrom};
+    let mut out = Vec::new();
+    let Ok(mut f) = File::open(path) else {
+        return out;
+    };
+    let Ok(len) = f.metadata().map(|m| m.len()) else {
+        return out;
+    };
+    if len <= *offset || f.seek(SeekFrom::Start(*offset)).is_err() {
+        return out;
+    }
+    let mut buf = Vec::new();
+    let Ok(n) = f.read_to_end(&mut buf) else {
+        return out;
+    };
+    *offset += n as u64;
+    let mut chunk = String::from_utf8_lossy(&buf).into_owned();
+    if *discarding {
+        match chunk.find('\n') {
+            Some(nl) => {
+                *discarding = false;
+                chunk = chunk[nl + 1..].to_string();
+            }
+            None => return out,
+        }
+    }
+    carry.push_str(&chunk);
+    while let Some(nl) = carry.find('\n') {
+        let line: String = carry.drain(..=nl).collect();
+        let line = line.trim();
+        if !line.is_empty() {
+            out.push((line.to_string(), false));
+        }
+    }
+    if carry.len() > STREAM_CARRY_CAP {
+        let mut cut = STREAM_CARRY_CAP;
+        while !carry.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.push((carry[..cut].to_string(), true));
+        carry.clear();
+        *discarding = true;
+    }
+    out
+}
+
+/// (C3, qwen) One pass of the stream guard over the lines written since its last read; `ended`:
+/// the turn is over (the child exited or was killed), so the unfinished last line - if any - is
+/// judged too (told whole, `cut` false: a line a kill cut short is still the child's own text).
+/// The first refusal, if any.
+fn guard_pass(
+    guard: &mut dyn FnMut(&str, bool) -> Option<String>,
+    path: &Path,
+    offset: &mut u64,
+    carry: &mut String,
+    discarding: &mut bool,
+    ended: bool,
+) -> Option<String> {
+    let mut lines = read_guard_lines(path, offset, carry, discarding);
+    if ended {
+        let tail = carry.trim();
+        if !tail.is_empty() && !*discarding {
+            lines.push((tail.to_string(), false));
+        }
+        carry.clear();
+    }
+    lines.iter().find_map(|(l, cut)| guard(l, *cut))
 }
 
 /// Run a subprocess turn using pre-opened contained stdout/stderr files and an optional pinned
@@ -658,6 +774,18 @@ pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
 pub(crate) fn run_turn_as_with_handles(
     req: &SpawnRequest,
     role: super::ChildRole,
+    handles: Option<ContainedSpawnHandles<'_>>,
+) -> TurnResult {
+    run_turn_inner(req, role, None, handles)
+}
+
+/// The one turn loop behind [`run_turn_as`], [`run_turn_guarded`] and [`run_turn_as_with_handles`].
+/// The stream guard reads `req.events_path` by name; no caller passes it together with `handles`
+/// (a worker's contained files).
+fn run_turn_inner(
+    req: &SpawnRequest,
+    role: super::ChildRole,
+    mut guard: Option<StreamGuard<'_>>,
     handles: Option<ContainedSpawnHandles<'_>>,
 ) -> TurnResult {
     let (stdout_file, stderr_file, cwd_root, before_spawn) = match handles {
@@ -811,6 +939,11 @@ pub(crate) fn run_turn_as_with_handles(
     let mut budget_hit: Option<c3_core::quota::PrimaryWindow> = None;
     // (C3 0.2.4) the sub-agent the guard saw ([`TurnStop::Subagent`]).
     let mut subagent_hit: Option<c3_core::quota::SubagentSignal> = None;
+    // (C3, qwen) the stream guard's own read position, carry and refusal
+    let mut guard_offset: u64 = 0;
+    let mut guard_carry = String::new();
+    let mut guard_discarding = false;
+    let mut guard_hit: Option<String> = None;
     let mut budget_thread = String::new();
     let mut budget_rollout: Option<std::path::PathBuf> = None;
     let mut next_budget_ms: u64 = req.budget.map(|b| b.poll_ms).unwrap_or(0);
@@ -857,6 +990,23 @@ pub(crate) fn run_turn_as_with_handles(
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(),
                 Ok(None) => {
+                    // (C3, qwen) the engine's stream guard: every new line, before anything else -
+                    // before the timeout and the kick of this poll too (a refusal wins over them)
+                    if let Some(g) = guard.as_mut() {
+                        if let Some(why) = guard_pass(
+                            &mut **g,
+                            req.events_path,
+                            &mut guard_offset,
+                            &mut guard_carry,
+                            &mut guard_discarding,
+                            false,
+                        ) {
+                            guard_hit = Some(why);
+                            (survivors, kill_check) = kill_now(&mut child);
+                            stop = TurnStop::Guard;
+                            break None;
+                        }
+                    }
                     if start.elapsed() >= req.timeout {
                         (survivors, kill_check) = kill_now(&mut child);
                         stop = TurnStop::Timeout;
@@ -985,6 +1135,7 @@ pub(crate) fn run_turn_as_with_handles(
                         error: Some(format!("waiting on the child failed: {e}")),
                         budget: None,
                         subagent: None,
+                        guard: None,
                     };
                 }
             }
@@ -1006,6 +1157,25 @@ pub(crate) fn run_turn_as_with_handles(
                     subagent_hit = Some(sig);
                     stop = TurnStop::Subagent;
                 }
+            }
+        }
+    }
+    // (C3, qwen) after ANY end of the turn - its own exit, or a kill for a timeout, a stall or a
+    // kick - the lines the child wrote since the last poll go through the stream guard too (with
+    // the unfinished last line). A refusal makes the stop `Guard`; nothing more is killed (the
+    // child is gone), and the survivors and kill check of a kill that ran stay as they were.
+    if stop != TurnStop::Guard {
+        if let Some(g) = guard.as_mut() {
+            if let Some(why) = guard_pass(
+                &mut **g,
+                req.events_path,
+                &mut guard_offset,
+                &mut guard_carry,
+                &mut guard_discarding,
+                true,
+            ) {
+                guard_hit = Some(why);
+                stop = TurnStop::Guard;
             }
         }
     }
@@ -1045,6 +1215,7 @@ pub(crate) fn run_turn_as_with_handles(
         error: None,
         budget: budget_hit,
         subagent: subagent_hit,
+        guard: guard_hit,
     }
 }
 
@@ -2606,6 +2777,163 @@ mod tests {
             let ack = read_kick_ack(&kick_ack_path(&kick)).unwrap();
             assert_eq!((ack.result.as_str(), ack.root), ("stopped", 0), "{check:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ------------------------------------------------------------------ (C3, qwen) the stream guard
+
+    fn stream_guard_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-sguard-{tag}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A child that writes `text` (its own line ends only) to stdout, then lives `live_secs`.
+    fn stream_guard_child(dir: &Path, text: &str, live_secs: u32) -> (String, Vec<String>) {
+        if cfg!(windows) {
+            let script = dir.join("child.ps1");
+            let quoted = text.replace('\'', "''");
+            std::fs::write(
+                &script,
+                format!(
+                    "[Console]::Out.Write('{quoted}'.Replace('|', \"`n\"))\r\n[Console]::Out.Flush()\r\nStart-Sleep -Seconds {live_secs}\r\nexit 0\r\n"
+                ),
+            )
+            .unwrap();
+            (
+                "powershell".to_string(),
+                vec![
+                    "-NoProfile".to_string(),
+                    "-NonInteractive".to_string(),
+                    "-ExecutionPolicy".to_string(),
+                    "Bypass".to_string(),
+                    "-File".to_string(),
+                    script.to_string_lossy().to_string(),
+                ],
+            )
+        } else {
+            let script = dir.join("child.sh");
+            let quoted = text.replace('\'', "'\\''").replace('|', "\n");
+            std::fs::write(
+                &script,
+                format!("printf '%s' '{quoted}'\nsleep {live_secs}\nexit 0\n"),
+            )
+            .unwrap();
+            ("sh".to_string(), vec![script.to_string_lossy().to_string()])
+        }
+    }
+
+    /// Run the child under a stream guard that refuses every line holding `BAD` and records what it
+    /// was told (`(line, cut)`).
+    fn stream_guarded(
+        dir: &Path,
+        launcher: &str,
+        argv: &[String],
+        timeout_secs: u64,
+    ) -> (TurnResult, Vec<(String, bool)>) {
+        let mut told: Vec<(String, bool)> = Vec::new();
+        let mut g = |l: &str, cut: bool| {
+            told.push((l.to_string(), cut));
+            l.contains("BAD").then(|| format!("refused: {l}"))
+        };
+        let r = run_turn_guarded(
+            &SpawnRequest {
+                launcher,
+                argv,
+                cwd: dir,
+                prompt_delivery: PromptDelivery::Stdin,
+                stdin_text: "",
+                events_path: &dir.join("events.jsonl"),
+                stderr_path: &dir.join("stderr.txt"),
+                timeout: Duration::from_secs(timeout_secs),
+                stall_sec: 0,
+                kick_path: None,
+                tool_flight: None,
+                on_running: None,
+                on_kill: None,
+                env: None,
+                crt_quote: false,
+                extra_env: &[],
+                budget: None,
+            },
+            &mut g,
+        );
+        (r, told)
+    }
+
+    /// (C3, qwen, F03-2) An over-long line reaches the guard as its first 1 MiB with `cut` true,
+    /// once; the lines after it are whole again.
+    #[test]
+    fn the_stream_guard_is_told_an_over_long_line_as_a_cut_head() {
+        let dir = stream_guard_dir("cut");
+        let path = dir.join("events.jsonl");
+        let blob = "y".repeat(STREAM_CARRY_CAP + 10);
+        std::fs::write(&path, format!("first\n{blob}")).unwrap();
+        let (mut off, mut carry, mut disc) = (0u64, String::new(), false);
+        let a = read_guard_lines(&path, &mut off, &mut carry, &mut disc);
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0], ("first".to_string(), false));
+        assert!(a[1].1, "the head is marked cut");
+        assert_eq!(a[1].0.len(), STREAM_CARRY_CAP);
+        assert!(disc);
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        f.write_all(b"yyyy\nnext\n").unwrap();
+        drop(f);
+        let b = read_guard_lines(&path, &mut off, &mut carry, &mut disc);
+        assert_eq!(b, vec![("next".to_string(), false)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (C3, qwen, F03-2) A line the child wrote but never ended is still judged once the turn
+    /// ends - here by a timeout kill: the refusal wins over the timeout, and the kill's check stays
+    /// on the result (the kill ran).
+    #[test]
+    fn a_guard_refusal_after_a_timeout_kill_wins_and_keeps_the_kill() {
+        let dir = stream_guard_dir("timeout");
+        let (launcher, argv) = stream_guard_child(&dir, "good|BAD unfinished", 60);
+        let (r, told) = stream_guarded(&dir, &launcher, &argv, 6);
+        assert_eq!(r.stop, TurnStop::Guard, "{r:?}");
+        assert_eq!(r.guard.as_deref(), Some("refused: BAD unfinished"));
+        assert!(r.kill.is_some(), "the timeout's kill check is kept");
+        assert!(told.contains(&("good".to_string(), false)), "{told:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (C3, qwen, F03-2) A refused line a child wrote just before its own exit is a guard stop
+    /// whether a poll caught it live (a kill) or only the pass after the exit did (no kill: then no
+    /// kill check is claimed).
+    #[test]
+    fn a_refused_line_written_just_before_the_exit_is_a_guard_stop() {
+        let dir = stream_guard_dir("exit");
+        let (launcher, argv) = stream_guard_child(&dir, "good|BAD|", 0);
+        let (r, _) = stream_guarded(&dir, &launcher, &argv, 60);
+        assert_eq!(r.stop, TurnStop::Guard, "{r:?}");
+        assert_eq!(r.guard.as_deref(), Some("refused: BAD"));
+        if r.kill.is_none() {
+            assert!(r.exit_code.is_some() && r.survivors.is_empty(), "{r:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (C3, qwen) A timeout whose stream the guard accepts stays a timeout.
+    #[test]
+    fn a_timeout_the_guard_accepts_stays_a_timeout() {
+        let dir = stream_guard_dir("plain");
+        let (launcher, argv) = stream_guard_child(&dir, "good|still good", 60);
+        let (r, told) = stream_guarded(&dir, &launcher, &argv, 6);
+        assert_eq!(r.stop, TurnStop::Timeout, "{r:?}");
+        assert!(r.guard.is_none() && r.kill.is_some());
+        assert!(
+            told.contains(&("still good".to_string(), false)),
+            "the unfinished last line is judged at the end: {told:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

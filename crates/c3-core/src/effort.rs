@@ -225,6 +225,16 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
+        // (C3) the qwen engine (Alibaba Qwen Code CLI): vocabulary qwen (mapping qwen-v1: low / medium
+        // / high / xhigh / max as is), sent as `model.reasoningEffort` in C3's settings layer (the CLI
+        // has no flag). The CLI itself brings a level the model does not have to the nearest one it
+        // has (measured on 0.31.0: `max` reaches qwen4-max as `xhigh`). Any model the engine takes
+        // ([`crate::qwen::model_ok`] is checked before launch); no schema flag (`prompt-only`).
+        "engine:qwen" => Caps {
+            vocabulary: "qwen",
+            models: Models::Any,
+            schema_transport: "prompt-only",
+        },
         // (M7b-b) The http engine (OpenRouter / OpenAI-compatible): the OpenAI effort vocabulary
         // (low/medium/high/xhigh), any model, and prompt-only transport (the schema travels in the
         // pack; JSON mode is requested via `response_format`).

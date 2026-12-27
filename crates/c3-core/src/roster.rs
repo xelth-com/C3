@@ -964,6 +964,19 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                             break;
                         }
                     }
+                } else if iobj.get("engine").and_then(|v| v.as_str()) == Some("qwen") {
+                    // (C3) qwen: "login" (the qwen CLI's own sign-in, the default) or "endpoint"
+                    // (the entry's endpoint and key variable) - the mimo engine's convention
+                    match av.as_str() {
+                        Some(a) if crate::qwen::AUTH_MODES.contains(&a) => auth = a.to_string(),
+                        _ => {
+                            why = format!(
+                                "{at}: auth of engine qwen must be \"login\" (the qwen CLI's own sign-in, the default) or \"endpoint\" (an endpoint named by the entry's \"endpoint\") (got {})",
+                                compact(av)
+                            );
+                            break;
+                        }
+                    }
                 } else {
                     if av.as_str() != Some("none") {
                         why = format!("{at}: auth may only be \"none\" (an endpoint that needs no credential; omit it otherwise)");
@@ -1034,7 +1047,11 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                         why = format!("{at}: codex_config does not apply to engine {engine} (it configures codex exec)");
                         break;
                     }
-                    if iobj.contains_key("auth") && engine != "claude" && engine != "mimo" {
+                    if iobj.contains_key("auth")
+                        && engine != "claude"
+                        && engine != "mimo"
+                        && engine != "qwen"
+                    {
                         why = format!("{at}: auth does not apply to engine {engine} (the {engine} CLI keeps its own sign-in)");
                         break;
                     }
@@ -1052,16 +1069,15 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                         break;
                     }
                 }
-                // (C3) a mimo entry: auth defaults to login (the CLI's own sign-in)
-                if engine == "mimo" && auth.is_empty() {
+                // (C3) a mimo or qwen entry: auth defaults to login (the CLI's own sign-in)
+                if (engine == "mimo" || engine == "qwen") && auth.is_empty() {
                     auth = "login".into();
                 }
-                if iobj.contains_key("endpoint")
-                    && !((engine == "claude" || engine == "mimo") && auth == "endpoint")
-                {
+                let takes_endpoint = engine == "claude" || engine == "mimo" || engine == "qwen";
+                if iobj.contains_key("endpoint") && !(takes_endpoint && auth == "endpoint") {
                     why = format!(
-                        "{at}: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine {engine}{})",
-                        if engine == "claude" || engine == "mimo" {
+                        "{at}: endpoint applies only to engine claude, mimo or qwen with auth \"endpoint\" (this entry: engine {engine}{})",
+                        if takes_endpoint {
                             format!(", auth {auth}")
                         } else {
                             String::new()
@@ -1109,8 +1125,34 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                         }
                     }
                 }
-                if api_billing_accepted && engine != "mimo" {
-                    why = format!("{at}: ext.c3.api_billing applies only to engine mimo (this entry: engine {engine}; an http reviewer takes it in ext.c3.reviewers)");
+                // (C3) a qwen entry: a model id the engine takes; auth endpoint: the endpoint
+                // REQUIRED (no default region, no default endpoint), validated like mimo's
+                if engine == "qwen" {
+                    let mp = crate::qwen::model_problem(&model);
+                    if !mp.is_empty() {
+                        why = format!("{at}: the qwen model {mp}");
+                        break;
+                    }
+                }
+                if engine == "qwen" && auth == "endpoint" {
+                    let Some(ev) = iobj.get("endpoint") else {
+                        why = format!("{at}: auth \"endpoint\" of engine qwen needs an \"endpoint\" object {{\"base_url\": \"https://token-plan.<region>.maas.aliyuncs.com/compatible-mode/v1\", \"env_key\": \"<VARIABLE NAME>\"}} - the OpenAI-compatible endpoint and the variable that holds its key (there is no default; without auth the entry uses the qwen CLI's own sign-in)");
+                        break;
+                    };
+                    if ev.get("timeout_ms").is_some() {
+                        why = format!("{at}: endpoint.timeout_ms applies only to engine claude (API_TIMEOUT_MS); a qwen endpoint takes base_url and env_key");
+                        break;
+                    }
+                    match crate::claude::endpoint_from_value(ev, &plan) {
+                        Ok(ep) => entry_endpoint = Some(ep),
+                        Err(e) => {
+                            why = format!("{at}: {e}");
+                            break;
+                        }
+                    }
+                }
+                if api_billing_accepted && engine != "mimo" && engine != "qwen" {
+                    why = format!("{at}: ext.c3.api_billing applies only to engine mimo or qwen (this entry: engine {engine}; an http reviewer takes it in ext.c3.reviewers)");
                     break;
                 }
                 if !login_provider.is_empty() {
@@ -1890,11 +1932,11 @@ mod tests {
         // endpoint is the claude engine's (auth "endpoint", wave 4): refused on every engine C3 runs
         assert_eq!(
             why(r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"K"},"plan":"zai"}]}"##),
-            "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine codex)"
+            "entry 1: endpoint applies only to engine claude, mimo or qwen with auth \"endpoint\" (this entry: engine codex)"
         );
         assert_eq!(
             why(r##"{"roster_version":1,"reviewers":[{"provider":"gemini","engine":"agy","model":"gemini-3-pro","endpoint":{}}]}"##),
-            "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine agy)"
+            "entry 1: endpoint applies only to engine claude, mimo or qwen with auth \"endpoint\" (this entry: engine agy)"
         );
     }
 
@@ -2031,7 +2073,7 @@ mod tests {
             (r##"{"roster_version":1,"reviewers":[{"provider":"g","engine":"agy","model":"gemini-3.8-flash-high","auth":"api-key"}]}"##, "entry 1: auth may only be \"none\" (an endpoint that needs no credential; omit it otherwise)"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"openai","model":"gpt-5.1[1m]"}]}"##, "roster entry #1: model must not contain '['"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"glm-5.3","auth":"endpoint"}]}"##, "entry 1: auth \"endpoint\" needs an \"endpoint\" object {\"base_url\": \"https://...\", \"env_key\": \"<VARIABLE NAME>\"} - the Anthropic-compatible endpoint and the variable that holds its token"),
-            (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"sonnet","auth":"api-key","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine claude, auth api-key)"),
+            (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"sonnet","auth":"api-key","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: endpoint applies only to engine claude, mimo or qwen with auth \"endpoint\" (this entry: engine claude, auth api-key)"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"FABLE","auth":"endpoint","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: the claude model 'FABLE' is an Anthropic model id, which the endpoint route cannot carry"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://user:SECRETPW@api.z.ai/x","env_key":"ABC"}}]}"##, "entry 1: endpoint.base_url must be an absolute https URL without credentials, query or fragment"),
             // (F02-1) the URL parser reads SECRETPW.example, the lineage reading api.z.ai
@@ -2135,7 +2177,7 @@ mod tests {
             ),
             (
                 r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"##,
-                "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine mimo, auth login)",
+                "entry 1: endpoint applies only to engine claude, mimo or qwen with auth \"endpoint\" (this entry: engine mimo, auth login)",
             ),
             (
                 r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"subscription"}]}"##,
@@ -2167,7 +2209,7 @@ mod tests {
             ),
             (
                 r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","model":"glm-5.3","ext":{"c3":{"api_billing":"accepted"}}}]}"##,
-                "entry 1: ext.c3.api_billing applies only to engine mimo (this entry: engine codex",
+                "entry 1: ext.c3.api_billing applies only to engine mimo or qwen (this entry: engine codex",
             ),
         ];
         for (json, want) in cases {
@@ -2180,6 +2222,70 @@ mod tests {
         }
     }
 
+    // (C3) a qwen entry: login by default (no endpoint, no key variable), the endpoint required with
+    // auth endpoint (no default region), a model id the engine takes, api_billing accepted only.
+    #[test]
+    fn a_qwen_entry_is_login_by_default_or_names_its_endpoint() {
+        let login = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","plan":"alibaba"}]}"##,
+        );
+        let e = &login.entries[0];
+        assert_eq!(e.engine, "qwen");
+        assert_eq!(e.auth, "login");
+        assert!(e.endpoint.is_none());
+        assert!(!e.api_billing_accepted);
+        let ep = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","plan":"alibaba","auth":"endpoint","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"ALIBABA_API_KEY"}}]}"##,
+        );
+        let e = &ep.entries[0];
+        assert_eq!(e.auth, "endpoint");
+        let p = e.endpoint.as_ref().unwrap();
+        assert_eq!(p.host_name, "token-plan.ap-southeast-1.maas.aliyuncs.com");
+        assert_eq!(p.env_key, "ALIBABA_API_KEY");
+        let api = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"qwen-api","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://dashscope-intl.aliyuncs.com/compatible-mode/v1","env_key":"DASHSCOPE_API_KEY"},"ext":{"c3":{"api_billing":"accepted"}}}]}"##,
+        );
+        assert!(api.entries[0].api_billing_accepted);
+        let cases = [
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"endpoint"}]}"##,
+                "entry 1: auth \"endpoint\" of engine qwen needs an \"endpoint\" object",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"ALIBABA_API_KEY"}}]}"##,
+                "entry 1: endpoint applies only to engine claude, mimo or qwen with auth \"endpoint\" (this entry: engine qwen, auth login)",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"subscription"}]}"##,
+                "entry 1: auth of engine qwen must be \"login\"",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen 4"}]}"##,
+                "entry 1: the qwen model 'qwen 4' is not a model id the qwen engine takes",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"ALIBABA_API_KEY","timeout_ms":60000}}]}"##,
+                "entry 1: endpoint.timeout_ms applies only to engine claude",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"sk-SECRETKEY"}}]}"##,
+                "endpoint.env_key must be the NAME",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","ext":{"c3":{"login_provider":"x"}}}]}"##,
+                "entry 1: ext.c3.login_provider applies only to engine mimo",
+            ),
+        ];
+        for (json, want) in cases {
+            let w = why(json);
+            assert!(w.contains(want), "{json}\n{w}");
+            assert!(
+                !w.contains("SECRETKEY") && !w.contains("token-plan.ap"),
+                "{w}"
+            );
+        }
+    }
+
     #[test]
     fn a_non_string_engine_still_refuses() {
         let w = why(
@@ -2187,7 +2293,7 @@ mod tests {
         );
         assert!(
             w.contains(
-                "entry 1: engine must be one of: codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode, mimo (got 5)"
+                "entry 1: engine must be one of: codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode, mimo, qwen (got 5)"
             ),
             "{w}"
         );

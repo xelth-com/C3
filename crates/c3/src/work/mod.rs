@@ -508,7 +508,7 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
     // starts" list, so it is checked here too — `run_prepared` re-checks it, but by then a
     // record directory would already exist. claude: the endpoint's token variable; muse: the
     // per-token-billing / oauth launch guard; codex: none (a missing ChatGPT login fails the run).
-    engine_launch_guard(engine, &entry)?;
+    engine_launch_guard(engine, &entry, &model)?;
 
     // The allow list: the defaults when empty; a pattern naming git is refused — a
     // worker never commits (unless --unrestricted lifts the whole grammar).
@@ -680,7 +680,11 @@ fn validate_allow_pattern(p: &str) -> Result<(), String> {
 }
 
 /// The "before anything starts" credential guard of a worker engine.
-fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), String> {
+fn engine_launch_guard(
+    engine: WorkerEngine,
+    entry: &RosterEntry,
+    model: &str,
+) -> Result<(), String> {
     match engine {
         WorkerEngine::Claude => {
             let env = claude_auth::child_env(&entry.auth, entry.endpoint.as_ref());
@@ -715,6 +719,25 @@ fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), 
             }
             Ok(())
         }
+        WorkerEngine::Qwen => {
+            let ep = entry.endpoint.as_ref();
+            if let Some((_, why)) =
+                crate::engines::qwen::route_problem(ep, model, entry.api_billing_accepted, true)
+            {
+                return Err(why);
+            }
+            match ep.filter(|ep| {
+                std::env::var(&ep.env_key)
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true)
+            }) {
+                Some(ep) => Err(format!(
+                    "qwen endpoint env variable '{}' is not set",
+                    ep.env_key
+                )),
+                None => Ok(()),
+            }
+        }
         WorkerEngine::Codex
         | WorkerEngine::Vibe
         | WorkerEngine::Zcode
@@ -728,8 +751,25 @@ fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), 
 /// The child environment of a worker turn plus the scrubbed variable names for the record.
 type ChildEnvAndScrubbed = (Option<Vec<(String, String)>>, Vec<String>);
 
-/// Whether `name` is permitted in an allow-listed worker child env for non-Claude/non-Vibe/non-Mimo
-/// engines.
+/// The build tools' own variables (`u` in upper case) a worker child keeps.
+fn is_build_env(u: &str) -> bool {
+    matches!(
+        u,
+        "RUSTC"
+            | "RUSTFLAGS"
+            | "CARGO"
+            | "CARGO_HOME"
+            | "CARGO_TARGET_DIR"
+            | "CARGO_BUILD_JOBS"
+            | "CARGO_TERM_COLOR"
+            | "CARGO_INCREMENTAL"
+            | "CARGO_NET_OFFLINE"
+            | "CARGO_PROFILE_DEV_DEBUG"
+    ) || u.starts_with("RUSTUP_")
+}
+
+/// Whether `name` is permitted in an allow-listed worker child env for the engines without one of
+/// their own (claude, vibe, mimo and qwen have theirs).
 pub(crate) fn codex_or_muse_env_allowed(
     engine: WorkerEngine,
     name: &str,
@@ -760,23 +800,7 @@ pub(crate) fn codex_or_muse_env_allowed(
     if is_generic_secret {
         return false;
     }
-    if matches!(
-        u.as_str(),
-        "RUSTC"
-            | "RUSTFLAGS"
-            | "CARGO"
-            | "CARGO_HOME"
-            | "CARGO_TARGET_DIR"
-            | "CARGO_BUILD_JOBS"
-            | "CARGO_TERM_COLOR"
-            | "CARGO_INCREMENTAL"
-            | "CARGO_NET_OFFLINE"
-            | "CARGO_PROFILE_DEV_DEBUG"
-            | "WINDIR"
-            | "SYSTEMDRIVE"
-    ) || u.starts_with("RUSTUP_")
-        || u.starts_with("XDG_")
-    {
+    if is_build_env(&u) || matches!(u.as_str(), "WINDIR" | "SYSTEMDRIVE") || u.starts_with("XDG_") {
         return true;
     }
     if u.ends_with("_TOKEN") && !matches!(engine, WorkerEngine::Muse) {
@@ -805,7 +829,9 @@ pub(crate) fn codex_or_muse_env_allowed(
         WorkerEngine::Agy => {
             u.starts_with("AGY_") || u.starts_with("GOOGLE_") || u.starts_with("GEMINI_")
         }
-        WorkerEngine::Claude | WorkerEngine::Vibe | WorkerEngine::Mimo => false,
+        WorkerEngine::Claude | WorkerEngine::Vibe | WorkerEngine::Mimo | WorkerEngine::Qwen => {
+            false
+        }
     }
 }
 
@@ -837,11 +863,12 @@ pub(crate) fn build_codex_or_muse_child_env(
     (Some(out), c3_core::host::host_marker_names())
 }
 
-/// The child environment of a worker turn: strict allow-lists across all 10 engines so foreign
+/// The child environment of a worker turn: strict allow-lists across all 11 engines so foreign
 /// vendor credentials and host markers never leak into child workers.
 fn worker_child_env(
     engine: WorkerEngine,
     entry: &RosterEntry,
+    model: &str,
 ) -> Result<ChildEnvAndScrubbed, String> {
     match engine {
         WorkerEngine::Claude => {
@@ -855,7 +882,7 @@ fn worker_child_env(
             Ok((Some(env.env), c3_core::host::host_marker_names()))
         }
         WorkerEngine::Vibe => {
-            engine_launch_guard(engine, entry)?;
+            engine_launch_guard(engine, entry, model)?;
             let mut env = crate::engines::vibe::vibe_child_env();
             if !env
                 .iter()
@@ -866,7 +893,7 @@ fn worker_child_env(
             Ok((Some(env), c3_core::host::host_marker_names()))
         }
         WorkerEngine::Mimo => {
-            engine_launch_guard(engine, entry)?;
+            engine_launch_guard(engine, entry, model)?;
             let key_env = entry
                 .endpoint
                 .as_ref()
@@ -881,6 +908,22 @@ fn worker_child_env(
             }
             Ok((Some(env), c3_core::host::host_marker_names()))
         }
+        WorkerEngine::Qwen => {
+            engine_launch_guard(engine, entry, model)?;
+            let key_env = entry
+                .endpoint
+                .as_ref()
+                .map(|ep| ep.env_key.as_str())
+                .unwrap_or("");
+            let mut env = crate::engines::qwen::qwen_child_env(key_env);
+            env.extend(std::env::vars_os().filter_map(|(k, v)| {
+                let k = k.into_string().ok()?;
+                is_build_env(&k.to_uppercase()).then_some(())?;
+                Some((k, v.into_string().ok()?))
+            }));
+            env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+            Ok((Some(env), c3_core::host::host_marker_names()))
+        }
         WorkerEngine::Codex
         | WorkerEngine::Muse
         | WorkerEngine::Zcode
@@ -888,7 +931,7 @@ fn worker_child_env(
         | WorkerEngine::Kimi
         | WorkerEngine::Grok
         | WorkerEngine::Agy => {
-            engine_launch_guard(engine, entry)?;
+            engine_launch_guard(engine, entry, model)?;
             let vars: Vec<(String, String)> = std::env::vars_os()
                 .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
                 .collect();
@@ -962,6 +1005,9 @@ struct PreparedRuntime {
     extra_env: Vec<(String, String)>,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
+    /// (qwen, auth endpoint) Takes the key's value out of what the attempt wrote: the worker's shell
+    /// has the variable and can print it.
+    key_scrub: Option<crate::engines::qwen::KeyScrub>,
     /// The private directories the engine is pointed at, held open for the launch
     /// ([`verify_runtime_before_spawn`]).
     runtime_dirs: Vec<crate::contain::Root>,
@@ -1016,6 +1062,7 @@ fn prepare_engine_runtime(
     let mut extra_env: Vec<(String, String)> = Vec::new();
     let mut zcode_guard = None;
     let mimo_dir = None;
+    let mut key_scrub = None;
     let mut runtime_dirs: Vec<crate::contain::Root> = Vec::new();
     match engine {
         WorkerEngine::Vibe => {
@@ -1109,6 +1156,20 @@ fn prepare_engine_runtime(
             ));
             runtime_dirs.push(mimo_root);
         }
+        WorkerEngine::Qwen => {
+            let qwen_root = private_dir("qwen-home")?;
+            let w = crate::engines::qwen::worker_runtime(
+                qwen_root.path(),
+                launcher,
+                entry.endpoint.as_ref(),
+                entry.api_billing_accepted,
+                model,
+                effort,
+            )?;
+            extra_env.extend(w.env);
+            key_scrub = w.scrub;
+            runtime_dirs.push(qwen_root);
+        }
         WorkerEngine::Claude
         | WorkerEngine::Codex
         | WorkerEngine::Muse
@@ -1122,6 +1183,7 @@ fn prepare_engine_runtime(
         extra_env,
         _zcode_guard: zcode_guard,
         _mimo_dir: mimo_dir,
+        key_scrub,
         runtime_dirs,
     })
 }
@@ -1129,7 +1191,7 @@ fn prepare_engine_runtime(
 /// The last look before a worker is started, on every way one is started (`F27-8`): each directory of
 /// the run's private storage this launch uses - the engine's home or configuration, the prompt's,
 /// the one the output goes to - still is the one that was opened when the launch was prepared, a
-/// mimo home is still free of planted configuration layers, and the prompt file still holds what C3
+/// mimo or qwen home is still free of planted configuration layers, and the prompt file still holds what C3
 /// wrote. The baseline check, the tamper snapshot and waits for locks lie in between.
 fn verify_runtime_before_spawn(
     engine: WorkerEngine,
@@ -1146,6 +1208,11 @@ fn verify_runtime_before_spawn(
     if engine == WorkerEngine::Mimo {
         for home in runtime_dirs {
             crate::engines::mimo::private_home_ready(home.path())?;
+        }
+    }
+    if engine == WorkerEngine::Qwen {
+        for home in runtime_dirs {
+            crate::engines::qwen::qwen_home_ready(home.path())?;
         }
     }
     prompt.map_or(Ok(()), |p| p.verify())
@@ -1317,7 +1384,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
     }
 
-    let (child_env, scrubbed) = match worker_child_env(pre.engine, &pre.entry) {
+    let (child_env, scrubbed) = match worker_child_env(pre.engine, &pre.entry, &pre.model) {
         Ok(x) => x,
         Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why),
     };
@@ -1508,6 +1575,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             None,
         ),
         WorkerEngine::Mimo => engines::mimo_work_args(&pre.model, effort.as_deref(), id, None),
+        WorkerEngine::Qwen => engines::qwen_work_args(&pre.model, None),
         WorkerEngine::Kimi => engines::kimi_work_args(&pre.model, &prompt_file_s, None),
         WorkerEngine::Grok => engines::grok_work_args(
             &pre.model,
@@ -1518,7 +1586,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         ),
         WorkerEngine::Agy => engines::agy_work_args(&pre.model, effort.as_deref(), None),
     };
-    let rt = match prepare_engine_runtime(
+    let mut rt = match prepare_engine_runtime(
         pre.engine,
         &pre.entry,
         &pre.repo_root,
@@ -1645,7 +1713,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     };
     // (`F27-10`) The worker writes into the run's private storage; the record gets copies afterwards.
     let opened = isolate::open_capture_root(&run_key)
-        .and_then(|root| Capture::open(root, "0"))
+        .and_then(|root| Capture::open(root, "0", rt.key_scrub.is_some()))
         .map_err(|why| format!("could not make the output files of the worker ({why})"));
     let (capture, stdout_file, stderr_file) = match opened {
         Ok(x) => x,
@@ -1752,13 +1820,14 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_spawn: Some(&before_spawn_init),
         }),
     );
+    let key_scrub = rt.key_scrub.take();
     drop((rt, staged_prompt));
 
     // (`F25-16`, `F27-10`) Everything the run is judged by comes from the two private files this
     // attempt made. The record gets its copies before anything else is decided. A worker that was
     // not started wrote nothing, and nothing is published for it (`F29-2`).
     let output = if result.started {
-        capture.finish().and_then(|captured| {
+        capture.finish(key_scrub.as_ref()).and_then(|captured| {
             let text =
                 events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes())?;
             attempt::keep_public_copy(
@@ -3464,6 +3533,7 @@ struct ResumeEnv {
     window_sec: i64,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
+    key_scrub: Option<crate::engines::qwen::KeyScrub>,
     runtime_dirs: Vec<crate::contain::Root>,
     staged_prompt: Option<isolate::StagedPrompt>,
 }
@@ -3481,7 +3551,8 @@ impl ResumeEnv {
 
     /// The output files of the turn `turn`, in the run's private storage (`F27-10`).
     fn open_capture(&self, turn: &str) -> Result<(Capture, std::fs::File, std::fs::File), String> {
-        isolate::open_capture_root(&self.run_key()).and_then(|root| Capture::open(root, turn))
+        isolate::open_capture_root(&self.run_key())
+            .and_then(|root| Capture::open(root, turn, self.key_scrub.is_some()))
     }
 
     /// What happens right before the worker of a claimed turn is started, for a resume and a self-fix
@@ -3707,7 +3778,7 @@ fn resume_env_with_prompt(
     let overlay_fingerprints = trusted.overlay_fingerprints.clone();
     let roster = providers::read_reviewer_roster()?;
     let entry = select_worker(&roster, &trusted.provider)?;
-    let (env, _scrubbed) = worker_child_env(engine, &entry)?;
+    let (env, _scrubbed) = worker_child_env(engine, &entry, &trusted.model)?;
     let launcher = resolve_worker_launcher(engine)?;
     let session_id = if !trusted.session_id.trim().is_empty() {
         trusted.session_id.clone()
@@ -3876,6 +3947,7 @@ fn resume_env_with_prompt(
         window_sec,
         _zcode_guard: rt._zcode_guard,
         _mimo_dir: rt._mimo_dir,
+        key_scrub: rt.key_scrub,
         runtime_dirs: rt.runtime_dirs,
         staged_prompt,
     })
@@ -4105,7 +4177,7 @@ fn resume_once(
     };
     // (`F25-16`, `F27-10`) The attempt is judged by the two private files it made, and by nothing
     // that took their names. Reading them closes the last handle into the private storage.
-    let captured = capture.finish();
+    let captured = capture.finish(renv.key_scrub.as_ref());
     if !committed.load(std::sync::atomic::Ordering::SeqCst) {
         let ce = commit_err
             .lock()
@@ -5927,7 +5999,7 @@ fn run_check_and_self_fix(
                     );
                     break;
                 }
-                let captured = capture.finish();
+                let captured = capture.finish(renv.key_scrub.as_ref());
                 if !committed.load(std::sync::atomic::Ordering::SeqCst) {
                     drop(renv);
                     let ce = commit_err
@@ -6321,6 +6393,7 @@ mod tests {
             WorkerEngine::Zcode,
             WorkerEngine::Mcode,
             WorkerEngine::Mimo,
+            WorkerEngine::Qwen,
             WorkerEngine::Kimi,
             WorkerEngine::Grok,
             WorkerEngine::Agy,
@@ -6343,7 +6416,7 @@ mod tests {
 
     #[test]
     fn a_non_worker_engine_is_refused_listing_three_engines() {
-        // an entry on an engine that is not a worker engine (http) is refused, naming all 10 engines.
+        // an entry on an engine that is not a worker engine (http) is refused, naming all 11 engines.
         let r = roster(vec![entry("direct", "gpt-5.1", "http", &["worker"])]);
         let err = select_worker(&r, "direct").unwrap_err();
         assert!(err.contains("runs on the 'http' engine"), "{err}");

@@ -46,6 +46,9 @@ pub(crate) fn vocabulary_map(vocab: &str, requested: &str) -> Option<(&'static s
         "mcode" => ("mcode-v1", "low", "medium", "high", "xhigh", "max"),
         // zcode's `defaultModelSelection.options.reasoningLevel` for GLM-5.3/5.4 uses low/high/max.
         "zcode" => ("zcode-v1", "low", "high", "high", "max", "max"),
+        // qwen's `model.reasoningEffort` takes low/medium/high/xhigh/max for every model and lowers a
+        // level the model does not have by itself (measured on 0.31.0, 2026-12-27).
+        "qwen" => ("qwen-v1", "low", "medium", "high", "xhigh", "max"),
         _ => return None,
     };
     let sent = match requested {
@@ -215,7 +218,7 @@ mod tests {
     fn every_vocabulary_maps_every_level_and_max_is_never_below_xhigh() {
         for vocab in [
             "openai", "zai", "mimo", "ark", "kimi", "alibaba", "muse", "claude", "grok", "vibe",
-            "mcode", "zcode",
+            "mcode", "zcode", "qwen",
         ] {
             let rank = |l: &str| {
                 let sent = vocabulary_map(vocab, l)

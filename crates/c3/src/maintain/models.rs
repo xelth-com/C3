@@ -149,6 +149,9 @@ pub fn source_for(e: &RosterEntry) -> Option<String> {
         // (C3) mimo's endpoint is an OpenAI-compatible API, not the Anthropic-shaped model list an
         // endpoint source reads: no source (its ids float by their shape, `mimo-v<d>.<d>[-...]`)
         "mimo" => None,
+        // (C3) qwen's endpoint is OpenAI-compatible too: no source (the model list of the plan was
+        // not measured)
+        "qwen" => None,
         _ => e.endpoint.as_ref().map(|ep| endpoint_source(ep, &e.plan)),
     }
 }

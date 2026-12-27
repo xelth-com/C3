@@ -60,8 +60,9 @@ mod tree;
 use engine::{
     agy_detail, claude_detail, claude_engine, claude_engine_run_extra, engine_kind_of, engine_turn,
     entry_engine, fix_claude_lineage, grok_detail, kimi_detail, make_live_request_engine,
-    mcode_detail, mimo_detail, muse_detail, muse_msp_version, resolve_engine_exe_binding,
-    vibe_detail, zcode_detail, ClaudeRunDetail, ClaudeTurnFields, EngineDetail,
+    mcode_detail, mimo_detail, muse_detail, muse_msp_version, qwen_detail,
+    resolve_engine_exe_binding, vibe_detail, zcode_detail, ClaudeRunDetail, ClaudeTurnFields,
+    EngineDetail,
 };
 use kill::{
     format_kill_text, kept_kill, kept_record, kept_what, kill_check_warning, kill_record_warning,
@@ -859,7 +860,12 @@ fn resolve_preflight(
     } else if id.engine.is_empty() || id.engine == "codex" {
         providers::identity_credential(config, id, launcher, anonymous, timeout)
     } else {
-        providers::engine_consult_credential(id, launcher, health.as_ref())
+        providers::engine_consult_credential(
+            id,
+            launcher,
+            health.as_ref(),
+            plan.as_ref().map(|p| p.entry.api_billing_accepted),
+        )
     };
     // (wave 27c, D4) a launcher probe that was SKIPPED (its start-info could not be scrubbed) earns
     // a run warning naming why — the same `a launcher probe was skipped: <why>` the plugin records.
@@ -1606,10 +1612,17 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
     }
 }
 
-/// (C3) A direct mimo run's endpoint: `--base-url` with `--key-env` (both), read by the roster's
-/// own parser; `None` without either (the mimo CLI's own sign-in). The refusal never echoes the
-/// URL. (0.2.19, F08-1) Also judged before the roster walk on an explicit `--engine mimo`.
-fn direct_mimo_endpoint(
+/// (C3) Whether a direct run of `engine` may name its endpoint with `--base-url` / `--key-env`
+/// beside the http engine: the vendor CLIs with an `endpoint` mode of their own.
+fn takes_direct_endpoint(engine: &str) -> bool {
+    matches!(engine, "mimo" | "qwen")
+}
+
+/// (C3) A direct mimo or qwen run's endpoint: `--base-url` with `--key-env` (both), read by the
+/// roster's own parser; `None` without either (the CLI's own sign-in). The refusal never echoes the
+/// URL. (0.2.19, F08-1) Also judged before the roster walk on an explicit `--engine`.
+fn direct_cli_endpoint(
+    engine: &str,
     base_url: &str,
     key_env: &str,
 ) -> Result<Option<c3_core::claude::ClaudeEndpoint>, (String, i32)> {
@@ -1619,7 +1632,7 @@ fn direct_mimo_endpoint(
     }
     if bu.is_empty() || ke.is_empty() {
         return Err((
-            "a direct mimo run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the mimo CLI's own sign-in).".to_string(),
+            format!("a direct {engine} run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the {engine} CLI's own sign-in)."),
             1,
         ));
     }
@@ -1629,10 +1642,11 @@ fn direct_mimo_endpoint(
 }
 
 /// (M7b-b) `--key-env` / `--base-url` / `--pack-budget` configure the http engine only (a direct
-/// mimo run names its endpoint with the first two). (0.2.19, F08-1) Also judged before the roster
+/// mimo or qwen run names its endpoint with the first two). (0.2.19, F08-1) Also judged before the roster
 /// walk on an explicit `--engine`.
 fn http_only_flags(engine: &str, o: &Options) -> Result<(), (String, i32)> {
-    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty()) && engine != "mimo"
+    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty())
+        && !takes_direct_endpoint(engine)
         || o.pack_budget != -1)
         && engine != "http"
     {
@@ -1938,8 +1952,8 @@ fn build_context(
             // refuses before anything starts. Judged again below, once the engine is known (it may
             // come from the roster entry the walk picks).
             if !o.engine.is_empty() {
-                if o.engine == "mimo" {
-                    direct_mimo_endpoint(&o.base_url, &o.key_env)?;
+                if takes_direct_endpoint(&o.engine) {
+                    direct_cli_endpoint(&o.engine, &o.base_url, &o.key_env)?;
                 }
                 http_only_flags(&o.engine, &o)?;
             }
@@ -2271,12 +2285,12 @@ fn build_context(
         };
         (a, ep)
     };
-    // (C3) mimo: auth login (the default: the mimo CLI's own sign-in, no endpoint, no key variable)
+    // (C3) mimo and qwen: auth login (the default: the CLI's own sign-in, no endpoint, no key variable)
     // or auth endpoint - explicit only: the roster entry's `"auth": "endpoint"` with its `endpoint`
     // (and the entry's billing acceptance), or - a direct run - `--base-url` with `--key-env` (both;
     // never mixed with an entry's own endpoint). The billing acceptance of a login entry is kept.
     let (engine_auth, engine_endpoint, engine_endpoint_from_roster, engine_api_billing_accepted) =
-        if engine_name == "mimo" {
+        if takes_direct_endpoint(&engine_name) {
             let entry = roster_entry
                 .as_ref()
                 .filter(|e| entry_engine(e) == engine_name);
@@ -2285,11 +2299,11 @@ fn build_context(
                 (engine_auth, engine_endpoint, entry.is_some(), accepted)
             } else if engine_endpoint.is_some() {
                 return Err((
-                    "--base-url / --key-env name the endpoint of a direct mimo run; this roster entry names its own \"endpoint\" (change it there).".to_string(),
+                    format!("--base-url / --key-env name the endpoint of a direct {engine_name} run; this roster entry names its own \"endpoint\" (change it there)."),
                     1,
                 ));
             } else {
-                let ep = direct_mimo_endpoint(&o.base_url, &o.key_env)?;
+                let ep = direct_cli_endpoint(&engine_name, &o.base_url, &o.key_env)?;
                 ("endpoint".to_string(), ep, false, false)
             }
         } else {
@@ -2443,7 +2457,7 @@ fn build_context(
 
     // (M7b-b) --key-env / --base-url configure the http engine only; on an http run --base-url
     // must be https:// and the reviewer needs a provider label (from -Provider or the roster).
-    // (C3) a direct mimo run names its endpoint with --key-env / --base-url too (taken above).
+    // (C3) a direct mimo or qwen run names its endpoint with --key-env / --base-url too (taken above).
     http_only_flags(&engine_name, &o)?;
     if engine_name == "http" {
         // (S3) `--key-env` / `--base-url` are validated with the same S1/S2 rules the roster
@@ -2597,6 +2611,51 @@ fn build_context(
         let mp = c3_core::mimo::model_problem(&identity.model);
         if identity.model_source != "unknown" && !mp.is_empty() {
             return Err((format!("the mimo model {mp}; nothing was started."), 1));
+        }
+    }
+    // (C3) qwen: the model id shape and the billing guard (auth endpoint: a plan host of the
+    // installed presets - else a roster entry that accepted per-token billing; auth login: the
+    // user's settings read through the visitor - never on a dry run or in a reading child, and a
+    // file that cannot be read is left to the engine, which refuses it as an `auth` failure with
+    // the user's step), refused before anything is started
+    if engine_name == "qwen" {
+        let mp = c3_core::qwen::model_problem(&identity.model);
+        if identity.model_source != "unknown" && !mp.is_empty() {
+            return Err((format!("the qwen model {mp}; nothing was started."), 1));
+        }
+        // the login mode's version gate, on the version the harness probe above read
+        let version = harness.trim_start_matches("qwen ");
+        let version_why = if engine_endpoint.is_none() && !version.starts_with('(') {
+            c3_core::qwen::login_version_problem(version)
+        } else {
+            String::new()
+        };
+        let why = match engine_endpoint.as_ref() {
+            _ if !version_why.is_empty() => version_why,
+            Some(ep) => c3_core::qwen::billing_problem(
+                &ep.host_name,
+                engine_api_billing_accepted,
+                engine_endpoint_from_roster,
+            ),
+            None if o.dry_run || crate::budget::in_reading_child() => String::new(),
+            None => crate::engines::qwen::qwen_user_settings_path()
+                .and_then(|p| crate::engines::qwen::read_user_sign_in(&p))
+                .ok()
+                .map(|s| {
+                    c3_core::qwen::login_problem(
+                        &s,
+                        &identity.model,
+                        engine_api_billing_accepted,
+                        engine_endpoint_from_roster,
+                    )
+                })
+                .unwrap_or_default(),
+        };
+        if !why.is_empty() {
+            return Err((
+                format!("{}; nothing was started.", why.trim_end_matches('.')),
+                1,
+            ));
         }
     }
 
@@ -3359,12 +3418,12 @@ fn build_context(
         context_line: context_line.clone(),
         prev_reply_line: prev_reply_line.clone(),
         reread_line: prompt::reread_line(context_tokens, &brief_ref, &o.prompt),
-        // (C3) grok/kimi/vibe/mcode/zcode/mimo count tool calls: on a reviewing purpose the tool-reading
+        // (C3) grok/kimi/vibe/mcode/zcode/mimo/qwen count tool calls: on a reviewing purpose the tool-reading
         // is mandatory (a zero-tool-call reply is rejected and re-asked). Never for codex (byte-parity).
         tool_reading_required: code_review
             && matches!(
                 engine_name.as_str(),
-                "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo"
+                "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo" | "qwen"
             ),
         // (C3) grok on a non-raw, NON-review purpose carries the reading-duty paragraph: it answers
         // without opening a file otherwise (the zero-tool guard then rejects the reply and the
@@ -5206,6 +5265,29 @@ fn run_primary_turn(
                 .map_err(|e| format!("the mimo run could not be planned: {e:?}"))?;
             Ok((run.outcome, mimo_detail(&run.turn)))
         }
+        "qwen" => {
+            let eng = crate::engines::qwen::QwenEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary,
+                secondary: TurnFiles::default(),
+                stall_sec: ctx.stall_sec,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: Some(ctx.kick_path.clone()),
+                on_running,
+                on_kill,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+            };
+            let mode = resolved_mode(&ctx.effective_mode, &ctx.parent_thread, &ctx.identity);
+            let turn = engine_turn(ctx, make_live_request_engine(ctx, mode), TurnKind::Primary);
+            let run = eng
+                .run_detailed(&turn)
+                .map_err(|e| format!("the qwen run could not be planned: {e:?}"))?;
+            Ok((run.outcome, qwen_detail(&run.turn)))
+        }
         "claude" => {
             let eng = claude_engine(
                 ctx,
@@ -5679,6 +5761,9 @@ fn finish(args: Finish) -> i32 {
     // sub-agents are off (the `-c` switch no longer bit); its stop text, kept exactly like a budget
     // stop, classed `operator` (a tooling failure, not the reviewer's quota or capability).
     let mut subagent_stop_text = String::new();
+    // (C3, qwen, F03-1) the engine's stream guard stopped the main turn: its stop text
+    // (`stopped by C3's init guard: <reason>`); no continuation, no partial, class `capability`.
+    let mut guard_stop_text = String::new();
     let mut thread_candidate = String::new();
     // The engine adapter's classified failure (correct class/code/message from the turn's
     // evidence); finalized at commit time with retry_after/kind/when and the forced class.
@@ -5849,21 +5934,42 @@ fn finish(args: Finish) -> i32 {
                     bridge_outcome = format!("failed: {subagent_stop_text}");
                     println!("codex-consult: {subagent_stop_text}");
                 }
+                c3_core::engine::StopKind::Guard { reason } => {
+                    // (C3, qwen, F03-1) the engine's stream guard refused a line of the stream (a
+                    // tool, MCP server, model or permission mode C3 does not allow, or an init it
+                    // could not read): no continuation, no partial; the kill is told and recorded
+                    // as a timeout's; the failure is class `capability`.
+                    guard_stop_text = format!("stopped by C3's init guard: {reason}");
+                    bridge_outcome = format!("failed: {guard_stop_text}");
+                    engine_pf = Some(c3_core::ledger::ProviderFailure {
+                        class: "capability".into(),
+                        message: guard_stop_text.clone(),
+                        ..Default::default()
+                    });
+                }
             }
             timeout_survivors = survivors;
+            // (C3, qwen) a guard stop found only after the child's own exit killed nothing: no
+            // kill is told or recorded
+            let no_kill =
+                !guard_stop_text.is_empty() && kill.is_none() && timeout_survivors.is_empty();
             // (wave 27c, D16; 28e, E1/E18) a stall or kick kill is a process-tree kill too: told
             // as the timeout's (a kick names the kill only when it was not confirmed, or left
             // survivors or descendants it could not verify).
             let check = main_kill_check(kill, &base_record, &timeout_survivors);
-            let unconfirmed_main = !check.confirmed && timeout_survivors.is_empty();
+            let unconfirmed_main = !no_kill && !check.confirmed && timeout_survivors.is_empty();
             let stop_label = if budget_window.is_some() {
                 budget_stop_text.clone()
             } else if !subagent_stop_text.is_empty() {
                 subagent_stop_text.clone()
+            } else if !guard_stop_text.is_empty() {
+                guard_stop_text.clone()
             } else {
                 "stopped by the operator (-Kick)".to_string()
             };
-            if main_timed_out {
+            if no_kill {
+                // nothing more to tell
+            } else if main_timed_out {
                 bridge_outcome = main_kill_outcome(&stall_stop_text, &check, &timeout_survivors);
             } else if !timeout_survivors.is_empty() || !check.unverified.is_empty() {
                 bridge_outcome = main_kill_outcome(&stop_label, &check, &timeout_survivors);
@@ -5874,8 +5980,10 @@ fn finish(args: Finish) -> i32 {
                 );
             }
             kill_unconfirmed = unconfirmed_main.then(|| (check.root_pid, check.why.clone()));
-            kill_confirmed_state = Some(check.confirmed);
-            main_kill = Some(check);
+            if !no_kill {
+                kill_confirmed_state = Some(check.confirmed);
+                main_kill = Some(check);
+            }
         }
         AttemptOutcome::ProviderFailure {
             failure: pf,
@@ -6192,8 +6300,9 @@ fn finish(args: Finish) -> i32 {
         let mut cont_base = base_record.clone();
         cont_base.events = ctx.hf("continue.events.jsonl");
         let cont_on_running = continuation_on_running(&store, &pending, &cont_base);
-        // (wave 29) a claude killed turn's session is a candidate: the continuation resumes it
-        let continue_candidate = if ctx.engine == "claude" {
+        // (wave 29) a claude killed turn's session is a candidate: the continuation resumes it; so is
+        // a qwen turn's whose init event passed the guard
+        let continue_candidate = if matches!(ctx.engine.as_str(), "claude" | "qwen") {
             thread_candidate.clone()
         } else {
             String::new()
@@ -7633,7 +7742,8 @@ fn claude_coordinator_recheck(ctx: &Context, sec: &mut Secondary) {
 
 /// `Read-TurnSalvage`: the engine's salvage reader (claude: its stream-json assistant events;
 /// vibe: its NDJSON assistant messages and unique effects; every other engine the codex reader).
-fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
+/// `model` is the turn's model (qwen: a stream its init guard refuses is salvaged as nothing).
+fn turn_salvage(engine: &str, model: &str, events_text: &str) -> super::secondary::Salvage {
     if engine == "claude" {
         crate::engines::claude::claude_salvage(events_text)
     } else if engine == "vibe" {
@@ -7644,6 +7754,8 @@ fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
         crate::engines::zcode::zcode_turn_salvage(events_text)
     } else if engine == "mimo" {
         crate::engines::mimo::mimo_turn_salvage(events_text)
+    } else if engine == "qwen" {
+        crate::engines::qwen::qwen_turn_salvage(events_text, model)
     } else {
         super::secondary::read_codex_salvage(events_text)
     }
@@ -7730,7 +7842,7 @@ pub(crate) fn identity_display(id: &ReviewerIdentity) -> String {
     // variable NAME. The http engine (C3's own) names its provider table's endpoint below.
     if matches!(
         id.engine.as_str(),
-        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo"
+        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo" | "qwen"
     ) {
         let launcher = id
             .provider_config
@@ -8166,7 +8278,8 @@ mod engine_tests {
     fn a_changed_bound_input_withholds_the_reply_of_every_live_tree_engine() {
         use super::tree::{bound_inputs_changed, bound_inputs_withhold};
         for engine in [
-            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "mimo", "codex",
+            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "mimo", "qwen",
+            "codex",
         ] {
             assert!(bound_inputs_withhold(engine, false), "{engine}");
             assert!(!bound_inputs_withhold(engine, true), "{engine} isolated");

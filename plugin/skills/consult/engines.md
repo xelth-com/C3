@@ -162,6 +162,27 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   mimo processes on one home collide on its SQLite database, so mimo members are one
   scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
   `read-insist`. Also a worker, in a worktree of its own (`c3 work --isolate`).
+- **`qwen`** — Alibaba Qwen Code CLI (`qwen -o stream-json --safe-mode --approval-mode plan --exclude-tools
+  ... -m <model>`, `--session-id <uuid>` or `--resume <uuid>`), the prompt on stdin, on an Alibaba Token
+  Plan or Coding Plan. The model is required (`qwen4-max`, `qwen3.8-flash`, another id the plan serves);
+  schema `prompt-only`; effort `qwen-v1` (`low`/`medium`/`high`/`xhigh`/`max` in c3's settings layer; the
+  CLI takes the nearest level the model has). Two auth modes: `login` (the DEFAULT) is the CLI's own
+  sign-in (the USER runs `qwen` and `/auth`): the CLI reads the user's settings file as its lowest layer,
+  c3 reads only its version, the sign-in type and each model entry's id, key variable NAME and host, and
+  the child gets NO key variable. It runs on measured CLI versions only (0.29.x, 0.31.x) and on a
+  settings file at `$version` 4; a turn during which that file changed fails. `endpoint` (explicit only:
+  `"auth": "endpoint"` + `endpoint {base_url, env_key}`, or `--base-url` + `--key-env`) names the
+  variable in c3's own provider entry and works with any CLI version. A host that is no plan host needs
+  `"api_billing": "accepted"`. **Write isolation:** a throwaway git worktree, a private home
+  (`<codex home>/c3/qwen-home`), no trusted folder, and only `read_file`, `grep_search`, `glob`,
+  `list_directory` offered; c3 checks the turn's first event (tools, MCP servers, model, mode) and stops
+  a turn that offers anything else. A `settings.json`, `.env`, `.qwen`, `.agents`, `QWEN.md` or
+  `AGENTS.md` in that home (the CLI never makes them) stops every start. One turn at a time per home, so
+  qwen members are one scheduling group. A `glob` may list file NAMES outside the worktree; reading there
+  is declined. The CLI repeats a request after a 429 or 5xx by itself for some minutes (a killed turn says
+  so). A used-up plan is class `quota` with its reset time; before that no allowance is shown. Files
+  `handoffs/<NN>-qwen-<slug>.*`. Enforces the zero-tool review guard plus `read-insist`. Also a worker,
+  in a worktree of its own (`c3 work --isolate`).
 - **`http`** — an OpenAI-compatible `chat/completions` request built from a reviewer pack; no
   CLI, no subscription, no tools (OpenRouter by default). Wired via `setup-providers` section
   4b (`ext.c3.reviewers`). The key is read from an environment variable the user sets, bound to

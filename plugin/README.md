@@ -119,8 +119,8 @@ The `skills/consult/SKILL.md`, `skills/coordinate/SKILL.md` and
 `skills/setup-providers/SKILL.md` files are the C3 versions of the PowerShell plugin's
 `consult-codex`, `coordinate` and `setup-providers` skills: same rules, every command
 rewritten to `c3 <subcommand> --kebab-case-flag` form. Today's `c3` binary implements the
-full working surface — the routed panel, detach/status/wait/kick, the eleven
-engines (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`),
+full working surface — the routed panel, detach/status/wait/kick, the twelve
+engines (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `qwen`, `http`),
 ratings, the scoreboard, packs, the index and the router — so the skills document
 those directly; `c3 <subcommand> --help` is the authoritative current flag list, and
 `skills/consult/reference.md` holds the detailed flag/panel reference the short
