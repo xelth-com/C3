@@ -499,7 +499,34 @@ pub struct CandidateScore {
     pub effective_rework_rate: f64,
     pub mean_survival_ratio: Option<f64>,
     pub tampered: usize,
+    /// The long quota window of the worker's plan that breaks a tie within its tier, as read:
+    /// `wk 3 % used, resets Mon 19:00`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance: Option<String>,
     pub reason: String,
+}
+
+/// What of a worker's plan would expire unused ([`crate::budget::expiring_window`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpareAllowance {
+    pub resets_at: DateTime<Utc>,
+    pub used_ratio: f64,
+    pub text: String,
+}
+
+/// The [`SpareAllowance`] of one roster entry from what is recorded locally (the last readings of
+/// `c3 providers`, the codex rollouts): no network, no subprocess.
+pub fn recorded_spare(
+    roster: &Roster,
+    entry: &RosterEntry,
+    now: DateTime<Utc>,
+) -> Option<SpareAllowance> {
+    let windows = crate::budget::entry_windows(roster, entry, now, false);
+    crate::budget::expiring_window(&windows, now).map(|w| SpareAllowance {
+        resets_at: w.resets_at,
+        used_ratio: w.used_ratio,
+        text: crate::budget::spare_window_text(w, now),
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -574,12 +601,15 @@ fn escalation_reason(
 }
 
 /// Recommend the cheapest healthy worker that has not hit anti-junk auto-escalation thresholds.
+/// Within one tier the worker whose allowance (`spare`) resets first goes first, at the same reset the
+/// one with the most left; workers without one keep the roster's order behind them.
 pub fn recommend_worker(
     collab_root: &Path,
     task_filter: Option<&str>,
     task_kind_filter: Option<&str>,
     roster: &Roster,
     out_providers: &HashSet<String>,
+    spare: &dyn Fn(&RosterEntry) -> Option<SpareAllowance>,
 ) -> Result<Recommendation, String> {
     let kind_norm = task_kind_filter
         .map(str::trim)
@@ -592,21 +622,39 @@ pub fn recommend_worker(
         .map(|m| ((m.provider.as_str(), m.model.as_str()), m))
         .collect();
 
-    let mut worker_entries: Vec<(WorkerTier, usize, &RosterEntry)> = roster
+    let mut worker_entries: Vec<(WorkerTier, Option<SpareAllowance>, &RosterEntry)> = roster
         .active_entries()
-        .enumerate()
-        .filter(|(_, e)| {
+        .filter(|e| {
             WorkerEngine::parse(&e.engine).is_some() && e.roles.iter().any(|r| r == "worker")
         })
-        .map(|(idx, e)| (classify_tier(e), idx, e))
+        .map(|e| (classify_tier(e), spare(e), e))
         .collect();
-    worker_entries.sort_by_key(|(tier, idx, _)| (*tier, *idx));
+    // a stable sort: whoever is equal keeps the roster's order
+    worker_entries.sort_by(|(tier_a, a, _), (tier_b, b, _)| {
+        tier_a.cmp(tier_b).then_with(|| match (a, b) {
+            (Some(a), Some(b)) => a
+                .resets_at
+                .cmp(&b.resets_at)
+                .then(a.used_ratio.total_cmp(&b.used_ratio)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        })
+    });
+    let healthy_in = |tier: WorkerTier| {
+        worker_entries
+            .iter()
+            .filter(|(t, _, e)| *t == tier && !out_providers.contains(&e.provider))
+            .count()
+    };
 
     let mut escalated_from = Vec::new();
     let mut candidates = Vec::with_capacity(worker_entries.len());
     let mut chosen: Option<CandidateScore> = None;
 
-    for (tier, _, entry) in worker_entries {
+    for (tier, spare, entry) in &worker_entries {
+        let (tier, entry) = (*tier, *entry);
+        let allowance = spare.as_ref().map(|s| s.text.clone());
         let stats = stats_by_key
             .get(&(entry.provider.as_str(), entry.model.as_str()))
             .copied();
@@ -632,6 +680,7 @@ pub fn recommend_worker(
                 effective_rework_rate: rework_rate,
                 mean_survival_ratio: mean_survival,
                 tampered,
+                allowance: allowance.clone(),
                 reason: "provider currently OUT on cooldown/quota".to_string(),
             });
             continue;
@@ -664,6 +713,7 @@ pub fn recommend_worker(
                     effective_rework_rate: rework_rate,
                     mean_survival_ratio: mean_survival,
                     tampered,
+                    allowance: allowance.clone(),
                     reason: esc_why,
                 });
                 continue;
@@ -685,6 +735,12 @@ pub fn recommend_worker(
                     rework_rate * 100.0
                 )
             };
+            let why = match &allowance {
+                Some(a) if healthy_in(tier) > 1 => format!(
+                    "{why}; first of its tier because its allowance would expire soonest: {a}"
+                ),
+                _ => why,
+            };
             let sel = CandidateScore {
                 provider: entry.provider.clone(),
                 model: entry.model.clone(),
@@ -698,6 +754,7 @@ pub fn recommend_worker(
                 effective_rework_rate: rework_rate,
                 mean_survival_ratio: mean_survival,
                 tampered,
+                allowance: allowance.clone(),
                 reason: why,
             };
             chosen = Some(sel.clone());
@@ -716,6 +773,7 @@ pub fn recommend_worker(
                 effective_rework_rate: rework_rate,
                 mean_survival_ratio: mean_survival,
                 tampered,
+                allowance: allowance.clone(),
                 reason: "healthy standby candidate".to_string(),
             });
         }
@@ -724,10 +782,14 @@ pub fn recommend_worker(
     // Fallback: if all healthy candidates had non-tampered escalations, pick highest-tier healthy
     // non-tampered candidate rather than returning nothing.
     if chosen.is_none() {
-        if let Some(fb_idx) = candidates
-            .iter()
-            .rposition(|c| c.status != "out" && c.tampered == 0)
-        {
+        let usable = |c: &CandidateScore| c.status != "out" && c.tampered == 0;
+        if let Some(last) = candidates.iter().rposition(usable) {
+            // the same tie-breaker among the strongest: the first one with an allowance
+            let tier = candidates[last].tier;
+            let fb_idx = candidates
+                .iter()
+                .position(|c| usable(c) && c.tier == tier && c.allowance.is_some())
+                .unwrap_or(last);
             candidates[fb_idx].status = "selected".to_string();
             candidates[fb_idx].reason =
                 "fallback to strongest non-tampered healthy worker after escalation".to_string();
@@ -762,6 +824,10 @@ pub fn recommend_worker(
 mod tests {
     use super::*;
     use crate::work::record::{CheckRecord, WorkArenaRecord};
+
+    fn no_spare(_: &RosterEntry) -> Option<SpareAllowance> {
+        None
+    }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!(
@@ -905,11 +971,19 @@ mod tests {
 
         // 1. Empty history -> picks cheapest NearFree (`meta`), skips OUT if marked
         let collab_clean = temp_dir("clean");
-        let rec1 = recommend_worker(&collab_clean, None, None, &roster, &HashSet::new()).unwrap();
+        let rec1 = recommend_worker(
+            &collab_clean,
+            None,
+            None,
+            &roster,
+            &HashSet::new(),
+            &no_spare,
+        )
+        .unwrap();
         assert_eq!(rec1.chosen.as_ref().unwrap().provider, "meta");
         let mut out = HashSet::new();
         out.insert("meta".to_string());
-        let rec2 = recommend_worker(&collab_clean, None, None, &roster, &out).unwrap();
+        let rec2 = recommend_worker(&collab_clean, None, None, &roster, &out, &no_spare).unwrap();
         assert_eq!(rec2.chosen.as_ref().unwrap().provider, "xiaomi");
         let _ = std::fs::remove_dir_all(&collab_clean);
 
@@ -1010,11 +1084,108 @@ mod tests {
             "feature",
         );
 
-        let rec_esc =
-            recommend_worker(&collab_esc, None, Some("feature"), &roster, &HashSet::new()).unwrap();
+        let rec_esc = recommend_worker(
+            &collab_esc,
+            None,
+            Some("feature"),
+            &roster,
+            &HashSet::new(),
+            &no_spare,
+        )
+        .unwrap();
         assert_eq!(rec_esc.chosen.as_ref().unwrap().provider, "openai");
         assert_eq!(rec_esc.escalated_from.len(), 3);
         let _ = std::fs::remove_dir_all(&collab_esc);
+    }
+
+    #[test]
+    fn an_allowance_that_expires_breaks_a_tie_only_within_a_tier() {
+        let collab = temp_dir("spare");
+        let now = Utc::now();
+        let spare_of = |used: f64, hours: i64| SpareAllowance {
+            resets_at: now + chrono::Duration::hours(hours),
+            used_ratio: used,
+            text: format!("wk {} % used, resets in {hours}h", used * 100.0),
+        };
+        let agy = |model: &str| entry("anthropic-agy", "agy", model);
+        let roster = Roster {
+            entries: vec![
+                entry("openai", "codex", "gpt-6.2-sol"),
+                agy("claude-opus-5-5-high"),
+                entry("other-agy", "agy", "claude-sonnet-5-5-high"),
+            ],
+            ..Default::default()
+        };
+        let pick = |roster: &Roster,
+                    out: &[&str],
+                    spare: &dyn Fn(&RosterEntry) -> Option<SpareAllowance>| {
+            let out: HashSet<String> = out.iter().map(|s| s.to_string()).collect();
+            recommend_worker(&collab, None, None, roster, &out, spare).unwrap()
+        };
+        // nothing read: the roster's order, and no word of an allowance
+        let r = pick(&roster, &[], &no_spare);
+        assert_eq!(r.chosen.as_ref().unwrap().provider, "openai");
+        assert!(!r.reason.contains("allowance"), "{}", r.reason);
+        // the one that resets first, with the reason
+        let by_reset = |e: &RosterEntry| match e.provider.as_str() {
+            "openai" => Some(spare_of(0.1, 90)),
+            "anthropic-agy" => Some(spare_of(0.4, 5)),
+            _ => None,
+        };
+        let r = pick(&roster, &[], &by_reset);
+        assert_eq!(r.chosen.as_ref().unwrap().provider, "anthropic-agy");
+        assert!(
+            r.reason.ends_with(
+                "first of its tier because its allowance would expire soonest: wk 40 % used, resets in 5h"
+            ),
+            "{}",
+            r.reason
+        );
+        // at the same reset the one with the most left
+        let same_reset = |e: &RosterEntry| match e.provider.as_str() {
+            "anthropic-agy" => Some(spare_of(0.4, 5)),
+            "other-agy" => Some(spare_of(0.1, 5)),
+            _ => None,
+        };
+        assert_eq!(
+            pick(&roster, &[], &same_reset).chosen.unwrap().provider,
+            "other-agy"
+        );
+        // a worker that is out stays out
+        assert_eq!(
+            pick(&roster, &["anthropic-agy"], &by_reset)
+                .chosen
+                .unwrap()
+                .provider,
+            "openai"
+        );
+        // a cheaper tier goes first whatever would expire in a dearer one
+        let mut cheaper = roster.clone();
+        cheaper.entries.push(entry("zai", "zcode", "glm-5.4"));
+        assert_eq!(
+            pick(&cheaper, &[], &by_reset).chosen.unwrap().provider,
+            "zai"
+        );
+        // a worker passed over for its rework is not taken for its allowance
+        for i in 1..=3 {
+            seed_run(
+                &collab,
+                "t1",
+                &format!("0{i}-a"),
+                "anthropic-agy",
+                "claude-opus-5-5-high",
+                "agy",
+                "reverted",
+                None,
+                None,
+                false,
+                "feature",
+            );
+        }
+        let r = pick(&roster, &[], &by_reset);
+        assert_eq!(r.chosen.as_ref().unwrap().provider, "openai");
+        assert_eq!(r.escalated_from.len(), 1);
+        let _ = std::fs::remove_dir_all(&collab);
     }
 
     #[test]
@@ -1037,7 +1208,8 @@ mod tests {
 
         let collab = temp_dir("decay");
         // Roleless `meta` must be excluded completely from worker recommendations.
-        let clean = recommend_worker(&collab, None, None, &roster, &HashSet::new()).unwrap();
+        let clean =
+            recommend_worker(&collab, None, None, &roster, &HashSet::new(), &no_spare).unwrap();
         assert_eq!(clean.chosen.as_ref().unwrap().provider, "xiaomi");
         assert!(clean.chosen.as_ref().unwrap().requires_isolate);
         assert_eq!(
@@ -1051,7 +1223,8 @@ mod tests {
             entries: vec![entry("meta", "muse", "muse-spark")],
             ..Default::default()
         };
-        let muse_rec = recommend_worker(&collab, None, None, &muse_only, &HashSet::new()).unwrap();
+        let muse_rec =
+            recommend_worker(&collab, None, None, &muse_only, &HashSet::new(), &no_spare).unwrap();
         assert_eq!(muse_rec.chosen.as_ref().unwrap().provider, "meta");
         assert!(!muse_rec.chosen.as_ref().unwrap().requires_isolate);
         assert_eq!(
@@ -1084,8 +1257,15 @@ mod tests {
             };
             crate::work::record::write_record(&dir, &rec).unwrap();
         }
-        let after_old_tamper =
-            recommend_worker(&collab, None, Some("bugfix"), &roster, &HashSet::new()).unwrap();
+        let after_old_tamper = recommend_worker(
+            &collab,
+            None,
+            Some("bugfix"),
+            &roster,
+            &HashSet::new(),
+            &no_spare,
+        )
+        .unwrap();
         assert_eq!(after_old_tamper.chosen.as_ref().unwrap().provider, "xiaomi");
 
         // Operator discards are no rework however many there are (F03-2); a run that had failed by
@@ -1133,8 +1313,15 @@ mod tests {
             };
             crate::work::record::write_record(&dir, &rec).unwrap();
         }
-        let after_operator =
-            recommend_worker(&collab, Some("t3"), Some("docs"), &roster, &HashSet::new()).unwrap();
+        let after_operator = recommend_worker(
+            &collab,
+            Some("t3"),
+            Some("docs"),
+            &roster,
+            &HashSet::new(),
+            &no_spare,
+        )
+        .unwrap();
         assert_eq!(after_operator.chosen.as_ref().unwrap().provider, "xiaomi");
         let report = aggregate_arena(&collab, Some("t3"), None).unwrap();
         assert_eq!(report.models[0].discarded, 8);
@@ -1165,12 +1352,26 @@ mod tests {
             };
             crate::work::record::write_record(&dir, &rec).unwrap();
         }
-        let after_timeouts =
-            recommend_worker(&collab, None, Some("feature"), &roster, &HashSet::new()).unwrap();
+        let after_timeouts = recommend_worker(
+            &collab,
+            None,
+            Some("feature"),
+            &roster,
+            &HashSet::new(),
+            &no_spare,
+        )
+        .unwrap();
         let chosen = after_timeouts.chosen.as_ref().unwrap();
         assert_eq!(chosen.provider, "xiaomi");
-        let only_these =
-            recommend_worker(&collab, Some("t2"), None, &roster, &HashSet::new()).unwrap();
+        let only_these = recommend_worker(
+            &collab,
+            Some("t2"),
+            None,
+            &roster,
+            &HashSet::new(),
+            &no_spare,
+        )
+        .unwrap();
         let reason = &only_these.chosen.as_ref().unwrap().reason;
         assert!(reason.contains("3 ended without an answer"), "{reason}");
         let report = aggregate_arena(&collab, Some("t2"), None).unwrap();

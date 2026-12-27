@@ -5328,7 +5328,16 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
         Err(why) => return refuse(&why),
     };
     let out = arena::passive_out_providers(&collab_root, &roster);
-    let rec = match arena::recommend_worker(&collab_root, task_filter, kind_filter, &roster, &out) {
+    let now = Utc::now();
+    let spare = |e: &RosterEntry| arena::recorded_spare(&roster, e, now);
+    let rec = match arena::recommend_worker(
+        &collab_root,
+        task_filter,
+        kind_filter,
+        &roster,
+        &out,
+        &spare,
+    ) {
         Ok(r) => r,
         Err(why) => return refuse(&why),
     };

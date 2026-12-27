@@ -1,7 +1,7 @@
 //! The SessionStart hook behind `c3 hook`: the availability summary of `providers --short`
 //! without any network call, always exit 0.
 //!
-//! C3 calls [`crate::providers::short_line`] in-process instead of shelling out to the
+//! C3 calls [`crate::providers::short_line_and_unspent`] in-process instead of shelling out to the
 //! PowerShell plugin's provider script. The default/Claude mode prints the availability and
 //! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity, Kimi
 //! Code, Codex CLI and Z Code join those lines with their waiting rule inside one host-specific
@@ -9,7 +9,7 @@
 
 use c3_core::one_line;
 
-use crate::providers::{resolve_codex_launcher, short_line, Options};
+use crate::providers::{resolve_codex_launcher, short_line_and_unspent, Options};
 use crate::setup::idle_compact::{self, Env};
 
 /// The one sentence of the operator's waiting rule (the SessionStart scripts in `plugin/hooks/`
@@ -1078,23 +1078,35 @@ pub fn default_explain_command(exe: &str, windows: bool) -> String {
 
 /// The line, without printing it (so the behaviour is unit-testable).
 pub fn line(collab_dir: &str) -> String {
-    format!(
-        "{}{}",
-        availability_line(collab_dir),
-        detached_phrase(collab_dir)
+    let (availability, unspent) = availability_line(collab_dir);
+    with_unspent(
+        format!("{availability}{}", detached_phrase(collab_dir)),
+        &unspent,
     )
 }
 
-/// The availability half of the hook line (the provider check).
-fn availability_line(collab_dir: &str) -> String {
+/// `line` with the unspent plans ([`crate::providers::unspent_line`]) at its end, as many - the
+/// most left first - as fit into [`MAX_LINE_CHARS`]: they never push out what the line says already.
+fn with_unspent(line: String, unspent: &[String]) -> String {
+    let base = whole_line(&line);
+    (1..=unspent.len())
+        .rev()
+        .filter_map(|n| crate::providers::unspent_line(&unspent[..n]))
+        .map(|u| format!("{base}; {u}"))
+        .find(|l| l.chars().count() <= MAX_LINE_CHARS)
+        .unwrap_or(line)
+}
+
+/// The availability half of the hook line (the provider check), and the unspent plans.
+fn availability_line(collab_dir: &str) -> (String, Vec<String>) {
     // `Get-Command codex`: the plugin refuses to run the provider check at all when the
     // launcher is not on PATH. `resolve_codex_launcher("")` returns an empty string in
     // exactly that case (an explicit override would be an error, but the hook passes
     // none).
     match resolve_codex_launcher("") {
-        Ok(l) if l.is_empty() => return CODEX_MISSING.to_string(),
+        Ok(l) if l.is_empty() => return (CODEX_MISSING.to_string(), Vec::new()),
         Ok(_) => {}
-        Err(e) => return reviewer_check_failed(&e),
+        Err(e) => return (reviewer_check_failed(&e), Vec::new()),
     }
     let opts = Options {
         collab_dir: collab_dir.to_string(),
@@ -1102,17 +1114,17 @@ fn availability_line(collab_dir: &str) -> String {
         short: true,
         ..Default::default()
     };
-    match short_line(&opts) {
-        Ok(text) => {
+    match short_line_and_unspent(&opts) {
+        Ok((text, unspent)) => {
             // The plugin's own guard on the extracted `line`: it must be the availability
             // line and it must be a single line.
             if text.starts_with("codex-consult: ") && !text.contains(['\r', '\n']) {
-                text
+                (text, unspent)
             } else {
-                reviewer_check_failed(&text)
+                (reviewer_check_failed(&text), Vec::new())
             }
         }
-        Err(e) => reviewer_check_failed(&e),
+        Err(e) => (reviewer_check_failed(&e), Vec::new()),
     }
 }
 
@@ -1153,6 +1165,32 @@ mod tests {
         if cfg!(windows) {
             assert!(d.contains("(or & \""), "{d}");
         }
+    }
+
+    #[test]
+    fn the_unspent_plans_join_the_line_only_while_there_is_room() {
+        let all = "codex-consult: all 3 reviewers available".to_string();
+        assert_eq!(with_unspent(all.clone(), &[]), all);
+        let plans = vec![
+            "a :: wk 0 % used, resets Mon 19:00".to_string(),
+            "b :: wk 9 % used, resets Mon 20:00".to_string(),
+        ];
+        assert_eq!(
+            with_unspent(all.clone(), &plans),
+            format!("{all}; unspent: {}; {}", plans[0], plans[1])
+        );
+        // room for one only: the first, which has the most left
+        let one = format!("{all}; unspent: {}", plans[0]).chars().count();
+        let pad = "x".repeat(MAX_LINE_CHARS - one);
+        let full = with_unspent(format!("{all}{pad}"), &plans);
+        assert_eq!(full.chars().count(), MAX_LINE_CHARS);
+        assert!(
+            full.ends_with(&format!("; unspent: {}", plans[0])),
+            "{full}"
+        );
+        // room for none: the line as it was
+        let long = format!("{all}{pad}x");
+        assert_eq!(with_unspent(long.clone(), &plans), long);
     }
 
     // (wave 2e, F11-4) the default command: PowerShell's call operator and an escaped

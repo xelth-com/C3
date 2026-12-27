@@ -362,4 +362,31 @@ now carries a second byteplus worker entry with it).
    - `c3 work --record [--task <t>] [--task-kind <k>] [--json]` adds up what the `run.json` files say of each worker (applied, reverted, discarded, checks, `c3 finish` survival ratios) with zero extra LLM runs. It is each worker's own record and no ranking: every worker had other tasks. `--arena` is its old name and still works.
    - A run that ended without a result (`died`, `timeout`, `artifact_error`, or `quota` past its resumes or discarded, also while it waited; `exhausted` in old records) is no defeat: the worker did not take part. It is counted as `no-answer` (`no_answer` in the JSON), neither as judged nor as rework. What it left behind still counts once somebody judged it: a check that ran and failed, a revert, a tampered tree, a discard with the reason `bad_code`, `check_failed` or `out_of_scope`; and work that was applied counts as judged. `--recommend` names such runs when it knows nothing else of a worker.
    - `c3 work --recommend [--task-kind <k>] [--json]` recommends the cheapest healthy worker tier (`NearFree` -> `Economy` -> `Frontier`), filters out `OUT` providers on quota/auth cooldown, and auto-escalates past tampered runs, high rework (`>= 45%` over `>= 3` runs), or low survival (`< 50%` over `>= 3` runs).
+   - Within one tier `--recommend` keeps the roster's order, with one tie-breaker: a worker whose plan has a weekly or monthly window that was read, is less than half used and has a known reset goes first; of several the one that resets first, at the same reset the one with the most left. It reads what is recorded locally (the last readings of `c3 providers`, the codex rollouts) and asks no vendor, so run `c3 providers` before it; a reading over an hour old says its age. A plan with a window that is used up right now gets no preference. The output says why (`first of its tier because its allowance would expire soonest: wk 3 % used, resets Mon 19:00`), and the JSON has it as `allowance`. The tier, the health state and the rework rules decide first.
+
+## An allowance that would expire
+
+`c3 providers` names plans whose weekly or monthly window resets within a day mostly unused. A
+reviewer seat cannot always spend them: a panel leaves out the coordinator's own lab, so under a
+Claude coordinator the Claude models of the Antigravity plan (`anthropic-agy`, engine `agy`) sit only when
+somebody names them. A worker does not review the coordinator's reasoning, so that rule does not
+touch it. Give the entry the worker role in the roster (`~/.codex/codex-consult-roster.json`):
+
+```json
+{ "provider": "anthropic-agy", "engine": "agy", "model": "claude-sonnet-5-5-high",
+  "panel": "light", "roles": ["worker"] }
+```
+
+Everything else of the entry stays as it is: `roles` changes neither who may review nor who may
+accept. Then:
+
+```
+c3 work --task <slug> --brief <file> --provider anthropic-agy --isolate --scope "<glob>" --check "<command>"
+```
+
+`agy` has no write containment of its own and needs `--isolate`. With two worker entries under one
+label the first one runs; `--model <id>` names the other. The Gemini and the Claude models of that plan
+have separate windows, so work on one leaves the other alone. A Claude window that has not been used
+has no reset (`agy usage` prints none): nothing of it expires until the first use starts its week, and
+until then `--recommend` gives it no preference.
 

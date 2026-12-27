@@ -9,6 +9,23 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- `c3 providers` says which allowance is about to be lost: `unspent: <provider> :: wk 3 % used, resets Mon 19:00`,
+  for a weekly or monthly window that was read, resets within 24 hours and is less than half used; at most
+  three plans, the most left first. The session start adds it to its first line while that stays under 400
+  characters. `c3 providers --short --json` has it as `unspent`.
+- `c3 work --recommend` breaks a tie within a tier: the worker goes first whose weekly or monthly window
+  resets first with more than half left, and the output says why. It reads the last recorded windows and asks no
+  vendor. Tier, health and rework rules decide first, and nothing changes in who reviews or accepts.
+  `docs/work-mode.md` says how to give an entry like `anthropic-agy` the worker role.
+
+### Fixed
+
+- The Claude windows of the Antigravity plan are read. `agy usage` 1.6.4 prints an empty reset for a window that has not
+  started, and C3 dropped such a line, so QUOTA showed `-` for `anthropic-agy` as long as nobody had used it. It
+  shows `5h 0%; wk 0%` now. Such a window has no reset: its week starts with the first use.
+
 ## [0.2.28] - 2026-12-27
 
 ### Added

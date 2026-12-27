@@ -146,6 +146,9 @@ struct Prepared {
     walk: Option<Walk>,
     availability_records: Vec<AvailabilityRecord>,
     availability_line: String,
+    /// The plans whose long window resets within a day mostly unused
+    /// ([`crate::budget::unspent_plans`]); empty with `--provider` and without a roster.
+    unspent: Vec<String>,
     /// (roster balance) The concentration warning line when one reviewer carried more than half of
     /// this repository's recent consultations; `None` otherwise.
     concentration: Option<String>,
@@ -320,6 +323,12 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     let availability_line =
         format_availability_line(&availability_records, noun, "codex-consult: ", suffix);
 
+    let unspent = if ctx.roster.exists && opts.provider.is_empty() {
+        ctx.unspent_plans()
+    } else {
+        Vec::new()
+    };
+
     // (roster balance) THIS repository's recent consultation concentration (the first
     // `repo_consult_count` consults are this repo's, before the machine-health records were folded
     // in for the verdicts): a nudge when one reviewer carried more than half of them.
@@ -346,6 +355,7 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
         walk,
         availability_records,
         availability_line,
+        unspent,
         concentration,
         reply_outcomes,
     })
@@ -389,9 +399,13 @@ fn run_inner(opts: &Options) -> Result<i32, String> {
                 &p.availability_records,
                 &p.ctx.roster,
                 &p.reply_outcomes,
+                &p.unspent,
             );
         } else {
             println!("{}", p.availability_line);
+            if let Some(l) = unspent_line(&p.unspent) {
+                println!("{l}");
+            }
             if let Some(c) = &p.concentration {
                 println!("{c}");
             }
@@ -411,6 +425,9 @@ fn run_inner(opts: &Options) -> Result<i32, String> {
             &p.walk,
             &p.availability_line,
         );
+        if let Some(l) = unspent_line(&p.unspent) {
+            println!("{l}");
+        }
         if let Some(c) = &p.concentration {
             println!("{c}");
         }
@@ -432,7 +449,19 @@ fn run_inner(opts: &Options) -> Result<i32, String> {
 /// instead of shelling out to `codex-providers.ps1 -Short -Json -NoNetwork` and parsing
 /// its `line` field, as `codex-consult-hook.ps1` does.
 pub fn short_line(opts: &Options) -> Result<String, String> {
-    Ok(prepare(opts)?.availability_line)
+    Ok(short_line_and_unspent(opts)?.0)
+}
+
+/// [`short_line`] and the unspent plans ([`unspent_line`]), for the hook: it adds as many of them as
+/// its line has room for.
+pub fn short_line_and_unspent(opts: &Options) -> Result<(String, Vec<String>), String> {
+    let p = prepare(opts)?;
+    Ok((p.availability_line, p.unspent))
+}
+
+/// `unspent: anthropic-agy :: wk 0 % used, resets Mon 19:00; ...`; `None` when there is none.
+pub fn unspent_line(unspent: &[String]) -> Option<String> {
+    (!unspent.is_empty()).then(|| format!("unspent: {}", unspent.join("; ")))
 }
 
 /// The `-Provider` exit code: 0 available (wave 8: `available (low quota: ...)` too), 2 unavailable,
@@ -1645,6 +1674,27 @@ impl Ctx {
             .borrow_mut()
             .insert(key.to_string(), r.clone());
         r
+    }
+
+    /// [`crate::budget::unspent_plans`] of the roster's active entries, each budget group once.
+    fn unspent_plans(&self) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        let mut plans: Vec<(Vec<String>, Vec<crate::budget::BudgetWindow>)> = Vec::new();
+        for e in self.roster.active_entries() {
+            let key = crate::budget::budget_key(e);
+            if key.is_empty() {
+                continue;
+            }
+            let at = keys.iter().position(|k| *k == key).unwrap_or_else(|| {
+                plans.push((Vec::new(), self.budget_windows(&key, e).0));
+                keys.push(key);
+                keys.len() - 1
+            });
+            if !plans[at].0.contains(&e.provider) {
+                plans[at].0.push(e.provider.clone());
+            }
+        }
+        crate::budget::unspent_plans(&plans, self.utc_now)
     }
 
     /// The budget group of `entry` whose live windows judge its availability: `None` for none and
@@ -2950,6 +3000,7 @@ fn print_short_json(
     records: &[AvailabilityRecord],
     roster: &Roster,
     outcomes: &[ReplyOutcomes],
+    unspent: &[String],
 ) {
     let entries: Vec<Value> = records
         .iter()
@@ -2986,6 +3037,7 @@ fn print_short_json(
         "not_checked": records.iter().filter(|r| r.state == "not checked").count(),
         "roster": if roster.exists { Value::String(roster.path.clone()) } else { Value::Null },
         "warnings": roster.warnings.clone(),
+        "unspent": unspent,
         "entries": entries,
     });
     println!("{}", serde_json::to_string_pretty(&obj).unwrap());
@@ -5555,6 +5607,31 @@ wire_api = \"responses\"
                 .insert(key.to_string(), (w.clone(), failure.to_string()));
         }
         ctx
+    }
+
+    #[test]
+    fn unspent_plans_are_read_per_budget_group_and_never_for_an_inactive_entry() {
+        let now = Utc::now();
+        let weekly = |plan: &str| crate::budget::BudgetWindow {
+            name: "week".into(),
+            period_secs: 7.0 * 86_400.0,
+            ..live_window(plan, 0.0, now, chrono::Duration::hours(3))
+        };
+        let mut ctx = budget_ctx(&[
+            ("zai", vec![weekly("zai")], ""),
+            (
+                "zai2",
+                vec![live_window("zai2", 0.0, now, chrono::Duration::hours(3))],
+                "",
+            ),
+        ]);
+        let got = ctx.unspent_plans();
+        assert_eq!(got.len(), 1, "the 5-hour window is none: {got:?}");
+        assert!(got[0].starts_with("ZAI :: wk 0 % used, resets "), "{got:?}");
+        assert_eq!(unspent_line(&got).unwrap(), format!("unspent: {}", got[0]));
+        assert_eq!(unspent_line(&[]), None);
+        ctx.roster.entries[0].inactive = true;
+        assert!(ctx.unspent_plans().is_empty());
     }
 
     /// (0.2.16, F03-1 / W2b-2) A fresh live window at 98 % or more with its reset ahead makes the

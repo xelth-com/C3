@@ -6,7 +6,9 @@ repository.
 **Start.** Give the worker `--scope "<glob>"` (what it may change) and `--check "<test command>"`
 (with `--max-self-fix 1` it may repair a red check once). All engines but `http` can work; `kimi`,
 `grok`, `agy`, `vibe`, `zcode`, `mcode` and `mimo` need `--isolate`, `muse` needs `--unrestricted`.
-`c3 work --recommend` names the cheapest tier that has not caused rework.
+`c3 work --recommend` names the cheapest tier that has not caused rework; within a tier it takes the
+plan whose allowance would expire soonest. When `c3 providers` or the session start says `unspent:`, a
+worker of that plan is a good use of it.
 
 **What isolation is.** A separate folder and a check afterwards, not a barrier. A worker that writes
 straight into the checkout is noticed after it has written; `--discard` and `--revert` do not bring back
