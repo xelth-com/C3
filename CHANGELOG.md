@@ -9,6 +9,11 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
+The release that closes the list planned for 0.3.0: a native engine for Qwen Code, a run's records bound to the
+directories its start checked, and the roster as a tree with a switch.
+
 ### Added
 
 - **The yes to `c3 suggest` belongs to one payload.** A run without `--yes` prints a code of exactly the payload it shows
