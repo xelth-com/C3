@@ -229,7 +229,7 @@ pub struct TurnResult {
 }
 
 impl TurnResult {
-    fn not_started(error: String) -> TurnResult {
+    pub(super) fn not_started(error: String) -> TurnResult {
         TurnResult {
             started: false,
             exit_code: None,

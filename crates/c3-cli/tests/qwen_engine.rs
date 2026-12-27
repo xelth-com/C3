@@ -1396,6 +1396,21 @@ fn qwen_a_timeout_is_continued_only_after_a_clean_init() {
         "{c}"
     );
     assert!(e.turns().iter().all(|t| t["resume"] == ""), "{c}");
+
+    // the init event passed the guard but names another session than the one C3 gave
+    let e = setup("continueother");
+    let env = [("FAKE_QWEN_HANG", "1"), ("FAKE_QWEN_OTHER_SESSION", "1")];
+    let o = e.consult("diff-review", &args, &env);
+    let c = e.last_consult();
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(
+        c.to_string()
+            .contains("the thread of the killed turn is not known"),
+        "{c}"
+    );
+    let turns = e.turns();
+    assert!(!turns.is_empty(), "{c}");
+    assert!(turns.iter().all(|t| t["resume"] == ""), "{turns:?}");
 }
 
 /// A re-ask that is killed records its kill like the other turns.
@@ -1522,4 +1537,47 @@ fn qwen_a_missed_prompt_is_given_once_more() {
         assert_eq!(e.turns().len(), 2, "{missed}");
         assert_eq!(usable(&e.last_consult()), ok, "{missed}");
     }
+}
+
+/// What a killed endpoint turn left in the private home is removed by the next turn of either mode.
+#[test]
+fn qwen_a_leftover_of_a_killed_turn_is_removed_in_both_modes() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("leftover");
+    e.sign_in();
+    let env = [("FAKE_QWEN_TOOLCALL", "1")];
+    // a first turn makes the private home
+    let o = e.consult("framing", &[], &env);
+    assert!(o.status.success(), "{}", text(&o));
+    let left = e.qwen_home().join("c3-turn-0123.out");
+    for login in [true, false] {
+        std::fs::write(&left, KEY_VALUE).unwrap();
+        let o = if login {
+            e.consult_login("framing", &[], &env)
+        } else {
+            e.consult("framing", &[], &env)
+        };
+        assert!(o.status.success(), "login {login}: {}", text(&o));
+        assert!(!left.exists(), "login {login}");
+    }
+}
+
+/// An endpoint key too short to be taken out of the output is refused, by the variable's name.
+#[test]
+fn qwen_a_key_too_short_to_redact_starts_nothing() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("shortkey");
+    let o = e.consult("framing", &[], &[(KEY_ENV, "zq7#x")]);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(t.contains(KEY_ENV) && t.contains("shorter than 8"), "{t}");
+    assert!(
+        !e.records_and(&[&o]).contains("zq7#x"),
+        "the value is shown"
+    );
+    assert!(e.turns().is_empty(), "{:?}", e.turns());
 }

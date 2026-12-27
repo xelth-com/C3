@@ -521,7 +521,8 @@ fn file_mark(path: &Path) -> Option<FileMark> {
 /// its lowest settings layer, and C3 must never let it be written:
 ///
 /// * layer 1 is [`c3_core::qwen::login_version_problem`] (a measured CLI version only) and the
-///   `$version` guard of [`c3_core::qwen::login_problem`], checked before this guard is made;
+///   `$version` guard of [`c3_core::qwen::login_problem`]. The file is marked first (this guard is
+///   made), then judged, and compared with its mark again right before the CLI starts;
 /// * layer 2 (Windows only): the file is held open for the whole turn with a share mode that lets
 ///   others read it but not write, rename or delete it. MEASURED (qwen 0.29.5, 2026-12-09, offline,
 ///   a scratch copy as the lowest layer, trust on, safe mode on): a `$version` 3 copy held this way
@@ -587,7 +588,8 @@ impl UserFileGuard {
 /// out of every text of the child before C3 records or prints it: the child writes into private
 /// files, and only their content with each occurrence replaced by `<redacted:NAME>` goes anywhere
 /// else ([`publish_scrubbed`]; a worker's: `work::attempt`). A
-/// value shorter than [`KeyScrub::MIN_CHARS`] is not scrubbed (it would match ordinary text). Login
+/// value shorter than [`KeyScrub::MIN_CHARS`] is not scrubbed (it would match ordinary text), so
+/// such a key is refused before anything starts ([`key_problem`]). Login
 /// mode has no scrub: C3 never holds the key there (the CLI reads it from the user's settings
 /// `env`), so a child that echoes it would be recorded as is - a named limit. Its `Debug` shows the
 /// variable's name only; the value is wiped when dropped.
@@ -679,13 +681,53 @@ impl KeyScrub {
     }
 }
 
+/// Why the value of the endpoint's key variable `name` cannot be used (`None`: it can, or it is
+/// unset or blank, which is reported elsewhere): C3 could not take it out of the CLI's output. The
+/// message names the variable, never the value.
+fn key_problem(name: &str) -> Option<String> {
+    let mut v = std::env::var_os(name)?.into_encoded_bytes();
+    let why = match std::str::from_utf8(&v).map(|s| s.trim().chars().count()) {
+        Ok(0) => None,
+        Ok(n) if n < KeyScrub::MIN_CHARS => Some(format!(
+            "is shorter than {} characters",
+            KeyScrub::MIN_CHARS
+        )),
+        Ok(_) => None,
+        Err(_) => Some("is not valid UTF-8".to_string()),
+    };
+    wipe(&mut v);
+    why.map(|w| {
+        format!(
+            "the value of the qwen endpoint's key variable '{name}' {w}, so C3 could not take it out of the CLI's output; refusing to launch"
+        )
+    })
+}
+
+/// Whether the turn is started once more: the CLI missed the prompt that waited in its stdin, so
+/// nothing was asked. Not after the operator's kick - the runner took it as late, or it came since
+/// and is acknowledged here: the first result stays.
+fn missed_prompt(
+    result: &mut super::subprocess::TurnResult,
+    seen_init: bool,
+    kick: Option<&Path>,
+) -> bool {
+    if result.exit_code != Some(1) || seen_init || !result.stderr.contains(QWEN_NO_INPUT) {
+        return false;
+    }
+    if let Some(k) = kick.filter(|k| c3_core::run_fs::exists(k)) {
+        super::subprocess::confirm_kick(k, "late");
+        result.kick_late = true;
+    }
+    !result.kick_late
+}
+
 /// The start of the names of a turn's private stream files in the home (endpoint mode).
 const RAW_TURN_PREFIX: &str = "c3-turn-";
 
-/// The two private files the child of an endpoint turn writes into. What an earlier turn left there
-/// (C3 was killed before it could take the key's value out) is removed first: the caller holds the
-/// home's lock, so no turn uses it.
-fn raw_turn_files(home: &Path) -> Result<TurnFiles, String> {
+/// Remove the private stream files an earlier endpoint turn left in the home (C3 was killed before
+/// it could take the key's value out). Every turn does this, login too; the caller holds the home's
+/// lock, so no turn uses them.
+fn clear_raw_turns(home: &Path) -> Result<(), String> {
     let e = |x: std::io::Error| {
         format!(
             "cannot clear the stream files of an earlier turn in {}: {x}",
@@ -698,11 +740,16 @@ fn raw_turn_files(home: &Path) -> Result<TurnFiles, String> {
             std::fs::remove_file(x.path()).map_err(e)?;
         }
     }
+    Ok(())
+}
+
+/// The two private files the child of an endpoint turn writes into.
+fn raw_turn_files(home: &Path) -> TurnFiles {
     let id = uuid::Uuid::new_v4().simple().to_string();
-    Ok(TurnFiles {
+    TurnFiles {
         events: home.join(format!("{RAW_TURN_PREFIX}{id}.out")),
         stderr: home.join(format!("{RAW_TURN_PREFIX}{id}.err")),
-    })
+    }
 }
 
 /// Write the child's private stream files (`raw`) to the turn's own (`to`) without the key's value,
@@ -1865,7 +1912,7 @@ pub fn route_problem(
     if !why.is_empty() {
         return Some(("capability".into(), why));
     }
-    None
+    key_problem(&ep.env_key).map(|why| ("auth".into(), why))
 }
 
 /// What a `c3 work` launch on qwen gets ([`worker_runtime`]).
@@ -1986,7 +2033,7 @@ impl QwenEngine {
     }
 
     /// Why this turn may not start (`None` = it may): the worktree, the model, and the route (auth
-    /// endpoint: the endpoint and its billing guard; auth login: the user's settings through the
+    /// endpoint: the endpoint, its billing guard and a key C3 can scrub; auth login: the user's settings through the
     /// visitor and the login guard) - each checked before anything is spawned.
     fn launch_problem(&self, model: &str) -> Option<(String, String)> {
         if !is_throwaway_worktree(&self.cwd) {
@@ -2059,6 +2106,9 @@ impl QwenEngine {
                 format!("{why}; nothing was started"),
             ));
         }
+        if let Err(why) = clear_raw_turns(&home) {
+            return Ok(Self::refuse("capability", why));
+        }
         // (F03-4, layer 1) the login mode runs only on a measured CLI version, probed in C3's home
         // under this turn's lock (the probe's lowest layer is C3's own, never the user's file)
         if self.login() {
@@ -2107,13 +2157,7 @@ impl QwenEngine {
         let forced_env = qwen_forced_env(&home, &defaults);
         // (F02-2 / F03-8) endpoint: the key's value, to be taken out of every text of the child,
         // which writes into private files until that is done; login: none - C3 never holds the key
-        let scrub = match KeyScrub::from_env(key_env) {
-            Some(k) => match raw_turn_files(&home) {
-                Ok(raw) => Some((k, raw)),
-                Err(why) => return Ok(Self::refuse("capability", why)),
-            },
-            None => None,
-        };
+        let scrub = KeyScrub::from_env(key_env).map(|k| (k, raw_turn_files(&home)));
 
         let files = self.files_for(turn.kind);
         let streams = scrub.as_ref().map_or(files, |(_, raw)| raw);
@@ -2152,9 +2196,7 @@ impl QwenEngine {
         }
         let mut guard = InitGuard::new(&model);
         let mut result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
-        // the CLI missed the prompt that waited in its stdin: nothing was asked, once more
-        if result.exit_code == Some(1) && !guard.seen_init && result.stderr.contains(QWEN_NO_INPUT)
-        {
+        if missed_prompt(&mut result, guard.seen_init, self.kick_path.as_deref()) {
             result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
         }
         // (F02-2 / F03-8) the turn's own files, and every text the runner kept, get the child's
@@ -3233,9 +3275,10 @@ mod tests {
     fn the_childs_output_is_published_without_the_keys_value_or_not_at_all() {
         let home = scratch("publish");
         let k = KeyScrub::new("K_NAME", "secret-value-1").unwrap();
-        let old = raw_turn_files(&home).unwrap();
+        let old = raw_turn_files(&home);
         std::fs::write(&old.events, "secret-value-1").unwrap();
-        let raw = raw_turn_files(&home).unwrap();
+        clear_raw_turns(&home).unwrap();
+        let raw = raw_turn_files(&home);
         assert!(!old.events.exists(), "a leftover is removed");
         let to = TurnFiles {
             events: home.join("events.jsonl"),
@@ -3258,6 +3301,76 @@ mod tests {
         );
         assert!(!raw.events.exists());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A missed prompt is given once more, but never over the operator's kick.
+    #[test]
+    fn a_missed_prompt_is_not_given_again_after_a_kick() {
+        let dir = scratch("missedkick");
+        let kick = dir.join("kick");
+        use crate::engines::subprocess::TurnResult;
+        let missed = || TurnResult {
+            exit_code: Some(1),
+            stderr: format!("{QWEN_NO_INPUT}. More text."),
+            ..TurnResult::not_started(String::new())
+        };
+        assert!(missed_prompt(&mut missed(), false, Some(&kick)));
+        assert!(missed_prompt(&mut missed(), false, None));
+        assert!(!missed_prompt(&mut missed(), true, None));
+        assert!(!missed_prompt(
+            &mut TurnResult::not_started(String::new()),
+            false,
+            None
+        ));
+        // the runner took the kick when the CLI had exited (the file is gone)
+        let mut late = missed();
+        late.kick_late = true;
+        assert!(!missed_prompt(&mut late, false, Some(&kick)));
+        // the kick came after that: taken here, acknowledged
+        std::fs::write(&kick, "id=1").unwrap();
+        let mut r = missed();
+        assert!(!missed_prompt(&mut r, false, Some(&kick)));
+        assert!(r.kick_late && !kick.exists());
+        assert!(crate::engines::subprocess::kick_ack_path(&kick).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A key C3 could not take out of the CLI's output is refused by the variable's name; an unset
+    /// or blank one is not this check's.
+    #[test]
+    fn a_key_that_cannot_be_scrubbed_is_refused_by_name() {
+        let name = "C3_TEST_QWEN_KEY_PROBLEM";
+        assert_eq!(key_problem(name), None);
+        for (v, refused) in [
+            ("  ", false),
+            ("abc1234", true),
+            (" abc1234  ", true),
+            ("abc12345", false),
+        ] {
+            std::env::set_var(name, v);
+            let why = key_problem(name);
+            assert_eq!(why.is_some(), refused, "{v:?}: {why:?}");
+            assert_eq!(
+                KeyScrub::from_env(name).is_some() && !refused,
+                v == "abc12345"
+            );
+            let why = why.unwrap_or_default();
+            assert!(
+                !why.contains("abc") && why.contains(name) == refused,
+                "{why}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            std::env::set_var(name, std::ffi::OsStr::from_bytes(b"abc\xff-0123456789"));
+            let why = key_problem(name).unwrap();
+            assert!(
+                why.contains("UTF-8") && why.contains(name) && !why.contains("0123"),
+                "{why}"
+            );
+        }
+        std::env::remove_var(name);
     }
 
     #[test]
