@@ -404,6 +404,7 @@ fn checkout_cmd(root: &Root, sha: &str) -> Result<std::process::Command, String>
         "checkout",
         "--quiet",
         "--force",
+        // as the checkout inside `git worktree add`, which passes it whatever `submodule.recurse`
         "--no-recurse-submodules",
         "--detach",
         sha,
