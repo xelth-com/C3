@@ -18,11 +18,11 @@ const HOSTS_SINCE_RULES_1: [&str; 2] = ["qianwenaiapi.com", "qwencloudapi.com"];
 
 fn row(v: &Vendor) -> VendorRow<'static> {
     static ALIBABA: OnceLock<Vec<&'static str>> = OnceLock::new();
-    let newer = |h: &&str| HOSTS_SINCE_RULES_1.contains(h);
+    let newer = |h: &str| HOSTS_SINCE_RULES_1.contains(&h);
     VendorRow {
         class: v.class,
-        hosts: if v.hosts.iter().any(|h| newer(&h)) {
-            ALIBABA.get_or_init(|| v.hosts.iter().copied().filter(|h| !newer(&h)).collect())
+        hosts: if v.hosts.iter().any(|h| newer(h)) {
+            ALIBABA.get_or_init(|| v.hosts.iter().copied().filter(|h| !newer(h)).collect())
         } else {
             v.hosts
         },
