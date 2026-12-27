@@ -1017,6 +1017,57 @@ fn a_quota_hit_parks_the_run_and_resume_finishes_it() {
     );
 }
 
+/// Two worker entries under one label on two plans: a model whose plan is off is neither started nor
+/// resumed through the other one, and a run of a model no entry names is not moved to another plan.
+#[test]
+fn a_worker_run_never_leaves_a_plan_that_is_off_for_its_sibling() {
+    for model in ["glm-5.4", "glm-9"] {
+        let e = setup(&format!("sibling-{model}"));
+        let mut roster: Value = serde_json::from_str(ROSTER).unwrap();
+        let mut second = roster["reviewers"][0].clone();
+        second["model"] = "glm-5.4".into();
+        second["plan"] = "second".into();
+        roster["reviewers"].as_array_mut().unwrap().push(second);
+        let path = e.work.join("roster.json");
+        std::fs::write(&path, roster.to_string()).unwrap();
+        let fake = write_quota_launcher(&e.work);
+        let fakep = fake.to_string_lossy().to_string();
+        let qenv: Vec<(&str, &str)> = vec![("CODEX_CONSULT_CLAUDE_EXE", fakep.as_str())];
+        let out = e.work("ZAI-claude", &["--model", model], &qenv);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+
+        // the override went through the first entry
+        let plan = if model == "glm-9" { "zai" } else { "second" };
+        roster["ext"] = serde_json::json!({"c3": {"inactive": [plan]}});
+        std::fs::write(&path, roster.to_string()).unwrap();
+        let out = e.c3(&["work", "--task", "t", "--resume", "01"], &qenv);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(1), "{t}");
+        assert!(t.contains(&format!("plan '{plan}' is inactive now")), "{t}");
+        if model == "glm-5.4" {
+            let brief = e.brief.to_string_lossy();
+            let args = [
+                "work",
+                "--task",
+                "t2",
+                "--provider",
+                "ZAI-claude",
+                "--model",
+                model,
+                "--brief",
+                &brief,
+            ];
+            let t = text(&e.c3(&args, &qenv));
+            assert!(t.contains("'ZAI-claude :: glm-5.4' is inactive"), "{t}");
+        }
+        // on again, the run goes on
+        roster["ext"] = serde_json::json!({});
+        std::fs::write(&path, roster.to_string()).unwrap();
+        let out = e.c3(&["work", "--task", "t", "--resume", "01"], &qenv);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    }
+}
+
 /// `--kick` on a foreground quota run resumes it directly (no sleeper); `--kick` on a done run
 /// refuses with its state.
 #[test]
