@@ -18,10 +18,13 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   sessions read there only that telemetry is on, and nothing told them that a text can be sent. `c3 suggest` is `c3
   complain` under a fitting name (`feedback`, `report` and `idea` work too); `--kind idea|fault|complaint` puts that word
   in brackets before the text; `--file <path>` reads the text from a file. As before the exact payload is shown first
-  and nothing goes without a yes; a `y` from a pipe is none any more, without a terminal only `--yes` sends. The skills `consult` and `coordinate` say when to use it and how to ask. After an
-  internal error of C3 (a panic) the last line names the command, while the telemetry is on.
-- `coordinate` skill: do not ask for a go-ahead that was already given; how a worker waits (a subagent's prompt cache
-  lives five minutes, the main session's one hour, so the rule of a look every 30 minutes is the coordinator's only).
+  and nothing goes without a yes; a `y` from a pipe is none any more, without a terminal only `--yes` sends. A
+  text that holds something like a key is refused, and invisible characters are shown as `\u` escapes. The skills
+  `consult` and `coordinate` say when to use it and how to ask. After an internal error of C3 (a panic) the last line
+  names the command, while the telemetry is on.
+- `coordinate` skill: do not ask for a go-ahead that was already given; how a worker waits (in Claude Code a
+  subagent's prompt cache lives five minutes, the main session's one hour as its vendor says, so the rule of a look every
+  30 minutes is the coordinator's only).
 
 ### Changed
 
@@ -34,15 +37,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - A text of `c3 complain` over 8 KiB is refused with its size. It was cut there without a word.
 - The `coordinate` skill is 17,500 characters instead of 23,200; the paragraphs per host and the list of removed host
   markers moved to `hosts.md` beside it, and `c3 consult --explain coordinate` prints both. After a compaction Claude
-  Code is said to put a skill back cut to 20,000
-  characters (not checked by us); the part beyond was the rules for workers. A test holds every `SKILL.md` below that.
+  Code is said to put a skill back cut to 20,000 characters (not checked by us); the part beyond was the rules for
+  workers. A test holds every `SKILL.md` below that.
 
 ### Fixed
 
 - `c3_work` over MCP accepted a wait of up to a day, but the server ends a call after two hours, as an error. A wait
   is at most 7000 s now, and 7000 s when none is given.
-- `c3 arena | head`: a command that only reads ends quietly with 0 when the reader of its output has gone. It could
-  end with 101 and a panic message.
+- `c3 arena | head`: the reading commands (the arena table, the status and list forms, `c3 work --record`,
+  `--recommend` and `--board-read`, `c3 doctor` without `--fix`) end quietly when the reader of their output has gone,
+  with 141 as any tool in a pipe. They ended with 101 and a panic message.
 - One test decides whether a character garbles a line, for shown names, paths and the hub's error words. The line and
   paragraph separators U+2028 and U+2029 passed in most places.
 

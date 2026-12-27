@@ -11,3 +11,9 @@ Scope
 - D. "Do not ask for a yes already given" (tech debt 2026-12-25) in the coordinate skill.
 - E. Small debts that are ripe (402 balance, wait bound of c3_work, one test for shown names, closed pipe).
 Not in: councils (window of the writers, mattpocock/skills, superpowers), anything for Windows only.
+
+04:20 commit 168a26d (candidate, version raised) on local main, pushed as branch release/0.2.28 only; CI dispatched there.
+Acceptance running: Fable 2b028a90, GLM-5.4 c01c3061 (brief 07). Tests: ~/xlt-work/c3/tools/run-tests.py (2411 passed; 1 fails
+because of this board's git). Next: findings -> fixes -> live turn with the built binary -> records commit -> push main -> CI
+green -> tag v0.2.28 -> install -> delete the remote branch. .git/info/exclude holds a temporary block: restore from
+~/xlt-work/c3/git-exclude.before at the end.

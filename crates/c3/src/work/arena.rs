@@ -193,7 +193,9 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
     let raw_tampered = !confirmed_own
         && (rec.tampered
             || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered")));
-    let is_tampered = raw_tampered && !operator_discard && is_within_tamper_window(rec);
+    let tampered_by_worker = raw_tampered && !operator_discard;
+    // the escalation forgets a tampered tree after a month, the judgment of the run does not
+    let is_tampered = tampered_by_worker && is_within_tamper_window(rec);
     // A changed live tree turns a check that went through into a failed one. When the operator says the
     // change was theirs, the check's own result counts.
     let only_the_tree_changed = operator_discard
@@ -205,24 +207,28 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
         && (rec.check.as_ref().is_some_and(|c| !c.passed)
             || arena.and_then(|a| a.check_passed) == Some(false)
             || rec.status == "check_failed");
-    // A run that ended without a result - a provider's outage, a lost connection, a time limit, a
-    // record C3 could not write - is no defeat of the worker: it did not take part.
-    let no_result = match rec.status.as_str() {
+    // Two states mean that the worker delivered. Every other one - also a state added later - is a run
+    // without a result, which by itself says nothing against the worker.
+    let has_result = matches!(rec.status.as_str(), "done" | "check_failed");
+    // Of these, the runs that are over and gave no answer: a provider's outage, a lost connection, a
+    // time limit, a record C3 could not write, a quota past its resumes or put away. The worker did not
+    // take part. (Not counted at all: a live run, a parked one, a launch C3 refused.)
+    let no_answer = match rec.status.as_str() {
         "died" | "timeout" | "exhausted" | "artifact_error" => true,
-        "quota" => is_discarded || rec.quota.as_ref().is_some_and(|q| q.exhausted),
+        "quota" | "waiting_quota" => {
+            is_discarded || rec.quota.as_ref().is_some_and(|q| q.exhausted)
+        }
         _ => false,
     };
-    // A launch C3 refused, or one the ledger knows no end of: no worker ran, so a discard only tidies up.
-    let never_ran = rec.status == "refused";
     // What such a run did leave behind still counts once somebody judged it: a check that ran and
     // failed, a revert, a tampered tree, a discard whose reason is the work itself. "Superseded" is
     // only how a run that brought nothing is put away.
-    let work_was_judged_bad = is_reverted || is_check_failed || (no_result && is_tampered);
+    let work_was_judged_bad = is_reverted || is_check_failed || (no_answer && tampered_by_worker);
     let discard_blames_the_work = is_discarded
         && !operator_discard
-        && (!(no_result || never_ran)
+        && (has_result
             || arena.is_some_and(|a| {
-                ["bad_code", "check_failed", "out_of_scope"]
+                ["bad_code", "check_failed", "out_of_scope", "tampered"]
                     .iter()
                     .any(|r| a.discard_reason.eq_ignore_ascii_case(r))
             }));
@@ -236,7 +242,7 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
         if is_rework_run {
             acc.rework_runs += 1;
         }
-    } else if no_result {
+    } else if no_answer {
         acc.no_answer += 1;
     }
     if is_reverted {
@@ -487,6 +493,9 @@ pub struct CandidateScore {
     /// `selected` | `escalated` | `out` | `eligible`
     pub status: String,
     pub evaluated_runs: usize,
+    /// Runs that ended without an answer, of the same task kind as `evaluated_runs`.
+    #[serde(default)]
+    pub no_answer: usize,
     pub effective_rework_rate: f64,
     pub mean_survival_ratio: Option<f64>,
     pub tampered: usize,
@@ -505,9 +514,9 @@ pub struct Recommendation {
 fn effective_stats_for_candidate(
     stats: Option<&ArenaModelStats>,
     task_kind_filter: Option<&str>,
-) -> (usize, f64, usize, Option<f64>, usize) {
+) -> (usize, f64, usize, Option<f64>, usize, usize) {
     let Some(s) = stats else {
-        return (0, 0.0, 0, None, 0);
+        return (0, 0.0, 0, None, 0, 0);
     };
     if let Some(k) = task_kind_filter {
         if let Some(ks) = s.by_task_kind.get(k) {
@@ -518,6 +527,7 @@ fn effective_stats_for_candidate(
                     ks.survival_samples,
                     ks.mean_survival_ratio,
                     ks.tampered,
+                    ks.no_answer,
                 );
             }
         }
@@ -528,6 +538,7 @@ fn effective_stats_for_candidate(
         s.survival_samples,
         s.mean_survival_ratio,
         s.tampered,
+        s.no_answer,
     )
 }
 
@@ -599,7 +610,7 @@ pub fn recommend_worker(
         let stats = stats_by_key
             .get(&(entry.provider.as_str(), entry.model.as_str()))
             .copied();
-        let (evaluated, rework_rate, survival_samples, mean_survival, tampered) =
+        let (evaluated, rework_rate, survival_samples, mean_survival, tampered, no_answer) =
             effective_stats_for_candidate(stats, kind_norm.as_deref());
         let eng_opt = WorkerEngine::parse(&entry.engine);
         let requires_isolate = eng_opt.is_some_and(|w| w.requires_isolation_or_unrestricted());
@@ -617,6 +628,7 @@ pub fn recommend_worker(
                 launch_requirement: launch_requirement.clone(),
                 status: "out".to_string(),
                 evaluated_runs: evaluated,
+                no_answer,
                 effective_rework_rate: rework_rate,
                 mean_survival_ratio: mean_survival,
                 tampered,
@@ -648,6 +660,7 @@ pub fn recommend_worker(
                     launch_requirement: launch_requirement.clone(),
                     status: "escalated".to_string(),
                     evaluated_runs: evaluated,
+                    no_answer,
                     effective_rework_rate: rework_rate,
                     mean_survival_ratio: mean_survival,
                     tampered,
@@ -655,7 +668,6 @@ pub fn recommend_worker(
                 });
                 continue;
             }
-            let no_answer = stats.map_or(0, |s| s.no_answer);
             let why = if evaluated == 0 && no_answer > 0 {
                 format!(
                     "cheapest healthy {} worker (no judged run; {no_answer} ended without an answer)",
@@ -682,6 +694,7 @@ pub fn recommend_worker(
                 launch_requirement: launch_requirement.clone(),
                 status: "selected".to_string(),
                 evaluated_runs: evaluated,
+                no_answer,
                 effective_rework_rate: rework_rate,
                 mean_survival_ratio: mean_survival,
                 tampered,
@@ -699,6 +712,7 @@ pub fn recommend_worker(
                 launch_requirement: launch_requirement.clone(),
                 status: "eligible".to_string(),
                 evaluated_runs: evaluated,
+                no_answer,
                 effective_rework_rate: rework_rate,
                 mean_survival_ratio: mean_survival,
                 tampered,
@@ -1219,6 +1233,8 @@ mod tests {
             let mut tampered = base(status, "tampered");
             tampered.tampered = true;
             assert_eq!(counts(&tampered), (1, 1, 0), "{status}, tampered");
+            tampered.ended = Some((Utc::now() - chrono::Duration::days(31)).to_rfc3339());
+            assert_eq!(counts(&tampered), (1, 1, 0), "{status}, tampered, old");
             let mut applied = base(status, "");
             applied.apply_state = "applied".into();
             assert_eq!(counts(&applied), (1, 0, 0), "{status}, applied");
@@ -1230,11 +1246,18 @@ mod tests {
         parked.quota = Some(quota(true));
         assert_eq!(counts(&parked), (0, 0, 1));
         assert_eq!(counts(&base("quota", "superseded")), (0, 0, 1));
+        // ...also while its alarm slept (a discard leaves that state as it is)
+        assert_eq!(counts(&base("waiting_quota", "")), (0, 0, 0));
+        assert_eq!(counts(&base("waiting_quota", "superseded")), (0, 0, 1));
+        assert_eq!(counts(&base("waiting_quota", "bad_code")), (1, 1, 0));
+        // a state this version does not know blames nobody by itself
+        assert_eq!(counts(&base("some_later_state", "superseded")), (0, 0, 0));
         assert_eq!(counts(&base("running", "")), (0, 0, 0));
         // no worker ran: tidying it up is nothing, a judgment of its work still counts
         assert_eq!(counts(&base("refused", "")), (0, 0, 0));
         assert_eq!(counts(&base("refused", "superseded")), (0, 0, 0));
         assert_eq!(counts(&base("refused", "bad_code")), (1, 1, 0));
+        assert_eq!(counts(&base("refused", "tampered")), (1, 1, 0));
         // a finished run as before
         assert_eq!(counts(&base("done", "")), (1, 0, 0));
         assert_eq!(counts(&base("done", "superseded")), (1, 1, 0));

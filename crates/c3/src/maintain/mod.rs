@@ -598,12 +598,18 @@ pub fn format_report_line(
     line
 }
 
-/// One-line a dynamic report piece: replace every control character (newlines included) with a
+/// One-line a dynamic report piece: replace every character that garbles a line (newlines included) with a
 /// space, collapse runs of whitespace, and cap the result at `cap` characters.
 fn one_line_capped(s: &str, cap: usize) -> String {
     let swapped: String = s
         .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if crate::unicode::garbles_a_line(c) {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let collapsed = swapped.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.chars().count() > cap {

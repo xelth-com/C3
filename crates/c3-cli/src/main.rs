@@ -161,16 +161,22 @@ fn child_gate(command: &Commands) -> ChildGate {
     }
 }
 
-/// Whether a command only reads: the forms a child may run, and the two listings of the workers' records.
+/// The exit code of a reading command that was cut off because its reader has gone: what a shell shows for
+/// a program that a closed pipe ended (128 + SIGPIPE). Never 0: for some of them (`--status`) 0 is an answer.
+const READER_GONE: i32 = 141;
+
+/// Whether a command only reads: the forms a child may run, the listings of the workers' records and the
+/// board, and `c3 doctor` without `--fix`.
 fn only_reads(command: &Commands) -> bool {
     matches!(
         child_gate(command),
         ChildGate::Mcp(_) | ChildGate::LocalRead
     ) || matches!(command, Commands::Work(a) if a.only_prints_records())
+        || matches!(command, Commands::Doctor(a) if !a.fix)
 }
 
 /// What a panic says. A command that only reads and whose reader closed the pipe (`c3 arena | head`)
-/// ends quietly with 0, like any other tool in a pipe; every other command unwinds as before, so that
+/// ends quietly with [`READER_GONE`], like any other tool in a pipe; every other command unwinds as before, so that
 /// it cleans up. After an internal error the last line says how to report it.
 fn set_panic_hook(only_reads: bool) {
     let default = std::panic::take_hook();
@@ -183,7 +189,7 @@ fn set_panic_hook(only_reads: bool) {
             .unwrap_or("");
         let reader_gone = c3::cli::reader_is_gone(text);
         if reader_gone && only_reads {
-            std::process::exit(0);
+            std::process::exit(READER_GONE);
         }
         default(info);
         if !reader_gone {

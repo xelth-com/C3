@@ -441,17 +441,17 @@ fn a_judged_severity_is_recorded_and_the_arena_rates_it() {
 }
 
 /// `c3 arena | head`: the reader of the output has gone before the first line. A command that only
-/// reads ends quietly, without a panic message.
+/// reads ends quietly, without a panic message and with the code of a closed pipe, not with 0.
 #[test]
 fn a_reader_that_has_gone_is_no_error() {
     let e = Env::new("pipe");
-    for args in [&["arena"][..], &["work", "--record"][..]] {
+    for args in [&["arena"][..], &["work", "--record"][..], &["doctor"][..]] {
         // the reading end is closed before the start, so the first line already finds nobody
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
         let o = e.command(args).stdout(writer).output().expect("run c3");
         let err = String::from_utf8_lossy(&o.stderr);
-        assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
+        assert_eq!(o.status.code(), Some(141), "{args:?}: {err}");
         assert!(err.is_empty(), "{args:?}: {err}");
     }
 }

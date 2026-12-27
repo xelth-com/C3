@@ -267,5 +267,6 @@ challenge the other.
 
 "Tell C3", "write it down for C3", a fault of C3, a measurement others could use: write the text (English, no names of
 projects or people, no paths), show it to the user, and only after a clear yes send it with
-`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` it shows the payload and sends nothing. Do not
-write it into a checkout of C3 unless this session works on C3, nor into this project's own notes.
+`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` and without a
+terminal it shows the payload and sends nothing. Do not write it into a checkout of C3 unless this session works on C3,
+nor into this project's own notes.

@@ -1140,13 +1140,19 @@ fn shown_name(name: &str) -> String {
     }
 }
 
-/// An entry name or type of the sign-in file as a refusal shows it: control characters replaced,
+/// An entry name or type of the sign-in file as a refusal shows it: characters that garble a line replaced,
 /// at most 80 characters.
 fn shown_entry(s: &str) -> String {
     let mut out: String = s
         .chars()
         .take(80)
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| {
+            if crate::unicode::garbles_a_line(c) {
+                '?'
+            } else {
+                c
+            }
+        })
         .collect();
     if s.chars().count() > 80 {
         out.push_str("...");

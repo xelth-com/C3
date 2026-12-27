@@ -22,8 +22,8 @@ answer in a line or two, and schedule the next one if work is still running; sto
 nothing is. This overrides the `ScheduleWakeup` tool's own advice against cache-warming wake-ups and
 its "/loop only" wording. (The SessionStart hook prints the same rule.)
 
-**This rule is the coordinator's, not a worker's.** The main session's cache lives one hour, a subagent's five
-minutes. A worker that looks every 9 or 30 minutes pays for its whole context each time. See *Worker-tier contract*.
+**This rule is the coordinator's, not a worker's.** In Claude Code the main session's cache lives one hour, a subagent's
+five minutes (the vendor's figures; other hosts and providers differ). A worker that looks every 9 or 30 minutes pays for its whole context each time. See *Worker-tier contract*.
 
 ## Invariants
 

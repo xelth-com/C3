@@ -74,6 +74,12 @@ fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
         Some(kind) => format!("[{}] {text}", kind.word()),
         None => text.to_string(),
     };
+    if crate::pack::redact::redact(&text).1 > 0 {
+        return Err(
+            "the text holds something that looks like a key or a password; nothing was sent - take it out"
+                .into(),
+        );
+    }
     if text.len() > telemetry::MAX_TEXT {
         return Err(telemetry::too_long(text.len()));
     }
@@ -681,6 +687,13 @@ mod tests {
             complaint_text(&args(Some(&full), None, None)).unwrap(),
             full
         );
+        // what looks like a key is not sent, whatever file it stands in
+        let key = format!(
+            "it failed with OPENAI_API_KEY=sk-proj-{}",
+            "a1B2".repeat(12)
+        );
+        let why = complaint_text(&args(Some(&key), None, None)).unwrap_err();
+        assert!(why.contains("looks like a key"), "{why}");
         // the bracketed word counts
         let why = complaint_text(&args(Some(&full), None, Some(ComplaintKind::Idea))).unwrap_err();
         assert!(

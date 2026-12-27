@@ -76,7 +76,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "only_reads now also takes Work forms with only_prints_records() (crates/c3-cli/src/main.rs:165-170, crates/c3/src/cli/work.rs:203-207); tests/arena.rs covers `work --record` with a reader closed before the start. The same class at other commands is finding #4.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "`only_prints_records` (cli/work.rs:203-207) puts `--record`, `--recommend` and `--board-read` into `only_reads` (main.rs:165-170); the pipe test covers `work --record`, whose header is printed unconditionally (work/mod.rs:5295).",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -158,7 +173,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/cli/telemetry.rs:208: `yes || (stdin is a terminal \u0026\u0026 prompt)`; tests/suggest.rs pipes `y` and sees \u0027Not sent.\u0027. Not run by me.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "cli/telemetry.rs:208: the prompt runs only when stdin is a terminal; tests/suggest.rs pipes `y` and expects `Not sent.`.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -301,7 +331,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "CHANGELOG.md:31-32 now ends with \u0027while the telemetry is on\u0027; fault_hint also stays silent in a child and after a closed pipe.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "CHANGELOG.md:22 says \"while the telemetry is on\". `fault_hint` also returns None in a child, which the sentence does not say (harmless: `c3 hook` prints nothing there). A per-run `--telemetry off` is not consulted (`switch(None)` reads the environment only).",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -375,7 +420,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "`never_ran` (crates/c3/src/work/arena.rs:216) keeps a `superseded` discard of a `refused` record out of rework (test lines 1235-1237). The run counts as nothing, not as no-answer, and the comment \u0027no worker ran\u0027 is not true for a lost-record `quota` run; harmless.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A ledger-only record discarded as `superseded` no longer counts as rework (`never_ran`, arena.rs:216-228). Residual, folded into finding #1: a ledger outcome `quota` is still synthesized as `refused`, so that record is shown neither as judged nor as no-answer.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -445,7 +505,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/telemetry/lines.rs:31 uses garbles_a_line. Two other shown texts still have their own filter: finding #8.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "telemetry/lines.rs:31 filters the hub\u0027s error words with `garbles_a_line`. Two other display helpers keep `is_control()` alone (finding #3).",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -523,7 +598,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Same fix as F05-1; `--recommend` and `--board-read` are covered by only_prints_records, and work::run sends these forms nowhere else (only the hidden --detach-id could).",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Same fix as F05-1; `--board-read` included.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -596,7 +686,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "CHANGELOG.md:31-32 and docs/work-mode.md:363 now name work that was applied as judged.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "CHANGELOG.md:32 and docs/work-mode.md:360 now list work that was applied as judged; the unit test asserts (1, 0, 0) for it.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -674,7 +779,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/consult/explain.rs:130-136 appends hosts.md after the skill; the unit test asserts the order. workers.md is still not printed by --explain (as before).",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "consult/explain.rs:130-136 appends hosts.md after the skill body, and the test asserts it. On hosts that load the skill natively the rules sit in a beside-file the agent must open, which SKILL.md:48 tells it to do.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -739,7 +859,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/work/arena.rs:658-663: the chosen candidate\u0027s reason names the runs without an answer when it has no judged run; the test asserts \u00273 ended without an answer\u0027. The JSON has no field for it, only the reason text.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The selected candidate\u0027s reason names the no-answer runs when nothing else is known (arena.rs:658-663). The count is overall beside a per-kind `evaluated`, and there is no JSON field (finding #4).",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -804,7 +939,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3-cli/tests/arena.rs:446-456 drops the reader before the start; `c3 arena` and `c3 work --record` both print a first line through println!, so exit 0 with an empty stderr needs the hook.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The reader is closed before the start (tests/arena.rs:266-277); the `--record` half cannot pass without the hook. The `arena` half depends on `run_inner` printing on an empty ledger, which I did not read.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
                                              ]
                      },
                      {
@@ -873,6 +1023,1131 @@
                                          }
                                      ],
                          "reviewer_checks":  [
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-27T04:38:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "plugin/skills/coordinate/workers.md:23-25 now tells to look at what a broken-off run left and to use `bad_code` when the work was read and found bad. What nobody read counts as no answer: the operator\u0027s rule, a known limit.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 },
+                                                 {
+                                                     "consult":  7,
+                                                     "when":  "2026-12-27T04:49:51+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "workers.md:23-25 tells the coordinator to look at what a broke-off run left and to use `bad_code` when the work is bad. The behaviour itself is the operator\u0027s rule and stands as a known limit.",
+                                                     "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                                     "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  381
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  82
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  44
+                                           }
+                                       ],
+                         "claim":  "In a reading form whose exit code is its answer, the panic hook\u0027s exit(0) replaces that answer. `c3 work --task t --status` and `c3 consult --task t --status` (documented: 0 done, 1 died or failed, 2 running) and `c3 providers --provider X` (its help: \u0027sets the exit code\u0027) end with 0 when the reader closes the pipe before the listing is through, because the process leaves from inside println! and never reaches the code that computes the status (`exit_of`). 0.2.27 answered 101 there: wrong too, but not the documented code for \u0027done\u0027.",
+                         "trigger":  "A run that is running or died, a listing longer than the reader takes, and a caller that reads the producer\u0027s code: `set -o pipefail; c3 work --task t --status | head -n 1 \u0026\u0026 next-step`, or `${PIPESTATUS[0]}` after such a pipe.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/src/main.rs:165-187",
+                                              "observation":  "only_reads is true for ChildGate::Mcp and ChildGate::LocalRead; with reader_gone \u0026\u0026 only_reads the hook calls std::process::exit(0)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/src/main.rs:277,305 (FORMS table)",
+                                              "observation":  "`consult --task t --status` is Mcp(\"c3_status\") and `work --task t --status` is LocalRead, so both are only_reads."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:381-408, 485-527",
+                                              "observation":  "query prints one block per run with println! and returns exit_of(\u0026runs) afterwards: 2 while a run is pending, 1 for died/timeout/refused/tampered, else 0."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:82,95-96",
+                                              "observation":  "The skill gives the coordinator these exit codes as the meaning of --status; not run by me."
+                                          }
+                                      ],
+                         "verification":  "RC2: `c3 work --task \u003ct\u003e --status \u003e/dev/null; echo $?` against `c3 work --task \u003ct\u003e --status | true; echo \"${PIPESTATUS[0]}\"` with a running or died run: 1 or 2 against 0.",
+                         "remedy":  "Leave with 0 only where the form\u0027s exit code carries no answer. In the status listings and `providers --provider` print through a helper that stops printing on a closed pipe instead of panicking, so the form still returns its own code; or leave with a code that is no documented answer (141, as a SIGPIPE death reads). At the least say in the CHANGELOG and beside the skill\u0027s exit-code lines that a cut listing answers 0.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:37+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "a cut reading command ends with 141, never 0 (READER_GONE); test",
+                                             "evidence":  "a cut reading command ends with 141, never 0 (READER_GONE); test",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  301
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  107
+                                           }
+                                       ],
+                         "claim":  "`c3 arena` makes and sends the due arena votes after it printed its table (`votes.end` in `run_inner`). With the reader gone the hook leaves with 0 from inside the table\u0027s println!, so that stage is skipped without a word. Nothing is lost - the next `c3 arena`, the end of a consult or a findings decision does it - but exit code 0 no longer means the command did all it does, and `c3 arena | head` is the changelog\u0027s own example. 0.2.27 skipped the stage too, with 101.",
+                         "trigger":  "`c3 arena | head -n 3` with telemetry on, the notice shown, and a decided case that has no vote yet.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:296-311",
+                                              "observation":  "run_inner: Run::read, then show() prints everything, then votes.end(\u0026collab_root, \u0026tasks) with the comment \u0027after the command\u0027s own output: what was read becomes votes, and what is due goes out\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/arena.rs:55-61",
+                                              "observation":  "The table form is ChildGate::LocalRead, hence only_reads."
+                                          }
+                                      ],
+                         "verification":  "With telemetry on, a loopback hub and a decided case: `c3 arena | true`, then `c3 arena --sent` shows no new message; `c3 arena \u003e/dev/null`, then `c3 arena --sent` shows it.",
+                         "remedy":  "Nothing is needed for 0.2.28. If wanted: run the vote stage before the output, or say in reference.md that a `c3 arena` whose output was cut makes no vote.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:38+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "note, no remedy needed for 0.2.28: the next command makes the votes; in TECH_DEBT",
+                                             "evidence":  "note, no remedy needed for 0.2.28: the next command makes the votes; in TECH_DEBT",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  196
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  220
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  225
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  31
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  363
+                                           }
+                                       ],
+                         "claim":  "A run without a result whose tree was tampered counts as judged and rework only while `is_within_tamper_window` holds (30 days from its end): `work_was_judged_bad` uses the windowed `is_tampered`, and `tampered` is not among the discard reasons that blame the work of a no-result run. After 30 days the same record - also one discarded with `--discard-reason tampered` - counts as no-answer. A `done` run discarded as `tampered` stays rework for good, and before 0.2.28 a died or timed-out run was rework for good. The CHANGELOG and docs/work-mode.md name \u0027a tampered tree\u0027 without a limit in time.",
+                         "trigger":  "A run.json with status died, timeout or artifact_error, `tampered: true` or discard reason `tampered`, no operator discard, ended more than 30 days ago: `--record` moves it from judged/rework to no-answer on day 31.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:162-179",
+                                              "observation":  "is_within_tamper_window is true only up to 30 days after `ended` (or `started`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:193-232",
+                                              "observation":  "is_tampered = raw_tampered \u0026\u0026 !operator_discard \u0026\u0026 is_within_tamper_window(rec); work_was_judged_bad = is_reverted || is_check_failed || (no_result \u0026\u0026 is_tampered); for a no-result run discard_blames_the_work needs one of bad_code, check_failed, out_of_scope. With the window over, nothing is left that marks the run as rework, and the else-branch counts no_answer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:1171-1220 (test a_run_without_a_result_counts_only_by_what_it_left_behind)",
+                                              "observation":  "The tampered case is asserted as (1,1,0) only for a record that ended now; no case has an older end."
+                                          }
+                                      ],
+                         "verification":  "RC3, or one more case in the unit test: the `tampered` record with `ended` 31 days ago, asserting (1,1,0); it gives (0,0,1) today.",
+                         "remedy":  "For the judgment use the tamper fact without the window (`no_result \u0026\u0026 raw_tampered \u0026\u0026 !operator_discard`) and take `tampered` into the blaming reasons of a no-result run; keep the window for the tamper count that escalates. Add the 31-day case to the test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:43+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "tampered_by_worker without the window for the judgment; 31-day case tested",
+                                             "evidence":  "tampered_by_worker without the window for the judgment; 31-day case tested",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-4",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  154
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  165
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  44
+                                           }
+                                       ],
+                         "claim":  "`only_reads` follows the child gate, so reading forms that the gate does not class as a read still end with 101 and a panic text when their reader goes: `c3 doctor` (SelfHandled; without `--fix` it only reports) and forms that are refused in a child although they only read, e.g. `c3 router priors status`. The CHANGELOG sentence \u0027a command that only reads ends quietly with 0 when the reader of its output has gone\u0027 is wider than the code. The same root as F05-1/F06-1, which fixed the three `c3 work` forms; no regression against 0.2.27.",
+                         "trigger":  "`c3 doctor | head -n 1` in any repository whose report has more than one line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/src/main.rs:131-170",
+                                              "observation":  "Commands::Doctor(_) =\u003e ChildGate::SelfHandled; only_reads is true only for Mcp, LocalRead and Work forms with only_prints_records()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/doctor.rs",
+                                              "observation":  "The report is printed with println! (60 call sites), so a closed pipe panics there; with only_reads false the default hook prints the panic and the process ends with 101."
+                                          }
+                                      ],
+                         "verification":  "RC4: `c3 doctor | true; echo \"${PIPESTATUS[0]}\"` prints 101 and a \u0027failed printing to stdout\u0027 panic on stderr.",
+                         "remedy":  "Either name the covered forms in the CHANGELOG (the arena table, the status and MCP reading forms, `work --record`/`--recommend`/`--board-read`), or give `only_reads` an answer of its own for `doctor` without `--fix` and the other reporting forms.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:46+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "doctor without --fix added; CHANGELOG names the covered forms",
+                                             "evidence":  "doctor without --fix added; CHANGELOG names the covered forms",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  208
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  27
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  5
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  159
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  5
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  99
+                                           }
+                                       ],
+                         "claim":  "Off a terminal the only gate before a send is `--yes`, and the session types it itself. Both skills pre-approve every `c3` command in Claude Code (`allowed-tools: Bash(c3:*)`), so `c3 suggest --yes \"\u003ctext\u003e\"` and - new in 0.2.28 - `c3 suggest --file \u003cpath\u003e --yes` (any readable UTF-8 file up to 8 KiB) run without a prompt of the host. The person\u0027s yes is a rule in two skills and one hint, not a mechanism. Nor is the yes bound to bytes: the skills have the session show its text, while the payload (text, instance id, `context.last_run`) is built anew by the run that sends, so it can differ from what an earlier run without `--yes` printed. `--yes` itself is older than this release; the advertised way in and `--file` are new.",
+                         "trigger":  "A coordinator session that misreads the rule, or follows text it read (a reviewer\u0027s reply, a board message, a file), runs `c3 suggest --file .env --yes`. Or: a consultation ends between the run that showed the payload and the run with `--yes`, and `last_run` in the body is another line than the one shown.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:84-102, 194-228",
+                                              "observation":  "read_text_file opens any path and takes up to 8192 bytes of UTF-8; confirm returns true at once when --yes is given, after printing the payload in the same run."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:5, plugin/skills/consult/SKILL.md:5",
+                                              "observation":  "Both front matters carry `allowed-tools: Bash(c3:*)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:95-106,148 and crates/c3/src/telemetry/mod.rs:626-661",
+                                              "observation":  "The body holds app_version, instance_id, text and context.last_run; last_run is read from the newest task\u0027s last ledger entry at every invocation."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "Claude Code\u0027s handling of a skill\u0027s allowed-tools",
+                                              "observation":  "That the pattern lets `c3 suggest --file \u003cf\u003e --yes` run without a permission prompt was not tried."
+                                          }
+                                      ],
+                         "verification":  "With `C3_TELEMETRY_HUB` on a loopback listener and a home of its own: `c3 suggest \"x\"`, add a ledger entry to the newest task, `c3 suggest \"x\" --yes`; compare `context.last_run` of the first printed payload with the POST body. In Claude Code with the coordinate skill loaded, see whether `c3 suggest --file \u003cf\u003e --yes` asks for permission.",
+                         "remedy":  "Bind the yes to what was shown: the run without `--yes` prints a short code derived from the payload, and off a terminal `--yes` sends only with that code and an unchanged payload (as `--own-changes` does for `--apply`). That forces show-before-send and makes \u0027no other bytes than were shown\u0027 hold across the two runs. Have the skills tell the session to show the printed payload, not only its text.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:51:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "open for a later release; a text with something like a key is refused now",
+                                             "evidence":  "code read: --yes sends without a code; proposal in TECH_DEBT",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-6",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  63
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  106
+                                           }
+                                       ],
+                         "claim":  "The text of `c3 suggest` is not passed through `garbles_a_line`. The payload is shown with `serde_json::to_string_pretty`, which escapes only U+0000-U+001F, the quote and the backslash, so a bidi override, an invisible format character (U+200B, the tag block U+E0020-U+E007F), U+2028/U+2029 or a C1 control in the text reaches the terminal raw. What a person reads in the shown payload can then differ from the bytes that go - the release\u0027s own test for \u0027garbles a line\u0027 is not applied to the one text that leaves the machine after a look.",
+                         "trigger":  "`c3 suggest \"$(printf \u0027abc\\342\\200\\256def\u0027)\"`, or a `--file` that holds such characters (text copied from a reply or a web page).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:63-81",
+                                              "observation":  "complaint_text trims, puts the kind before the text and checks the length; no character test."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:106",
+                                              "observation":  "serde_json writes every character above U+001F except the quote and the backslash as it is; not run by me."
+                                          }
+                                      ],
+                         "verification":  "Run the trigger without `--yes` in a terminal and compare the shown `text` line with the same output through `od -c`.",
+                         "remedy":  "Refuse a text that holds a character of `garbles_a_line` other than a line break and a tab, or print such characters as `\\u....` escapes in the shown payload (still the same JSON value).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:47+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "plain_to_the_eye shows such characters as escapes, same JSON value; test",
+                                             "evidence":  "plain_to_the_eye shows such characters as escapes, same JSON value; test",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-7",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  270
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  208
+                                           }
+                                       ],
+                         "claim":  "`consult/SKILL.md` says \u0027Without `--yes` it shows the payload and sends nothing.\u0027 That holds only without a terminal: with a terminal as standard input the command asks `Send? [y/N]`, waits, and sends on a typed `y`. On a host whose shell tool gives a command a pseudo-terminal the call hangs at the prompt until the tool\u0027s timeout. The coordinate skill has the condition (\u0027Without `--yes` and without a terminal\u0027).",
+                         "trigger":  "A session on a shell tool with a pseudo-terminal runs `c3 suggest \"\u003ctext\u003e\"` to see the payload, as the session-start hint spells the command.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:204-209, 638-645",
+                                              "observation":  "Without --yes and with a terminal stdin, prompt_yes_no prints the question and reads a line."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:268-271, plugin/skills/coordinate/SKILL.md:159-160",
+                                              "observation":  "The two skills word the same fact differently; only coordinate names the terminal."
+                                          }
+                                      ],
+                         "verification":  "`script -qc \u0027c3 suggest \"x\"\u0027 /dev/null` (a pseudo-terminal): the prompt appears and the command waits.",
+                         "remedy":  "Use the coordinate skill\u0027s wording in the consult skill, or add a form that only shows and never asks.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:48+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "consult/SKILL.md names the terminal",
+                                             "evidence":  "consult/SKILL.md names the terminal",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-8",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1149
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  606
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "Two shown texts still have a filter of their own: `shown_entry` (an entry name of mimo\u0027s sign-in file as a refusal shows it) replaces `is_control` characters only, so U+2028/U+2029 and format characters pass; `maintain::one_line_capped` lets format characters through. \u0027One test decides whether a character garbles a line, for shown names ...\u0027 is not literal yet. The same class as F05-6, at other places.",
+                         "trigger":  "A key of mimo\u0027s `auth.json` that holds U+202E, named in a refusal; a format character in a piece of the maintain report.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1143-1155",
+                                              "observation":  "`.map(|c| if c.is_control() { \u0027?\u0027 } else { c })`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:601-608",
+                                              "observation":  "`.map(|c| if c.is_control() { \u0027 \u0027 } else { c })`, then whitespace is collapsed."
+                                          }
+                                      ],
+                         "verification":  "`grep -n \u0027is_control()\u0027 crates/c3/src/engines/mimo.rs crates/c3/src/maintain/mod.rs` and read the two functions.",
+                         "remedy":  "Use `crate::unicode::garbles_a_line` in both, or narrow the CHANGELOG sentence to the places it was applied.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/08-claudecode-acceptance.md",
+                                        "thread":  "fc372e8e-803d-4994-9e0a-278bb3bd0be5",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:38:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:51+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "garbles_a_line in shown_entry and one_line_capped",
+                                             "evidence":  "garbles_a_line in shown_entry and one_line_capped",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-1",
+                         "status":  "implemented",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  212
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6704
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6406
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  28
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  360
+                                           }
+                                       ],
+                         "claim":  "`push_kind`\u0027s no-result arm names only the literal status `quota`. A run parked on its usage limit is recorded as `waiting_quota`, and `--discard` leaves that status untouched (it sets `apply_state` and `arena.discard_reason` only), so `--discard-reason superseded` on a parked run whose alarm died makes `discard_blames_the_work` true: the run is counted as judged and as rework in `c3 work --record`, and three such discards let `--recommend` pass over the worker. That is the count 0.2.28 says no longer happens (no regression against 0.2.27, which counted every such run). Secondary, same family: a ledger-only record (run.json missing or unfinished) whose ledger outcome is `quota` or `waiting_quota` is still synthesized as `refused`, so its discard counts as neither judged nor no-answer, though the CHANGELOG says a spent quota is shown as no-answer.",
+                         "trigger":  "A detached isolated run parks on a quota (status `waiting_quota`); its alarm process dies; `c3 work --task \u003ct\u003e --discard --id \u003cid\u003e --discard-reason superseded` runs without an earlier `--status` or `--wait` (a display read rewrites the status to `died` first); then `c3 work --record` or `--recommend`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:210-232",
+                                              "observation":  "The match at 210-214 has arms for died/timeout/exhausted/artifact_error and `\"quota\"` only; `waiting_quota` gives no_result = false and never_ran = false, so at 221-228 a discarded run with a reason other than operator is `discard_blames_the_work`, hence evaluated and rework."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:603-607",
+                                              "observation":  "`waiting_quota` is a persisted status (pending while a detached run\u0027s alarm sleeps)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6495-6716",
+                                              "observation":  "`discard_run` checks liveness by pid, never rewrites `rec.status`, and at 6704-6705 sets apply_state to discarded and marks the arena with the reason."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4935-4952",
+                                              "observation":  "`pick_discardable` with an id reads the trusted ledger and raw run dirs; it does not go through the display read that would write `died`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:455",
+                                              "observation":  "`passive_out_providers`, in the same file, matches `\"quota\" | \"waiting_quota\"`: the module knows both spellings."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6403-6407",
+                                              "observation":  "A ledger-only record takes its status from the ledger outcome for done/died/timeout/exhausted/artifact_error/check_failed, else `refused`; `quota` and `waiting_quota` fall to `refused`."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the paths above, joined",
+                                              "observation":  "The count follows from the code as read; nothing was run (no shell in this consultation)."
+                                          }
+                                      ],
+                         "verification":  "Add `assert_eq!(counts(\u0026base(\"waiting_quota\", \"superseded\")), (0, 0, 1));` to `a_run_without_a_result_counts_only_by_what_it_left_behind` and run `cargo test -p c3 --lib a_run_without_a_result`: it fails today with (1, 1, 0).",
+                         "remedy":  "In `push_kind` match `\"quota\" | \"waiting_quota\"` for `no_result`, and add two rows to the unit test (`waiting_quota` with `superseded` gives no-answer; `waiting_quota` neither discarded nor exhausted gives nothing). For the secondary case, map a ledger outcome `quota` or `waiting_quota` to `quota` in `discard_trusted_only`. If it is not fixed for this release, narrow the sentence in CHANGELOG.md and docs/work-mode.md to the status `quota`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/09-zcode-acceptance.md",
+                                        "thread":  "sess_7fac438d-a60e-4d05-9623-e1e575e0d403",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:49:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:52+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "push_kind turned round: only done and check_failed have a result; waiting_quota tested; ledger quota is synthesized as quota",
+                                             "evidence":  "push_kind turned round: only done and check_failed have a result; waiting_quota tested; ledger quota is synthesized as quota",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  44
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  165
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/work.rs",
+                                               "line":  179
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG says a command that only reads ends quietly with 0 when the reader of its output has gone, but `only_reads` is the child gate plus the three record forms, and the child gate refuses `c3 work --wait` and `c3 consult --wait`, which the docs describe as forms that start, stop and remove nothing; `c3 hook` and `c3 doctor` are SelfHandled. These still end with 101 and a panic message on a closed stdout. Not a regression: they did so before 0.2.28.",
+                         "trigger":  "`c3 work --task \u003ct\u003e --wait --wait-timeout-sec 3 | head -n 1; echo ${PIPESTATUS[0]}` on a task with a pending run: the first line (`waiting for ...`) finds nobody.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/work.rs:179-199",
+                                              "observation":  "The LocalRead arm requires `status` and `!wait`; a wait is Refused."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/consult.rs:367-395",
+                                              "observation":  "`reads_only` counts `wait` as a write; a wait is Refused."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/src/main.rs:139-170",
+                                              "observation":  "Hook, Mccp and Doctor are SelfHandled; `only_reads` accepts only Mccp, LocalRead and the record forms."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:462-469",
+                                              "observation":  "A non-JSON wait prints its first line before the polling loop."
+                                          }
+                                      ],
+                         "verification":  "Run the trigger in a repository with a pending work run: 101 plus `failed printing to stdout: Broken pipe (os error 32)` on stderr.",
+                         "remedy":  "Either let the wait forms into `only_reads` when no mutation flag is given, or narrow the CHANGELOG sentence to the listing forms (`c3 arena`, `c3 work --record`, `--recommend`, `--board-read`, `--status`).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/09-zcode-acceptance.md",
+                                        "thread":  "sess_7fac438d-a60e-4d05-9623-e1e575e0d403",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:49:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:52+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "CHANGELOG names the covered forms",
+                                             "evidence":  "CHANGELOG names the covered forms",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-3",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1149
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  606
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "`garbles_a_line` replaced the older tests in `named_paths`, `prompt_safe_path`, `shown`, `lock_words` and `Heard::answer`, but two display helpers still test `is_control()` alone: `shown_entry` (an entry name of the mimo sign-in file as a refusal shows it) and `one_line_capped` (a dynamic maintenance report line). U+2028, U+2029 and format characters still pass there, so \"One test decides ... for shown names\" is not literal.",
+                         "trigger":  "A mimo sign-in entry name containing U+2028, shown in a refusal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1143-1155",
+                                              "observation":  "`shown_entry` maps `is_control()` to `?` and lets every other character through."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:601-607",
+                                              "observation":  "`one_line_capped` maps `is_control()` to a space only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep of `is_control()` and `is_format_char(` over crates/c3/src",
+                                              "observation":  "The other hits are validators of revisions, keys and board text, not display paths."
+                                          }
+                                      ],
+                         "verification":  "Pass a string with U+2028 through `shown_entry` in a unit test: the separator comes out unchanged.",
+                         "remedy":  "Use `garbles_a_line` in both helpers, or scope the CHANGELOG sentence to the places this release changed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/09-zcode-acceptance.md",
+                                        "thread":  "sess_7fac438d-a60e-4d05-9623-e1e575e0d403",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:49:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:52+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "same as F08-8",
+                                             "evidence":  "same as F08-8",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-4",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  658
+                                           }
+                                       ],
+                         "claim":  "With `--task-kind`, `evaluated` comes from the task kind (`effective_stats_for_candidate`) while the `no_answer` in the new reason is the model\u0027s overall count, so the reason can say that N runs ended without an answer while counting runs of other kinds. `CandidateScore` has no `no_answer` field, so `--json` does not carry the number.",
+                         "trigger":  "`c3 work --recommend --task-kind feature --json` for a worker whose no-answer runs are tagged `bugfix`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:505-532",
+                                              "observation":  "With a kind filter the numbers come from `by_task_kind` when it has enough runs, else from the overall stats."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:658-663",
+                                              "observation":  "`no_answer` is read from the overall `stats` only, and only for the selected candidate\u0027s reason string."
+                                          }
+                                      ],
+                         "verification":  "Write two run.json files of the same worker with different `task_kind`, then compare the reason of `c3 work --recommend --task-kind \u003ckind\u003e --json` with `c3 work --record --task-kind \u003ckind\u003e --json`.",
+                         "remedy":  "Take `no_answer` from the accumulator that gave `evaluated`, and add a `no_answer` field to `CandidateScore`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/09-zcode-acceptance.md",
+                                        "thread":  "sess_7fac438d-a60e-4d05-9623-e1e575e0d403",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:49:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:53+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "no_answer from the same accumulator, field in CandidateScore",
+                                             "evidence":  "no_answer from the same accumulator, field in CandidateScore",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-5",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  23
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  23
+                                           }
+                                       ],
+                         "claim":  "\"A subagent\u0027s prompt cache lives five minutes, the main session\u0027s one hour\" is written as a fact for every host and provider, without the \"not checked by us\" that the compaction figure gets a few lines later. Cache lifetimes belong to the vendor and differ per provider and host; wrong numbers cost money, not correctness, but the sentence is a promise by the brief\u0027s standard.",
+                         "trigger":  "A coordinator or worker on a provider whose cache lives longer or shorter plans its waits by these numbers.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:20-24",
+                                              "observation":  "The lifetimes are stated without a source or a hedge."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:23-24 and 35-38",
+                                              "observation":  "The same sentence is unhedged, while the 20,000-character figure says \"not checked by us\"."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "no vendor documentation was consulted",
+                                              "observation":  "Whether the figures hold for each host was not checked."
+                                          }
+                                      ],
+                         "verification":  "Compare the two lifetimes with the cache documentation of each provider in the roster.",
+                         "remedy":  "Attribute the figures (\"Anthropic\u0027s reported lifetimes; other providers differ\") or mark them \"not checked by us\" in both places.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/09-zcode-acceptance.md",
+                                        "thread":  "sess_7fac438d-a60e-4d05-9623-e1e575e0d403",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:49:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:53+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "figures attributed to the vendor in both places",
+                                             "evidence":  "figures attributed to the vendor in both places",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-6",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  270
+                                           }
+                                       ],
+                         "claim":  "\"Without `--yes` it shows the payload and sends nothing\" holds only without a terminal: with a terminal on stdin the command asks, and a typed `y` sends. The coordinate skill states it exactly.",
+                         "trigger":  "A person runs `c3 suggest \"text\"` without `--yes` in a terminal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:204-209",
+                                              "observation":  "Without `--yes` the prompt runs whenever stdin is a terminal, and a `y` line returns true."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:270",
+                                              "observation":  "The sentence has no condition on the terminal, unlike plugin/skills/coordinate/SKILL.md:159."
+                                          }
+                                      ],
+                         "verification":  "In a terminal, run `c3 suggest \"text\"` without `--yes` and answer `y`: the text is sent.",
+                         "remedy":  "Write \"Without `--yes` and without a terminal it shows the payload and sends nothing\", as the coordinate skill does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/09-zcode-acceptance.md",
+                                        "thread":  "sess_7fac438d-a60e-4d05-9623-e1e575e0d403",
+                                        "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                        "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                        "live_head":  "168a26d38983311b16d8781874f3b721a4dd4e1e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:49:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "899c79209513429e9ebbfb066eda1868087492e1c54d36359828b0a5ffe0671d",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:50:56+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "same as F08-7",
+                                             "evidence":  "same as F08-7",
+                                             "base_commit":  "168a26d38983311b16d8781874f3b721a4dd4e1e",
+                                             "tree_sha256":  "1e44508a10d34cf97562f3ed311a69991dba2f0eda978f2267adec1c0a9d992b",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
 
                                              ]
                      }
@@ -923,6 +2198,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1798340700
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "9194205d-c68e-4dc6-9852-835b10043c81",
+                        "lineage":  "anthropic :: fable [claude]",
+                        "provider":  "anthropic",
+                        "model":  "fable",
+                        "engine":  "claude",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-27T04:18:48+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-27T04:51:07+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-6",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1798343467
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "d40635e6-8070-45bf-aea4-597a594bda65",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-27T04:18:52+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-27T04:51:07+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-6",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1798343467
                     }
                 ]
 }

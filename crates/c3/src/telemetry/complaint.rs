@@ -103,7 +103,7 @@ pub fn complain_to(
         "text": text,
         "context": Value::Object(context),
     });
-    let pretty = serde_json::to_string_pretty(&body)?;
+    let pretty = plain_to_the_eye(&serde_json::to_string_pretty(&body)?);
     if !confirm(&pretty) {
         return Ok(None);
     }
@@ -170,6 +170,23 @@ pub fn complain_to(
         })?;
     store_ref(dir, reference)?;
     Ok(Some(reference.to_string()))
+}
+
+/// A JSON text as it is shown: a character that would garble the line (a direction override, an invisible
+/// one) stands as its `\u` escape. The same JSON value, so what is shown is what goes.
+fn plain_to_the_eye(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c != '\n' && crate::unicode::garbles_a_line(c) {
+            let mut units = [0u16; 2];
+            for unit in c.encode_utf16(&mut units) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The refusal of a text over [`MAX_TEXT`].
@@ -802,5 +819,25 @@ fn take(path: &Path, secs: u64) -> std::result::Result<FileLock, Why> {
             path: path.to_path_buf(),
             e: why(&e),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shown_payload_hides_nothing_and_stays_the_same_value() {
+        let body = json!({ "text": "abc\u{202e}def\u{200b}\u{2028}\u{e0041} \u{fc}\nnext" });
+        let pretty = serde_json::to_string_pretty(&body).unwrap();
+        let shown = plain_to_the_eye(&pretty);
+        for escape in ["\\u202e", "\\u200b", "\\u2028", "\\udb40\\udc41"] {
+            assert!(shown.contains(escape), "{escape}: {shown}");
+        }
+        assert!(shown.contains('\u{fc}'), "{shown}");
+        assert!(!shown
+            .chars()
+            .any(|c| c != '\n' && crate::unicode::garbles_a_line(c)));
+        assert_eq!(serde_json::from_str::<Value>(&shown).unwrap(), body);
     }
 }

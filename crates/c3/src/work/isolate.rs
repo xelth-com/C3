@@ -6403,6 +6403,7 @@ fn discard_trusted_only(
         synth.status = match trusted.outcome.as_str() {
             end @ ("done" | "died" | "timeout" | "exhausted" | "artifact_error"
             | "check_failed") => end.to_string(),
+            "quota" | "waiting_quota" => "quota".to_string(),
             _ => "refused".to_string(),
         };
     }
