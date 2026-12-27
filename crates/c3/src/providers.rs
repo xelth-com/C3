@@ -4224,7 +4224,8 @@ pub(crate) fn qwen_entry_block(e: &RosterEntry) -> String {
         Some(ep) => c3_core::qwen::billing_problem(&ep.host_name, e.api_billing_accepted, true),
         None if crate::budget::in_reading_child() => String::new(),
         None => crate::engines::qwen::qwen_user_settings_path()
-            .and_then(|p| crate::engines::qwen::read_user_sign_in(&p).ok())
+            .and_then(|p| crate::engines::qwen::read_user_sign_in(&p))
+            .ok()
             .and_then(|s| {
                 c3_core::qwen::login_entry(&s, &e.model).ok().map(|entry| {
                     c3_core::qwen::login_billing_problem(entry, e.api_billing_accepted, true)

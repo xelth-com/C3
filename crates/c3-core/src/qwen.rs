@@ -208,14 +208,18 @@ pub const SETTINGS_MAX_BYTES: u64 = 1024 * 1024;
 
 /// One `modelProviders.<protocol>[]` entry of the user's settings, as C3 reads it: its protocol key,
 /// `id`, `envKey` (a variable NAME) and the HOST of its `baseUrl` - never the key, never the rest of
-/// the URL (a user name or password in it included), never any other field.
+/// the URL, never any other field.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProviderEntry {
     pub protocol: String,
     pub id: String,
     pub env_key: String,
-    /// The host of `baseUrl`, lowercase, without port; `""` when the entry has none.
+    /// The host of `baseUrl` as the endpoint mode reads one ([`crate::claude`]'s strict reading: the
+    /// host the CLI connects to), lowercase, without port; `""` when the entry has no `baseUrl`.
     pub host: String,
+    /// The entry has a `baseUrl` that reading refuses (not https, a user name, a query, a spelling
+    /// two parsers read differently): no run uses it ([`login_billing_problem`]).
+    pub bad_url: bool,
     /// `id`, `envKey` or `baseUrl` holds a `$`: the CLI expands environment variables in settings
     /// values, so what C3 read is not what the CLI would use.
     pub expands: bool,
@@ -545,7 +549,10 @@ impl<'de> serde::de::Visitor<'de> for EntrySeed<'_> {
                 "baseUrl" => {
                     let url = string_value(map, why)?;
                     out.expands |= url.contains('$');
-                    out.host = url_host(&url);
+                    match crate::claude::endpoint_url_host(&url) {
+                        Some(host) => out.host = host,
+                        None => out.bad_url = true,
+                    }
                 }
                 _ => {
                     map.next_value::<serde::de::IgnoredAny>()?;
@@ -554,24 +561,6 @@ impl<'de> serde::de::Visitor<'de> for EntrySeed<'_> {
             Ok(())
         })
     }
-}
-
-/// The host of a URL string: the scheme, a user name and password, the port, the path, the query and
-/// the fragment dropped; lowercase, no trailing dot. `""` when there is none.
-pub fn url_host(url: &str) -> String {
-    let s = url.trim();
-    let s = s.split_once("://").map(|(_, rest)| rest).unwrap_or(s);
-    let authority = s.split(['/', '?', '#', '\\']).next().unwrap_or("");
-    let host_port = authority
-        .rsplit_once('@')
-        .map(|(_, h)| h)
-        .unwrap_or(authority);
-    let host = if let Some(rest) = host_port.strip_prefix('[') {
-        rest.split(']').next().unwrap_or("")
-    } else {
-        host_port.split(':').next().unwrap_or("")
-    };
-    host.trim_end_matches('.').to_ascii_lowercase()
 }
 
 /// (C3) What C3 reads of the user's Qwen settings file (login mode): `$version`,
@@ -698,12 +687,19 @@ pub fn login_problem(
 }
 
 /// The billing guard of the login mode over the entry the run uses: its `baseUrl` host is a plan
-/// host, or the roster entry accepted per-token billing. A direct run has no place to accept it.
+/// host, or the roster entry accepted per-token billing. A direct run has no place to accept it. A
+/// `baseUrl` C3 cannot vouch for ([`ProviderEntry::bad_url`]) is refused either way.
 pub fn login_billing_problem(
     entry: &ProviderEntry,
     api_billing_accepted: bool,
     from_roster: bool,
 ) -> String {
+    if entry.bad_url {
+        return format!(
+            "refusing the qwen engine's sign-in route for `{}`: the baseUrl of its entry is not a plain https URL that C3 and the CLI read alike (the value is not shown) - correct it in the CLI with /auth, or use the endpoint mode.",
+            entry.id
+        );
+    }
     if plan_of_host(&entry.host).is_some() || (from_roster && api_billing_accepted) {
         return String::new();
     }
@@ -774,7 +770,8 @@ mod tests {
   "mcpServers": {{ "m": {{ "command": "{SECRET}" }} }},
   "modelProviders": {{
     "openai": [
-      {{ "id": "qwen4-max", "name": "[ModelStudio Token Plan] qwen4-max", "baseUrl": "https://user:{SECRET}@Token-Plan.AP-Southeast-1.maas.aliyuncs.com:443/compatible-mode/v1?k={SECRET}", "envKey": "BAILIAN_TOKEN_PLAN_API_KEY", "apiKey": "{SECRET}", "generationConfig": {{ "x": "{SECRET}" }} }},
+      {{ "id": "qwen4-max", "name": "[ModelStudio Token Plan] qwen4-max", "baseUrl": "https://Token-Plan.AP-Southeast-1.maas.aliyuncs.com:443/compatible-mode/v1", "envKey": "BAILIAN_TOKEN_PLAN_API_KEY", "apiKey": "{SECRET}", "generationConfig": {{ "x": "{SECRET}" }} }},
+      {{ "id": "qwen-odd", "baseUrl": "https://user:{SECRET}@token-plan.ap-southeast-1.maas.aliyuncs.com/v1?k={SECRET}", "envKey": "X" }},
       {{ "id": "qwen-per-token", "baseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "envKey": "DASHSCOPE_API_KEY" }}
     ],
     "anthropic": [ {{ "id": "qwen4-max", "baseUrl": "https://example.com", "envKey": "X" }} ]
@@ -788,7 +785,7 @@ mod tests {
         let s = read_user_settings(user_file(r#""$version": 4,"#, "").as_bytes()).unwrap();
         assert_eq!(s.version, Some(4));
         assert_eq!(s.selected_type, "openai");
-        assert_eq!(s.providers.len(), 3);
+        assert_eq!(s.providers.len(), 4);
         assert_eq!(
             s.providers[0],
             ProviderEntry {
@@ -796,10 +793,12 @@ mod tests {
                 id: "qwen4-max".into(),
                 env_key: "BAILIAN_TOKEN_PLAN_API_KEY".into(),
                 host: "token-plan.ap-southeast-1.maas.aliyuncs.com".into(),
+                bad_url: false,
                 expands: false,
             }
         );
-        assert_eq!(s.providers[2].protocol, "anthropic");
+        assert!(s.providers[1].bad_url && s.providers[1].host.is_empty());
+        assert_eq!(s.providers[3].protocol, "anthropic");
         // nothing under `env`, no `apiKey`, no password or query of the URL reaches the result
         let shown = format!("{s:?}");
         assert!(!shown.contains("SECRET"), "{shown}");
@@ -880,14 +879,39 @@ mod tests {
         }
     }
 
+    /// The host is the one the CLI's URL parser connects to, over https, or the entry is refused -
+    /// also when the roster entry accepted per-token billing.
     #[test]
-    fn hosts_are_read_without_credentials_port_or_path() {
-        assert_eq!(url_host("https://a.B.com/v1"), "a.b.com");
-        assert_eq!(url_host("https://u:p@a.com:8443/x?y#z"), "a.com");
-        assert_eq!(url_host("a.com/v1"), "a.com");
-        assert_eq!(url_host("http://[::1]:47101/v1"), "::1");
-        assert_eq!(url_host("https://a.com./"), "a.com");
-        assert_eq!(url_host(""), "");
+    fn a_base_url_the_cli_would_read_otherwise_is_refused() {
+        let problem = |url: &str, accepted: bool| {
+            let raw = serde_json::json!({
+                "$version": 4,
+                "security": { "auth": { "selectedType": "openai" } },
+                "modelProviders": { "openai": [{ "id": "m", "baseUrl": url, "envKey": "K" }] },
+            });
+            let s = read_user_settings(raw.to_string().as_bytes()).unwrap();
+            login_problem(&s, "m", accepted, true)
+        };
+        let plan = "token-plan.ap-southeast-1.maas.aliyuncs.com";
+        assert_eq!(
+            problem(&format!("https://{plan}/compatible-mode/v1"), false),
+            ""
+        );
+        for url in [
+            format!("https:/dashscope-intl.aliyuncs.com/://{plan}/../../compatible-mode/v1"),
+            format!("https:\t//dashscope-intl.aliyuncs.com/@{plan}"),
+            format!("https://dashscope-intl.aliyuncs.com\\@{plan}/v1"),
+            format!("http://{plan}/compatible-mode/v1"),
+            format!("https://user:pw-marker@{plan}/v1"),
+            format!("{plan}/v1"),
+            String::new(),
+        ] {
+            for accepted in [false, true] {
+                let why = problem(&url, accepted);
+                assert!(why.contains("plain https URL"), "{url:?}: {why}");
+                assert!(!why.contains("pw-marker"), "{why}");
+            }
+        }
     }
 
     #[test]

@@ -156,7 +156,7 @@ pub(crate) static VENDORS: [Vendor; 12] = [
     },
     Vendor {
         class: "alibaba",
-        hosts: &["aliyuncs.com"],
+        hosts: &["aliyuncs.com", "qianwenaiapi.com", "qwencloudapi.com"],
         // (C3) the native Qwen Code CLI engine
         engine: "qwen",
         builtin: "",
@@ -1235,6 +1235,18 @@ mod tests {
 
     /// (arena votes) The models C3's own roster runs under public names are in the closed lists,
     /// spelled as each plan serves them, so their arena votes need no published set.
+    /// Every host of a flat Alibaba plan is Alibaba's (C3, qwen).
+    #[test]
+    fn the_qwen_plan_hosts_are_alibabas() {
+        for host in c3_core::qwen::plan_hosts() {
+            let v = vendor_of_reviewer(
+                "qwen",
+                &serde_json::json!({ "base_url": format!("https://{host}/v1") }),
+            );
+            assert_eq!(v.map(|v| v.class), Some("alibaba"), "{host}");
+        }
+    }
+
     #[test]
     fn the_rosters_public_models_are_named() {
         let empty = crate::maintain::models::published_from(

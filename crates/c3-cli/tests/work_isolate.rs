@@ -1115,6 +1115,94 @@ printf '%s\n' "{{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{s
     );
 }
 
+/// What a qwen worker wrote before C3 was killed may hold the key's value: it is not copied into the
+/// record. And `--model` is what the launch guard judges.
+#[cfg(unix)]
+#[test]
+fn a_killed_qwen_workers_output_stays_private_and_the_guard_judges_the_given_model() {
+    let e = IsoEnv::new("qwen-killed");
+    let bs = e.brief.to_string_lossy().to_string();
+    let body = r##"#!/bin/sh
+cat >/dev/null
+echo "key $QWEN_TEST_KEY_VAR"
+echo "key $QWEN_TEST_KEY_VAR" >&2
+kill -9 $PPID
+"##;
+    let script = write_codex_script(&e.work, "fake-qwen", body);
+    let ss = script.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
+        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
+    ];
+    let base = [
+        "work",
+        "--task",
+        "tk",
+        "--brief",
+        &bs,
+        "--provider",
+        "alibaba",
+        "--isolate",
+    ];
+    let mut args = base.to_vec();
+    args.extend(["--model", "bad model"]);
+    let o = e.run_c3(&args, &env);
+    let err = String::from_utf8_lossy(&o.stderr).to_string();
+    assert!(!o.status.success() && err.contains("bad model"), "{err}");
+    let runs = e.repo.join(".collab/tk/work");
+    let count = || std::fs::read_dir(&runs).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(count(), 0, "no run was recorded: {err}");
+
+    let o = e.run_c3(&base, &env);
+    assert!(!o.status.success());
+    assert!(count() > 0, "the run was recorded");
+    let id = std::fs::read_dir(&runs)
+        .unwrap()
+        .flatten()
+        .find(|d| d.path().is_dir())
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .into_owned();
+    let mut said = String::new();
+    for args in [
+        vec!["work", "--task", "tk", "--id", &id, "--reconcile"],
+        vec![
+            "work",
+            "--task",
+            "tk",
+            "--id",
+            &id,
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ],
+    ] {
+        let o = e.run_c3(&args, &env);
+        said.push_str(&String::from_utf8_lossy(&o.stdout));
+        said.push_str(&String::from_utf8_lossy(&o.stderr));
+    }
+    assert!(
+        said.contains("may hold the value of the worker's key"),
+        "{said}"
+    );
+    let mut stack = vec![e.repo.join(".collab")];
+    while let Some(d) = stack.pop() {
+        for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = x.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(b) = std::fs::read(&p) {
+                assert!(
+                    !String::from_utf8_lossy(&b).contains(QWEN_KEY_VALUE),
+                    "{}",
+                    p.display()
+                );
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 fn write_holding_codex_launcher(
     dir: &Path,

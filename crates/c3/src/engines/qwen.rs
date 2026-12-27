@@ -73,14 +73,16 @@
 //! the process tree (a timeout or kick of the same moment included) and keeps no partial. The guard
 //! sees what the CLI SAYS it offers, not the endpoint its requests go to.
 //!
-//! In endpoint mode the key's value is taken out of the child's event and stderr files before C3
-//! reads them ([`KeyScrub`]); in login mode C3 never holds the key, so it cannot scrub it. In login
-//! mode the user's settings file is guarded ([`UserFileGuard`]): a measured CLI version only, held
-//! read-only on Windows, and a change during the turn fails it.
+//! In endpoint mode the child writes into private files in C3's home; the turn's own files get
+//! their content without the key's value ([`KeyScrub`]), or the reply is withheld; in login mode C3
+//! never holds the key, so it cannot scrub it. In login mode the user's settings file is guarded
+//! ([`UserFileGuard`]): a measured CLI version only, held read-only on Windows, and a change from
+//! its check to the end of the turn fails it.
 //!
 //! Every turn runs in the run's throwaway worktree ([`super::kimi::is_throwaway_worktree`]); a
 //! session is bound to that directory (measured: a resume from another directory answers "No saved
-//! session found with ID ..."). One qwen turn at a time per home (the home's lock file).
+//! session found with ID ..."). One qwen turn at a time per home (the home's lock file, waited for
+//! at most [`HOME_WAIT_SEC`]).
 //!
 //! The stream (`-o stream-json`, one JSON object per line): `system`/`init` (tools, mcp_servers,
 //! model, permission_mode, qwen_code_version, session_id), `stream_event` (`goal_state`),
@@ -399,19 +401,39 @@ pub fn qwen_home_ready(home: &Path) -> Result<(), String> {
 }
 
 /// The user's own Qwen settings file as the CLI resolves it: `$QWEN_HOME/settings.json` when this
-/// process has `QWEN_HOME`, else `<USERPROFILE, else HOME>/.qwen/settings.json` (`HOME` first
-/// elsewhere). `None` without a home.
-pub fn qwen_user_settings_path() -> Option<PathBuf> {
-    let var = |n: &str| std::env::var(n).ok().filter(|s| !s.trim().is_empty());
-    if let Some(h) = var("QWEN_HOME") {
-        return Some(Path::new(&h).join("settings.json"));
+/// process has `QWEN_HOME`, else `<USERPROFILE, else HOME>/.qwen/settings.json` (`HOME` only
+/// elsewhere). A relative one is refused: C3 would read it in its own folder and the CLI in the
+/// reviewed worktree.
+pub fn qwen_user_settings_path() -> Result<PathBuf, String> {
+    let var = |n: &str| std::env::var(n).ok();
+    user_settings_path_of(
+        var("QWEN_HOME"),
+        if cfg!(windows) {
+            var("USERPROFILE").filter(|s| !s.trim().is_empty())
+        } else {
+            None
+        }
+        .or_else(|| var("HOME")),
+    )
+}
+
+fn user_settings_path_of(
+    qwen_home: Option<String>,
+    home: Option<String>,
+) -> Result<PathBuf, String> {
+    let given = |v: Option<String>| v.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let (dir, name) = match (given(qwen_home), given(home)) {
+        (Some(q), _) => (q, "QWEN_HOME"),
+        (None, Some(h)) => (h.join(".qwen"), "the home folder"),
+        (None, None) => return Err("no home folder for the qwen settings file".into()),
+    };
+    if !dir.is_absolute() {
+        return Err(format!(
+            "{name} is a relative path ({}): the qwen settings file it leads to depends on the folder a process runs in - set an absolute path",
+            dir.display()
+        ));
     }
-    let home = if cfg!(windows) {
-        var("USERPROFILE").or_else(|| var("HOME"))
-    } else {
-        var("HOME")
-    }?;
-    Some(Path::new(&home).join(".qwen").join("settings.json"))
+    Ok(dir.join("settings.json"))
 }
 
 /// Overwrite a buffer that held the user's settings bytes.
@@ -555,15 +577,16 @@ impl UserFileGuard {
             return None;
         }
         Some(format!(
-            "the qwen settings file {} changed during the turn (its size, time or content) - C3 did not write it (the qwen CLI or another process did); the turn is failed and its reply withheld; check the file",
+            "the qwen settings file {} changed after C3 checked it (its size, time or content) - C3 did not write it (the qwen CLI or another process did); the turn is failed and its reply withheld; check the file",
             self.path.display()
         ))
     }
 }
 
 /// (F02-2 / F03-8) The value of the endpoint mode's key variable, held for one turn only to take it
-/// out of every text of the child before C3 records or prints it: the events and stderr files are
-/// rewritten with each occurrence replaced by `<redacted:NAME>`, before anything reads them. A
+/// out of every text of the child before C3 records or prints it: the child writes into private
+/// files, and only their content with each occurrence replaced by `<redacted:NAME>` goes anywhere
+/// else ([`publish_scrubbed`]; a worker's: `work::attempt`). A
 /// value shorter than [`KeyScrub::MIN_CHARS`] is not scrubbed (it would match ordinary text). Login
 /// mode has no scrub: C3 never holds the key there (the CLI reads it from the user's settings
 /// `env`), so a child that echoes it would be recorded as is - a named limit. Its `Debug` shows the
@@ -642,36 +665,71 @@ impl KeyScrub {
         out
     }
 
-    /// Rewrite `path` with every occurrence of the value replaced (byte-wise; the file is left as
-    /// it is when it holds none). `Err` names the file when it could not be rewritten.
-    pub fn scrub_file(&self, path: &Path) -> Result<(), String> {
-        let Ok(mut bytes) = std::fs::read(path) else {
-            return Ok(());
-        };
+    /// `bytes` with every occurrence of the value replaced.
+    pub fn apply_bytes(&self, bytes: &[u8]) -> Vec<u8> {
         let marker = self.marker().into_bytes();
-        let mut changed = false;
+        let mut out = bytes.to_vec();
         for f in &self.forms {
-            let needle = f.as_bytes();
-            if let Some(next) = replace_bytes(&bytes, needle, &marker) {
-                wipe(&mut bytes);
-                bytes = next;
-                changed = true;
+            if let Some(next) = replace_bytes(&out, f.as_bytes(), &marker) {
+                wipe(&mut out);
+                out = next;
             }
         }
-        let r = if changed {
-            std::fs::write(path, &bytes).map_err(|e| {
-                format!(
-                    "C3 could not take the value of {} out of {} ({e})",
-                    self.name,
-                    path.display()
-                )
-            })
-        } else {
-            Ok(())
-        };
-        wipe(&mut bytes);
-        r
+        out
     }
+}
+
+/// The start of the names of a turn's private stream files in the home (endpoint mode).
+const RAW_TURN_PREFIX: &str = "c3-turn-";
+
+/// The two private files the child of an endpoint turn writes into. What an earlier turn left there
+/// (C3 was killed before it could take the key's value out) is removed first: the caller holds the
+/// home's lock, so no turn uses it.
+fn raw_turn_files(home: &Path) -> Result<TurnFiles, String> {
+    let e = |x: std::io::Error| {
+        format!(
+            "cannot clear the stream files of an earlier turn in {}: {x}",
+            home.display()
+        )
+    };
+    for x in std::fs::read_dir(home).map_err(e)? {
+        let x = x.map_err(e)?;
+        if x.file_name().to_string_lossy().starts_with(RAW_TURN_PREFIX) {
+            std::fs::remove_file(x.path()).map_err(e)?;
+        }
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    Ok(TurnFiles {
+        events: home.join(format!("{RAW_TURN_PREFIX}{id}.out")),
+        stderr: home.join(format!("{RAW_TURN_PREFIX}{id}.err")),
+    })
+}
+
+/// Write the child's private stream files (`raw`) to the turn's own (`to`) without the key's value,
+/// and remove them. `Err`: a file could not be read or written - the turn has no record of its
+/// stream then, and its reply is withheld.
+fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<(), String> {
+    let mut done = Ok(());
+    for (from, to) in [(&raw.events, &to.events), (&raw.stderr, &to.stderr)] {
+        let written = match std::fs::read(from) {
+            Ok(mut bytes) => {
+                let clean = k.apply_bytes(&bytes);
+                wipe(&mut bytes);
+                std::fs::write(to, clean)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        };
+        let _ = std::fs::remove_file(from);
+        if let Err(e) = written {
+            done = Err(format!(
+                "C3 could not write the qwen turn's output without the value of {} to {} ({e}); the reply is withheld",
+                k.name,
+                to.display()
+            ));
+        }
+    }
+    done
 }
 
 /// `hay` with every `needle` replaced by `with`; `None` when it holds none.
@@ -731,18 +789,36 @@ fn try_lock_home_now(home: &Path) -> Result<Option<HomeLock>, String> {
     }
 }
 
-/// Take the home's lock, waiting up to `wait` for another C3 qwen turn to end.
-fn lock_home(home: &Path, wait: std::time::Duration) -> Result<HomeLock, String> {
+/// The longest a turn waits for the home's lock. The members of one panel are never here at the same
+/// time (one scheduling group), so the other turn belongs to another C3 process.
+pub const HOME_WAIT_SEC: u64 = 60;
+
+/// How long a turn of `timeout` waits for the home's lock: its own time, at most [`HOME_WAIT_SEC`].
+fn home_wait(timeout: std::time::Duration) -> std::time::Duration {
+    use std::time::Duration;
+    timeout.clamp(Duration::from_secs(1), Duration::from_secs(HOME_WAIT_SEC))
+}
+
+/// Take the home's lock, waiting up to `wait` for another C3 qwen turn to end. `Ok(None)`: the
+/// operator's `kick` file appeared meanwhile.
+fn lock_home(
+    home: &Path,
+    wait: std::time::Duration,
+    kick: Option<&Path>,
+) -> Result<Option<HomeLock>, String> {
     let f = open_home_lock(home)?;
     let start = std::time::Instant::now();
     let mut delay = std::time::Duration::from_millis(50);
     loop {
         match f.try_lock() {
-            Ok(()) => return Ok(HomeLock(f)),
+            Ok(()) => return Ok(Some(HomeLock(f))),
             Err(std::fs::TryLockError::WouldBlock) => {}
             Err(std::fs::TryLockError::Error(e)) => {
                 return Err(format!("cannot lock the qwen home {}: {e}", home.display()))
             }
+        }
+        if kick.is_some_and(Path::exists) {
+            return Ok(None);
         }
         if start.elapsed() >= wait {
             return Err(format!(
@@ -885,6 +961,10 @@ pub fn qwen_credential(
             return CredentialResult::ok(line);
         }
         match qwen_version(launcher) {
+            // auth login runs on a measured version only
+            Ok(v) if endpoint.is_none() && !c3_core::qwen::login_version_problem(&v).is_empty() => {
+                CredentialResult::missing(c3_core::qwen::login_version_problem(&v))
+            }
             Ok(v) => CredentialResult::ok(format!("{line}; qwen {v} runs")),
             Err(why) if why == QWEN_HOME_BUSY => CredentialResult::ok(format!("{line} ({why})")),
             Err(why) => CredentialResult::missing(format!(
@@ -906,10 +986,7 @@ pub fn qwen_credential(
                 ),
             );
         }
-        let Some(path) = qwen_user_settings_path() else {
-            return CredentialResult::missing("no home folder for the qwen settings file");
-        };
-        let s = match read_user_sign_in(&path) {
+        let s = match qwen_user_settings_path().and_then(|p| read_user_sign_in(&p)) {
             Ok(s) => s,
             Err(why) => return CredentialResult::missing(why),
         };
@@ -1309,6 +1386,17 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
                 }
             }
             ("system", "retry") => r.retries += 1,
+            // a worker's record holds every attempt: from C3's separator on, the verdict and the
+            // answer are the new attempt's (its tool calls and usage add up)
+            ("c3", "resume") => {
+                r.completed = false;
+                r.result_subtype.clear();
+                r.result_is_error = false;
+                r.result_text.clear();
+                r.error.clear();
+                r.text.clear();
+                r.final_text.clear();
+            }
             ("assistant", _) => {
                 // one event per part of an answer; the last one of a request carries its usage, the
                 // others zeros
@@ -1481,6 +1569,11 @@ pub fn qwen_failure_class(message: &str) -> &'static str {
 
 /// The words of qwen's refusal to resume a session it does not have (another directory included).
 pub const QWEN_SESSION_NOT_FOUND: &str = "No saved session found with ID";
+
+/// What the CLI prints before it ends with exit code 1 when it saw no prompt. It waits 500 ms for
+/// its stdin on a timer of its own (0.31.0), and on a loaded machine that timer can fire before it
+/// looks: SEEN LIVE once (2026-12-27), with the prompt in the pipe. No model was asked.
+pub const QWEN_NO_INPUT: &str = "No input provided via stdin";
 
 /// (F02-2) The longest excerpt of a child's error text C3 records: the `result` event's
 /// `error.message` and the stderr line ([`qwen_stderr_error`]).
@@ -1744,13 +1837,7 @@ pub fn route_problem(
         return Some(("capability".into(), format!("the qwen model {why}")));
     }
     let Some(ep) = endpoint else {
-        let Some(path) = qwen_user_settings_path() else {
-            return Some((
-                "auth".into(),
-                "no home folder for the qwen settings file".into(),
-            ));
-        };
-        let s = match read_user_sign_in(&path) {
+        let s = match qwen_user_settings_path().and_then(|p| read_user_sign_in(&p)) {
             Ok(s) => s,
             Err(why) => return Some(("auth".into(), why)),
         };
@@ -1831,9 +1918,11 @@ pub fn worker_runtime(
             if !why.is_empty() {
                 return Err(why);
             }
-            let user = qwen_user_settings_path()
-                .ok_or_else(|| "no home folder for the qwen settings file".to_string())?;
-            (qwen_settings_json(None, model, effort), user, None)
+            (
+                qwen_settings_json(None, model, effort),
+                qwen_user_settings_path()?,
+                None,
+            )
         }
     };
     write_home_files(home, &settings)?;
@@ -1921,9 +2010,18 @@ impl QwenEngine {
     pub fn run_detailed(&self, turn: &TurnRequest) -> Result<QwenRun, EngineError> {
         let mut args = self.run_argv(turn)?;
         let model = turn.request.model.clone();
+        // (F03-4, layers 2 and 3) login: the user's settings file held read-only (Windows) and
+        // marked BEFORE it is validated, so a change after the check is one the turn notices
+        let user_guard = self
+            .login()
+            .then(|| qwen_user_settings_path().and_then(|p| UserFileGuard::take(&p)));
         if let Some((class, why)) = self.launch_problem(&model) {
             return Ok(Self::refuse(&class, why));
         }
+        let user_guard = match user_guard.transpose() {
+            Ok(g) => g,
+            Err(why) => return Ok(Self::refuse("capability", why)),
+        };
         let why = c3_core::qwen::effort_problem(turn.request.effort.as_deref().unwrap_or(""));
         if !why.is_empty() {
             return Ok(Self::refuse("capability", why));
@@ -1934,8 +2032,25 @@ impl QwenEngine {
         };
         let timeout = std::time::Duration::from_secs_f64(turn.request.timeout_sec.max(0.0));
         // one qwen turn at a time on C3's home
-        let _lock = match lock_home(&home, timeout.max(std::time::Duration::from_secs(1))) {
-            Ok(l) => l,
+        let started = std::time::Instant::now();
+        let _lock = match lock_home(&home, home_wait(timeout), self.kick_path.as_deref()) {
+            Ok(Some(l)) => l,
+            Ok(None) => {
+                if let Some(k) = &self.kick_path {
+                    super::subprocess::confirm_kick(k, "stopped");
+                }
+                return Ok(QwenRun {
+                    outcome: AttemptOutcome::Stopped {
+                        kind: c3_core::engine::StopKind::Kick,
+                        partial: None,
+                        survivors: Vec::new(),
+                        conversation: ConversationTrust::None,
+                        kill: None,
+                        wall_seconds: started.elapsed().as_secs_f64(),
+                    },
+                    turn: QwenTurn::default(),
+                });
+            }
             Err(e) => return Ok(Self::refuse("transport", e)),
         };
         if let Err(why) = qwen_home_ready(&home) {
@@ -1962,21 +2077,15 @@ impl QwenEngine {
             }
         }
         let effort = turn.request.effort.as_deref();
-        let (settings, key_env, defaults) = match &self.endpoint {
-            Some(ep) => (
-                qwen_settings_json(Some((&ep.base_url, &ep.env_key)), &model, effort),
-                ep.env_key.clone(),
-                home.join(QWEN_SYSTEM_DEFAULTS_FILE),
-            ),
-            None => match qwen_user_settings_path() {
-                Some(p) => (qwen_settings_json(None, &model, effort), String::new(), p),
-                None => {
-                    return Ok(Self::refuse(
-                        "auth",
-                        "no home folder for the qwen settings file".into(),
-                    ))
-                }
-            },
+        let endpoint = self
+            .endpoint
+            .as_ref()
+            .map(|ep| (ep.base_url.as_str(), ep.env_key.as_str()));
+        let settings = qwen_settings_json(endpoint, &model, effort);
+        let key_env = endpoint.map(|(_, k)| k).unwrap_or("");
+        let defaults = match &user_guard {
+            Some(g) => g.path.clone(),
+            None => home.join(QWEN_SYSTEM_DEFAULTS_FILE),
         };
         if let Err(why) = write_home_files(&home, &settings) {
             return Ok(Self::refuse(
@@ -1994,27 +2103,20 @@ impl QwenEngine {
                 id
             }
         };
-        let child_env = qwen_child_env(&key_env);
+        let child_env = qwen_child_env(key_env);
         let forced_env = qwen_forced_env(&home, &defaults);
-        // (F03-4, layers 2 and 3) login: the user's settings file held read-only (Windows) and
-        // marked for the whole turn
-        let user_guard = if self.login() {
-            match UserFileGuard::take(&defaults) {
-                Ok(g) => Some(g),
+        // (F02-2 / F03-8) endpoint: the key's value, to be taken out of every text of the child,
+        // which writes into private files until that is done; login: none - C3 never holds the key
+        let scrub = match KeyScrub::from_env(key_env) {
+            Some(k) => match raw_turn_files(&home) {
+                Ok(raw) => Some((k, raw)),
                 Err(why) => return Ok(Self::refuse("capability", why)),
-            }
-        } else {
-            None
-        };
-        // (F02-2 / F03-8) endpoint: the key's value, to be taken out of every text of the child;
-        // login: none - C3 never holds the key
-        let scrub = if self.login() {
-            None
-        } else {
-            KeyScrub::from_env(&key_env)
+            },
+            None => None,
         };
 
         let files = self.files_for(turn.kind);
+        let streams = scrub.as_ref().map_or(files, |(_, raw)| raw);
         let is_primary = matches!(turn.kind, TurnKind::Primary);
         let spawn = SpawnRequest {
             launcher: &self.launcher,
@@ -2022,8 +2124,8 @@ impl QwenEngine {
             cwd: &self.cwd,
             prompt_delivery: self.inner().capabilities().prompt_delivery,
             stdin_text: &turn.request.prompt,
-            events_path: &files.events,
-            stderr_path: &files.stderr,
+            events_path: &streams.events,
+            stderr_path: &streams.stderr,
             timeout,
             stall_sec: if is_primary { self.stall_sec } else { 0 },
             kick_path: self.kick_path.as_deref(),
@@ -2041,30 +2143,39 @@ impl QwenEngine {
             extra_env: &forced_env,
             budget: None,
         };
+        // the file the route was judged by is the file the CLI is about to read
+        if let Some(why) = user_guard.as_ref().and_then(UserFileGuard::changed) {
+            return Ok(Self::refuse(
+                "capability",
+                format!("{why}; nothing was started"),
+            ));
+        }
         let mut guard = InitGuard::new(&model);
         let mut result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
-        // (F02-2 / F03-8) before anything reads or records a text of the child: the key's value
-        // out of its event and stderr files and of every text the runner kept
-        if let Some(k) = &scrub {
-            for p in [&files.events, &files.stderr] {
-                if let Err(why) = k.scrub_file(p) {
-                    eprintln!("codex-consult: WARNING: {why}");
-                }
-            }
+        // the CLI missed the prompt that waited in its stdin: nothing was asked, once more
+        if result.exit_code == Some(1) && !guard.seen_init && result.stderr.contains(QWEN_NO_INPUT)
+        {
+            result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
+        }
+        // (F02-2 / F03-8) the turn's own files, and every text the runner kept, get the child's
+        // output without the key's value; when that fails there is nothing to read a reply from
+        let mut withheld: Option<String> = None;
+        if let Some((k, raw)) = &scrub {
+            withheld = publish_scrubbed(k, raw, files).err();
             result.stderr = k.apply(&result.stderr);
             result.guard = result.guard.as_deref().map(|g| k.apply(g));
             result.error = result.error.as_deref().map(|e| k.apply(e));
         }
         // (F03-4, layer 3) the user's settings file as it was before the turn - read while the
         // hold (layer 2) is still in place; the hold ends with the guard
-        let user_changed = user_guard.as_ref().and_then(|g| g.changed());
+        let withheld = withheld.or_else(|| user_guard.as_ref().and_then(UserFileGuard::changed));
         drop(user_guard);
-        if let Some(why) = &user_changed {
+        if let Some(why) = &withheld {
             println!("WARNING: {why}");
         }
         let run = self.turn_result(&model, &expect_thread, files, is_primary, &result);
-        Ok(match user_changed {
-            Some(why) => fail_for_user_file(run, &why),
+        Ok(match withheld {
+            Some(why) => withhold(run, &why),
             None => run,
         })
     }
@@ -2120,14 +2231,14 @@ impl QwenEngine {
         let killed = !matches!(result.stop, TurnStop::Exited);
         let events = read_qwen_events(&events_text, model, killed);
         if killed {
-            let sid = [events.session.clone(), expect_thread.to_string()]
-                .into_iter()
-                .find(|s| is_qwen_session(s))
-                .unwrap_or_default();
-            let conversation = if sid.is_empty() {
-                ConversationTrust::None
+            // a session to continue is one whose init event was seen and passed the guard
+            let conversation = if events.init.is_some()
+                && events.guard.is_none()
+                && events.session == expect_thread
+            {
+                ConversationTrust::Candidate(ConversationId(events.session.clone()))
             } else {
-                ConversationTrust::Candidate(ConversationId(sid))
+                ConversationTrust::None
             };
             // a killed turn's partial is kept only while the init guard passed
             let partial = if events.guard.is_none() {
@@ -2211,11 +2322,11 @@ impl QwenEngine {
     }
 }
 
-/// (F03-4, layer 3) A login turn during which the user's settings file changed FAILS: a reply or
-/// a provider failure becomes a `capability` failure that names the file and says C3 did not write
-/// it; a killed turn keeps its kill (survivors, check) but loses its partial, and carries the same
-/// text as a warning.
-fn fail_for_user_file(run: QwenRun, why: &str) -> QwenRun {
+/// A turn whose reply C3 must not use FAILS - the user's settings file changed (F03-4, layer 3), or
+/// the child's output could not be written without the key's value: a reply or a provider failure
+/// becomes a `capability` failure that says `why`; a killed turn keeps its kill (survivors, check)
+/// but loses its partial and its session, and carries the same text as a warning.
+fn withhold(run: QwenRun, why: &str) -> QwenRun {
     let QwenRun { outcome, mut turn } = run;
     fail(&mut turn, why, "capability", &[]);
     turn.reply.clear();
@@ -2223,7 +2334,6 @@ fn fail_for_user_file(run: QwenRun, why: &str) -> QwenRun {
     let outcome = match outcome {
         AttemptOutcome::TimedOut {
             survivors,
-            conversation,
             kill,
             wall_seconds,
             ..
@@ -2232,7 +2342,7 @@ fn fail_for_user_file(run: QwenRun, why: &str) -> QwenRun {
             AttemptOutcome::TimedOut {
                 partial: None,
                 survivors,
-                conversation,
+                conversation: ConversationTrust::None,
                 kill,
                 wall_seconds,
             }
@@ -2240,7 +2350,6 @@ fn fail_for_user_file(run: QwenRun, why: &str) -> QwenRun {
         AttemptOutcome::Stopped {
             kind,
             survivors,
-            conversation,
             kill,
             wall_seconds,
             ..
@@ -2250,7 +2359,7 @@ fn fail_for_user_file(run: QwenRun, why: &str) -> QwenRun {
                 kind,
                 partial: None,
                 survivors,
-                conversation,
+                conversation: ConversationTrust::None,
                 kill,
                 wall_seconds,
             }
@@ -2721,24 +2830,14 @@ mod tests {
             q.apply(r#"{"m":"abc\"defghij"}"#),
             r#"{"m":"<redacted:Q>"}"#
         );
-        let dir = scratch("scrub");
-        let p = dir.join("events.jsonl");
         let line = format!(
             r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"[API Error: 401 Incorrect API key provided: {key}]"}}}}"#
         );
-        std::fs::write(&p, format!("{line}\n")).unwrap();
-        k.scrub_file(&p).unwrap();
-        let after = std::fs::read_to_string(&p).unwrap();
+        let after = String::from_utf8(k.apply_bytes(line.as_bytes())).unwrap();
         assert!(!after.contains(key), "{after}");
-        assert!(after.contains("<redacted:MY_KEY>"), "{after}");
         let e = read_qwen_events(&after, "qwen4-max", false);
         assert!(e.error.contains("<redacted:MY_KEY>"), "{}", e.error);
-        // a file without the value is left as it is
-        let q2 = dir.join("clean.txt");
-        std::fs::write(&q2, "nothing here").unwrap();
-        let before = std::fs::metadata(&q2).unwrap().modified().unwrap();
-        k.scrub_file(&q2).unwrap();
-        assert_eq!(std::fs::metadata(&q2).unwrap().modified().unwrap(), before);
+        assert_eq!(k.apply_bytes(b"nothing here \xff"), b"nothing here \xff");
         // the recorded error.message is capped like the stderr excerpt
         let long = format!(
             r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"{}"}}}}"#,
@@ -2746,7 +2845,6 @@ mod tests {
         );
         let e = read_qwen_events(&long, "qwen4-max", false);
         assert_eq!(e.error.chars().count(), QWEN_ERROR_CAP);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// (F03-4) The mark of the user's settings file notices a change of content at the same size;
@@ -3085,6 +3183,81 @@ mod tests {
         ));
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    /// Only an absolute path names one file for C3 and for a CLI in another folder.
+    #[test]
+    fn a_relative_settings_folder_is_refused() {
+        let s = |v: &str| Some(v.to_string());
+        let abs = std::env::temp_dir();
+        let a = abs.to_string_lossy().into_owned();
+        assert_eq!(
+            user_settings_path_of(s(&a), s("rel")).unwrap(),
+            abs.join("settings.json")
+        );
+        assert_eq!(
+            user_settings_path_of(s(" "), s(&a)).unwrap(),
+            abs.join(".qwen").join("settings.json")
+        );
+        for (q, h) in [(s(".qwen"), s(&a)), (s("../x"), None), (None, s("home"))] {
+            let why = user_settings_path_of(q, h).unwrap_err();
+            assert!(why.contains("relative path"), "{why}");
+        }
+        assert!(user_settings_path_of(None, None).is_err());
+    }
+
+    /// The wait for another turn is bounded, and a kick ends it.
+    #[test]
+    fn the_wait_for_the_home_is_short_and_a_kick_ends_it() {
+        use std::time::Duration;
+        for (t, w) in [(600, 60), (30, 30), (0, 1)] {
+            assert_eq!(home_wait(Duration::from_secs(t)), Duration::from_secs(w));
+        }
+        let home = scratch("wait");
+        let held = lock_home(&home, Duration::from_secs(1), None)
+            .unwrap()
+            .unwrap();
+        let why = lock_home(&home, Duration::ZERO, None).err().unwrap();
+        assert!(why.contains("nothing was started"), "{why}");
+        let kick = home.join("kick");
+        std::fs::write(&kick, "id=1").unwrap();
+        let got = lock_home(&home, Duration::from_secs(60), Some(&kick)).unwrap();
+        assert!(got.is_none());
+        drop(held);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// The turn's own files never hold the key's value; output that cannot be written without it is
+    /// a failure, and what a killed C3 left is removed at the next turn.
+    #[test]
+    fn the_childs_output_is_published_without_the_keys_value_or_not_at_all() {
+        let home = scratch("publish");
+        let k = KeyScrub::new("K_NAME", "secret-value-1").unwrap();
+        let old = raw_turn_files(&home).unwrap();
+        std::fs::write(&old.events, "secret-value-1").unwrap();
+        let raw = raw_turn_files(&home).unwrap();
+        assert!(!old.events.exists(), "a leftover is removed");
+        let to = TurnFiles {
+            events: home.join("events.jsonl"),
+            stderr: home.join("stderr.txt"),
+        };
+        std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
+        std::fs::write(&raw.stderr, "plain").unwrap();
+        publish_scrubbed(&k, &raw, &to).unwrap();
+        assert_eq!(read_text(&to.events), "a <redacted:K_NAME> b");
+        assert_eq!(read_text(&to.stderr), "plain");
+        assert!(!raw.events.exists() && !raw.stderr.exists());
+        // the target cannot be written
+        std::fs::remove_file(&to.events).unwrap();
+        std::fs::create_dir(&to.events).unwrap();
+        std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
+        let why = publish_scrubbed(&k, &raw, &to).unwrap_err();
+        assert!(
+            why.contains("withheld") && !why.contains("secret-value"),
+            "{why}"
+        );
+        assert!(!raw.events.exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

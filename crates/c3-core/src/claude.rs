@@ -245,7 +245,7 @@ fn is_json_integer(v: &Value) -> bool {
 /// with a dot: the string goes to the reviewer CLI as written, so the host C3 names must be the one
 /// that CLI connects to, spelled the way the exact comparisons expect, and the canonical URL of
 /// every accepted base URL - a part of the lineage identity - stays what it was.
-fn endpoint_url_host(bu: &str) -> Option<String> {
+pub(crate) fn endpoint_url_host(bu: &str) -> Option<String> {
     if !re(ENDPOINT_URL_RE).is_match(bu) {
         return None;
     }

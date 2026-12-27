@@ -43,6 +43,16 @@ pub(super) fn file_names(turn: &str) -> (String, String) {
     )
 }
 
+/// The end of the name of an output file that may hold the value of a key: the worker has the key's
+/// variable, and only [`Capture::finish`] takes the value out - of what it returns, not of the
+/// file. So such a file is never copied into a record ([`may_hold_a_key`]).
+const UNREDACTED: &str = ".unredacted";
+
+/// Whether the output file `name` (or one moved aside from that name) is never to be published.
+pub(super) fn may_hold_a_key(name: &OsStr) -> bool {
+    name.to_string_lossy().contains(UNREDACTED)
+}
+
 /// The two output files of a turn, ready for the worker.
 pub(super) struct Capture {
     /// The private directory they lie in. It has to be closed before the run can be finished
@@ -58,18 +68,25 @@ pub(super) struct Capture {
 pub(super) struct Captured {
     pub(super) events: String,
     pub(super) stderr: String,
+    /// The event stream for the record, when it is not the file's own bytes: without a key's value.
+    redacted: Option<Vec<u8>>,
     /// The two files, events first, to be removed ([`cleanup`]) once the result is recorded.
     pub(super) files: [DeferredTemp; 2],
 }
 
 impl Capture {
     /// Make the files of `turn` in the private directory `root`. Also returns the handles the
-    /// worker writes to: its stdout and its stderr.
+    /// worker writes to: its stdout and its stderr. `has_key`: the worker gets a key's variable.
     pub(super) fn open(
         root: Root,
         turn: &str,
+        has_key: bool,
     ) -> Result<(Capture, std::fs::File, std::fs::File), String> {
-        let (events_name, stderr_name) = file_names(turn);
+        let (mut events_name, mut stderr_name) = file_names(turn);
+        if has_key {
+            events_name.push_str(UNREDACTED);
+            stderr_name.push_str(UNREDACTED);
+        }
         let (events, stdout) = AttemptFile::create_fresh(&root, &events_name)?;
         let (stderr, stderr_out) = match AttemptFile::create_fresh(&root, &stderr_name) {
             Ok(x) => x,
@@ -94,13 +111,18 @@ impl Capture {
         ))
     }
 
-    /// The worker has ended: what it wrote. Closes the private directory.
-    pub(super) fn finish(self) -> Result<Captured, String> {
+    /// The worker has ended: what it wrote, without the value `scrub` knows. Closes the private
+    /// directory.
+    pub(super) fn finish(
+        self,
+        scrub: Option<&crate::engines::qwen::KeyScrub>,
+    ) -> Result<Captured, String> {
         let (events, events_file) = self.events.finish(&self.root)?;
         let (stderr, stderr_file) = self.stderr.finish(&self.root)?;
         Ok(Captured {
-            events,
-            stderr,
+            events: scrub.map_or_else(|| events.clone(), |k| k.apply(&events)),
+            stderr: scrub.map_or_else(|| stderr.clone(), |k| k.apply(&stderr)),
+            redacted: scrub.map(|k| k.apply_bytes(&events_file.bytes)),
             files: [events_file, stderr_file],
         })
     }
@@ -121,9 +143,9 @@ fn discard<const N: usize>(root: &Root, files: [AttemptFile; N]) {
 }
 
 impl Captured {
-    /// The event stream, byte for byte.
+    /// The event stream for the record: byte for byte, but for a key's value.
     pub(super) fn event_bytes(&self) -> &[u8] {
-        &self.files[0].bytes
+        self.redacted.as_deref().unwrap_or(&self.files[0].bytes)
     }
 }
 
@@ -304,6 +326,29 @@ pub(super) fn cleanup(rec_root: &Root, temps: &[DeferredTemp]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a worker that has a key's variable wrote leaves [`Capture::finish`] without the value,
+    /// and its files are none that are copied into a record.
+    #[test]
+    fn a_keys_value_is_in_nothing_a_capture_gives_out() {
+        let (tmp, root) = scratch("key");
+        let k = crate::engines::qwen::KeyScrub::new("K_NAME", "secret-value-1").unwrap();
+        let (c, mut out, mut err) = Capture::open(root, "0", true).unwrap();
+        out.write_all(b"{\"t\":\"secret-value-1\"}\n\xff").unwrap();
+        err.write_all(b"key secret-value-1").unwrap();
+        drop((out, err));
+        let made = names(&tmp);
+        assert_eq!(made.len(), 2);
+        assert!(made.iter().all(|n| may_hold_a_key(OsStr::new(n))));
+        let c = c.finish(Some(&k)).unwrap();
+        assert_eq!(c.event_bytes(), b"{\"t\":\"<redacted:K_NAME>\"}\n\xff");
+        assert!(c.events.contains("<redacted:K_NAME>"));
+        assert_eq!(c.stderr, "key <redacted:K_NAME>");
+        cleanup(&Root::open(&tmp).unwrap(), &c.files);
+        assert!(names(&tmp).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     use std::io::Write;
     use std::path::PathBuf;
 

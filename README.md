@@ -314,18 +314,21 @@ The model is REQUIRED (`qwen4-max`, `qwen3.8-flash`, or another id the plan serv
   read-only on Windows, and fails a turn during which it changed. Another CLI version: use `endpoint`.
 - **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in the
   roster (or `--base-url` + `--key-env`): one provider entry in c3's own settings layer that names the
-  key's variable. No default region. The key's value is taken out of the turn's files before c3 reads
-  them; in login mode c3 never has the key and cannot do that.
+  key's variable. No default region. The CLI's output stays in c3's private home until the
+  key's value is taken out of it; in login mode c3 never has the key and cannot do that.
 - **Billing guard.** Both routes run only on the Token Plan and Coding Plan hosts the CLI itself knows,
   unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`.
 - **Read-only.** The model is offered `read_file`, `grep_search`, `glob` and `list_directory`; every
   other tool of the CLI is excluded by name. c3 reads the first event of the turn before any answer
   and stops the turn when it offers another tool, an MCP server, another model (the CLI falls back to
   one silently) or another mode. The CLI runs in a private home, with no folder trusted: nothing of the
-  reviewed repository or of the user's `~/.qwen` is loaded as configuration.
+  reviewed repository is loaded as configuration, and of the user's `~/.qwen` only the settings file
+  (login). Of that file the proxy setting, the request options of the model's entry and the variables
+  of its `env` that c3 does not set itself still apply.
 - **Effort.** `low`, `medium`, `high`, `xhigh`, `max`; the CLI takes the nearest level the model has
   (`qwen4-max`: `low`, `high`, `xhigh`). A reviewer runs at the highest by default.
-- **Limits.** One turn at a time (a lock on the private home). A `glob` can list file NAMES outside the
+- **Limits.** One turn at a time (a lock on the private home; a turn of another c3 process waits up to
+  60 s for it). A `glob` can list file NAMES outside the
   worktree; reading there is refused. The CLI repeats a request after a rate limit or a server error
   by itself, for some minutes; the turn's timeout ends that. No remaining allowance is shown before it
   is used up; the refusal then names the reset time and c3 keeps the route out until then.

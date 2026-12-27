@@ -491,7 +491,7 @@ pub fn sweep_stale_ack(kick_path: &Path, my_id: Option<&str>, max_age_secs: u64)
 /// `Confirm-Kick` (wave 26c D1 / 27c D1): the member acknowledges the kick with `<kick>.ack`
 /// holding the `result` (`stopped` | `late`) and the request id read from the kick file, then
 /// removes the kick file. Never fails the run.
-fn confirm_kick(kick_path: &Path, result: &str) {
+pub(super) fn confirm_kick(kick_path: &Path, result: &str) {
     confirm_kick_with(kick_path, result, None);
 }
 

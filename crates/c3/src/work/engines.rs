@@ -1540,6 +1540,14 @@ mod tests {
         // a later attempt's success is the verdict of the whole record
         let after = format!("{bad}{ok}");
         assert_eq!(terminal_outcome(q, &after, false), Terminal::Success);
+        // and an earlier attempt's success is not a later one's that did not finish
+        let sep = "{\"type\":\"c3\",\"subtype\":\"resume\",\"n\":1}\n";
+        let cut = format!("{ok}{sep}{head}");
+        assert_eq!(terminal_outcome(q, &cut, true), Terminal::None);
+        let s = summarize(q, &cut);
+        assert_eq!((s.report.as_str(), s.tool_calls["write_file"]), ("", 2));
+        let bad_then_cut = format!("{bad}{sep}{head}");
+        assert!(quota_evidence(q, &bad_then_cut, "").0.is_empty());
     }
 
     #[test]

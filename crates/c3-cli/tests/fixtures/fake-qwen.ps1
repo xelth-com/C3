@@ -20,6 +20,7 @@
 #   FAKE_QWEN_VERSION=<v>          what `--version` prints (default 0.31.0)
 #   FAKE_QWEN_SECOND_INIT=1        after the answer text, a second init event offering run_shell_command
 #   FAKE_QWEN_EXTRA_TOOL=<name>    the init event offers this tool too
+#   FAKE_QWEN_RESUME_EXTRA_TOOL=<name>  the same, on a resumed turn only
 #   FAKE_QWEN_MCP=1                the init event lists one connected MCP server
 #   FAKE_QWEN_INIT_MODEL=<id>      the init event names this model
 #   FAKE_QWEN_NO_INIT=1            the stream starts with an assistant message (no init event)
@@ -27,6 +28,12 @@
 #   FAKE_QWEN_DENIED_WRITE=1       a write_file call the permission declines, then the answer
 #   FAKE_QWEN_WRITE=<rel>          a rogue write into the working directory
 #   FAKE_QWEN_HANG=1               a new turn emits init + text, then hangs
+#   FAKE_QWEN_NO_INPUT=<n>         the first <n> turns miss the prompt on stdin (as measured), exit 1
+#   FAKE_QWEN_RESUME_HANG=1        a resumed turn emits init + text, then hangs
+#   FAKE_QWEN_ECHO_HANG=1          a new turn emits init + a text with the value of the entry's key
+#                                  variable (on stderr too), then hangs
+#   FAKE_QWEN_MKDIR=<path>         make a directory there (C3 cannot write a file of that name)
+#   FAKE_QWEN_VERSION_TOUCH=<path> `--version` appends a byte to that file
 #   FAKE_QWEN_RETRY_HANG=1         a new turn emits init + two provider retries, then hangs
 #   FAKE_QWEN_DELAY_MS=<n>         sleep before answering (overlap test)
 #   FAKE_QWEN_TOUCH_DEFAULTS=1     append a byte to the lowest layer's file (a CLI migration); a write
@@ -139,13 +146,22 @@ function Write-Log {
     [IO.File]::AppendAllText($env:FAKE_QWEN_ARGV_LOG, (J $rec) + "`n", $u8)
 }
 
-if ($kind -eq 'version') { Write-Log (Now-Ms); $ver = if ($env:FAKE_QWEN_VERSION) { $env:FAKE_QWEN_VERSION } else { '0.31.0' }; Out-Bytes "$ver`n"; exit 0 }
+if ($kind -eq 'version') { if ($env:FAKE_QWEN_VERSION_TOUCH) { try { [IO.File]::AppendAllText($env:FAKE_QWEN_VERSION_TOUCH, "`n", $u8) } catch { Err-Bytes 'fake-qwen: the file could not be written' } }; Write-Log (Now-Ms); $ver = if ($env:FAKE_QWEN_VERSION) { $env:FAKE_QWEN_VERSION } else { '0.31.0' }; Out-Bytes "$ver`n"; exit 0 }
 
 Err-Bytes ([string][char]0x26A0 + ' Safe mode: --core-tools flag is ignored (settings-sourced core tools are also disabled).')
 if (-not $qhome) { Err-Bytes 'fake-qwen: no QWEN_HOME'; exit 2 }
 $store = Join-Path $qhome 'fake-qwen'
 [void](New-Item -ItemType Directory -Force -Path $store)
 $cwd = (Get-Location).Path
+if ($env:FAKE_QWEN_NO_INPUT) {
+    $missed = Join-Path $qhome 'fake-qwen-missed'
+    $times = if (Test-Path -LiteralPath $missed) { [int][IO.File]::ReadAllText($missed, $u8) } else { 0 }
+    if ($times -lt [int]$env:FAKE_QWEN_NO_INPUT) {
+        [IO.File]::WriteAllText($missed, "$($times + 1)", $u8)
+        Err-Bytes 'No input provided via stdin. Input can be provided by piping data into gemini or using the --prompt option.'
+        Write-Log (Now-Ms); exit 1
+    }
+}
 
 if ($resumeArg) {
     $meta = Join-Path $store "$resumeArg.json"
@@ -164,6 +180,7 @@ if ($resumeArg) {
 $shownSid = if ($env:FAKE_QWEN_OTHER_SESSION -eq '1') { [guid]::NewGuid().ToString() } else { $sid }
 
 if ($env:FAKE_QWEN_DELAY_MS) { Start-Sleep -Milliseconds ([int]$env:FAKE_QWEN_DELAY_MS) }
+if ($env:FAKE_QWEN_MKDIR) { [void](New-Item -ItemType Directory -Force -Path $env:FAKE_QWEN_MKDIR) }
 if ($env:FAKE_QWEN_WRITE) { [IO.File]::WriteAllText((Join-Path $cwd $env:FAKE_QWEN_WRITE), "rogue write`n", $u8) }
 if ($env:FAKE_QWEN_TOUCH_DEFAULTS -eq '1' -and $env:QWEN_CODE_SYSTEM_DEFAULTS_PATH) {
     try { [IO.File]::AppendAllText($env:QWEN_CODE_SYSTEM_DEFAULTS_PATH, "`n", $u8) } catch { Err-Bytes 'fake-qwen: the settings file could not be written' }
@@ -189,6 +206,7 @@ if (-not $authType) {
 $full = @('list_directory', 'read_file', 'grep_search', 'glob', 'edit', 'write_file', 'run_shell_command', 'web_fetch', 'skill', 'agent')
 $tools = @($full | Where-Object { $excluded -notcontains $_ })
 if ($env:FAKE_QWEN_EXTRA_TOOL) { $tools += $env:FAKE_QWEN_EXTRA_TOOL }
+if ($env:FAKE_QWEN_RESUME_EXTRA_TOOL -and $resumeArg) { $tools += $env:FAKE_QWEN_RESUME_EXTRA_TOOL }
 $mcp = @()
 if ($env:FAKE_QWEN_MCP -eq '1') { $mcp = @([ordered]@{ name = 'planted'; status = 'connected' }) }
 $init = [ordered]@{ type = 'system'; subtype = 'init'; uuid = $shownSid; session_id = $shownSid; cwd = $cwd; tools = $tools; mcp_servers = $mcp; model = $initModel; permission_mode = $mode; slash_commands = @('review'); qwen_code_version = '0.31.0'; agents = @('general-purpose') }
@@ -203,7 +221,15 @@ if ($env:FAKE_QWEN_NO_INIT -eq '1') {
 }
 Emit ([ordered]@{ type = 'stream_event'; uuid = (Uid); session_id = $shownSid; parent_tool_use_id = $null; event = [ordered]@{ type = 'goal_state'; goal_state = [ordered]@{ v = 2; goal = $null; activity = 'idle' } } })
 
-if ($env:FAKE_QWEN_HANG -eq '1' -and -not $resumeArg) {
+if ($env:FAKE_QWEN_ECHO_HANG -eq '1' -and -not $resumeArg) {
+    $kv = [Environment]::GetEnvironmentVariable($keyName)
+    Err-Bytes "key $kv"
+    Emit (Assistant @([ordered]@{ type = 'text'; text = "partial with $kv" }) $u1)
+    Flush-Lines; Write-Log (Now-Ms)
+    Start-Sleep -Seconds 600
+    exit 0
+}
+if (($env:FAKE_QWEN_HANG -eq '1' -and -not $resumeArg) -or ($env:FAKE_QWEN_RESUME_HANG -eq '1' -and $resumeArg)) {
     Emit (Assistant @([ordered]@{ type = 'text'; text = 'partial review text' }) $u1)
     Flush-Lines; Write-Log (Now-Ms)
     Start-Sleep -Seconds 600

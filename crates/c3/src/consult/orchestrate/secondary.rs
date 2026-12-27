@@ -1227,7 +1227,9 @@ fn repair_effort(ctx: &Context) -> Option<String> {
 /// engine detail, the wall seconds and the kept events-file rel path.
 /// `new_conversation` runs the turn as a fresh thread (`Mode::New`, no resume / no continuation) -
 /// the grok read-insist re-ask uses it so a stubborn zero-tool thread is abandoned, not resumed;
-/// every other caller (the denial retry, the kimi read-insist) resumes `thread`.
+/// every other caller (the denial retry, the kimi read-insist) resumes `thread`. `on_kill` is told
+/// around a kill of the turn.
+#[allow(clippy::too_many_arguments)]
 fn run_engine_secondary(
     ctx: &Context,
     kind: TurnKind,
@@ -1236,6 +1238,7 @@ fn run_engine_secondary(
     events_suffix: &str,
     timeout_sec: f64,
     new_conversation: bool,
+    on_kill: Option<crate::engines::subprocess::KillHook>,
 ) -> (AttemptOutcome, EngineDetail, f64, String) {
     let events_path = ctx.hpath(events_suffix);
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -1274,7 +1277,7 @@ fn run_engine_secondary(
     let start = std::time::Instant::now();
     let (outcome, detail) = match ctx.engine.as_str() {
         "claude" => {
-            let eng = claude_engine(ctx, TurnFiles::default(), files, 0, None, None, None);
+            let eng = claude_engine(ctx, TurnFiles::default(), files, 0, None, None, on_kill);
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome.clone(), claude_detail(&r)),
                 Err(e) => (
@@ -1297,7 +1300,7 @@ fn run_engine_secondary(
                 stall_sec: 0,
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, agy_detail(&r.turn)),
@@ -1323,7 +1326,7 @@ fn run_engine_secondary(
                 raw: ctx.r.raw,
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, grok_detail(&r.turn)),
@@ -1348,7 +1351,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
                 resume_note: ctx.resume_note(),
             };
             match eng.run_detailed(&turn) {
@@ -1372,7 +1375,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::vibe_detail(&r.turn)),
@@ -1395,7 +1398,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::mcode_detail(&r.turn)),
@@ -1418,7 +1421,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, engine::zcode_detail(&r.turn)),
@@ -1441,7 +1444,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
                 resume_note: ctx.resume_note(),
                 endpoint: ctx.engine_endpoint.clone(),
                 api_billing_accepted: ctx.engine_api_billing_accepted,
@@ -1469,7 +1472,7 @@ fn run_engine_secondary(
                 purpose: ctx.o.purpose.clone(),
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
                 resume_note: ctx.resume_note(),
                 endpoint: ctx.engine_endpoint.clone(),
                 api_billing_accepted: ctx.engine_api_billing_accepted,
@@ -1495,7 +1498,7 @@ fn run_engine_secondary(
                 stall_sec: 0,
                 kick_path: None,
                 on_running: None,
-                on_kill: None,
+                on_kill,
             };
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome, muse_detail(&r.turn)),
@@ -1608,6 +1611,7 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
         "denial-retry.events.jsonl",
         timeout as f64,
         false,
+        None,
     );
     sec.engine_turns += 1;
     sec.claude_turns.extend(det.claude.clone());
@@ -1766,6 +1770,8 @@ pub(super) fn run_read_insist(args: ReadInsist) {
             &suffix,
             timeout as f64,
             fresh,
+            // its kill writes the record that names the tree BEFORE the kill, as the other turns'
+            sec.kill_site.as_ref().map(|s| s.hook("read-insist")),
         );
         insist_wall += wall;
         sec.engine_turns += 1;
@@ -1817,6 +1823,25 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 } else {
                     c3_core::one_line(reason)
                 };
+                // its kill (none when a guard refused a turn that had ended by itself) is told and
+                // recorded as a continuation's: survivors keep the recovery record
+                if let AttemptOutcome::TimedOut {
+                    survivors, kill, ..
+                }
+                | AttemptOutcome::Stopped {
+                    survivors, kill, ..
+                } = &other
+                {
+                    if kill.is_some() || !survivors.is_empty() {
+                        let _ = secondary_kill(
+                            "the re-ask was stopped",
+                            kill.clone(),
+                            survivors,
+                            "read-insist",
+                            sec,
+                        );
+                    }
+                }
                 let (pf, class) = match &other {
                     AttemptOutcome::ProviderFailure { failure, .. } => {
                         (Some(finalize_pf(failure.clone())), failure.class.clone())

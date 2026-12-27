@@ -2623,7 +2623,15 @@ fn build_context(
         if identity.model_source != "unknown" && !mp.is_empty() {
             return Err((format!("the qwen model {mp}; nothing was started."), 1));
         }
+        // the login mode's version gate, on the version the harness probe above read
+        let version = harness.trim_start_matches("qwen ");
+        let version_why = if engine_endpoint.is_none() && !version.starts_with('(') {
+            c3_core::qwen::login_version_problem(version)
+        } else {
+            String::new()
+        };
         let why = match engine_endpoint.as_ref() {
+            _ if !version_why.is_empty() => version_why,
             Some(ep) => c3_core::qwen::billing_problem(
                 &ep.host_name,
                 engine_api_billing_accepted,
@@ -2631,7 +2639,8 @@ fn build_context(
             ),
             None if o.dry_run || crate::budget::in_reading_child() => String::new(),
             None => crate::engines::qwen::qwen_user_settings_path()
-                .and_then(|p| crate::engines::qwen::read_user_sign_in(&p).ok())
+                .and_then(|p| crate::engines::qwen::read_user_sign_in(&p))
+                .ok()
                 .map(|s| {
                     c3_core::qwen::login_problem(
                         &s,
@@ -6291,8 +6300,9 @@ fn finish(args: Finish) -> i32 {
         let mut cont_base = base_record.clone();
         cont_base.events = ctx.hf("continue.events.jsonl");
         let cont_on_running = continuation_on_running(&store, &pending, &cont_base);
-        // (wave 29) a claude killed turn's session is a candidate: the continuation resumes it
-        let continue_candidate = if ctx.engine == "claude" {
+        // (wave 29) a claude killed turn's session is a candidate: the continuation resumes it; so is
+        // a qwen turn's whose init event passed the guard
+        let continue_candidate = if matches!(ctx.engine.as_str(), "claude" | "qwen") {
             thread_candidate.clone()
         } else {
             String::new()

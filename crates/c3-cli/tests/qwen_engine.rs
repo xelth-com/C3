@@ -1095,7 +1095,7 @@ fn qwen_login_runs_only_on_a_measured_cli_version() {
         &[],
         &[("FAKE_QWEN_VERSION", "0.30.1"), ("FAKE_QWEN_TOOLCALL", "1")],
     );
-    let t = format!("{}\n{}", text(&o), e.last_consult());
+    let t = text(&o);
     assert!(!o.status.success(), "{t}");
     assert!(t.contains("version 0.30.1"), "{t}");
     assert!(t.contains("endpoint mode"), "{t}");
@@ -1146,7 +1146,7 @@ fn qwen_login_a_changed_user_settings_file_never_passes_unnoticed() {
         assert!(!o.status.success(), "{}", text(&o));
         let c = e.last_consult();
         assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
-        assert!(c.to_string().contains("changed during the turn"), "{c}");
+        assert!(c.to_string().contains("changed after C3 checked it"), "{c}");
         assert!(!e.records_and(&[&o]).contains(FILE_VALUE));
         return;
     }
@@ -1236,4 +1236,290 @@ fn qwen_the_version_probe_runs_in_the_engine_environment_and_waits_for_nobody() 
     let o = e2.run(&["providers"], &[("CODEX_CONSULT_ROSTER", &rp2)]);
     let t = text(&o);
     assert!(t.contains("defines no model `qwen-other`"), "{t}");
+}
+
+// ------------------------------ the two reviews of 2026-12-27
+
+/// A relative `QWEN_HOME` names one file for C3 and another for the CLI in the reviewed worktree.
+#[test]
+fn qwen_login_refuses_a_relative_settings_folder() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("relhome");
+    e.sign_in();
+    let dir = e.repo.join(".qwen");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(e.user_settings(), dir.join("settings.json")).unwrap();
+    let env = [("QWEN_HOME", ".qwen"), ("FAKE_QWEN_TOOLCALL", "1")];
+    let o = e.consult_login("framing", &["--skip-preflight"], &env);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(t.contains("relative path"), "{t}");
+    assert!(e.turns().is_empty(), "{t}");
+}
+
+/// The settings file is marked before it is judged: a change between the check and the start is
+/// noticed, and nothing runs on it.
+#[test]
+fn qwen_login_a_change_between_the_check_and_the_start_starts_nothing() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("window");
+    e.sign_in();
+    let own = e.user_settings().to_string_lossy().into_owned();
+    let o = e.consult_login(
+        "framing",
+        &[],
+        &[
+            ("FAKE_QWEN_VERSION_TOUCH", own.as_str()),
+            ("FAKE_QWEN_TOOLCALL", "1"),
+        ],
+    );
+    if cfg!(windows) {
+        // the file is held from the check on, so the write fails
+        assert!(o.status.success(), "{}", text(&o));
+        return;
+    }
+    let c = e.last_consult();
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(c.to_string().contains("changed after C3 checked it"), "{c}");
+    assert!(e.turns().is_empty(), "{:?}", e.turns());
+}
+
+/// While an endpoint turn runs, its output lies in C3's private home only: a C3 killed now would
+/// leave no key in the project. Afterwards it lies nowhere.
+#[test]
+fn qwen_a_running_turns_output_is_not_in_the_project_before_the_key_is_out() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("echohang");
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let holds_key = |dir: PathBuf| {
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = x.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if std::fs::read(&p)
+                    .is_ok_and(|b| String::from_utf8_lossy(&b).contains(KEY_VALUE))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    let (o, public, private) = std::thread::scope(|s| {
+        let watch = s.spawn(|| {
+            let (mut public, mut private) = (false, false);
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                public |= holds_key(e.repo.join(".collab"));
+                private |= holds_key(e.qwen_home());
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            (public, private)
+        });
+        let o = e.consult(
+            "framing",
+            &["--timeout-sec", "8", "--continue-sec", "0"],
+            &[("FAKE_QWEN_ECHO_HANG", "1")],
+        );
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (public, private) = watch.join().unwrap();
+        (o, public, private)
+    });
+    assert!(private, "the fake echoed the key: {}", text(&o));
+    assert!(
+        !public,
+        "the key's value lay in the project during the turn"
+    );
+    let all = e.records_and(&[&o]);
+    assert!(!all.contains(KEY_VALUE));
+    assert!(all.contains(&format!("partial with <redacted:{KEY_ENV}>")));
+}
+
+/// Output that cannot be written without the key's value is a failed turn, never a reply.
+#[test]
+fn qwen_output_that_cannot_be_redacted_is_withheld() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("nowrite");
+    let at = e
+        .repo
+        .join(".collab/t/handoffs/02-qwen-reply.events.jsonl")
+        .to_string_lossy()
+        .into_owned();
+    let o = e.consult(
+        "framing",
+        &[],
+        &[
+            ("FAKE_QWEN_MKDIR", at.as_str()),
+            ("FAKE_QWEN_TOOLCALL", "1"),
+        ],
+    );
+    assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    assert!(!usable(&c), "{c}");
+    assert!(c.to_string().contains("the reply is withheld"), "{c}");
+    assert!(!e.records_and(&[&o]).contains(KEY_VALUE));
+}
+
+/// A killed turn whose init event passed the guard is continued on its session; one that showed no
+/// init event has no session to continue.
+#[test]
+fn qwen_a_timeout_is_continued_only_after_a_clean_init() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("continue");
+    let args = ["--timeout-sec", "6", "--continue-sec", "60"];
+    let o = e.consult("diff-review", &args, &[("FAKE_QWEN_HANG", "1")]);
+    let c = e.last_consult();
+    assert!(o.status.success(), "{}\n{c}", text(&o));
+    assert!(usable(&c), "{c}");
+    let turns = e.turns();
+    assert_eq!(turns.len(), 2, "{turns:?}");
+    assert_eq!(turns[1]["resume"], turns[0]["session_id"], "{turns:?}");
+
+    let e = setup("continuenoinit");
+    let o = e.consult("diff-review", &args, &[("FAKE_QWEN_DELAY_MS", "60000")]);
+    let c = e.last_consult();
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(
+        c.to_string()
+            .contains("the thread of the killed turn is not known"),
+        "{c}"
+    );
+    assert!(e.turns().iter().all(|t| t["resume"] == ""), "{c}");
+}
+
+/// A re-ask that is killed records its kill like the other turns.
+#[test]
+fn qwen_a_killed_re_ask_records_its_kill() {
+    if no_powershell() {
+        return;
+    }
+    for (tag, extra) in [("insisttime", ""), ("insistguard", "run_shell_command")] {
+        let e = setup(tag);
+        // the first turn answers without a tool call; its re-ask hangs, or breaks the guard
+        let mut env = vec![("FAKE_QWEN_RESUME_HANG", "1")];
+        if !extra.is_empty() {
+            env.push(("FAKE_QWEN_RESUME_EXTRA_TOOL", extra));
+        }
+        let o = e.consult("diff-review", &["--timeout-sec", "8"], &env);
+        assert!(!o.status.success(), "{}", text(&o));
+        let c = e.last_consult();
+        assert_eq!(c["read_insist"]["attempts"], 1, "{tag}: {c}");
+        assert_eq!(c["kill_confirmed"], true, "{tag}: {c}");
+        let guarded = c.to_string().contains("init guard");
+        assert_eq!(guarded, !extra.is_empty(), "{tag}: {c}");
+    }
+}
+
+/// `c3 providers` and a dry run name a CLI version the login mode does not run on.
+#[test]
+fn qwen_login_an_unmeasured_version_is_named_before_a_run() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("vershown");
+    e.sign_in();
+    let roster = e.roster(&format!(
+        r#"{{"roster_version":1,"reviewers":[{{"provider":"qwen","engine":"qwen","model":"{MODEL}"}}]}}"#
+    ));
+    let env = [
+        ("CODEX_CONSULT_ROSTER", roster.as_str()),
+        ("FAKE_QWEN_VERSION", "0.30.1"),
+    ];
+    let o = e.run(&["providers"], &env);
+    let t = text(&o);
+    assert!(t.contains("version 0.30.1"), "{t}");
+    let brief = e.brief();
+    let args = [
+        "consult",
+        "--task",
+        "t",
+        "--provider",
+        "qwen",
+        "--purpose",
+        "framing",
+        "--brief",
+        &brief,
+        "--prompt",
+        "x",
+        "--dry-run",
+    ];
+    let o = e.run(&args, &env);
+    let t = text(&o);
+    assert!(!o.status.success() && t.contains("version 0.30.1"), "{t}");
+    let o = e.run(&args, &env[..1]);
+    assert!(o.status.success(), "a measured one passes: {}", text(&o));
+}
+
+/// A turn that waits for another one's home ends at the operator's kick.
+#[test]
+fn qwen_a_kick_ends_the_wait_for_the_home() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("kickwait");
+    // a first turn makes the private home
+    let o = e.consult("framing", &[], &[("FAKE_QWEN_TOOLCALL", "1")]);
+    assert!(o.status.success(), "{}", text(&o));
+    let before = e.turns().len();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(e.qwen_home().join("c3-run.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let start = std::time::Instant::now();
+    let o = std::thread::scope(|s| {
+        s.spawn(|| {
+            // C3 clears a stale kick file when it starts: write it until the run has ended
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                for nn in ["02", "03", "04"] {
+                    let _ = std::fs::write(
+                        e.repo.join(format!(".collab/t/.consult.kick-{nn}")),
+                        "id=test\n",
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        let o = e.consult("framing", &["--timeout-sec", "300"], &[]);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        o
+    });
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(start.elapsed().as_secs() < 45, "{:?}", start.elapsed());
+    let c = e.last_consult();
+    assert!(c.to_string().contains("stopped by the operator"), "{c}");
+    assert_eq!(e.turns().len(), before);
+}
+
+/// The CLI can miss the prompt that waits in its stdin (a 500 ms timer of its own); no model was
+/// asked then, and C3 starts it once more - not twice.
+#[test]
+fn qwen_a_missed_prompt_is_given_once_more() {
+    if no_powershell() {
+        return;
+    }
+    for (missed, ok) in [("1", true), ("2", false)] {
+        let e = setup(&format!("missed{missed}"));
+        let o = e.consult(
+            "framing",
+            &[],
+            &[("FAKE_QWEN_NO_INPUT", missed), ("FAKE_QWEN_TOOLCALL", "1")],
+        );
+        assert_eq!(o.status.success(), ok, "{missed}: {}", text(&o));
+        assert_eq!(e.turns().len(), 2, "{missed}");
+        assert_eq!(usable(&e.last_consult()), ok, "{missed}");
+    }
 }
