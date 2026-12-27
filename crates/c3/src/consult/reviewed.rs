@@ -1737,8 +1737,8 @@ pub const UNREADABLE_REASON: &str = "git could not read it";
 
 /// (0.2.5 D1, F18-4 / F19-2 / F20-6) Untracked file names as the operator notice, the handoff and
 /// the ledger name them: at most [`UNTRACKED_NAMED`] names, each as data (in backticks; (0.2.5 R8,
-/// F53-5) a name with a backtick, a control character or a format character - category Cf,
-/// [`crate::unicode::is_format_char`] - is counted instead), and how many more there are.
+/// F53-5) a name with a backtick or a character that garbles a line -
+/// [`crate::unicode::garbles_a_line`] - is counted instead), and how many more there are.
 pub fn named_paths(paths: &[String]) -> (Vec<String>, usize) {
     let mut named: Vec<String> = Vec::new();
     let mut more = 0usize;
@@ -1746,7 +1746,7 @@ pub fn named_paths(paths: &[String]) -> (Vec<String>, usize) {
         if named.len() < UNTRACKED_NAMED
             && !p
                 .chars()
-                .any(|c| c == '`' || c.is_control() || crate::unicode::is_format_char(c))
+                .any(|c| c == '`' || crate::unicode::garbles_a_line(c))
         {
             named.push(p.clone());
         } else {

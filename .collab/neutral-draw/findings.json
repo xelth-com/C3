@@ -1,0 +1,327 @@
+{
+    "task_id":  "neutral-draw",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/roles.rs",
+                                               "line":  337
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/roles.rs",
+                                               "line":  404
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  564
+                                           }
+                                       ],
+                         "claim":  "Role assignment ranks members by the routing score, which is now 1.125 for every lineage, so the ranking collapses to seat (draw) order, and the greedy-fallback note still says the roles went by score rank although no score distinguishes anyone.",
+                         "trigger":  "Any C3 panel that assigns roles and whose willing members conflict, in a non-compat run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:562-566",
+                                              "observation":  "RoleMember.score is filled from p.score.score, the routed record\u0027s score."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/roles.rs:337-341",
+                                              "observation":  "Ranking is score descending, then seat order ascending; with equal scores only seat order remains."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/roles.rs:404",
+                                              "observation":  "The note reads \u0027the roles went by score rank, a willing member first where one was left\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:241-247",
+                                              "observation":  "RoutingScore::default() is 1.125 with basis \u0027neutral\u0027, the value every lineage now gets."
+                                          }
+                                      ],
+                         "verification":  "Run a role-assigning panel dry run with two members whose willingness conflicts and read the printed roles note and the order in which members are ranked.",
+                         "remedy":  "Rank by weight (score x mult) or by seat order explicitly in neutral mode, and reword the note to name what actually ranked the members.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_83d8416968444d708e3460eab60cdd67",
+                                        "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                        "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T22:09:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T22:20:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the note names the seat order when no marks weigh; help, mcp and reference.md say so too",
+                                             "evidence":  "roles.rs by = weighs_marks(); c3 lib 1277 passed",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "0615e37adb6e6fd0346892d56eae859db6523aeae0600e79e8671989be400f77"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  411
+                                           }
+                                       ],
+                         "claim":  "The 1/(k-1) divisor counts every player of the case, including players whose pair produces no duel at all, so a player\u0027s total weight falls below one game whenever some pair has no proven, shared or refuted content: a duel inside a five-model case weighs a quarter of the same duel inside a two-model case.",
+                         "trigger":  "A case with k \u003e 2 players in which only some pairs named a proven, shared or refuted claim.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:411-421",
+                                              "observation":  "share is computed from players.len() before the loop, and pairs for which duel() returns None are simply not pushed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:386-403",
+                                              "observation":  "duel() returns None when A + B = 0 and S = 0, so such pairs contribute no weight."
+                                          }
+                                      ],
+                         "verification":  "Build a three-player case where only one pair has a proven finding and print `c3 arena --json`; the single duel\u0027s weight will read 0.5 rather than 1.0.",
+                         "remedy":  "If \u0027one game per player\u0027 is meant literally, divide by the number of pairs that actually produced a duel, or state in the changelog that a case\u0027s weight is its full k/2 only when every pair has content.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_83d8416968444d708e3460eab60cdd67",
+                                        "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                        "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T22:09:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T22:20:53+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "intended: a finder who beats nine others still earns one game at most; dividing by the pairs that have a duel would give the others a full game for saying nothing. The texts say at most one game now",
+                                             "evidence":  "",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "0615e37adb6e6fd0346892d56eae859db6523aeae0600e79e8671989be400f77"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  438
+                                           }
+                                       ],
+                         "claim":  "fit() still adds one virtual draw of weight 1 per player against the fixed player, while a player\u0027s real weight is now at most one game, so ratings are pulled toward 1500 far more strongly for members of large panels than before; the provisional thresholds are unchanged.",
+                         "trigger":  "A model whose cases are mostly large panels (k \u003e= 4) compared with a model whose cases are pairs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:427-449",
+                                              "observation":  "The virtual draw is wins = 0.5 per player plus a pairs entry of weight 1; real duels now add at most 1/(k-1) each."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:356-364",
+                                              "observation":  "Duel.weight is 1 or 1/4 before the new 1/(k-1) share."
+                                          }
+                                      ],
+                         "verification":  "Compute standings for one synthetic case with ten players before and after the patch; the rating spread from 1500 should shrink markedly.",
+                         "remedy":  "Say so in the changelog, or scale the virtual draw with the player\u0027s real weight if the shrinkage is not wanted.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_83d8416968444d708e3460eab60cdd67",
+                                        "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                        "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T22:09:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T22:20:54+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "intended: a large panel carries no more weight than one game, so it moves a rating less; the virtual draw stays one for every player",
+                                             "evidence":  "",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "0615e37adb6e6fd0346892d56eae859db6523aeae0600e79e8671989be400f77"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/DESIGN.md",
+                                               "line":  165
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/router/simulate.rs",
+                                               "line":  463
+                                           }
+                                       ],
+                         "claim":  "Two texts still describe the old policy: docs/DESIGN.md states that the routing policy is a smoothed score with a global prior from priors.json, and c3 router simulate still simulates the draw with the plugin\u0027s 1.125 floor, so neither describes C3\u0027s own draw any more.",
+                         "trigger":  "A reader takes DESIGN.md or the simulator as the description of the current draw.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/DESIGN.md:165-168",
+                                              "observation":  "\u0027Policy v1: per (reviewer, purpose, topic tag) a smoothed score from the reward with a global prior from priors.json\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/simulate.rs:285 and :463",
+                                              "observation":  "The simulator passes ROUTING_NEUTRAL to invoke_panel_draw; the rest of that file was not read."
+                                          }
+                                      ],
+                         "verification":  "Read the simulator\u0027s candidate construction and its help text, then compare with a neutral dry run.",
+                         "remedy":  "Add one line to DESIGN.md saying C3\u0027s own draw weighs the budget alone, and either add a budget-only policy to the simulator or label its output as the plugin\u0027s policy.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_83d8416968444d708e3460eab60cdd67",
+                                        "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                        "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T22:09:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "259f667e9ab2f84aa152f6190d16a2ddc1c3827c1ecd695dd805d9b57950f6b9"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T22:20:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "DESIGN.md and the simulator\u0027s help name the policy they describe",
+                                             "evidence":  "docs/DESIGN.md section on policy v1; cli/router.rs and router/simulate.rs headers",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "0615e37adb6e6fd0346892d56eae859db6523aeae0600e79e8671989be400f77"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "0af6db4c-e3f7-4212-9136-7e3cad519089",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T22:00:31+01:00",
+                        "useful":  "partly",
+                        "note":  "right verdict, confirmed both parts and the replay key; named what it had not read; missed the role note",
+                        "when":  "2026-12-16T22:20:55+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797456055
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "4ae8e818-2e3d-4f1a-a0f3-4aab042ad30d",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T22:00:37+01:00",
+                        "useful":  "yes",
+                        "note":  "four small true findings with lines, among them the role note that still spoke of scores",
+                        "when":  "2026-12-16T22:20:55+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797456055
+                    }
+                ]
+}

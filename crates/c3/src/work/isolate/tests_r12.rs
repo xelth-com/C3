@@ -233,7 +233,7 @@ fn f30_8_output_that_cannot_be_copied_is_not_removed() {
         Vec::new(),
         BTreeMap::new(),
         Some(false),
-        false,
+        TamperSeen::default(),
         Vec::new(),
     );
     closed.unwrap();

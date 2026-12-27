@@ -145,6 +145,9 @@ pub struct Options {
     /// `--confirm-no-worker` (with `--reconcile`): the operator has made sure that no worker of the
     /// run is left, where the search alone cannot show it (`F27-2`).
     pub confirm_no_worker: bool,
+    /// `--own-changes <code>` (with `--apply --id <run>`, the command line only): the changes in the
+    /// live checkout that the refusal of a tampered run listed under this code are the operator's own.
+    pub own_changes: Option<String>,
     /// Post-run verification gate command (`--check`).
     pub check: String,
     /// Maximum bounded self-fix resumes when `--check` fails (`--max-self-fix`, capped at 3).
@@ -249,7 +252,7 @@ fn prepare_paths_with(o: &Options, may_move: bool) -> Result<(PathBuf, PathBuf, 
     Ok((repo_root, collab_root, task_dir))
 }
 
-/// The roster's worker entries: a worker engine (claude | codex | muse), role `worker` (the
+/// The roster's worker entries: an engine [`WorkerEngine::parse`] accepts, role `worker` (the
 /// EXISTING `roles` key — the design changes no schema).
 fn worker_entries(roster: &Roster) -> Vec<&RosterEntry> {
     roster
@@ -267,7 +270,10 @@ fn worker_entries(roster: &Roster) -> Vec<&RosterEntry> {
 fn worker_list(roster: &Roster) -> String {
     let workers = worker_entries(roster);
     if workers.is_empty() {
-        "the roster has no worker entries (a worker engine — claude, codex or muse — with role \"worker\"); add \"roles\": [\"worker\"] to such an entry first.".to_string()
+        format!(
+            "the roster has no worker entries (a worker engine — {} — with role \"worker\"); add \"roles\": [\"worker\"] to such an entry first.",
+            engines::WORKER_ENGINE_LIST
+        )
     } else {
         format!(
             "the roster's worker entries: {}",
@@ -705,6 +711,28 @@ fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), 
             }
             Ok(())
         }
+        WorkerEngine::Qwen => {
+            let ep = entry.endpoint.as_ref();
+            if let Some((_, why)) = crate::engines::qwen::route_problem(
+                ep,
+                &entry.model,
+                entry.api_billing_accepted,
+                true,
+            ) {
+                return Err(why);
+            }
+            match ep.filter(|ep| {
+                std::env::var(&ep.env_key)
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true)
+            }) {
+                Some(ep) => Err(format!(
+                    "qwen endpoint env variable '{}' is not set",
+                    ep.env_key
+                )),
+                None => Ok(()),
+            }
+        }
         WorkerEngine::Codex
         | WorkerEngine::Vibe
         | WorkerEngine::Zcode
@@ -718,8 +746,25 @@ fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), 
 /// The child environment of a worker turn plus the scrubbed variable names for the record.
 type ChildEnvAndScrubbed = (Option<Vec<(String, String)>>, Vec<String>);
 
-/// Whether `name` is permitted in an allow-listed worker child env for non-Claude/non-Vibe/non-Mimo
-/// engines.
+/// The build tools' own variables (`u` in upper case) a worker child keeps.
+fn is_build_env(u: &str) -> bool {
+    matches!(
+        u,
+        "RUSTC"
+            | "RUSTFLAGS"
+            | "CARGO"
+            | "CARGO_HOME"
+            | "CARGO_TARGET_DIR"
+            | "CARGO_BUILD_JOBS"
+            | "CARGO_TERM_COLOR"
+            | "CARGO_INCREMENTAL"
+            | "CARGO_NET_OFFLINE"
+            | "CARGO_PROFILE_DEV_DEBUG"
+    ) || u.starts_with("RUSTUP_")
+}
+
+/// Whether `name` is permitted in an allow-listed worker child env for the engines without one of
+/// their own (claude, vibe, mimo and qwen have theirs).
 pub(crate) fn codex_or_muse_env_allowed(
     engine: WorkerEngine,
     name: &str,
@@ -750,23 +795,7 @@ pub(crate) fn codex_or_muse_env_allowed(
     if is_generic_secret {
         return false;
     }
-    if matches!(
-        u.as_str(),
-        "RUSTC"
-            | "RUSTFLAGS"
-            | "CARGO"
-            | "CARGO_HOME"
-            | "CARGO_TARGET_DIR"
-            | "CARGO_BUILD_JOBS"
-            | "CARGO_TERM_COLOR"
-            | "CARGO_INCREMENTAL"
-            | "CARGO_NET_OFFLINE"
-            | "CARGO_PROFILE_DEV_DEBUG"
-            | "WINDIR"
-            | "SYSTEMDRIVE"
-    ) || u.starts_with("RUSTUP_")
-        || u.starts_with("XDG_")
-    {
+    if is_build_env(&u) || matches!(u.as_str(), "WINDIR" | "SYSTEMDRIVE") || u.starts_with("XDG_") {
         return true;
     }
     if u.ends_with("_TOKEN") && !matches!(engine, WorkerEngine::Muse) {
@@ -795,7 +824,9 @@ pub(crate) fn codex_or_muse_env_allowed(
         WorkerEngine::Agy => {
             u.starts_with("AGY_") || u.starts_with("GOOGLE_") || u.starts_with("GEMINI_")
         }
-        WorkerEngine::Claude | WorkerEngine::Vibe | WorkerEngine::Mimo => false,
+        WorkerEngine::Claude | WorkerEngine::Vibe | WorkerEngine::Mimo | WorkerEngine::Qwen => {
+            false
+        }
     }
 }
 
@@ -827,7 +858,7 @@ pub(crate) fn build_codex_or_muse_child_env(
     (Some(out), c3_core::host::host_marker_names())
 }
 
-/// The child environment of a worker turn: strict allow-lists across all 10 engines so foreign
+/// The child environment of a worker turn: strict allow-lists across all 11 engines so foreign
 /// vendor credentials and host markers never leak into child workers.
 fn worker_child_env(
     engine: WorkerEngine,
@@ -869,6 +900,22 @@ fn worker_child_env(
             {
                 env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
             }
+            Ok((Some(env), c3_core::host::host_marker_names()))
+        }
+        WorkerEngine::Qwen => {
+            engine_launch_guard(engine, entry)?;
+            let key_env = entry
+                .endpoint
+                .as_ref()
+                .map(|ep| ep.env_key.as_str())
+                .unwrap_or("");
+            let mut env = crate::engines::qwen::qwen_child_env(key_env);
+            env.extend(std::env::vars_os().filter_map(|(k, v)| {
+                let k = k.into_string().ok()?;
+                is_build_env(&k.to_uppercase()).then_some(())?;
+                Some((k, v.into_string().ok()?))
+            }));
+            env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
             Ok((Some(env), c3_core::host::host_marker_names()))
         }
         WorkerEngine::Codex
@@ -952,6 +999,8 @@ struct PreparedRuntime {
     extra_env: Vec<(String, String)>,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
+    /// (qwen, auth endpoint) Takes the key's value out of the attempt's private output files.
+    key_scrub: Option<crate::engines::qwen::KeyScrub>,
     /// The private directories the engine is pointed at, held open for the launch
     /// ([`verify_runtime_before_spawn`]).
     runtime_dirs: Vec<crate::contain::Root>,
@@ -1006,6 +1055,7 @@ fn prepare_engine_runtime(
     let mut extra_env: Vec<(String, String)> = Vec::new();
     let mut zcode_guard = None;
     let mimo_dir = None;
+    let mut key_scrub = None;
     let mut runtime_dirs: Vec<crate::contain::Root> = Vec::new();
     match engine {
         WorkerEngine::Vibe => {
@@ -1049,6 +1099,7 @@ fn prepare_engine_runtime(
             eff_argv = a;
         }
         WorkerEngine::Mcode => {
+            extra_env.extend(crate::engines::mcode::eval_capture_env());
             let has_key = std::env::var("MINIMAX_API_KEY")
                 .ok()
                 .is_some_and(|v| !v.trim().is_empty());
@@ -1098,6 +1149,20 @@ fn prepare_engine_runtime(
             ));
             runtime_dirs.push(mimo_root);
         }
+        WorkerEngine::Qwen => {
+            let qwen_root = private_dir("qwen-home")?;
+            let w = crate::engines::qwen::worker_runtime(
+                qwen_root.path(),
+                launcher,
+                entry.endpoint.as_ref(),
+                entry.api_billing_accepted,
+                model,
+                effort,
+            )?;
+            extra_env.extend(w.env);
+            key_scrub = w.scrub;
+            runtime_dirs.push(qwen_root);
+        }
         WorkerEngine::Claude
         | WorkerEngine::Codex
         | WorkerEngine::Muse
@@ -1111,6 +1176,7 @@ fn prepare_engine_runtime(
         extra_env,
         _zcode_guard: zcode_guard,
         _mimo_dir: mimo_dir,
+        key_scrub,
         runtime_dirs,
     })
 }
@@ -1118,7 +1184,7 @@ fn prepare_engine_runtime(
 /// The last look before a worker is started, on every way one is started (`F27-8`): each directory of
 /// the run's private storage this launch uses - the engine's home or configuration, the prompt's,
 /// the one the output goes to - still is the one that was opened when the launch was prepared, a
-/// mimo home is still free of planted configuration layers, and the prompt file still holds what C3
+/// mimo or qwen home is still free of planted configuration layers, and the prompt file still holds what C3
 /// wrote. The baseline check, the tamper snapshot and waits for locks lie in between.
 fn verify_runtime_before_spawn(
     engine: WorkerEngine,
@@ -1137,7 +1203,23 @@ fn verify_runtime_before_spawn(
             crate::engines::mimo::private_home_ready(home.path())?;
         }
     }
+    if engine == WorkerEngine::Qwen {
+        for home in runtime_dirs {
+            crate::engines::qwen::qwen_home_ready(home.path())?;
+        }
+    }
     prompt.map_or(Ok(()), |p| p.verify())
+}
+
+/// Take the value of the endpoint's key out of the attempt's private output files before anything
+/// reads or publishes them: the worker's shell has the variable and can print it.
+fn scrub_key(scrub: Option<&crate::engines::qwen::KeyScrub>, capture: &Capture) {
+    let Some(k) = scrub else { return };
+    for p in [&capture.events_path, &capture.stderr_path] {
+        if let Err(why) = k.scrub_file(p) {
+            eprintln!("{TOOL}: WARNING: {why}");
+        }
+    }
 }
 
 /// The result of the attempts is durable: their private output files are not needed any more. (The
@@ -1497,6 +1579,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             None,
         ),
         WorkerEngine::Mimo => engines::mimo_work_args(&pre.model, effort.as_deref(), id, None),
+        WorkerEngine::Qwen => engines::qwen_work_args(&pre.model, None),
         WorkerEngine::Kimi => engines::kimi_work_args(&pre.model, &prompt_file_s, None),
         WorkerEngine::Grok => engines::grok_work_args(
             &pre.model,
@@ -1674,7 +1757,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     let wt_root = worktree.map(|w| w.root);
     // (`F25-9`) A child the ledger could not be told about is an error of the attempt, not a detail.
     let child_unrecorded: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let init_on_running = |child_pid: u32, child_start: String| {
+    let init_on_running = |child_pid: u32, child_start: String, _| {
         if let Err(e) = isolate::set_trusted_initial_active_child(
             &pre.repo_root,
             &pre.collab_root,
@@ -1741,6 +1824,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_spawn: Some(&before_spawn_init),
         }),
     );
+    scrub_key(rt.key_scrub.as_ref(), &capture);
     drop((rt, staged_prompt));
 
     // (`F25-16`, `F27-10`) Everything the run is judged by comes from the two private files this
@@ -1863,7 +1947,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.elapsed_wall_ms = rec
             .elapsed_wall_ms
             .saturating_add(run_start.elapsed().as_millis().max(1) as u64);
-        if let Err(e) = isolate::update_trusted_run_verification(
+        match isolate::update_trusted_run_verification(
             &pre.repo_root,
             &pre.collab_root,
             &rec.task,
@@ -1876,10 +1960,15 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             rec.files_changed.clone(),
             rec.worker_end_fingerprints.clone(),
             None,
-            rec.tampered,
+            isolate::TamperSeen {
+                tampered: rec.tampered,
+                paths: &rec.tampered_paths,
+                check_stopped: false,
+            },
             rec.scope_violations.clone(),
         ) {
-            return refuse(&e);
+            Ok(paths) => rec.tampered_paths = paths,
+            Err(e) => return refuse(&e),
         }
         let _repo_lock = match isolate::repo_mutation_lock(&pre.repo_root) {
             Ok(l) => l,
@@ -1903,6 +1992,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     }
 
     let need_check = !o.check.trim().is_empty() && status == "done" && !rec.tampered;
+    let mut check_stopped = false;
     if need_check {
         if let Err(e) = isolate::set_trusted_run_session_id_if_empty(
             &pre.repo_root,
@@ -1978,26 +2068,27 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_fps: &overlay_fps,
             live_before: live_before.as_ref(),
         };
-        if let Err(e) =
-            run_check_and_self_fix(&ctx, &mut rec, &mut events_text, &mut deferred_temps)
-        {
-            return finalize_attempt_error(
-                &pre.repo_root,
-                &pre.collab_root,
-                &work_root_handle,
-                &rec_root_handle,
-                &rec,
-                &rec.task,
-                &rec.id,
-                &generation,
-                &rec_started,
-                &pre.scope,
-                (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
-                live_before.as_ref(),
-                run_start,
-                result.exit_code,
-                &e,
-            );
+        match run_check_and_self_fix(&ctx, &mut rec, &mut events_text, &mut deferred_temps) {
+            Ok(stopped) => check_stopped = stopped,
+            Err(e) => {
+                return finalize_attempt_error(
+                    &pre.repo_root,
+                    &pre.collab_root,
+                    &work_root_handle,
+                    &rec_root_handle,
+                    &rec,
+                    &rec.task,
+                    &rec.id,
+                    &generation,
+                    &rec_started,
+                    &pre.scope,
+                    (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
+                    live_before.as_ref(),
+                    run_start,
+                    result.exit_code,
+                    &e,
+                );
+            }
         }
         rec.status = if rec.tampered || rec.check.as_ref().is_some_and(|c| !c.passed) {
             "check_failed".to_string()
@@ -2022,7 +2113,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         && rec.scope_violations.is_empty()
         && check_ok;
     // Keep apply_eligible = false until final run.json persistence succeeds under lock (`F14-14`).
-    if let Err(e) = isolate::update_trusted_run_verification(
+    let ledger = isolate::update_trusted_run_verification(
         &pre.repo_root,
         &pre.collab_root,
         &rec.task,
@@ -2035,9 +2126,17 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.files_changed.clone(),
         rec.worker_end_fingerprints.clone(),
         rec.check.as_ref().map(|c| c.passed),
-        rec.tampered,
+        isolate::TamperSeen {
+            tampered: rec.tampered,
+            paths: &rec.tampered_paths,
+            check_stopped,
+        },
         rec.scope_violations.clone(),
-    ) {
+    );
+    if let Ok(paths) = &ledger {
+        rec.tampered_paths = paths.clone();
+    }
+    if let Err(e) = ledger {
         return finalize_attempt_error(
             &pre.repo_root,
             &pre.collab_root,
@@ -2110,11 +2209,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     print_run_line(&rec);
 
     if rec.tampered {
-        eprintln!(
-            "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked (use --discard --discard-reason tampered)",
-            rec.id,
-            rec.tampered_paths.join(", ")
-        );
+        print_tampered(&rec, &o.collab_dir);
         return 1;
     }
     if rec.status == "quota" {
@@ -2124,6 +2219,36 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         return foreground_quota(&o, rec_dir, &rec);
     }
     scope_exit(&rec, exit_for(&rec.status))
+}
+
+/// The last line of a run whose live tree changed while it ran, on its first attempt or a resumed one.
+fn print_tampered(rec: &RunRecord, collab_dir: &str) {
+    let ask = if rec.isolated {
+        format!(
+            ". When every path named is a change of your own, `{} --id {} --apply` says whether C3 can take your word for it, and how",
+            task_cli(&rec.task, collab_dir),
+            rec.id
+        )
+    } else {
+        String::new()
+    };
+    eprintln!(
+        "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked - {}{ask}",
+        rec.id,
+        rec.tampered_paths.join(", "),
+        isolate::TAMPERED_ADVICE
+    );
+}
+
+/// How the command line names `task` in a command C3 prints: `c3 work --task <t>`, with
+/// `--collab-dir` when it is not the default.
+fn task_cli(task: &str, collab_dir: &str) -> String {
+    let dir = collab_dir.trim();
+    if dir.is_empty() || dir == ".collab" {
+        format!("c3 work --task {task}")
+    } else {
+        format!("c3 work --task {task} --collab-dir \"{dir}\"")
+    }
 }
 
 /// (0.2.4) A finished run that changed files outside its scope exits 1, whatever its status.
@@ -2747,7 +2872,7 @@ fn finalize_attempt_error(
     rec.ended = Some(iso_now());
     rec.exit_code = exit_code.map(|c| c as i64);
 
-    if let Err(le) = isolate::update_trusted_run_verification(
+    match isolate::update_trusted_run_verification(
         repo_root,
         collab_root,
         task,
@@ -2760,11 +2885,18 @@ fn finalize_attempt_error(
         rec.files_changed.clone(),
         rec.worker_end_fingerprints.clone(),
         Some(false),
-        rec.tampered,
+        isolate::TamperSeen {
+            tampered: rec.tampered,
+            paths: &rec.tampered_paths,
+            check_stopped: false,
+        },
         rec.scope_violations.clone(),
     ) {
-        rec.error = format!("{}; coordinator ledger update failed: {le}", rec.error);
-        eprintln!("{TOOL}: coordinator ledger update failed on artifact_error: {le}");
+        Ok(paths) => rec.tampered_paths = paths,
+        Err(le) => {
+            rec.error = format!("{}; coordinator ledger update failed: {le}", rec.error);
+            eprintln!("{TOOL}: coordinator ledger update failed on artifact_error: {le}");
+        }
     }
     if !conflicting_public {
         match record::admission_lock_in(work_root) {
@@ -2802,7 +2934,9 @@ fn classify_attempt(
     exit_code: Option<i32>,
 ) -> (String, String, Option<DateTime<Utc>>, String) {
     let (quota_text, reset_at) = engines::quota_evidence(engine, events_text, stderr_text);
-    let outcome = engines::terminal_outcome(engine, events_text);
+    // (F33-1) a cut last record is excused only for an attempt that was stopped or exited non-zero
+    let cut_allowed = timed_out || exit_code != Some(0);
+    let outcome = engines::terminal_outcome(engine, events_text, cut_allowed);
     // (0.2.4, F89-8) A rejecting rate-limit / quota wording takes precedence over exit 0 (so a run
     // resumes), UNLESS the engine also emitted a clean successful terminal. Otherwise success
     // requires BOTH exit 0 AND the engine's successful terminal event; an error terminal or an
@@ -3123,10 +3257,18 @@ pub fn run(mut o: Options) -> i32 {
     // (`F27-14`) Before ANY mode is dispatched: --status and --wait only read, and would silently
     // drop the mode they are given together with.
     if (o.status || o.wait) && (tx_modes > 0 || o.arena || o.recommend) {
-        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --arena, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
+        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --record, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
     }
     if o.confirm_no_worker && !o.reconcile {
         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
+    }
+    if let Some(code) = o.own_changes.as_deref() {
+        if !o.apply || o.id.trim().is_empty() {
+            return refuse("--own-changes belongs to --apply --id <run>; nothing was done.");
+        }
+        if code.trim().is_empty() {
+            return refuse("--own-changes needs the code that the refusal of --apply printed; nothing was done.");
+        }
     }
     if o.status || o.wait {
         return detach::query(&o);
@@ -3136,7 +3278,7 @@ pub fn run(mut o: Options) -> i32 {
     }
     if o.arena || o.recommend {
         if o.arena && o.recommend {
-            return refuse("--arena and --recommend cannot be combined.");
+            return refuse("--record and --recommend cannot be combined.");
         }
         if o.apply
             || o.revert
@@ -3151,7 +3293,7 @@ pub fn run(mut o: Options) -> i32 {
             || o.detach
         {
             return refuse(
-                "--arena/--recommend cannot be combined with run or board mutation flags.",
+                "--record/--recommend cannot be combined with run or board mutation flags.",
             );
         }
         return run_arena_or_recommend(&o);
@@ -3384,6 +3526,7 @@ struct ResumeEnv {
     window_sec: i64,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
+    key_scrub: Option<crate::engines::qwen::KeyScrub>,
     runtime_dirs: Vec<crate::contain::Root>,
     staged_prompt: Option<isolate::StagedPrompt>,
 }
@@ -3796,6 +3939,7 @@ fn resume_env_with_prompt(
         window_sec,
         _zcode_guard: rt._zcode_guard,
         _mimo_dir: rt._mimo_dir,
+        key_scrub: rt.key_scrub,
         runtime_dirs: rt.runtime_dirs,
         staged_prompt,
     })
@@ -3931,7 +4075,7 @@ fn resume_once(
     };
     let committed = std::sync::atomic::AtomicBool::new(false);
     let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let on_running_cb = |child_pid: u32, child_start: String| {
+    let on_running_cb = |child_pid: u32, child_start: String, _| {
         let res = (|| -> Result<(), String> {
             let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
             isolate::commit_trusted_resume_claim_locked(
@@ -4025,6 +4169,7 @@ fn resume_once(
     };
     // (`F25-16`, `F27-10`) The attempt is judged by the two private files it made, and by nothing
     // that took their names. Reading them closes the last handle into the private storage.
+    scrub_key(renv.key_scrub.as_ref(), &capture);
     let captured = capture.finish();
     if !committed.load(std::sync::atomic::Ordering::SeqCst) {
         let ce = commit_err
@@ -4139,6 +4284,7 @@ fn resume_once(
     } else {
         String::new()
     };
+    let mut check_stopped = false;
     if final_status == "done" && !nrec.tampered && !renv.check_cmd.trim().is_empty() {
         if let Err(e) = isolate::set_trusted_run_session_id_if_empty(
             &renv.repo_root,
@@ -4190,9 +4336,10 @@ fn resume_once(
             before_fps: &before_fps,
             live_before: live_before.as_ref(),
         };
-        if let Err(e) =
+        let checked =
             run_check_and_self_fix(&ctx, &mut nrec, &mut events_text, &mut deferred_temps)
-        {
+                .map(|stopped| check_stopped = stopped);
+        if let Err(e) = checked {
             let _ = finalize_attempt_error(
                 &renv.repo_root,
                 &renv.collab_root,
@@ -4245,7 +4392,7 @@ fn resume_once(
         && nrec.scope_violations.is_empty()
         && check_ok;
     // Keep apply_eligible = false until final run.json persistence succeeds (`F14-14`).
-    if let Err(e) = isolate::update_trusted_run_verification(
+    let ledger = isolate::update_trusted_run_verification(
         &renv.repo_root,
         &renv.collab_root,
         &nrec.task,
@@ -4258,9 +4405,17 @@ fn resume_once(
         nrec.files_changed.clone(),
         nrec.worker_end_fingerprints.clone(),
         nrec.check.as_ref().map(|c| c.passed),
-        nrec.tampered,
+        isolate::TamperSeen {
+            tampered: nrec.tampered,
+            paths: &nrec.tampered_paths,
+            check_stopped,
+        },
         nrec.scope_violations.clone(),
-    ) {
+    );
+    if let Ok(paths) = &ledger {
+        nrec.tampered_paths = paths.clone();
+    }
+    if let Err(e) = ledger {
         let _ = finalize_attempt_error(
             &renv.repo_root,
             &renv.collab_root,
@@ -4280,16 +4435,18 @@ fn resume_once(
         );
         return Ok("artifact_error".to_string());
     }
-    if final_status != "quota" && final_status != "artifact_error" && !nrec.tampered {
-        let _ = board::harvest_worker_directives(
-            &renv.repo_root,
-            &renv.collab_root,
-            &nrec.task,
-            &nrec.id,
-            &nrec.provider,
-            &nrec.engine,
-            &report_of(renv.engine, &events_text),
-        );
+    if final_status != "quota" && final_status != "artifact_error" {
+        if !nrec.tampered {
+            let _ = board::harvest_worker_directives(
+                &renv.repo_root,
+                &renv.collab_root,
+                &nrec.task,
+                &nrec.id,
+                &nrec.provider,
+                &nrec.engine,
+                &report_of(renv.engine, &events_text),
+            );
+        }
         let fake_opts = Options {
             task_kind: renv.task_kind.clone(),
             ..Default::default()
@@ -4338,6 +4495,7 @@ fn resume_once(
     remove_captures(&renv.run_key(), &deferred_temps);
     print_run_line(&nrec);
     if nrec.tampered {
+        print_tampered(&nrec, &renv.collab_dir);
         return Ok("tampered".to_string());
     }
     Ok(final_status)
@@ -4830,6 +4988,8 @@ fn pick_run(
     let hits: Vec<_> = all
         .into_iter()
         .filter(|(_, _, _, r)| want.contains(&r.status.as_str()))
+        // a run put away keeps its state, but there is nothing in it to go on with
+        .filter(|(_, _, _, r)| r.apply_state != "discarded" || !want.contains(&"quota"))
         .collect();
     match hits.len() {
         0 => Err(format!(
@@ -5010,13 +5170,21 @@ fn run_isolation_tx(o: &Options) -> i32 {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
-        return match isolate::apply_run(&repo_root, &collab_root, task, &run_id) {
+        let cli = task_cli(task, &o.collab_dir);
+        let own = o.own_changes.as_deref();
+        return match isolate::apply_run(&repo_root, &collab_root, task, &run_id, own, &cli) {
             Ok(rec) => {
                 println!(
                     "{TOOL}: applied isolated work run {} ({} file(s))",
                     rec.id,
                     rec.files_changed.len()
                 );
+                if let Some(own) = rec.own_changes.as_ref().filter(|_| own.is_some()) {
+                    println!(
+                        "{TOOL}: you confirmed the changes in the live checkout as your own: {}",
+                        own.paths.join(", ")
+                    );
+                }
                 0
             }
             Err(why) => refuse(&why),
@@ -5207,7 +5375,7 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
             return 0;
         }
         println!(
-            "{TOOL}: arena across {} ({} run(s)):",
+            "{TOOL}: each worker's own record, no ranking - {} ({} run(s)):",
             rep.scope_task.as_deref().unwrap_or("all tasks"),
             rep.total_runs
         );
@@ -5217,12 +5385,13 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
                 .map(|r| format!("{:.0}%", r * 100.0))
                 .unwrap_or_else(|| "-".into());
             println!(
-                "  {} :: {} [{}] runs={} eval={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
+                "  {} :: {} [{}] runs={} judged={} no-answer={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
                 m.provider,
                 m.model,
                 m.engine,
                 m.total_runs,
                 m.evaluated_runs,
+                m.no_answer,
                 m.applied,
                 m.reverted,
                 m.discarded,
@@ -5539,15 +5708,20 @@ struct CheckCtx<'a> {
     live_before: Option<&'a isolate::WorkerLiveSnapshot>,
 }
 
+/// Run the `--check` (and the self-fix turns it allows). `Ok(true)`: a change in the live checkout
+/// stopped it while the check that ran last had passed - the only `check_failed` that
+/// `--apply --own-changes` may take up again (own-changes).
 fn run_check_and_self_fix(
     ctx: &CheckCtx<'_>,
     rec: &mut RunRecord,
     events_text: &mut String,
     deferred_temps: &mut Vec<DeferredTemp>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let log_rel = "check.log".to_string();
     let (mut passed, mut exit_code, mut duration_ms, mut output) =
         run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
+    // what the check command itself said the last time it ran (a tamper stop overrides `passed`)
+    let mut last_check_passed = passed;
     write_contained_file(ctx.rec_root, &log_rel, output.as_bytes())?;
 
     let max_fix = ctx.max_self_fix.min(3);
@@ -5701,7 +5875,7 @@ fn run_check_and_self_fix(
                 };
                 let committed = std::sync::atomic::AtomicBool::new(false);
                 let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-                let on_running_cb = |child_pid: u32, child_start: String| {
+                let on_running_cb = |child_pid: u32, child_start: String, _| {
                     let res = (|| -> Result<(), String> {
                         let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
                         isolate::commit_trusted_resume_claim_locked(
@@ -5770,6 +5944,7 @@ fn run_check_and_self_fix(
                     );
                     break;
                 }
+                scrub_key(renv.key_scrub.as_ref(), &capture);
                 let captured = capture.finish();
                 if !committed.load(std::sync::atomic::Ordering::SeqCst) {
                     drop(renv);
@@ -5819,6 +5994,8 @@ fn run_check_and_self_fix(
                 )?;
                 drop(renv);
 
+                // the self-fix turn changed the worktree: the check has not passed on it yet
+                last_check_passed = false;
                 rec.turns = updated.turns;
                 rec.tool_calls = updated.tool_calls;
                 rec.files_changed = updated.files_changed;
@@ -5891,6 +6068,7 @@ fn run_check_and_self_fix(
 
                 let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
                 passed = p;
+                last_check_passed = p;
                 exit_code = ec;
                 duration_ms = duration_ms.saturating_add(ms);
                 output = out;
@@ -5980,10 +6158,14 @@ fn run_check_and_self_fix(
         log_path: log_rel,
         weakened_tests,
     });
+    let stopped_by_tamper = rec
+        .check
+        .as_ref()
+        .is_some_and(|c| c.stop_reason == "tampered");
     if !passed || rec.tampered {
         rec.status = "check_failed".to_string();
     }
-    Ok(())
+    Ok(stopped_by_tamper && last_check_passed)
 }
 
 fn populate_arena_record(
@@ -6147,6 +6329,28 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_worker_list_names_every_worker_engine() {
+        let text = worker_list(&roster(vec![]));
+        for engine in [
+            WorkerEngine::Claude,
+            WorkerEngine::Codex,
+            WorkerEngine::Muse,
+            WorkerEngine::Vibe,
+            WorkerEngine::Zcode,
+            WorkerEngine::Mcode,
+            WorkerEngine::Mimo,
+            WorkerEngine::Qwen,
+            WorkerEngine::Kimi,
+            WorkerEngine::Grok,
+            WorkerEngine::Agy,
+        ] {
+            let engine = engine.as_str();
+            assert!(WorkerEngine::parse(engine).is_some());
+            assert!(text.contains(engine), "{text}");
+        }
+    }
+
+    #[test]
     fn codex_and_muse_worker_entries_are_accepted() {
         let r = roster(vec![
             entry("openai", "gpt-6.1-sol", "codex", &["worker"]),
@@ -6158,7 +6362,7 @@ mod tests {
 
     #[test]
     fn a_non_worker_engine_is_refused_listing_three_engines() {
-        // an entry on an engine that is not a worker engine (http) is refused, naming all 10 engines.
+        // an entry on an engine that is not a worker engine (http) is refused, naming all 11 engines.
         let r = roster(vec![entry("direct", "gpt-5.1", "http", &["worker"])]);
         let err = select_worker(&r, "direct").unwrap_err();
         assert!(err.contains("runs on the 'http' engine"), "{err}");
@@ -6490,5 +6694,96 @@ mod tests {
             .unwrap_err()
             .contains("2 work runs"));
         assert!(only_run_id(ids(&[]), "01").is_err());
+    }
+
+    /// (F33-1) A running effect, a cut record and a vendor log line after it: what a Vibe worker
+    /// left when its stream broke off.
+    const F33_CUT_VIBE: &str =
+        "{\"type\":\"effect\",\"state\":{\"status\":\"running\"}}\n{\"type\":\nWARN disconnected\n";
+
+    fn vibe_attempt(events: &str, timed_out: bool, exit_code: Option<i32>) -> String {
+        classify_attempt(WorkerEngine::Vibe, events, "", timed_out, exit_code).0
+    }
+
+    /// (F33-1) An attempt that exited 0 is read strictly: its cut last record is damage, not the
+    /// end of a finished turn.
+    #[test]
+    fn f33_1_a_cut_vibe_stream_that_exited_0_died() {
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, false, Some(0)), "died");
+    }
+
+    /// (F33-1) A stopped attempt or one that exited non-zero keeps its verdict.
+    #[test]
+    fn f33_1_a_cut_vibe_stream_of_a_failed_or_stopped_attempt_keeps_its_verdict() {
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, false, Some(1)), "died");
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, false, None), "died");
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, true, None), "timeout");
+    }
+
+    /// (F33-1) Vibe has no terminal record: a worker is done on the committed answer of its main
+    /// session, not on records alone.
+    #[test]
+    fn f33_1_a_vibe_worker_is_done_only_on_a_committed_answer() {
+        assert_eq!(vibe_attempt("{\"type\":", false, Some(0)), "died");
+        let running = "{\"type\":\"effect\",\"state\":{\"status\":\"running\"}}\n";
+        assert_eq!(vibe_attempt(running, false, Some(0)), "died");
+        const OK: &str = include_str!("../engines/fixtures/vibe_ok.events.jsonl");
+        assert_eq!(vibe_attempt(OK, false, Some(0)), "done");
+        // log lines after a COMPLETE last record change nothing
+        let noisy = format!(
+            "{}\n{}",
+            OK.trim_end(),
+            crate::engines::stream::tests::LOG_LINES
+        );
+        assert_eq!(vibe_attempt(&noisy, false, Some(0)), "done");
+    }
+
+    /// (F35-1) The evidence is the answer of the turn as a Vibe reviewer's turn is read, not any
+    /// committed text: a stream that stops after a narration and the read it announced - no text
+    /// after the read's result - is not a finished turn. The recorded whole turns are.
+    #[test]
+    fn f35_1_a_vibe_worker_is_done_on_the_answer_after_its_last_read() {
+        const TRAILING: &str =
+            include_str!("../engines/fixtures/vibe_trailing_effect.events.jsonl");
+        let first = |n: usize| {
+            let mut s = TRAILING.lines().take(n).collect::<Vec<_>>().join("\n");
+            s.push('\n');
+            s
+        };
+        // narration, the read opened, the read completed - and nothing after it
+        assert_eq!(vibe_attempt(&first(4), false, Some(0)), "died");
+        // the same with the answer that follows the read
+        assert_eq!(vibe_attempt(&first(5), false, Some(0)), "done");
+        for whole in [
+            TRAILING,
+            include_str!("../engines/fixtures/vibe_ok.events.jsonl"),
+            include_str!("../engines/fixtures/vibe_tools.events.jsonl"),
+        ] {
+            assert_eq!(vibe_attempt(whole, false, Some(0)), "done");
+        }
+    }
+
+    /// (F38-1) An error record after a complete answer fails the attempt, whatever the record
+    /// holds: a Vibe worker is never `done` on a stream that holds one.
+    #[test]
+    fn f38_1_a_vibe_worker_with_an_error_record_is_not_done() {
+        const OK: &str = include_str!("../engines/fixtures/vibe_ok.events.jsonl");
+        for record in [
+            r#"{"type":"error","message":null,"error":"failed"}"#,
+            r#"{"type":"error","message":""}"#,
+            r#"{"type":"error","error":{"code":500}}"#,
+            r#"{"type":"error"}"#,
+        ] {
+            let stream = format!("{}\n{record}\n", OK.trim_end());
+            assert_eq!(vibe_attempt(&stream, false, Some(0)), "died", "{record}");
+        }
+        // (F41-1) an error record that says nothing does not hide a usage limit named after it
+        let limit = format!(
+            "{}\n{}\n{}\n",
+            OK.trim_end(),
+            r#"{"type":"error","message":null}"#,
+            r#"{"type":"error","message":"quota limit"}"#
+        );
+        assert_eq!(vibe_attempt(&limit, false, Some(0)), "quota");
     }
 }

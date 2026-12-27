@@ -1,0 +1,78 @@
+{
+  "schema_version": "1",
+  "verdict": "HOLD",
+  "verdict_reason": "The nine answers are implemented as ruled, but the diff changes the closed model lists and the pinned digest while leaving RULES=1 against R19's own rule, and two minor defects remain (pid-0 sender-owner words; a pre-check fold path beside a record), so acceptance should wait on RC2/RC3/RC4.",
+  "reply_markdown": "**1. A finding not closed.** Eight of the nine answers hold in the code. F55-2: `replace_by` takes the temp file away on any failure (spool.rs:1500); the cutter now fails inside the write (deletion_tests.rs:136) and `check` asserts no record copy survives (deletion_tests.rs:428). F55-3: `machine_name` is fallible (mod.rs:456), `read_salt` answers Unread on a name failure (mod.rs:371), the planner refuses (deletion.rs:246) and the cleanup stops before removing (complaint.rs:395); producers and the complaint use `instance_to_send` (mod.rs:386, complaint.rs:100); the detached sender inherits COMPUTERNAME and HOSTNAME (sender.rs:38). F55-4/5/6: the T10 wordings render only when true — del-5 only for forget-me Nothing, where no instance or no reference was read (complaint.rs:575; cli/telemetry.rs:222 pre-checks --forget), NoTime only under 200 ms left (client.rs:444, 636), NotRetired only when this run did not retire (client.rs:520). F55-7: producer, flush, complaint and status all say `held_words` (complaint.rs:196). F55-8: no forecast remains (cli/telemetry.rs:465, spool.rs:1380). F55-9: an unreadable marker refuses (notspooled.rs:993).\n\nF55-1 is closed for every default sequence but not all. `send_locked` returns before its under-lock record re-check (spool.rs:689) at the deadline (spool.rs:675) and at a busy spool lock (spool.rs:681); both leave `met_deletion` false, so flush_inner routes to `record_flush` (spool.rs:628), which folds and deletes. Steps: a recorded flush beside a record (Cleanup passes the early check, spool.rs:601) plus (a) test mode with CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS under 1500 ms, or (b) a spool-lock holder stuck over 2 s. Falsifier: RC4.\n\n**2. A new fault.** The diff adds two models to the closed lists (classes.rs:34, c3-core/src/claude.rs:24) and rewrites the pinned digest (names.rs:91) but leaves RULES = 1 (c3-votes-client/src/lib.rs:34). R19's text there: a build that changes its lists raises the number with the hub's accepted list; names.rs:80 orders hub, then RULES, then digest, and calls a new model in a closed list such a change. As committed, two builds carry rules number 1 while naming players differently. Falsifier: RC2. Minor: the pid-0 words of question 3 are new as well.\n\n**3. A line that says more than the run knows.** spool.rs:1376 and spool.rs:653: 'busy since … (pid 0 holds its lock …)', 'sender stuck … stop pid 0 if it hangs'. Values: pid=0, alive=true, set by forgetting_owner's new unreadable arm (notspooled.rs:994); sender_owner reads flush.owner.json through it (spool.rs:1327). False run: flush.owner.json present but unreadable (directory, ACL) — status claims a living pid-0 owner; the run knows only that the record cannot be read (before this diff: 'names no owner'). Falsifier: RC3. T11's unreadable-refuses rule fits the marker; on the sender's owner record it invents an owner.\n\nNot read: no commands run (no shell) — nothing compiled, the digest not recomputed; c3-votes-client rows.rs, votes-b.md, event.rs, backfill.rs, most of classes.rs and the test files (patch hunks and regions only), earlier replies, the hub; no repo-wide search for leftover old wordings.\n\n## Requested checks\n- RC1 — repo root, workspace-write, 10 min: `cargo test -p c3 --lib telemetry::` — the names digest test, `a_deletion_cut_at_any_step_keeps_what_the_page_says`, `a_record_beside_another_instances_salt_removes_nothing`, `a_machine_without_a_readable_name_is_no_other_instance` pass; settles the digest behind finding #1 and the T7/T8/T9 tests.\n- RC2 — repo root, read-only, 5 min: `git log -p -- crates/c3-votes-client/src/lib.rs | head -n 120` plus R19+ in `.collab/votes-b/state.md` — whether past list changes raised RULES and whether the hub's accepted list already names the two new models; settles finding #1.\n- RC3 — scratch CODEX_HOME, workspace-write, 2 min: `mkdir '$CODEX_HOME/c3/telemetry/flush.owner.json'`, run `c3 telemetry --status` — the `sender` line says 'pid 0 holds its lock' / 'stop pid 0' (finding #2) or not.\n- RC4 — repo root, workspace-write, 5 min: test mode with CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS=1000, a scratch home with a pending record and a gone producer's not-spooled file, one recorded flush, then list the files — the file disappears (finding #3) or survives.",
+  "findings": [
+    {
+      "severity": "major",
+      "locations": [
+        {"path": "crates/c3-votes-client/src/lib.rs", "line": 34},
+        {"path": "crates/c3/src/telemetry/classes.rs", "line": 34},
+        {"path": "crates/c3/src/telemetry/votes/names.rs", "line": 91},
+        {"path": "crates/c3-core/src/claude.rs", "line": 24}
+      ],
+      "claim": "The diff adds claude-opus-5-6 and claude-sonnet-5-6 to the build's closed model lists and rewrites the pinned lists digest, but leaves RULES = 1. R19, quoted in lib.rs itself, says a build that changes its lists of models raises the rules number together with the hub's accepted list, and names.rs declares the order hub deploy, then RULES raise, then digest, calling a new model in a closed list such a change. As committed, two builds carry rules number 1 while naming players differently, so the hub cannot tell their votes apart.",
+      "trigger": "This build classifies events or votes with claude-opus-5-6 / claude-sonnet-5-6 while a previous build under the same rules number 1 classified them as other.",
+      "evidence": [
+        {"kind": "read-code", "reference": "crates/c3-votes-client/src/lib.rs:32-34", "observation": "RULES = 1 with the doc comment 'The rules number of this build (ruling R19): the way units are counted and the build's lists of models together. A build that changes either raises it, and the hub's accepted list with it.'"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/votes/names.rs:80-97", "observation": "The test comment orders (1) hub accepts the next number and is deployed, (2) RULES raised, (3) new digest written, states 'A new model in a closed list is such a change', and permits writing the digest alone only when neither lists nor counting changed; the pinned digest was updated to f41065d6…"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/classes.rs:34 and crates/c3-core/src/claude.rs:24", "observation": "Both closed Claude tables now carry 19 entries including claude-opus-5-6 and claude-sonnet-5-6"},
+        {"kind": "read-code", "reference": "the review patch (git diff bbb8282..abe34e6)", "observation": "No hunk touches crates/c3-votes-client/src/lib.rs, so RULES is unchanged by this diff"}
+      ],
+      "verification": "RC2: inspect the git history of crates/c3-votes-client/src/lib.rs and the R19 rulings / hub accepted list to see whether past list changes raised RULES and whether the hub already accepts the two new models under the current number; then run the names digest test (RC1).",
+      "remedy": "Raise RULES to the next number once the hub accepts it, in the declared order (hub, then RULES, then digest), or revert the two model ids and the digest hunk.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {"path": "crates/c3/src/telemetry/notspooled.rs", "line": 994},
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 1327},
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 1376},
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 653}
+      ],
+      "claim": "forgetting_owner's new unreadable arm sets there=alive=true while pid stays 0; sender_owner reads flush.owner.json through the same function, so an unreadable sender-owner record is reported as a living owner: sender_status prints 'busy since … (pid 0 holds its lock …)' or 'sender stuck … stop pid 0 if it hangs', and busy_sender_why prints 'another flush is running: sender busy since … (pid 0 holds its lock …)' — although the run knows only that the record cannot be read. Before this diff the read error fell through to no owner and the line said 'names no owner'.",
+      "trigger": "flush.owner.json exists but fs::read fails (a directory, an ACL or scanner denial); then c3 telemetry --status, or a flush that finds the sender lock busy.",
+      "evidence": [
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/notspooled.rs:989-1002", "observation": "The new Err arm sets (m.there, m.alive) = (true, true) and returns with pid still 0 and why 'the forgetting marker … cannot be read'"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/spool.rs:1326-1327", "observation": "sender_owner calls notspooled::forgetting_owner on dir.join(FLUSH_OWNER) and copies m.pid/m.alive into SenderOwnerInfo"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/spool.rs:1364-1384 and 639-656", "observation": "sender_status and busy_sender_why print o.pid and 'stop pid {}' whenever o.alive, with no distinction for an unreadable record"},
+        {"kind": "inferred", "reference": "patch bbb8282..abe34e6, notspooled.rs hunk", "observation": "Before the diff a read error made the parse None, so pid=0 and alive=false and the status said 'a lock record that names no owner'"}
+      ],
+      "verification": "RC3: in a scratch CODEX_HOME make flush.owner.json a directory (or deny read) and run c3 telemetry --status; observe the 'sender :' line.",
+      "remedy": "Give sender_owner its own reader that maps an unreadable owner record to a distinct 'cannot be read' status word with alive unknown, keeping the fail-closed unreadable arm for the forgetting marker only.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 675},
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 681},
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 624},
+        {"path": "crates/c3/src/telemetry/spool.rs", "line": 601}
+      ],
+      "claim": "send_locked returns at the deadline check (spool.rs:675) and at a busy spool lock (spool.rs:681) before its under-lock deletion re-check (spool.rs:689); neither return sets met_deletion, so flush_inner's match (spool.rs:624-628) routes the report to record_flush, which folds and deletes not-spooled files of gone producers. Beside a deletion record that is what T7 forbids, so F55-1 is closed for all default-budget sequences but not for these steps.",
+      "trigger": "A recorded flush with a deletion record present (a Cleanup record, which the early check at spool.rs:601 does not catch, or a record that appeared after it) plus (a) test mode with CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS below 1500 ms so the deadline return fires, or (b) a holder of the spool lock stuck for over SENDER_LOCK_WAIT (2 s) while the flush holds the sender lock.",
+      "evidence": [
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/spool.rs:665-689", "observation": "The deadline return and the spool-lock-busy return precede the 'match self.deletion()' under both locks; neither sets report.met_deletion"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/spool.rs:621-629", "observation": "flush_inner routes Ok reports without met_deletion to self.record_flush(r)"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/spool.rs:955-1050", "observation": "record_flush calls notspooled::merge and then fold.complete(true), which remove_file's every folded file"},
+        {"kind": "read-code", "reference": "crates/c3/src/telemetry/spool.rs:601-608", "observation": "The unlocked early check matches only Recorded::Held, so a Cleanup record reaches send_locked"}
+      ],
+      "verification": "RC4: in test mode set CODEX_CONSULT_TEST_TELEMETRY_FLUSH_MS=1000 beside a pending record with a gone producer's not-spooled file, run one recorded flush, and list the not-spooled files.",
+      "remedy": "Re-check self.deletion() under the sender lock before any early return of send_locked (or set met_deletion on those returns when a record is present) and route them to record_skip.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "No command was run (read-only consultation, no shell): nothing was compiled or executed, the pinned digest f41065d6… was not recomputed, and the Windows GetComputerNameW path was not exercised.",
+    "Whether the hub's accepted list for the current rules number already includes the two new models, and whether past closed-list changes raised RULES (RC2); finding #1 is conditional on this out-of-band coordination.",
+    "c3-votes-client rows.rs (C4/C7 decision internals) and .collab/arena/votes-b.md were not read; the T10 Signer/NoTime conclusions rest on the client.rs call sites.",
+    "No repo-wide search for leftover pre-diff wordings was possible (no search tool); only the sites the nine findings named were read.",
+    "T9's text is ambiguous on whether COMPUTERNAME is preferred on non-Windows; machine_name prefers it everywhere (mod.rs:456) — consistent under one reading, a deviation under the other, possibly covered by T9's not-promised clause.",
+    "The spool-lock-busy residual of finding #3 needs a lock holder stuck over 2 s; it was not reproduced."
+  ],
+  "first_run_checklist": []
+}

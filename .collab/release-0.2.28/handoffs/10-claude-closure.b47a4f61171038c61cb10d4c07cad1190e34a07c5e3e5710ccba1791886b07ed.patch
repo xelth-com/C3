@@ -1,0 +1,466 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index bffb22f..e15e5d8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -18,10 +18,13 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+   sessions read there only that telemetry is on, and nothing told them that a text can be sent. `c3 suggest` is `c3
+   complain` under a fitting name (`feedback`, `report` and `idea` work too); `--kind idea|fault|complaint` puts that word
+   in brackets before the text; `--file <path>` reads the text from a file. As before the exact payload is shown first
+-  and nothing goes without a yes; a `y` from a pipe is none any more, without a terminal only `--yes` sends. The skills `consult` and `coordinate` say when to use it and how to ask. After an
+-  internal error of C3 (a panic) the last line names the command, while the telemetry is on.
+-- `coordinate` skill: do not ask for a go-ahead that was already given; how a worker waits (a subagent's prompt cache
+-  lives five minutes, the main session's one hour, so the rule of a look every 30 minutes is the coordinator's only).
++  and nothing goes without a yes; a `y` from a pipe is none any more, without a terminal only `--yes` sends. A
++  text that holds something like a key is refused, and invisible characters are shown as `\u` escapes. The skills
++  `consult` and `coordinate` say when to use it and how to ask. After an internal error of C3 (a panic) the last line
++  names the command, while the telemetry is on.
++- `coordinate` skill: do not ask for a go-ahead that was already given; how a worker waits (in Claude Code a
++  subagent's prompt cache lives five minutes, the main session's one hour as its vendor says, so the rule of a look every
++  30 minutes is the coordinator's only).
+ 
+ ### Changed
+ 
+@@ -34,15 +37,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ - A text of `c3 complain` over 8 KiB is refused with its size. It was cut there without a word.
+ - The `coordinate` skill is 17,500 characters instead of 23,200; the paragraphs per host and the list of removed host
+   markers moved to `hosts.md` beside it, and `c3 consult --explain coordinate` prints both. After a compaction Claude
+-  Code is said to put a skill back cut to 20,000
+-  characters (not checked by us); the part beyond was the rules for workers. A test holds every `SKILL.md` below that.
++  Code is said to put a skill back cut to 20,000 characters (not checked by us); the part beyond was the rules for
++  workers. A test holds every `SKILL.md` below that.
+ 
+ ### Fixed
+ 
+ - `c3_work` over MCP accepted a wait of up to a day, but the server ends a call after two hours, as an error. A wait
+   is at most 7000 s now, and 7000 s when none is given.
+-- `c3 arena | head`: a command that only reads ends quietly with 0 when the reader of its output has gone. It could
+-  end with 101 and a panic message.
++- `c3 arena | head`: the reading commands (the arena table, the status and list forms, `c3 work --record`,
++  `--recommend` and `--board-read`, `c3 doctor` without `--fix`) end quietly when the reader of their output has gone,
++  with 141 as any tool in a pipe. They ended with 101 and a panic message.
+ - One test decides whether a character garbles a line, for shown names, paths and the hub's error words. The line and
+   paragraph separators U+2028 and U+2029 passed in most places.
+ 
+diff --git a/crates/c3-cli/src/main.rs b/crates/c3-cli/src/main.rs
+index c7c825f..287dc65 100644
+--- a/crates/c3-cli/src/main.rs
++++ b/crates/c3-cli/src/main.rs
+@@ -161,16 +161,22 @@ fn child_gate(command: &Commands) -> ChildGate {
+     }
+ }
+ 
+-/// Whether a command only reads: the forms a child may run, and the two listings of the workers' records.
++/// The exit code of a reading command that was cut off because its reader has gone: what a shell shows for
++/// a program that a closed pipe ended (128 + SIGPIPE). Never 0: for some of them (`--status`) 0 is an answer.
++const READER_GONE: i32 = 141;
++
++/// Whether a command only reads: the forms a child may run, the listings of the workers' records and the
++/// board, and `c3 doctor` without `--fix`.
+ fn only_reads(command: &Commands) -> bool {
+     matches!(
+         child_gate(command),
+         ChildGate::Mcp(_) | ChildGate::LocalRead
+     ) || matches!(command, Commands::Work(a) if a.only_prints_records())
++        || matches!(command, Commands::Doctor(a) if !a.fix)
+ }
+ 
+ /// What a panic says. A command that only reads and whose reader closed the pipe (`c3 arena | head`)
+-/// ends quietly with 0, like any other tool in a pipe; every other command unwinds as before, so that
++/// ends quietly with [`READER_GONE`], like any other tool in a pipe; every other command unwinds as before, so that
+ /// it cleans up. After an internal error the last line says how to report it.
+ fn set_panic_hook(only_reads: bool) {
+     let default = std::panic::take_hook();
+@@ -183,7 +189,7 @@ fn set_panic_hook(only_reads: bool) {
+             .unwrap_or("");
+         let reader_gone = c3::cli::reader_is_gone(text);
+         if reader_gone && only_reads {
+-            std::process::exit(0);
++            std::process::exit(READER_GONE);
+         }
+         default(info);
+         if !reader_gone {
+diff --git a/crates/c3-cli/tests/arena.rs b/crates/c3-cli/tests/arena.rs
+index be72315..f89063a 100644
+--- a/crates/c3-cli/tests/arena.rs
++++ b/crates/c3-cli/tests/arena.rs
+@@ -441,17 +441,17 @@ fn a_judged_severity_is_recorded_and_the_arena_rates_it() {
+ }
+ 
+ /// `c3 arena | head`: the reader of the output has gone before the first line. A command that only
+-/// reads ends quietly, without a panic message.
++/// reads ends quietly, without a panic message and with the code of a closed pipe, not with 0.
+ #[test]
+ fn a_reader_that_has_gone_is_no_error() {
+     let e = Env::new("pipe");
+-    for args in [&["arena"][..], &["work", "--record"][..]] {
++    for args in [&["arena"][..], &["work", "--record"][..], &["doctor"][..]] {
+         // the reading end is closed before the start, so the first line already finds nobody
+         let (reader, writer) = std::io::pipe().unwrap();
+         drop(reader);
+         let o = e.command(args).stdout(writer).output().expect("run c3");
+         let err = String::from_utf8_lossy(&o.stderr);
+-        assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
++        assert_eq!(o.status.code(), Some(141), "{args:?}: {err}");
+         assert!(err.is_empty(), "{args:?}: {err}");
+     }
+ }
+diff --git a/crates/c3/src/cli/telemetry.rs b/crates/c3/src/cli/telemetry.rs
+index 7e758a8..488a00a 100644
+--- a/crates/c3/src/cli/telemetry.rs
++++ b/crates/c3/src/cli/telemetry.rs
+@@ -74,6 +74,12 @@ fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
+         Some(kind) => format!("[{}] {text}", kind.word()),
+         None => text.to_string(),
+     };
++    if crate::pack::redact::redact(&text).1 > 0 {
++        return Err(
++            "the text holds something that looks like a key or a password; nothing was sent - take it out"
++                .into(),
++        );
++    }
+     if text.len() > telemetry::MAX_TEXT {
+         return Err(telemetry::too_long(text.len()));
+     }
+@@ -681,6 +687,13 @@ mod tests {
+             complaint_text(&args(Some(&full), None, None)).unwrap(),
+             full
+         );
++        // what looks like a key is not sent, whatever file it stands in
++        let key = format!(
++            "it failed with OPENAI_API_KEY=sk-proj-{}",
++            "a1B2".repeat(12)
++        );
++        let why = complaint_text(&args(Some(&key), None, None)).unwrap_err();
++        assert!(why.contains("looks like a key"), "{why}");
+         // the bracketed word counts
+         let why = complaint_text(&args(Some(&full), None, Some(ComplaintKind::Idea))).unwrap_err();
+         assert!(
+diff --git a/crates/c3/src/engines/mimo.rs b/crates/c3/src/engines/mimo.rs
+index 318096f..a9d212b 100644
+--- a/crates/c3/src/engines/mimo.rs
++++ b/crates/c3/src/engines/mimo.rs
+@@ -1140,13 +1140,19 @@ fn shown_name(name: &str) -> String {
+     }
+ }
+ 
+-/// An entry name or type of the sign-in file as a refusal shows it: control characters replaced,
++/// An entry name or type of the sign-in file as a refusal shows it: characters that garble a line replaced,
+ /// at most 80 characters.
+ fn shown_entry(s: &str) -> String {
+     let mut out: String = s
+         .chars()
+         .take(80)
+-        .map(|c| if c.is_control() { '?' } else { c })
++        .map(|c| {
++            if crate::unicode::garbles_a_line(c) {
++                '?'
++            } else {
++                c
++            }
++        })
+         .collect();
+     if s.chars().count() > 80 {
+         out.push_str("...");
+diff --git a/crates/c3/src/maintain/mod.rs b/crates/c3/src/maintain/mod.rs
+index e53f988..c75c654 100644
+--- a/crates/c3/src/maintain/mod.rs
++++ b/crates/c3/src/maintain/mod.rs
+@@ -598,12 +598,18 @@ pub fn format_report_line(
+     line
+ }
+ 
+-/// One-line a dynamic report piece: replace every control character (newlines included) with a
++/// One-line a dynamic report piece: replace every character that garbles a line (newlines included) with a
+ /// space, collapse runs of whitespace, and cap the result at `cap` characters.
+ fn one_line_capped(s: &str, cap: usize) -> String {
+     let swapped: String = s
+         .chars()
+-        .map(|c| if c.is_control() { ' ' } else { c })
++        .map(|c| {
++            if crate::unicode::garbles_a_line(c) {
++                ' '
++            } else {
++                c
++            }
++        })
+         .collect();
+     let collapsed = swapped.split_whitespace().collect::<Vec<_>>().join(" ");
+     if collapsed.chars().count() > cap {
+diff --git a/crates/c3/src/telemetry/complaint.rs b/crates/c3/src/telemetry/complaint.rs
+index 620d392..f77f8a6 100644
+--- a/crates/c3/src/telemetry/complaint.rs
++++ b/crates/c3/src/telemetry/complaint.rs
+@@ -103,7 +103,7 @@ pub fn complain_to(
+         "text": text,
+         "context": Value::Object(context),
+     });
+-    let pretty = serde_json::to_string_pretty(&body)?;
++    let pretty = plain_to_the_eye(&serde_json::to_string_pretty(&body)?);
+     if !confirm(&pretty) {
+         return Ok(None);
+     }
+@@ -172,6 +172,23 @@ pub fn complain_to(
+     Ok(Some(reference.to_string()))
+ }
+ 
++/// A JSON text as it is shown: a character that would garble the line (a direction override, an invisible
++/// one) stands as its `\u` escape. The same JSON value, so what is shown is what goes.
++fn plain_to_the_eye(json: &str) -> String {
++    let mut out = String::with_capacity(json.len());
++    for c in json.chars() {
++        if c != '\n' && crate::unicode::garbles_a_line(c) {
++            let mut units = [0u16; 2];
++            for unit in c.encode_utf16(&mut units) {
++                out.push_str(&format!("\\u{unit:04x}"));
++            }
++        } else {
++            out.push(c);
++        }
++    }
++    out
++}
++
+ /// The refusal of a text over [`MAX_TEXT`].
+ pub fn too_long(bytes: usize) -> String {
+     format!(
+@@ -804,3 +821,23 @@ fn take(path: &Path, secs: u64) -> std::result::Result<FileLock, Why> {
+         }),
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_shown_payload_hides_nothing_and_stays_the_same_value() {
++        let body = json!({ "text": "abc\u{202e}def\u{200b}\u{2028}\u{e0041} \u{fc}\nnext" });
++        let pretty = serde_json::to_string_pretty(&body).unwrap();
++        let shown = plain_to_the_eye(&pretty);
++        for escape in ["\\u202e", "\\u200b", "\\u2028", "\\udb40\\udc41"] {
++            assert!(shown.contains(escape), "{escape}: {shown}");
++        }
++        assert!(shown.contains('\u{fc}'), "{shown}");
++        assert!(!shown
++            .chars()
++            .any(|c| c != '\n' && crate::unicode::garbles_a_line(c)));
++        assert_eq!(serde_json::from_str::<Value>(&shown).unwrap(), body);
++    }
++}
+diff --git a/crates/c3/src/work/arena.rs b/crates/c3/src/work/arena.rs
+index f30e4b0..ebd2482 100644
+--- a/crates/c3/src/work/arena.rs
++++ b/crates/c3/src/work/arena.rs
+@@ -193,7 +193,9 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
+     let raw_tampered = !confirmed_own
+         && (rec.tampered
+             || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered")));
+-    let is_tampered = raw_tampered && !operator_discard && is_within_tamper_window(rec);
++    let tampered_by_worker = raw_tampered && !operator_discard;
++    // the escalation forgets a tampered tree after a month, the judgment of the run does not
++    let is_tampered = tampered_by_worker && is_within_tamper_window(rec);
+     // A changed live tree turns a check that went through into a failed one. When the operator says the
+     // change was theirs, the check's own result counts.
+     let only_the_tree_changed = operator_discard
+@@ -205,24 +207,28 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
+         && (rec.check.as_ref().is_some_and(|c| !c.passed)
+             || arena.and_then(|a| a.check_passed) == Some(false)
+             || rec.status == "check_failed");
+-    // A run that ended without a result - a provider's outage, a lost connection, a time limit, a
+-    // record C3 could not write - is no defeat of the worker: it did not take part.
+-    let no_result = match rec.status.as_str() {
++    // Two states mean that the worker delivered. Every other one - also a state added later - is a run
++    // without a result, which by itself says nothing against the worker.
++    let has_result = matches!(rec.status.as_str(), "done" | "check_failed");
++    // Of these, the runs that are over and gave no answer: a provider's outage, a lost connection, a
++    // time limit, a record C3 could not write, a quota past its resumes or put away. The worker did not
++    // take part. (Not counted at all: a live run, a parked one, a launch C3 refused.)
++    let no_answer = match rec.status.as_str() {
+         "died" | "timeout" | "exhausted" | "artifact_error" => true,
+-        "quota" => is_discarded || rec.quota.as_ref().is_some_and(|q| q.exhausted),
++        "quota" | "waiting_quota" => {
++            is_discarded || rec.quota.as_ref().is_some_and(|q| q.exhausted)
++        }
+         _ => false,
+     };
+-    // A launch C3 refused, or one the ledger knows no end of: no worker ran, so a discard only tidies up.
+-    let never_ran = rec.status == "refused";
+     // What such a run did leave behind still counts once somebody judged it: a check that ran and
+     // failed, a revert, a tampered tree, a discard whose reason is the work itself. "Superseded" is
+     // only how a run that brought nothing is put away.
+-    let work_was_judged_bad = is_reverted || is_check_failed || (no_result && is_tampered);
++    let work_was_judged_bad = is_reverted || is_check_failed || (no_answer && tampered_by_worker);
+     let discard_blames_the_work = is_discarded
+         && !operator_discard
+-        && (!(no_result || never_ran)
++        && (has_result
+             || arena.is_some_and(|a| {
+-                ["bad_code", "check_failed", "out_of_scope"]
++                ["bad_code", "check_failed", "out_of_scope", "tampered"]
+                     .iter()
+                     .any(|r| a.discard_reason.eq_ignore_ascii_case(r))
+             }));
+@@ -236,7 +242,7 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
+         if is_rework_run {
+             acc.rework_runs += 1;
+         }
+-    } else if no_result {
++    } else if no_answer {
+         acc.no_answer += 1;
+     }
+     if is_reverted {
+@@ -487,6 +493,9 @@ pub struct CandidateScore {
+     /// `selected` | `escalated` | `out` | `eligible`
+     pub status: String,
+     pub evaluated_runs: usize,
++    /// Runs that ended without an answer, of the same task kind as `evaluated_runs`.
++    #[serde(default)]
++    pub no_answer: usize,
+     pub effective_rework_rate: f64,
+     pub mean_survival_ratio: Option<f64>,
+     pub tampered: usize,
+@@ -505,9 +514,9 @@ pub struct Recommendation {
+ fn effective_stats_for_candidate(
+     stats: Option<&ArenaModelStats>,
+     task_kind_filter: Option<&str>,
+-) -> (usize, f64, usize, Option<f64>, usize) {
++) -> (usize, f64, usize, Option<f64>, usize, usize) {
+     let Some(s) = stats else {
+-        return (0, 0.0, 0, None, 0);
++        return (0, 0.0, 0, None, 0, 0);
+     };
+     if let Some(k) = task_kind_filter {
+         if let Some(ks) = s.by_task_kind.get(k) {
+@@ -518,6 +527,7 @@ fn effective_stats_for_candidate(
+                     ks.survival_samples,
+                     ks.mean_survival_ratio,
+                     ks.tampered,
++                    ks.no_answer,
+                 );
+             }
+         }
+@@ -528,6 +538,7 @@ fn effective_stats_for_candidate(
+         s.survival_samples,
+         s.mean_survival_ratio,
+         s.tampered,
++        s.no_answer,
+     )
+ }
+ 
+@@ -599,7 +610,7 @@ pub fn recommend_worker(
+         let stats = stats_by_key
+             .get(&(entry.provider.as_str(), entry.model.as_str()))
+             .copied();
+-        let (evaluated, rework_rate, survival_samples, mean_survival, tampered) =
++        let (evaluated, rework_rate, survival_samples, mean_survival, tampered, no_answer) =
+             effective_stats_for_candidate(stats, kind_norm.as_deref());
+         let eng_opt = WorkerEngine::parse(&entry.engine);
+         let requires_isolate = eng_opt.is_some_and(|w| w.requires_isolation_or_unrestricted());
+@@ -617,6 +628,7 @@ pub fn recommend_worker(
+                 launch_requirement: launch_requirement.clone(),
+                 status: "out".to_string(),
+                 evaluated_runs: evaluated,
++                no_answer,
+                 effective_rework_rate: rework_rate,
+                 mean_survival_ratio: mean_survival,
+                 tampered,
+@@ -648,6 +660,7 @@ pub fn recommend_worker(
+                     launch_requirement: launch_requirement.clone(),
+                     status: "escalated".to_string(),
+                     evaluated_runs: evaluated,
++                    no_answer,
+                     effective_rework_rate: rework_rate,
+                     mean_survival_ratio: mean_survival,
+                     tampered,
+@@ -655,7 +668,6 @@ pub fn recommend_worker(
+                 });
+                 continue;
+             }
+-            let no_answer = stats.map_or(0, |s| s.no_answer);
+             let why = if evaluated == 0 && no_answer > 0 {
+                 format!(
+                     "cheapest healthy {} worker (no judged run; {no_answer} ended without an answer)",
+@@ -682,6 +694,7 @@ pub fn recommend_worker(
+                 launch_requirement: launch_requirement.clone(),
+                 status: "selected".to_string(),
+                 evaluated_runs: evaluated,
++                no_answer,
+                 effective_rework_rate: rework_rate,
+                 mean_survival_ratio: mean_survival,
+                 tampered,
+@@ -699,6 +712,7 @@ pub fn recommend_worker(
+                 launch_requirement: launch_requirement.clone(),
+                 status: "eligible".to_string(),
+                 evaluated_runs: evaluated,
++                no_answer,
+                 effective_rework_rate: rework_rate,
+                 mean_survival_ratio: mean_survival,
+                 tampered,
+@@ -1219,6 +1233,8 @@ mod tests {
+             let mut tampered = base(status, "tampered");
+             tampered.tampered = true;
+             assert_eq!(counts(&tampered), (1, 1, 0), "{status}, tampered");
++            tampered.ended = Some((Utc::now() - chrono::Duration::days(31)).to_rfc3339());
++            assert_eq!(counts(&tampered), (1, 1, 0), "{status}, tampered, old");
+             let mut applied = base(status, "");
+             applied.apply_state = "applied".into();
+             assert_eq!(counts(&applied), (1, 0, 0), "{status}, applied");
+@@ -1230,11 +1246,18 @@ mod tests {
+         parked.quota = Some(quota(true));
+         assert_eq!(counts(&parked), (0, 0, 1));
+         assert_eq!(counts(&base("quota", "superseded")), (0, 0, 1));
++        // ...also while its alarm slept (a discard leaves that state as it is)
++        assert_eq!(counts(&base("waiting_quota", "")), (0, 0, 0));
++        assert_eq!(counts(&base("waiting_quota", "superseded")), (0, 0, 1));
++        assert_eq!(counts(&base("waiting_quota", "bad_code")), (1, 1, 0));
++        // a state this version does not know blames nobody by itself
++        assert_eq!(counts(&base("some_later_state", "superseded")), (0, 0, 0));
+         assert_eq!(counts(&base("running", "")), (0, 0, 0));
+         // no worker ran: tidying it up is nothing, a judgment of its work still counts
+         assert_eq!(counts(&base("refused", "")), (0, 0, 0));
+         assert_eq!(counts(&base("refused", "superseded")), (0, 0, 0));
+         assert_eq!(counts(&base("refused", "bad_code")), (1, 1, 0));
++        assert_eq!(counts(&base("refused", "tampered")), (1, 1, 0));
+         // a finished run as before
+         assert_eq!(counts(&base("done", "")), (1, 0, 0));
+         assert_eq!(counts(&base("done", "superseded")), (1, 1, 0));
+diff --git a/crates/c3/src/work/isolate.rs b/crates/c3/src/work/isolate.rs
+index 82e4ea2..b25d9f0 100644
+--- a/crates/c3/src/work/isolate.rs
++++ b/crates/c3/src/work/isolate.rs
+@@ -6403,6 +6403,7 @@ fn discard_trusted_only(
+         synth.status = match trusted.outcome.as_str() {
+             end @ ("done" | "died" | "timeout" | "exhausted" | "artifact_error"
+             | "check_failed") => end.to_string(),
++            "quota" | "waiting_quota" => "quota".to_string(),
+             _ => "refused".to_string(),
+         };
+     }
+diff --git a/plugin/skills/consult/SKILL.md b/plugin/skills/consult/SKILL.md
+index b05a49e..915197b 100644
+--- a/plugin/skills/consult/SKILL.md
++++ b/plugin/skills/consult/SKILL.md
+@@ -267,5 +267,6 @@ challenge the other.
+ 
+ "Tell C3", "write it down for C3", a fault of C3, a measurement others could use: write the text (English, no names of
+ projects or people, no paths), show it to the user, and only after a clear yes send it with
+-`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` it shows the payload and sends nothing. Do not
+-write it into a checkout of C3 unless this session works on C3, nor into this project's own notes.
++`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` and without a
++terminal it shows the payload and sends nothing. Do not write it into a checkout of C3 unless this session works on C3,
++nor into this project's own notes.
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index 14c788a..7dbff7e 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -22,8 +22,8 @@ answer in a line or two, and schedule the next one if work is still running; sto
+ nothing is. This overrides the `ScheduleWakeup` tool's own advice against cache-warming wake-ups and
+ its "/loop only" wording. (The SessionStart hook prints the same rule.)
+ 
+-**This rule is the coordinator's, not a worker's.** The main session's cache lives one hour, a subagent's five
+-minutes. A worker that looks every 9 or 30 minutes pays for its whole context each time. See *Worker-tier contract*.
++**This rule is the coordinator's, not a worker's.** In Claude Code the main session's cache lives one hour, a subagent's
++five minutes (the vendor's figures; other hosts and providers differ). A worker that looks every 9 or 30 minutes pays for its whole context each time. See *Worker-tier contract*.
+ 
+ ## Invariants
+ 

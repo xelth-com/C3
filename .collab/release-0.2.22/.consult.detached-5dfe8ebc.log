@@ -1,0 +1,185 @@
+codex-consult: detached run 5dfe8ebc (detach id 5dfe8ebc-18d3-4c87-ab09-9b7f732b1276) - pid 17988 on LAPTOP-9SGIHQ03, started 2026-12-16T13:36:39+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\.consult.detached-5dfe8ebc.status.json
+Panel 66f343f7: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 66f343f7-9633-4633-8df6-df5a8fd4251c)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #2 openai :: gpt-6.3-astra - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #5 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 2
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - member, n=11, handoff 17, required
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - member, n=12, handoff 18, required
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed ff779c0caf1e (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #5 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.903 purpose of 16; required), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.921 purpose of 31), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.417 purpose of 4; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #10 meta :: muse-spark-1.3-contributor [muse] (required), 2. #13 mistral :: mistral-large-4 [vibe] (required)
+  required: meta :: muse-spark-1.3-contributor [muse], mistral :: mistral-large-4 [vibe]
+Concurrency: at once - endpoint groups: meta x1, mistral x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: meta :: muse-spark-1.3-contributor [muse] - usable reply (357.7 s)
+  panel member 2 of 2 finished: mistral :: mistral-large-4 [vibe] - usable reply (569.2 s)
+
+=== panel 66f343f7 member 1 of 2: meta :: muse-spark-1.3-contributor [muse] (roster #10) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - meta :: muse-spark-1.3-contributor [muse], mode new, thread 01a27edb-69e1-7cc2-a1d8-296558e9bc51 (source: events), wall 306.7 s
+warning    : muse: warning: rules file at \\?\C:\Users\Dmytro\C3-hosts\coordinator-model\AGENTS.md exists, but the workspace is untrusted, so it is skipped for this session; restart with --trust-workspace to load project rules
+warning    : muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+verdict    : HOLD - One major liveness regression remains: settle waits without any limit while holding the run busy.
+findings   : 0 blocker, 1 major, 0 minor, 0 note -> F17-1 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\17-muse-delta-review-3-meta.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\17-muse-delta-review-3-meta.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\17-muse-delta-review-3-meta.events.jsonl
+
+## 1. Does any round-3 finding still fail?
+
+No functional recurrence is visible in the read code. F15-1 derives the lock from the ledger each time, so the relative-CODEX_HOME split no longer probes another path. F15-2/F15-3 keep the reservation and treat admission-busy as retry instead of recording a refusal. F15-4 opens an existing lock read-only before locking. F14-1 only unlinks when the ledger still holds this reservation, and F14-2/F15-5 use the same derived-path message and docs.
+
+The cost of the F15-2/F15-3 fix is liveness: the old 10-minute bound is gone, so a never-clearing lock becomes an endless wait (see finding).
+
+## 2. Double check, lost result, or hang not listed as known?
+
+No double execution was found: the settler keeps its exclusive lock, a second confirmation fails its 2s takeover, and a written ledger clears the reservation before release. A killed settler losing its in-memory result is already listed as known.
+
+The new hang is not listed. The known list covers a stopped C3, an orphaned check process, manual lock deletion, and unreadable run.json, but not a live C3 waiting forever on a ledger it can never write or a lock that never frees. That C3 also keeps the run busy, so discard and overlapping workers refuse for as long as it waits.
+
+## 3. New path to an unearned pass or apply?
+
+None found. The verified-worktree comparison, same-run check, drift handling, and confirmation-code logic are untouched by the delta. The derived lock path and read-only takeover only change who is seen as busy, and discard now takes the lock before removing it, which is stricter than before.
+
+## Requested checks
+
+RC1 (workspace-write, ~15 min): hold the repo lock while a gated check ends, keep it held well past 10 minutes, and observe whether the confirming C3 exits or waits forever. Settles finding #1.
+
+### Findings
+
+- **F17-1** [major] `crates/c3/src/work/isolate/own_changes.rs:794` - settle() now retries forever while keeping the exclusive check lock, so a persistently unwritable ledger or a perpetually busy repo/admission lock hangs the confirming C3 forever and keeps the run busy for discard and other workers. Trigger: Run a confirmation whose check ends while the repo lock stays held, the admission lock stays busy, or the ledger stays unwritable beyond any bound. Evidence: read-code: Loop has no counter or timeout; every iteration sleeps 1s and only Written returns with hold.release(); NotNow loops. Progress line only every 60s.; read-code: settle_once maps repo-lock failure, ledger write failure, and ADMISSION_BUSY all to Settled::NotNow, which is the loop-again branch. Verify: Hold the repo or admission lock (or make the ledger unwritable) for much longer than the old 10-minute bound and observe whether the confirming C3 ever exits. Remedy: Bound the wait or make persistent NotNow fail closed: e.g. restore a timeout with explicit result-preservation, or convert a long-busy ledger into a cut-off reservation instead of holding the lock forever.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+One major liveness regression remains: settle waits without any limit while holding the run busy.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Whether repo_ledger_paths canonicalises a relative CODEX_HOME identically from different working directories; the F15-1 test suggests it does, but the path helper was not read.
+- Whether an exclusive file lock can be acquired from a read-only handle on every supported filesystem; Windows behaviour was claimed green but not rechecked here.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel 66f343f7 member 2 of 2: mistral :: mistral-large-4 [vibe] (roster #13) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - mistral :: mistral-large-4 [vibe], mode new, thread 5a4ac655-f308-10ec-cd7f-cce8edbc314a (source: events), wall 445.2 s
+format repair: succeeded in 37.5 s; drift: 2 note(s)
+  drift: finding id(s) named in the prose but absent from prior_findings/findings: F14-1, F15-1, F15-4, F15-5
+  drift: 13 of the 21 prose sentences (>= 60 chars) are not in reply_markdown (first: 'stripped read permissions on a leftover) as held, so the run...')
+verdict    : ACCEPT - All six round-3 findings (F14-1, F14-2, F15-1..F15-5) are verifiably fixed in the code with a named test each, and the delta opens no new way to a double check, a lost result, an unbounded hang beyond the documented design, or an unearned pass; only two minor notes remain.
+findings   : 0 blocker, 0 major, 0 minor, 2 note -> F18-1..F18-2 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\18-vibe-delta-review-3-mistral.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\18-vibe-delta-review-3-mistral.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\18-vibe-delta-review-3-mistral.events.jsonl
+
+Reviewed the delta `7befdaa...HEAD` (patch read in full) against the round-3 findings in `.collab/release-0.2.22/findings.json`, reading the whole of `crates/c3/src/work/isolate/own_changes.rs` (1123 lines), `reconcile.rs`, `record.rs` and the `isolate.rs` call sites at HEAD.
+
+**1. Does a round-3 finding still fail? No.**
+- F15-1 (blocker): `OwnCheck` no longer stores a path; `check_lock_path(ledger_path, generation)` (own_changes.rs:52) derives the lock from the ledger path each reader itself used to read the ledger, so a relative `CODEX_HOME` resolves against the caller's own cwd — the lock beside the ledger actually read. On the discard side, `forget_check_lock` (own_changes.rs:89) now takes the lock itself via `CheckHold::take` and only `release()` removes the file. The new test `own_changes_a_running_check_is_seen_from_another_directory` covers the exact F15-1 trigger. Old ledger rows with a `lock` field still deserialize (no `deny_unknown_fields`).
+- F15-2/F15-3 (major): `settle` (own_changes.rs:800) loops without a limit, keeping the reservation; `repo_mutation_lock` failure and `record::ADMISSION_BUSY` (record.rs:813, returned unwrapped by `with_run_open`, so the string compare in `settle_once` matches) both map to `Settled::NotNow` and are retried, with a line every 60 s. `settle_once` distinguishes Written / NotOurs / NotNow. Test `own_changes_the_result_of_a_check_waits_for_busy_locks` holds the repo lock and the admission lock 14 s for pass and fail.
+- F15-4 (minor): `CheckHold::take` (own_changes.rs:109) opens an existing file with `File::open` (read-only), which still takes the exclusive lock; the unit test takes over a read-only leftover.
+- F14-1 (note): `give_back` releases the file only when `ours` — the ledger still holds this reservation (own_changes.rs:1118).
+- F14-2 (note): one text from `check_runs` (own_changes.rs:60) names pid, start and lock path; used by both `busy_reason` and `live_coordinator`, so `--discard` refusals name the lock; the test asserts the path appears.
+- F15-5 (note): documented in docs/work-mode.md (collaboration and prompt folders added to the exclusions).
+
+**2. Run twice / result lost / hang, not listed as known?** No new case. A second check needs the exclusive file lock, which the reservation holds from before the ledger write until settlement; askers probe with a shared lock (`check_runs`), and `trusted_busy_runs`/`live_coordinator` count a held lock as busy, so a second confirmation, `--discard` and overlapping workers are refused; manual deletion of the lock file remains the known exception. The result is written on the first try that can write, and only `NotOurs` (row gone or reservation replaced — only possible via the known manual-deletion case) gives up. One deliberate behavioral note: the old 60-try (~10 min) bound on waiting for the repo lock is gone, so a C3 whose ledger can never be written now waits forever, printing every minute; it is recoverable (stop it — the reservation becomes a cut-off one taken over with its digest) and announced in the message, so I class it as a note, not a defect (finding #1). Fail-closed probing of an unreadable leftover lock still blocks `--discard` until repaired, but the refusal now names the file (finding #2, pre-existing semantics).
+
+**3. A recorded pass or apply the verified files did not earn?** No. The delta does not touch the pass criteria: `write_result` records Confirmed only when the reservation is still ours, the run state is unchanged, there were no live hits, no drift, and no refusal; `holds_verified_output` gates before (`prepare_check`) and after (`run_check_once`) the check, and `--apply` still re-verifies fingerprints. The retry loop only retries the ledger write of the already-computed result; the check is never re-run to get a different verdict.
+
+## Requested checks
+- RC1 (finding #1): in a scratch clone, make the trusted ledger file read-only (or hold the repo mutation lock from a process that never exits) while a gated confirmation check passes; run `cargo test -p c3-cli --test work_isolate own_changes_the_result_of_a_check_waits_for_busy_locks`-style scenario manually and observe that the settling C3 prints the minute line and never exits on its own; stop it and confirm the next confirmation takes over the reservation and re-runs the check once. Working dir: repo root; read-only except scratch clone; budget ~15 min.
+- RC2: run the full own_changes suites on Windows: `cargo test -p c3 --lib isolate::tests_own` and `cargo test -p c3-cli --test work_isolate own_changes` (13 tests); expect all pass on HEAD and the two new tests to fail on 7befdaa. Working dir: repo root; read-only; budget ~30 min.
+- RC3: repeat the F15-1 scenario with BOTH C3s using different relative `CODEX_HOME` values from different working directories (the new test uses a relative home only for the first C3) and confirm the discard refusal names the same absolute lock file both derive. Working dir: scratch dir; workspace-write for the fixture; budget ~10 min.
+
+### Findings
+
+- **F18-1** [note] `crates/c3/src/work/isolate/own_changes.rs:800`, `crates/c3/src/work/record.rs:813` - settle now waits for the repository lock and the ledger without any upper bound (the old wait_for_repo_lock gave up after 60 tries, about 10 minutes), so a C3 whose ledger can never be written (read-only ledger file, full disk) or whose repo mutation lock is held forever by a live-but-stuck process waits for good, printing one line per minute; the old code exited with an error and lost the result. Trigger: A confirmation check finishes (pass or fail) while the trusted ledger write fails permanently, or another process holds `<key>.lock` in the ledger directory forever; the settling C3 never exits on its own. Evidence: read-code: The loop retries repo_mutation_lock and Settled::NotNow forever; only Written and NotOurs return; the minute line says 'when this C3 is stopped, the result is lost'.; read-code: Each call waits 10 s then returns Err 'repository mutation lock stayed busy for 10s', which settle treats as retryable, so the total wait is unbounded.; read-code: Design states the unlimited retry is intended: 'tries again, without a limit and with a line every minute; stopping it is the case of a cut-off check'. Verify: RC1: hold the repo mutation lock forever (or chmod the ledger read-only) during settlement and observe the C3 never exits without being stopped; then confirm the reservation is taken over by the next confirmation. Remedy: Keep the unlimited retry (it is the fix for F15-2/F15-3) but either bound it very high (e.g. hours) with a final error, or make the wait interruptible with a clear 'stop now' affordance; document that an unbounded wait is possible when the ledger cannot be written.
+- **F18-2** [note] `crates/c3/src/work/isolate/own_changes.rs:65` - check_runs counts a lock file that exists but cannot be opened (e.g. stripped read permissions on a leftover) as held, so the run counts as busy and --discard refuses until the file is repaired or removed; this is pre-existing fail-closed semantics, and the delta only improved the message to name the lock path (F14-2). Trigger: Kill a C3 during its check, remove read permission from `<key>.<generation>.check.lock` in the ledger directory, then run --discard or a second confirmation. Evidence: read-code: Err(e) => e.kind() != NotFound — any open error other than NotFound counts as held.; read-code: live_coordinator refuses --discard with the check_runs text, which since the delta names the lock file path. Verify: Reproduce F14-2's trigger on HEAD and confirm the refusal names the lock file, then chmod the file readable and confirm discard proceeds and removes it. Remedy: None required for the delta; optionally treat a lock file that cannot be opened as a diagnosable state with a dedicated message ('leftover lock unreadable; repair or remove <path>').
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All six round-3 findings (F14-1, F14-2, F15-1..F15-5) are verifiably fixed in the code with a named test each, and the delta opens no new way to a double check, a lost result, an unbounded hang beyond the documented design, or an unearned pass; only two minor notes remain.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- I did not run any test or build (read-only consultation); the brief's claims that fmt/clippy/unit tests and the 13 own_changes integration tests pass on Windows are taken from the handoff, not re-executed.
+- The window in which a third party with write access to the retained worktree modifies it during the check and restores it before the post-check drift comparison: the pass could have observed non-verified bytes transiently, but applied bytes are still fingerprint-verified at apply time, so no unearned apply; not opened by this delta.
+- Behavior when CODEX_HOME components are symlinks or when a process changes its working directory mid-run (C3 does not chdir today); lock derivation assumes a stable cwd per process.
+- check_lock_path assumes generation contains no path separators; generation is C3-generated, not attacker-controlled, so not exercised.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel 66f343f7: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 569.3 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  openai :: gpt-6.3-astra                        skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]      HOLD     0 blocker, 1 major, 0 minor          prior: none  306.7 s  handoffs/17-muse-delta-review-3-meta.md
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: mistral-large-4 [vibe]              ACCEPT   0 blocker, 0 major, 0 minor, 2 note  prior: none  445.2 s  handoffs/18-vibe-delta-review-3-mistral.md
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): openai :: gpt-6.2-sol, zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], grok :: grok-4.7 [grok], mistral :: deepseek-v4-1-flash-1017 [vibe], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]

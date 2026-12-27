@@ -83,8 +83,8 @@ flush's record - a second sender that finds the lock busy skips) and exits.
   started) or it keeps its recovery record (survivors, a failed registration - the next run's
   sender delivers); a rating whose event was spooled; a backfill that sent at least one event
   (`codex-telemetry: the sender started (detached) - c3 telemetry --status shows the result.`, or
-  `the sender did not start (<why>) - the next consultation's sender, or c3 telemetry --flush,
-  delivers the spool.`). A run whose event was not spooled starts none. A sender that cannot start
+  `the sender did not start (<why>) - the spool is kept.`; the plugin, and C3 before 0.2.25, went on that the
+  next sender or flush delivers it). A run whose event was not spooled starts none. A sender that cannot start
   never fails the run (the reason under `C3_DEBUG`, the plugin's `Write-Verbose`).
 - **The process** holds none of the run's handles: on Windows `CreateProcessW` with
   `bInheritHandles = FALSE`, `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP |

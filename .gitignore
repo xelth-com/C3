@@ -23,3 +23,6 @@ Thumbs.db
 
 # C3 local index (derived, rebuilt by `c3 index build`)
 .c3/
+
+# a scratch generator leaves this beside itself
+__pycache__/

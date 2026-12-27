@@ -98,6 +98,8 @@ impl Env {
         }
         let uh = self.work.join("userhome");
         cmd.current_dir(&self.repo)
+            // (coordinator model) never the developer's Claude Code session journal
+            .env_remove("CLAUDE_CODE_SESSION_ID")
             .env("PATH", safe_path())
             .env("CODEX_HOME", &self.home)
             .env("HOME", &uh)
@@ -177,7 +179,7 @@ fn mcode_providers_and_dry_run_work_offline() {
     let dt = text(&dry);
     assert!(dry.status.success(), "{dt}");
     assert!(dt.contains("exec --model minimax/MiniMax-M4"), "{dt}");
-    assert!(dt.contains("--effort high"), "{dt}");
+    assert!(dt.contains("--effort max"), "{dt}");
     assert!(dt.contains("--output-format stream-json"), "{dt}");
 }
 

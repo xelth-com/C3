@@ -59,6 +59,19 @@ pub struct RouterContext {
     pub params: RouterParams,
     pub priors: Option<Priors>,
     pub source: download::PriorsSource,
+    /// (0.2.23) The marks seat nobody: every lineage weighs the same and only the plan's remaining
+    /// budget tells them apart. C3's own rule ([`load_context`]); `false` (the default) is the
+    /// plugin's, whose draw weighs the marks.
+    pub neutral: bool,
+}
+
+/// (0.2.23) Whether this run's draw weighs the usefulness marks, its own and the collected ones:
+/// only in the plugin-compat run (`C3_PLUGIN_COMPAT=1`), whose oracle texts are the plugin's. C3
+/// itself draws without them since the operator's decision of 2026-12-16: 86 % of the marks say
+/// "useful", so a score built on them follows how often a model was asked, not how good it is, and
+/// seating by it feeds itself. The arena's outcomes take their place once it has enough cases.
+pub fn weighs_marks() -> bool {
+    c3_core::spelling::plugin()
 }
 
 /// The v1 score for one lineage (M9 §2): the local basis exactly as R15, generalised with a
@@ -72,6 +85,12 @@ pub fn score(
     now: DateTime<Utc>,
     ctx: &RouterContext,
 ) -> Scored {
+    if ctx.neutral {
+        return Scored {
+            base: RoutingScore::default(),
+            prior: None,
+        };
+    }
     let mut base = routing_score(&RoutingQuery {
         ratings,
         provider: lineage.provider,
@@ -147,15 +166,27 @@ pub fn routing_ext(ctx: &RouterContext, uses: &[PriorUse]) -> Option<serde_json:
     Some(serde_json::json!({ "c3": { "router": router } }))
 }
 
-/// Build the routing context: the default params plus the verified priors from the cache, or
-/// none. Never fetches, never blocks, never fails (M9 §8).
+/// Build the routing context: C3's neutral one, or, where the marks count ([`weighs_marks`]), the
+/// default params plus the verified priors from the cache, or none. Never fetches, never blocks,
+/// never fails (M9 §8).
 pub fn load_context() -> RouterContext {
     let params = RouterParams::default();
+    if !weighs_marks() {
+        return RouterContext {
+            neutral: true,
+            source: download::PriorsSource {
+                source: "none",
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+    }
     match download::load_cached(&download::priors_dir(), Utc::now()) {
         Some((priors, source)) => RouterContext {
             params,
             priors: Some(priors),
             source,
+            neutral: false,
         },
         None => RouterContext {
             params,
@@ -164,6 +195,7 @@ pub fn load_context() -> RouterContext {
                 source: "none",
                 ..Default::default()
             },
+            neutral: false,
         },
     }
 }

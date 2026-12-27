@@ -264,8 +264,8 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             resume: true,
             prompt_delivery: PromptDelivery::Stdin,
             schema_transport: vec![SchemaTransport::PromptOnly],
-            // qwen has no effort flag (measured on 0.29.5): nothing is sent
-            effort_vocabulary: "model-tier",
+            // the effort travels in C3's settings layer (`model.reasoningEffort`), not in argv
+            effort_vocabulary: "qwen",
             // --safe-mode, --approval-mode plan, --exclude-tools (every writing, executing,
             // delegating or networked tool), C3's system settings layer with folder trust on, the
             // per-turn init guard (tools, MCP servers, model, permission mode) + throwaway worktree
@@ -1786,16 +1786,19 @@ impl SubprocessEngine {
     }
 
     /// (C3) The tools a qwen reviewer turn may have: the read-only file tools. `list_directory` is
-    /// off by default in qwen 0.29.5 ("disabled by default because glob covers directory listing")
+    /// off by default in qwen ("disabled by default because glob covers directory listing")
     /// and switched on by C3's settings layer (`tools.listDirectory.enabled`).
     pub const QWEN_CORE_TOOLS: [&'static str; 4] =
         ["read_file", "grep_search", "glob", "list_directory"];
 
-    /// (C3) The tools a qwen reviewer turn excludes by name (`--exclude-tools`): every writing,
-    /// executing, delegating, networked, memory or scheduling tool of qwen 0.29.5 (measured: with
-    /// this list and `--safe-mode` the registry is `read_file`, `grep_search`, `glob`; a call of an
-    /// excluded tool is answered "permission was declined. Matching deny rule").
-    pub const QWEN_EXCLUDED_TOOLS: [&'static str; 26] = [
+    /// (C3) The tools every qwen turn excludes by name (`--exclude-tools`), a reviewer's and a
+    /// worker's: delegating, networked, memory, goal, artifact, code-mode, media and scheduling tools.
+    /// With [`Self::QWEN_WRITE_TOOLS`] these are ALL tool names of qwen 0.31.0 but the four of
+    /// [`Self::QWEN_CORE_TOOLS`] (its `ToolNames` table plus `create_project` and `read_session`,
+    /// which it registers only for a prompt that names an earlier session; the names of 0.29.5 are a
+    /// part of them). Measured on 0.31.0: a name that is not registered in a run is taken without a
+    /// word; a call of an excluded tool is answered "permission was declined. Matching deny rule".
+    pub const QWEN_EXCLUDED_TOOLS: [&'static str; 70] = [
         "agent",
         "skill",
         "web_fetch",
@@ -1814,11 +1817,68 @@ impl SubprocessEngine {
         "tool_call",
         "tool_search",
         "read_mcp_resource",
+        "read_session",
         "list_agents",
         "task_stop",
         "update_goal",
         "get_goal",
         "zoom_image",
+        "advisor",
+        "artifact",
+        "ask_user_question",
+        "ask_user_question_async",
+        "autofix_pr",
+        "create_project",
+        "create_sub_session",
+        "display_image",
+        "enter_plan_mode",
+        "exec",
+        "exit_plan_mode",
+        "image_gen",
+        "list_sub_sessions",
+        "lsp",
+        "mcp_events",
+        "omni_caption_audio",
+        "omni_caption_image",
+        "omni_clip_audio",
+        "omni_clip_image",
+        "omni_clip_video",
+        "omni_convert_image",
+        "omni_downsample_audio",
+        "omni_downsample_image",
+        "omni_downscale_video",
+        "omni_extract_audio",
+        "omni_extract_keyframes",
+        "omni_ocr_image",
+        "omni_recall_media_memory",
+        "omni_transcribe_audio",
+        "omni_understand_video_segments",
+        "propose_goal",
+        "prune_tool_result",
+        "record_source",
+        "request_shutdown",
+        "save_memory",
+        "structured_output",
+        "subscribe_mcp_event",
+        "task_create",
+        "task_list",
+        "task_update",
+        "team_create",
+        "team_delete",
+        "team_plan_approval",
+        "wait_for_user_input",
+        "wait_sub_sessions",
+        "workflow",
+    ];
+
+    /// (C3) The writing and executing tools a REVIEWER excludes on top. The CLI maps some names to one
+    /// rule (measured on 0.31.0: excluding `notebook_edit` denies every edit and `monitor` denies the
+    /// shell), so a worker, which keeps `edit`, `write_file` and `run_shell_command`, excludes none of
+    /// them.
+    pub const QWEN_WRITE_TOOLS: [&'static str; 6] = [
+        "notebook_edit",
+        "monitor",
+        "todo_write",
         "run_shell_command",
         "edit",
         "write_file",
@@ -1833,7 +1893,8 @@ impl SubprocessEngine {
     /// --exclude-tools <...> --allowed-mcp-server-names none -m <model> [--resume <session>]`, the
     /// prompt on stdin. A NEW turn's `--session-id <uuid>` is added by the runtime adapter (the id is
     /// made per turn). `--core-tools` is ignored under `--safe-mode` (the CLI says so on stderr) and
-    /// kept as the second line. No effort flag, no fork.
+    /// kept as the second line. The CLI has no effort flag: the level travels in C3's settings layer
+    /// (`model.reasoningEffort`, the runtime adapter). No fork.
     fn plan_qwen(&self, r: &Request) -> Result<Argv, EngineError> {
         if let Mode::Fork { .. } = r.mode {
             return Err(EngineError::UnsupportedMode {
@@ -1853,7 +1914,9 @@ impl SubprocessEngine {
             "--core-tools".into(),
             Self::QWEN_CORE_TOOLS.join(","),
             "--exclude-tools".into(),
-            Self::QWEN_EXCLUDED_TOOLS.join(","),
+            [&Self::QWEN_EXCLUDED_TOOLS[..], &Self::QWEN_WRITE_TOOLS[..]]
+                .concat()
+                .join(","),
             "--allowed-mcp-server-names".into(),
             Self::QWEN_NO_MCP_SERVER.into(),
             "-m".into(),
@@ -2684,7 +2747,7 @@ mod tests {
         );
         assert!(
             cmd.ends_with(
-                ",run_shell_command,edit,write_file --allowed-mcp-server-names none -m qwen4-max"
+                ",notebook_edit,monitor,todo_write,run_shell_command,edit,write_file --allowed-mcp-server-names none -m qwen4-max"
             ),
             "{cmd}"
         );
@@ -2726,6 +2789,14 @@ mod tests {
         );
         let caps = capabilities(EngineKind::Qwen);
         assert_eq!(caps.file_prefix, "qwen");
+        // the two exclusion lists and the reading tools have no name in common, and none twice
+        let mut names: Vec<&str> = SubprocessEngine::QWEN_CORE_TOOLS.to_vec();
+        names.extend(SubprocessEngine::QWEN_EXCLUDED_TOOLS);
+        names.extend(SubprocessEngine::QWEN_WRITE_TOOLS);
+        let all = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), all);
         assert!(!caps.fork);
         assert!(caps.resume);
         assert_eq!(caps.prompt_delivery, PromptDelivery::Stdin);

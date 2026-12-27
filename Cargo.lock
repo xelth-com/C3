@@ -470,10 +470,12 @@ dependencies = [
 
 [[package]]
 name = "c3"
-version = "0.2.20"
+version = "0.2.28"
 dependencies = [
  "base64 0.22.1",
  "c3-core",
+ "c3-votes",
+ "c3-votes-client",
  "cap-fs-ext",
  "cap-std",
  "chrono",
@@ -499,10 +501,12 @@ dependencies = [
 
 [[package]]
 name = "c3-cli"
-version = "0.2.20"
+version = "0.2.28"
 dependencies = [
  "c3",
  "c3-core",
+ "c3-votes",
+ "c3-votes-client",
  "chrono",
  "clap",
  "regex",
@@ -511,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "c3-core"
-version = "0.2.20"
+version = "0.2.28"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -521,6 +525,27 @@ dependencies = [
  "serde_json",
  "sha2",
  "url",
+]
+
+[[package]]
+name = "c3-votes"
+version = "0.2.28"
+dependencies = [
+ "c3-votes-client",
+ "ed25519-dalek",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "c3-votes-client"
+version = "0.2.28"
+dependencies = [
+ "c3-core",
+ "c3-votes",
+ "ed25519-dalek",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

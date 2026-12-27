@@ -1,0 +1,185 @@
+codex-consult: detached run 8048e24e (detach id 8048e24e-295b-4486-b73a-24c22ff20498) - pid 7884 on LAPTOP-9SGIHQ03, started 2026-12-16T03:02:42+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\.consult.detached-8048e24e.status.json
+Panel ff3c13f9: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id ff3c13f9-b9f9-4e76-a53f-70905bdf3f31)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #2 openai :: gpt-6.3-astra - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #5 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 2
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - member, n=1, handoff 02, required
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - member, n=2, handoff 03, required
+  #13 mistral :: mistral-large-4 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed 32f8c7b548eb (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #5 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.897 purpose of 15; required), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.915 purpose of 29; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #10 meta :: muse-spark-1.3-contributor [muse] (required), 2. #12 grok :: grok-4.7 [grok] (required)
+  required: meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok]
+Concurrency: at once - endpoint groups: meta x1, grok x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: meta :: muse-spark-1.3-contributor [muse] - usable reply (281.8 s)
+  panel member 2 of 2 finished: grok :: grok-4.7 [grok] - usable reply (688.6 s)
+
+=== panel ff3c13f9 member 1 of 2: meta :: muse-spark-1.3-contributor [muse] (roster #10) ===
+codex-consult: usable reply - meta :: muse-spark-1.3-contributor [muse], mode new, thread 01a27c96-f8e0-7910-8a3f-14a57c285883 (source: events), wall 255.8 s
+warning    : muse: warning: rules file at \\?\C:\Users\Dmytro\C3-hosts\coordinator-model\AGENTS.md exists, but the workspace is untrusted, so it is skipped for this session; restart with --trust-workspace to load project rules
+warning    : muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+verdict    : HOLD - Rule and journal logic are sound, but named paths (continuation, acceptor, panel-all) lack tests and two stale-identity windows remain.
+findings   : 0 blocker, 0 major, 1 minor, 2 note -> F02-1..F02-3 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\handoffs\02-muse-diff-review-meta.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\handoffs\02-muse-diff-review-meta.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\handoffs\02-muse-diff-review-meta.events.jsonl
+
+1. Own/junior seat: no unintended path found. Panel draw, --panel-all (same filtered members), routed bare default, acceptor draw incl. continuation (walk_gate_at with lab+purpose; Lab blocks continuation), roster walk (walk_full_ctx/keeps_out with purpose) and router explain/providers all share keeps_out with the call's purpose. Only documented seats remain: explicit --require/--provider/--model, the only-that-lab fallback ("seated anyway"), and C3_PLUGIN_COMPAT=1 off. 2. Wrong model / stop: failures fail closed to the host lab and never refuse; parse, I/O, missing/duplicate file, unclean id, relative dir, invalid id, cut first line and >1MiB tail all yield unknown. Wrong-model windows remain: sub-agent runs read the main thread (documented), MCP + /clear within 5 min still fresh (finding #1), future mtime counts as fresh. Sidechain, <synthetic>, user and non-JSON lines are correctly skipped; reverse scan picks the latest turn. 3. Own-model warning: correct in both directions traced (native Claude vs Antigravity and back, cross-label codex id). No over-warn found; unknown model stays silent as it must. One conflation edge (finding #3). 4. Privacy: only the model id is kept. Path scan lists projects/ one level for <id>.jsonl, reads at most 1 MiB read-only, keeps the picked id string; origin text names the journal/transcript, never content. 5. Untested paths: continuation of the previous reviewer, the acceptor draw with a senior present, --panel-all, other weighty purposes (framing/decision/stuck/core-contract end to end) and future-mtime have no dedicated test; unit cover is keeps_out only. These are listed under unproven and should get tests. ## Requested checks RC1: run a scratch acceptance consult with prefer-position pointing at a kept-out Opus entry (workspace-write, ~10 min); senior Fable must replace it with a "not continued" note. RC2: run an acceptor draw under an Opus coordinator with Fable+Opus acceptors (workspace-write, ~10 min); only Fable may pass. RC3: run --panel-all on acceptance vs diff-review under Opus (read-only, ~10 min); Fable present only on acceptance.
+
+### Findings
+
+- **F02-1** [minor] `crates/c3-core/src/host.rs` - A stale journal within the 5-minute freshness window can name the previous session's model: after /clear a `c3 mcp` server keeps the old session id, and a consult within 5 minutes of the old write still counts as fresh and seats by the old model's ladder. Trigger: MCP server started before /clear; user runs c3 within 5 minutes of the old journal write. Evidence: read-code: claude_code_session_model_from returns None only when elapsed > JOURNAL_FRESH (300s); otherwise it reads the tail and returns the model.; read-code: hosts.md Limits states the mcp server keeps the session id after /clear and relies on the five-minute rule. Verify: Set a scratch journal mtime to 4 minutes ago with model Opus, run the dry-run consult, and check whether Opus (stale) is recorded instead of unknown. Remedy: Also treat as unknown when the tail's last main-thread turn predates the current session start, or shorten/fail-closed the window for mcp-spawned runs; at minimum assert the race in a test.
+- **F02-2** [note] `crates/c3-core/src/host.rs` - A sub-agent that runs c3 is attributed the main thread's model, so the own-model warning and the senior rule reason about the wrong identity (e.g. a Haiku sub-agent records Opus). Trigger: Haiku (or other) sub-agent executes c3 inside a session whose main thread runs Opus. Evidence: read-code: Journal lines count when type=assistant and isSidechain is not true; sidechain turns are skipped, so only the main thread decides.; read-code: hosts.md documents that a sub-agent running c3 reads the main thread's model, not its own. Verify: Write a journal whose only fresh Opus turn is main-thread plus a fresh sidechain Haiku turn, run c3 from the sidechain context, and inspect which model the coordinator line names. Remedy: Keep the documented limit, but name it in the dry-run/coordinator line when the consult runs inside a sidechain (or record model as unknown there) so the warning cannot point at the wrong model.
+- **F02-3** [note] `crates/c3-core/src/host.rs` - Effort-word stripping in same_model can conflate a genuinely distinct model whose name ends in -low/-medium/-high/-xhigh/-max with its base, warning (or matching) where it should stay silent. Trigger: Reviewer runs <base>-max (or -high) as a distinct release while the coordinator runs <base>. Evidence: read-code: key() strips one trailing -low/-medium/-high/-xhigh/-max after case-folding and [1m] removal, before Claude model_match or exact comparison. Verify: Call same_model with such a pair and check whether it returns true despite naming different releases. Remedy: Restrict effort-stripping to known families/ladders, or require the base to remain a known model before equating.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+Rule and journal logic are sound, but named paths (continuation, acceptor, panel-all) lack tests and two stale-identity windows remain.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Continuation (prefer_position) with a senior/junior of the lab present — traced in code, no integration test read.
+- Acceptor draw end to end under a named coordinator model — traced in code, no dedicated test read.
+- --panel-all with the senior rule — same code path as panel, but no --panel-all run read.
+- Weighty purposes beyond acceptance (framing, decision, core-contract, stuck) end to end — only acceptance/diff-review runs read.
+- Future-mtime journal treated as fresh; symlink inside projects/ followed by is_file — not covered by tests read.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel ff3c13f9 member 2 of 2: grok :: grok-4.7 [grok] (roster #12) ===
+codex-consult: usable reply - grok :: grok-4.7 [grok], mode new, thread 01a27c96-faf6-7b01-9302-ac438dea001d (source: events), wall 661.3 s
+verdict    : ACCEPT - Automatic seats keep the coordinator's own family and every lower rung out except the documented fallback and an explicit name, and a journal failure falls back instead of refusing the consultation.
+findings   : none
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\handoffs\03-grok-diff-review-grok.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\handoffs\03-grok-diff-review-grok.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\coordinator-model\handoffs\03-grok-diff-review-grok.events.jsonl
+
+## 1
+
+With another candidate still eligible, the panel draw, `--panel-all`, the routed bare default, the acceptor draw, resume/fork continuation, and the roster walk leave the coordinator's own family and every lower rung unseated. `CoordinatorLab::keeps_out` (`crates/c3/src/panel/plan.rs`) keeps `member <= coordinator` out on a weighty purpose and the whole lab out on every other purpose. Panel `build` (the `--panel-all` size is applied after the rule), `route_single_default` (the rule runs before `prefer_position`), `route_acceptor_default` via `WalkGates`, `walk_full_ctx`, and `seat_marks` in `crates/c3/src/cli/router.rs` all pass that value and the purpose. A higher family stays eligible.
+
+The own model or a junior is seated for these inputs:
+
+- Fallback when skipping the lab would leave no `run` member. `apply_coordinator_lab_rule` then changes nothing; `walk_full_ctx` repeats the walk with the rule off. The old order can pick the own model or a junior. Under `--panel-all` every remaining `run` member of that lab is seated. Continuation keeps the previous reviewer only when that fallback left the entry `run` or `WalkGate::Pass`.
+- An explicit name: `--require`, a roster requirement (those positions are not skipped), `--provider`, or `--model`. A non-empty `o.model` disables the rule in `build`, both route functions, and `walk_full_ctx`.
+- `C3_PLUGIN_COMPAT=1`, which makes `coordinator_lab_rule_on` false.
+
+`c3 providers` "would select" calls `keeps_out` with purpose `""`, so seniors stay out there too unless that fallback has nobody else.
+
+## 2
+
+An unclean session id, a relative `CLAUDE_CONFIG_DIR`, no `<id>.jsonl`, two such files, an unreadable `projects/` entry (`folder.ok()?` in `claude_code_journal_path`), an mtime older than five minutes, and any I/O or parse miss return `None`. `resolve_coordinator` adopts the id only inside `if let Some` / `if let Ok` and otherwise keeps the inferred host. The consultation continues.
+
+A stale session id still supplies a model while that journal's mtime is inside five minutes. The check is `metadata().modified()` in `claude_code_session_model_from`: a user or tool line refreshes it, and a timestamp in the future counts as fresh. That is the window a long-lived `c3 mcp` server still has after `/clear`.
+
+A sidechain line is skipped only when top-level `isSidechain` is JSON `true`. The id kept is the latest other assistant `message.model`, so a sub-agent that runs `c3` is recorded as the main thread. The one matching file is used whichever project folder holds it.
+
+## 3
+
+`own_model_warning` runs before provider, engine, and auth. `same_model` drops one trailing effort word (`-low`, `-medium`, `-high`, `-xhigh`, `-max`) and a trailing `[1m]`, then uses `model_match` for Claude ids and case-folded equality otherwise. Alias `opus` matches every `claude-opus-*` id. `claude-opus-5-5` matches `claude-opus-5-5-high` and stays distinct from `claude-opus-4-8` and from Fable. The warning fires across labels and engines, including an Antigravity host-model record against a Claude reviewer. The origin is Claude Code's session journal only for `host-model` plus host `claude-code`; any other `host-model` record says the Antigravity transcript; every other source says `CODEX_CONSULT_COORDINATOR`.
+
+A second effort suffix is left in place, so `id-high-max` and `id` stay silent. A different family stays silent.
+
+## 4
+
+`read_session_tail` holds at most the last 1 MiB in a local `String`. The only stored value is an id that passes `valid_host_model_id` (at most 80 bytes; letters, digits, `.`, `_`, `-`, `/`), on the coordinator record. The dry-run line and the warning name that id and the source label. The path and the message body are dropped. A line that does not parse is skipped.
+
+## 5
+
+Resume/fork continuation and the acceptor draw have no test with a known coordinator model. Both call `keeps_out`. The acceptor test still uses a lab with no model (`"zhipu".into()`), so a senior is never admitted there. `--panel-all` shares `build` with `--panel`. Already covered: journal path and age, the sidechain boolean, the ladders, the roster walk, and the CLI dry-runs for the panel, the standing walk, diff-review, `router explain`, and `c3 providers`.
+
+## Unread
+
+Read the design (A–C), the patch, and the current draw, route, walk, would-select, resolver, and warning functions. The rest of `run.rs` and `providers.rs`, and the engine launch path, were not read. No test command was run.
+
+### Findings
+
+_(none)_
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+Automatic seats keep the coordinator's own family and every lower rung out except the documented fallback and an explicit name, and a journal failure falls back instead of refusing the consultation.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Claude Code may write isSidechain as something other than a JSON boolean; the skip compares Bool(true) only, and the tests use that boolean.
+- A live c3 mcp server in the five minutes after /clear: the code treats the old journal's mtime as fresh, and this reading did not observe a live server.
+- Acceptor draw and resume/fork continuation with a known coordinator model were read and not executed.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel ff3c13f9: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 688.7 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  openai :: gpt-6.3-astra                        skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]      HOLD     0 blocker, 0 major, 1 minor, 2 note  prior: none  255.8 s  handoffs/02-muse-diff-review-meta.md
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  grok :: grok-4.7 [grok]                        ACCEPT   0 blocker, 0 major, 0 minor          prior: none  661.3 s  handoffs/03-grok-diff-review-grok.md
+  mistral :: mistral-large-4 [vibe]              skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): openai :: gpt-6.2-sol, zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], mistral :: deepseek-v4-1-flash-1017 [vibe], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]

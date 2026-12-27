@@ -291,7 +291,7 @@ fn a_dry_run_plans_the_restricted_turn_and_starts_no_turn() {
         .find(|l| l.starts_with("command     : "))
         .unwrap()
         .to_string();
-    assert!(cmd_line.starts_with("command     : claude -p --output-format stream-json --verbose --restricted --strict-mcp-config --disable-slash-commands --tools Read,Grep,Glob --permission-mode dontAsk --model sonnet --effort high --json-schema "), "{cmd_line}");
+    assert!(cmd_line.starts_with("command     : claude -p --output-format stream-json --verbose --restricted --strict-mcp-config --disable-slash-commands --tools Read,Grep,Glob --permission-mode dontAsk --model sonnet --effort max --json-schema "), "{cmd_line}");
     let minted = cmd_line.rsplit(' ').next().unwrap();
     assert!(
         cmd_line.contains(&format!(" --session-id {minted}")) && is_uuid(minted),
@@ -1354,7 +1354,7 @@ fn an_event_refused_by_a_living_forget_is_said_dropped() {
     let out = text(&x);
     assert_eq!(x.status.code(), Some(0), "{out}");
     let re = regex::Regex::new(
-        r"(?m)^warning    : telemetry event not spooled \(c3 telemetry --forget --local is deleting .*\) - dropped\r?$",
+        r"(?m)^warning    : telemetry event not spooled \(the marker .* says that pid .* is deleting the local telemetry data.*\) - dropped\r?$",
     )
     .unwrap();
     assert!(re.is_match(&out), "{out}");

@@ -23,14 +23,12 @@ pub mod presets {
         "chore",
     ];
 
-    /// The default effort for a purpose (`""` = no purpose).
+    /// The default effort for a purpose (`""` = no purpose): the highest level the reviewer takes
+    /// wherever a model thinks with us or reviews; only a `chore` (mechanical search work) is cheap.
     pub fn effort(purpose: &str) -> &'static str {
         match purpose {
-            "framing" | "decision" | "acceptance" | "diff-review" => "high",
-            "checkpoint" => "medium",
-            "core-contract" | "stuck" => "xhigh",
             "chore" => "low",
-            _ => "high",
+            _ => "max",
         }
     }
 
@@ -44,14 +42,15 @@ pub mod presets {
         }
     }
 
-    /// The default timeout (seconds) for a purpose (`""` = no purpose → 900).
+    /// The default timeout (seconds) for a purpose (`""` = no purpose → 2400). Generous, because a
+    /// reviewer at its highest effort thinks long and a killed turn costs the whole consultation.
     pub fn timeout(purpose: &str) -> i64 {
         match purpose {
-            "framing" | "decision" => 1800,
-            "core-contract" | "diff-review" | "stuck" => 2400,
-            "acceptance" => 3600,
+            "framing" | "decision" | "core-contract" | "diff-review" | "stuck" | "acceptance" => {
+                3600
+            }
             "chore" => 600,
-            _ => 900,
+            _ => 2400,
         }
     }
 

@@ -10,6 +10,8 @@ homepage.workspace = true
 
 [dependencies]
 c3-core.workspace = true
+c3-votes.workspace = true
+c3-votes-client = { workspace = true, features = ["records"] }
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true

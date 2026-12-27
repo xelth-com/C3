@@ -154,9 +154,13 @@ impl Env {
             }
         }
         cmd.current_dir(&self.repo)
+            // (coordinator model) never the developer's Claude Code session journal
+            .env_remove("CLAUDE_CODE_SESSION_ID")
             .env("CODEX_HOME", &self.home)
             .env("HOME", self.work.join("userhome"))
             .env("USERPROFILE", self.work.join("userhome"))
+            // (idle-compact) never the developer's Claude Code settings, which `c3 hook` may write
+            .env("CLAUDE_CONFIG_DIR", self.work.join("claude-config"))
             .env("RT_ZAI_KEY", "zai-test-key")
             .env("CODEX_CONSULT_EXE", &self.fake)
             .env("CODEX_CONSULT_ROSTER", "none")

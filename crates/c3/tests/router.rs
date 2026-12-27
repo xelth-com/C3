@@ -473,6 +473,68 @@ fn download_switches_and_signature_gate() {
     }
 }
 
+/// Give and take (operator, 2026-12-15): with telemetry switched off an installation gets nothing of
+/// what the others collected - no fetch, and no use of a verified copy fetched while it was on.
+#[test]
+fn telemetry_off_gives_no_collected_ratings() {
+    let _lock = env_lock();
+    let dir = temp_dir("give-take");
+    let now = Utc::now();
+    let (sk, pub_b64) = test_keypair();
+    let key = format!("hub-key:{pub_b64}");
+    let priors = priors_bytes(
+        1,
+        r#"{"provider":"openai","model":"gpt-6","engine":"codex","purpose":"decision","topic":"","mean":0.8,"n":25}"#,
+    );
+    let mock = MockFetcher {
+        calls: std::cell::RefCell::new(Vec::new()),
+        priors: priors.clone(),
+        sig: sig_json("hub-key", &sk, &priors),
+    };
+    {
+        let _env = EnvGuard::set(&[
+            ("C3_PRIORS", None),
+            ("CODEX_CONSULT_TELEMETRY", None),
+            ("C3_PRIORS_KEY", Some(&key)),
+        ]);
+        assert_eq!(download::refresh(&dir, now, &mock), RefreshOutcome::Updated);
+        assert!(download::load_cached(&dir, now).is_some());
+    }
+    // every value that counts as off, a switch that cannot be read included; an address or a file
+    // named by C3_PRIORS does not bring the collected ratings back
+    let later = now + chrono::Duration::hours(25);
+    let file = format!("file:{}", dir.join("priors.json").display());
+    for off in ["off", "0", "false", "no", "none", "OFF", "maybe"] {
+        for source in [
+            None,
+            Some("https://elsewhere.example/priors.json"),
+            Some(file.as_str()),
+        ] {
+            let _env = EnvGuard::set(&[
+                ("C3_PRIORS", source),
+                ("CODEX_CONSULT_TELEMETRY", Some(off)),
+                ("C3_PRIORS_KEY", Some(&key)),
+            ]);
+            assert_eq!(
+                download::refresh(&dir, later, &NeverFetcher),
+                RefreshOutcome::Disabled,
+                "CODEX_CONSULT_TELEMETRY={off}, C3_PRIORS={source:?}"
+            );
+            assert!(
+                download::load_cached(&dir, later).is_none(),
+                "CODEX_CONSULT_TELEMETRY={off}, C3_PRIORS={source:?}: the copy on disk is not used"
+            );
+        }
+    }
+    // switched on again, the copy on disk counts again
+    let _env = EnvGuard::set(&[
+        ("C3_PRIORS", None),
+        ("CODEX_CONSULT_TELEMETRY", Some("on")),
+        ("C3_PRIORS_KEY", Some(&key)),
+    ]);
+    assert!(download::load_cached(&dir, later).is_some());
+}
+
 #[test]
 fn load_cached_ignores_missing_or_mismatched_meta() {
     // F5: a cache with no meta, or one written for a different hub url, is not used.

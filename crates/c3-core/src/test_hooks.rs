@@ -129,7 +129,12 @@ pub fn ignored_hooks() -> Vec<String> {
         return Vec::new();
     }
     let mut names: Vec<String> = Vec::new();
-    for (k, v) in std::env::vars() {
+    // as the system holds them: `vars` panics at a value that is no text (F41-12)
+    for (k, v) in std::env::vars_os() {
+        let (k, v) = (
+            k.to_string_lossy().into_owned(),
+            v.to_string_lossy().into_owned(),
+        );
         let u = k.to_ascii_uppercase();
         let is_hook =
             (u.starts_with("CODEX_CONSULT_TEST_") && u != MODE_VAR) || u == "CODEX_CONSULT_NOW";

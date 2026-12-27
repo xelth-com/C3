@@ -5,13 +5,15 @@
 ## For humans
 
 C3 is a small program that your coding assistant uses to work with AI models from other labs, on the
-subscriptions you already have. You talk to your assistant as before; it runs C3 for you.
+subscriptions you already have. You talk to your assistant as before; it runs C3 for you. The name
+stands for **C**laude **C**odex **C**onsult: it began with Claude asking Codex for a second opinion.
 
 - **A second opinion.** Models from other labs read your code and say what they think, one alone or
   several as a panel. Reviewers only read; your assistant checks what they say and decides.
 - **Workers that spare your main subscription.** When your best model is near its limit, an ordinary
-  coding task goes to a cheaper one. It can work in a separate copy of the project: nothing reaches
-  your files until it is applied, and it can be undone.
+  coding task goes to a cheaper one. It can work in a separate copy of the project; its work comes into
+  your files when it is applied, and that can be undone. The copy is a folder of its own, not a locked
+  room: commit what you want to keep before a worker starts.
 - **An eye on the limits.** C3 reads how much of each plan is used and chooses accordingly.
 - **Everything is a file.** Questions, answers and findings lie next to your code.
 
@@ -19,8 +21,9 @@ It works from Claude Code, Codex, Antigravity, Kimi Code, Qwen Code, Muse, Z Cod
 and MiniMax Code, on Windows and Linux. **To start,** tell your assistant: *"Install C3 from
 github.com/xelth-com/C3 and set it up with me."*
 
-**Good to know:** the labs you choose get to see the code they review. C3 sends anonymous usage counts;
-`CODEX_CONSULT_TELEMETRY=off` stops that. More: <https://xelth.com/C3/>. MIT license.
+**Good to know:** the labs you choose get to see the code they review. C3 sends anonymous usage counts and
+in return uses what all installations together learned about each model; `CODEX_CONSULT_TELEMETRY=off`
+stops both. More: <https://xelth.com/C3/>. MIT license.
 
 ---
 
@@ -67,7 +70,7 @@ It can read the task history the plugin left in `.collab/`. Since then it has go
 - ten coordinator hosts instead of one, and an MCP server (`c3 mcp`) for those that use MCP;
 - reviewers through the labs' own CLIs, and any OpenAI-compatible API through packs (`http`);
 - workers that write code, isolated, with apply and revert, a check gate and a board;
-- routing by the marks the reviewers earned and by what is left of each plan;
+- a draw of the reviewers by what is left of each plan;
 - weekly updates of the vendor CLIs and model ids, with a smoke test and a rollback;
 - project state, hand-off snapshots, branch records, and an optional code index.
 
@@ -109,11 +112,12 @@ c3 findings --task <slug> --rate <n> --useful yes|partly|no                     
 - **Purposes:** `framing`, `decision`, `checkpoint`, `diff-review`, `core-contract`, `acceptance`,
   `stuck`, `chore`. The purpose sets the panel size (decision 3, acceptance 4, stuck everybody; else
   `--panel-size`) and what the reviewer is told to look for.
-- **Who is asked:** without `--provider` the seat is drawn from the roster by the reviewers' marks and
-  the budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
+- **Who is asked:** without `--provider` the seat is drawn from the roster, with better chances for a
+  plan that has more budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
   decision and the command and starts nothing.
 - **What they see:** the repository (an `http` reviewer gets a redacted pack instead of tools);
-  `--rev` reviews a given commit in a throwaway worktree, `--diff` puts the patch into the prompt.
+  `--rev` reviews a given commit in a throwaway worktree, `--diff` writes the patch, redacted, beside
+  the brief and tells the reviewer to read it (an `http` reviewer gets it in its pack).
 - **Afterwards** a finding is verified by the coordinator and moved by hand: a reviewer's word is a
   claim, not a result. `--same-as <id>` and `--odc <tag>` mark a repeated finding and its kind.
 
@@ -126,7 +130,7 @@ keep the tree still during a review is the skill `coordinate`.
 | --- | --- | --- | --- |
 | `codex` | Codex CLI: GPT models, or any `[model_providers.<name>]` | ChatGPT plan, or a key variable | workspace sandbox, or `--isolate` |
 | `claude` | Claude Code headless: Claude models, or an Anthropic-compatible endpoint (GLM, DeepSeek, ...) | Claude subscription, API key or a coding plan's key | allow list, or `--isolate` |
-| `agy` | Google Antigravity CLI: Gemini | Google sign-in | needs `--isolate` |
+| `agy` | Google Antigravity CLI: Gemini, and the Claude models its plan offers | Google sign-in | needs `--isolate` |
 | `muse` | Meta Muse Code CLI | Muse sign-in | needs `--unrestricted` |
 | `grok` | xAI Grok Build CLI | SuperGrok | needs `--isolate` |
 | `kimi` | Moonshot Kimi Code CLI | Kimi Code plan | needs `--isolate` |
@@ -134,10 +138,11 @@ keep the tree still during a review is the skill `coordinate`.
 | `mcode` | MiniMax Code | MiniMax plan | needs `--isolate` |
 | `zcode` | Z Code: GLM | GLM Coding Plan | needs `--isolate` |
 | `mimo` | Xiaomi MiMo Code CLI | MiMo Token Plan | needs `--isolate` |
+| `qwen` | Alibaba Qwen Code CLI: Qwen, and the other models its plan offers | Alibaba Token Plan or Coding Plan | needs `--isolate` |
 | `http` | OpenRouter or any OpenAI-compatible endpoint | a key variable | no (it gets a pack, no tools) |
 
 "Needs `--isolate`" can be lifted by `--unrestricted`, which lets the worker write without containment.
-Setup steps per engine: `plugin/skills/setup-providers/`. The three engines with the most rules of
+Setup steps per engine: `plugin/skills/setup-providers/`. The four engines with the most rules of
 their own follow.
 
 ### The `claude` engine (Claude Code headless)
@@ -150,7 +155,7 @@ the repository root, the prompt on stdin. Replies are `handoffs/NN-claudecode-<s
 prefix `claude` stays the coordinator's default brief prefix: `--brief-prefix <slug>`, else
 `CODEX_CONSULT_BRIEF_PREFIX`, else `claude` - the coordinator's briefs are
 `handoffs/<NN>-<prefix>-<slug>.md`; a reply prefix (`codex`, `agy`, `muse`, `claudecode`, `grok`,
-`kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`)
+`kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `qwen`, `http`)
 or a value that is not a lowercase slug is refused before anything starts, and the dry run prints
 `brief prefix:`). Launcher: `--engine-exe`,
 `CODEX_CONSULT_CLAUDE_EXE`, `claude.exe` / `claude.cmd` / `claude` on PATH, then
@@ -159,8 +164,8 @@ or a value that is not a lowercase slug is refused before anything starts, and t
 - **Roster entry:** `{"provider": "anthropic", "engine": "claude", "model": "claude-opus-5-5",
   "auth": "subscription"}` (or `--engine claude --model sonnet`; the label defaults to
   `anthropic`). `model` is REQUIRED and one of the closed table: `opus`, `sonnet`, `haiku`,
-  `fable`, `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`,
-  `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-5-5`, `claude-sonnet-5`,
+  `fable`, `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`,
+  `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5`,
   `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-haiku-4-5`, each optionally ending in `[1m]`
   - spelled exactly so (the lookup is case-sensitive: `OPUS` is refused).
   The table documents the known ids, but a new Claude model needs no C3 release: any id of the
@@ -292,6 +297,39 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   The event stream is `step_start`/`text`/`tool_use`/`step_finish`/`error` JSONL (in-run failures
   exit 0 and are read from the stream; a resumed turn's empty stdout is covered by `mimo export`).
 
+### The `qwen` engine (C3 reviewer, Alibaba Qwen Code CLI)
+
+Alibaba Qwen Code CLI (`qwen`) as a READ-ONLY reviewer on an Alibaba plan (as a worker: see "Worker
+runs"). Every turn runs in a throwaway git worktree, the prompt on stdin: `qwen -o stream-json
+--safe-mode --approval-mode plan --core-tools ... --exclude-tools ... --allowed-mcp-server-names none
+-m <model> (--session-id <minted uuid> | --resume <thread>)`. Replies are `handoffs/NN-qwen-<slug>.*`.
+The model is REQUIRED (`qwen4-max`, `qwen3.8-flash`, or another id the plan serves).
+
+- **Auth `login` (the default).** The CLI's own sign-in: the USER runs `qwen` and chooses a plan with
+  `/auth`; the CLI keeps the key in its settings file. c3 hands that file to the CLI as the lowest
+  settings layer and reads only its version, the selected sign-in and each model entry's id, key
+  variable NAME and host - never a key; the child gets no key variable. The model needs an entry
+  there. The CLI rewrites a settings file of another version, so c3 runs the login route only on CLI
+  versions it was measured with (0.29.x and 0.31.x) and only on a file at `$version` 4, holds the file
+  read-only on Windows, and fails a turn during which it changed. Another CLI version: use `endpoint`.
+- **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in the
+  roster (or `--base-url` + `--key-env`): one provider entry in c3's own settings layer that names the
+  key's variable. No default region. The key's value is taken out of the turn's files before c3 reads
+  them; in login mode c3 never has the key and cannot do that.
+- **Billing guard.** Both routes run only on the Token Plan and Coding Plan hosts the CLI itself knows,
+  unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`.
+- **Read-only.** The model is offered `read_file`, `grep_search`, `glob` and `list_directory`; every
+  other tool of the CLI is excluded by name. c3 reads the first event of the turn before any answer
+  and stops the turn when it offers another tool, an MCP server, another model (the CLI falls back to
+  one silently) or another mode. The CLI runs in a private home, with no folder trusted: nothing of the
+  reviewed repository or of the user's `~/.qwen` is loaded as configuration.
+- **Effort.** `low`, `medium`, `high`, `xhigh`, `max`; the CLI takes the nearest level the model has
+  (`qwen4-max`: `low`, `high`, `xhigh`). A reviewer runs at the highest by default.
+- **Limits.** One turn at a time (a lock on the private home). A `glob` can list file NAMES outside the
+  worktree; reading there is refused. The CLI repeats a request after a rate limit or a server error
+  by itself, for some minutes; the turn's timeout ends that. No remaining allowance is shown before it
+  is used up; the refusal then names the reset time and c3 keeps the route out until then.
+
 ### Worker runs (`c3 work`)
 
 A worker run is a roster model as an ordinary coding worker. Its purpose is economy: to take work off
@@ -309,16 +347,20 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
 ```
 
 - **Isolation.** `--isolate` gives the worker a worktree of its own, made of `HEAD` plus the
-  uncommitted changes. Nothing reaches the checkout before `--apply`, which refuses a run that wrote
-  outside its worktree or `--scope` or failed its check, and keeps a backup for `--revert`. It
-  contains the repository, not the machine: a worker is no sandbox for hostile code.
+  uncommitted changes. What it writes there comes into the checkout only with `--apply`, which refuses
+  a run that wrote outside its worktree or `--scope` or failed its check, and keeps a backup for
+  `--revert`. This is detection, not a barrier: a worker that writes straight into the checkout is
+  noticed after it has written, and neither `--discard` nor `--revert` brings back what it overwrote.
+  Commit valuable changes before you start an engine without a sandbox of its own. Only the repository
+  is watched, not the machine: isolation is no sandbox for hostile code.
 - **Check.** `--check <cmd>` runs after the worker (and before it, as the baseline);
   `--max-self-fix <0..3>` hands a failure back to it and stops when nothing improves.
 - **Several at once.** Workers on one task run in parallel when all are isolated and their scopes
   cannot overlap. They leave each other short notes on the task's **board** (`--board-read`,
   `--board-post`, `--board-resolve`); text from the board is untrusted context for whoever reads it.
 - **Who should do it.** `c3 work --recommend` names the cheapest worker tier that has not caused
-  rework, `--arena` prints the numbers behind it. Both only read the records of past runs; no model
+  rework, `--record` prints the numbers behind it: each worker's own record, no ranking. A run that broke off
+  without an answer is shown apart and is no rework. Both only read the records of past runs; no model
   is ever started to compare models.
 - **Interrupted launch.** `--reconcile --id <id>` closes a run of which nobody can say whether its
   worker started.
@@ -326,8 +368,22 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
   pattern that names git (`--unrestricted` lifts that).
 
 The record is `<collab>/<task>/work/<NN>-<provider>-<model>/`: `brief.md`, `events.jsonl` (the raw
-stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`. The live-member rule of
-the reviews does not apply: you may keep working while a worker runs.
+stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`.
+
+While an ISOLATED worker runs, leave the repository alone: an edit in the checkout outside
+`.collab/`, and a commit, fetch or branch change in any worktree of it, looks like a worker that
+broke out, and `--apply` refuses the run. The refusal lists the paths and marks those the worker
+changed too. If every path listed is a change of yours, it also prints a command with a code:
+`c3 work --task <t> --id <run> --apply --own-changes <code>`. The code fits this list only; it stops
+working when the list changes. With it the run goes through every other check of `--apply`: a
+`--check` that was skipped or stopped runs once first, and an edit of yours in a file the worker
+changed is still a conflict. It is for the command line only (not through MCP, not in a C3 child),
+and never for a change under `.git/hooks`, a snapshot error or a change C3 could not attribute;
+`--resume` and `--kick` still refuse the run. The other way stays: take the work over by hand,
+then discard the run with `--discard-reason operator`. The run's worktree (named by `--status`) holds
+everything until the discard; `patch.diff` is a redacted copy for reading, and `git apply` refuses it
+when the run added a binary file. A worker in the checkout itself has no such guard; there
+you may keep working beside it.
 
 **Cross-model tests (`--role tests`, `--of`, `--scope`, `patch.diff`).** Every run's record
 holds `patch.diff`: the unified diff of what THIS run changed, from the content each file had
@@ -420,27 +476,37 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   `"on_request": true` keeps an entry out of every automatic seat: it runs only when named exactly.
   A consultation without `--provider` goes to the roster's first available entry only on
   `acceptance` and `core-contract` (that standing partner, like the routed pick, skips reviewers of the
-  coordinator's lab, see the next item); on every other purpose it is one routed pick
+  coordinator's lab as the next item says); on every other purpose it is one routed pick
   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
 - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
   in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the
-  lab of its active roster entries when they agree), else the detected host (Claude Code anthropic,
+  lab of its active roster entries when they agree), else - under Claude Code and Antigravity - the
+  model of the session's latest turn (read from Claude Code's session journal or the Antigravity
+  transcript; `C3_HOST_MODEL=off` turns that off), else the detected host (Claude Code anthropic,
   Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included), the routed
   bare default and the standing partner skip reviewers of that lab unless `--require`, `--provider`
   or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
-  (anthropic) not seated; name one with --require`. When only that lab is available the old choice
+  (anthropic) not seated; name one with --require`. One exception: on a weighty purpose (framing,
+  decision, core-contract, acceptance, stuck), when the coordinator's model is known, a reviewer of
+  a family ABOVE it on its lab's ladder may sit - Opus may be judged by Fable, Fable by no one of its
+  lab. The ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash <
+  helium < carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder.
+  The same family in another version, effort, provider or engine is not above; a model or family
+  not on the ladder, or a lab without one, keeps the whole lab out; the ladder never lifts
+  `on_request`, a reserve hold or any other gate. When only that lab is available the old choice
   stands and is said (`only reviewers of the coordinator's lab (...) are available; seated anyway`).
-  `c3 router explain` applies the same rule.
+  `c3 router explain` and `c3 providers` apply the same rule.
 - **One seat per lab, and the upper tier on weighty questions**: a panel seats at most ONE roster
   entry per lab - the model's maker, from the entry's `"lab"` (case-folded) or else its model id's
   prefix, matched only at a boundary (`glm` and `zai-<id>` zhipu, `qwen` alibaba, `deepseek` deepseek, `kimi`/`k3`
   moonshot, `mimo` xiaomi, `minimax` minimax, `gemini` google, `muse`/`meta-llama`/`llama` meta,
   `grok` xai, `gpt`/`o<n>` openai, `claude-` anthropic (the aliases `opus`/`sonnet`/`haiku`/`fable`
   only as the whole id), `dola`/`seed` bytedance; a claude endpoint entry without a `lab` takes its
-  host's), never the provider label: `kimi` and `kimi-claude` are one lab when their models, hosts
-  or declared labs say Moonshot, Qwen and DeepSeek behind `alibaba-claude` are two. Each lab
-  is represented by its best-weighted eligible entry (the first in roster order without ratings)
-  and the draw runs among labs; a sibling shows `not picked: lab zhipu already seated by #3`, and a
+  host's unless its model id names another maker: DeepSeek on MiniMax's plan is deepseek), never the provider label: `kimi` and `kimi-claude` are one lab when their models, hosts
+  or declared labs say Moonshot, Qwen and DeepSeek behind `alibaba-claude` are two. The labs
+  are drawn by weight (a lab weighs what its best entry weighs); then the entry that sits for a lab is
+  drawn among its eligible entries, with a chance that grows with the cube of the weight; the
+  weakest keeps about 5 %, a little less in a lab with many entries (roster order: the first one); a sibling shows `not picked: lab zhipu already seated by #3`, and a
   size above the lab count is cut to one seat per lab with a warning. Every `--require`d entry is
   seated (two of one lab with a warning), `--panel-all` seats every eligible entry (one warning
   names the shared labs), and the bare default's single routed pick is unchanged. On a weighty
@@ -538,6 +604,14 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   counts as off), or `--telemetry off` per run - a run's own `--telemetry on|off` wins over the
   variable, and a panel passes it to its members. The first run after an install prints this
   notice once; the dry run says whether it is on.
+* **Give and take:** with `CODEX_CONSULT_TELEMETRY=off` C3 neither fetches nor uses what all
+  installations collect. Today the draw of reviewers uses no ratings at all (except with
+  `C3_PLUGIN_COMPAT=1`, which draws as the plugin does), neither yours nor the collected ones (86 % of the marks say "useful", so they hardly tell the models apart), and no
+  consultation fetches the hub's signed file of ratings (`https://xelth.com/T/v2/priors.json`);
+  `c3 router priors fetch|status|clear` still handle it by hand. The results of the arena are meant
+  to take their place. A run's `--telemetry off` keeps only that run's event back. Not tied to the
+  switch: the table on <https://xelth.com/C3/>, which anyone can read, and the public coding board
+  (`C3_MODEL_RANKING`), which is not collected by C3.
 * **Never blocks a run; never lost silently:** events queue in C3's own outbox
   (`<codex home>/c3/telemetry/spool.ndjson`, one `{v, kind, queued_unix, body}` line each), are sent
   by a detached sender a run starts right after its commit (a consultation, a panel - once -, a
@@ -554,22 +628,49 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   sender say "sender busy since <t>", and after 30 minutes "sender stuck since <t> (pid <n>)". An event that cannot be
   spooled is said and counted (`c3 telemetry --status`); a rating's event is retried and else
   left for `c3 telemetry --backfill-ratings`.
-* **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
-  ledger entry's summary - classes only), asks before sending, and prints a public reference
+* **Arena votes:** when several reviewers answered one brief and you decided on their findings (the arena,
+  below), C3 makes a signed message of that case, due at a random moment within a day. Each `c3 consult`,
+  `c3 findings` with a decision and `c3 arena` sends what is due to the hub at its end; the background sender
+  of the events sends none. A message holds model names and numbers - which reviewers' findings proved true,
+  which were refuted, who reported such a problem as a lesser one, and how many replies, findings and
+  recorded steps (a finding made, a decision on it) the case has - and fingerprints of the case's records
+  that only this machine's key can make: no text, no path, no name of a project or a person, no time. Some
+  messages hold the fingerprints and no model names, such as that of a case in which C3 left its mark in
+  some of the replies and not in all; a case that is too large goes out as its own fingerprint and that it
+  was too large. The votes are pseudonymous, not anonymous: each is signed with a
+  key made on this machine (`<codex home>/c3/telemetry/arena.key`), so the hub can tell that they come from
+  the same installation, but nothing in them says whose it is. To know its own votes again C3 writes a
+  32-digit mark (`"arena"`) into a consultation's ledger entry in `sessions.json`, which you may commit:
+  without the key it says nothing. The votes follow the switch above and have none of their own; none is
+  made before the notice that names them was shown. `c3 arena --sent` shows the messages in the telemetry
+  home word for word. `c3 arena --forget` deletes at the hub what the key there signed, then the key and
+  its messages; what a lost key sent stays at the hub, and the hub's nightly backups keep what was deleted
+  for up to 14 days. `c3 arena --confirm-github` lets the votes count for a GitHub account: it prints a code
+  that you type on the hub's page, signed in there with GitHub, and waits up to ten minutes for it. The hub
+  then keeps a keyed hash of the account's id with your key, not the account's name. `c3 arena
+  --forget-github` removes that link and leaves the votes, `c3 arena --forget` removes both. C3 sends these
+  requests only when you type one of the commands, and only with telemetry on. The two GitHub commands are for
+  the person at the keyboard: an AI assistant does not run them and does not ask for the code.
+* **Ideas, faults, complaints:** `c3 suggest "<text>"` (also `c3 complain`; `--kind idea|fault|complaint`, `--file
+  <path>`) prints the exact payload (your text plus the last ledger entry's summary - classes only), asks before
+  sending, and prints a public reference. A text over 8 KiB is refused, not cut. The reference looks
   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
-* **Delete my data:** `c3 forget-me` (or `c3 telemetry --forget --public-ref <ref> [--local]`,
-  or `DELETE https://xelth.com/T/v2/instances/<instance_id>?public_ref=<ref>`) asks the intake to
-  remove every event and complaint this installation ever sent - proved by a complaint's public
-  reference - and removes the local salt, outbox and references only AFTER the intake confirmed
-  it. A DELETE the intake does not confirm deletes nothing locally: the instance id and the
-  reference stay, the pending deletion is recorded (`forget-pending.json`) and nothing is
-  spooled or sent until `c3 forget-me` retries it with the same identity and the intake
-  confirms. Without any public reference the intake cannot verify ownership:
-  `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data only, and
-  says that the intake keeps what was sent.
+* **Delete my data:** `c3 forget-me` first deletes the arena votes as `c3 arena --forget` does (the key proves
+  them, no reference is needed). Then it (or `c3 telemetry --forget --public-ref <ref> [--local]`, which
+  leaves the votes alone, or `DELETE https://xelth.com/T/v2/instances/<instance_id>?public_ref=<ref>`)
+  asks the intake to remove every event and complaint of this instance id - proved by a complaint's public
+  reference: that of a recorded deletion, the one you typed, the last one stored, in that order until one is
+  confirmed - and removes the local salt, outbox and references only AFTER the intake confirmed it. It shows
+  what it will do and asks first; if anything of that changed by the time the files are locked, it removes
+  nothing. A DELETE the intake does not confirm removes nothing locally: the deletion stays recorded
+  (`forget-pending.json`), and no event or complaint is queued or sent until `c3 forget-me` retried it.
+  `c3 forget-me --local` asks the intake first, too, when C3 has a reference, and removes the local files also
+  when the intake answers that it has no such complaint; without a reference it removes the local files alone.
+  The arena votes it deletes at the hub all the same. The hub's nightly backups keep what was deleted there for
+  up to 14 days.
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
-  the instance id),
+  the instance id, the arena votes queued and acknowledged),
   `--flush`, `--forget`, `--backfill-ratings [--dry-run]`. The intake is
   `CODEX_CONSULT_TELEMETRY_URL` when set (https only; plain http only to a loopback host in test
   mode), else `https://xelth.com/T`.
@@ -900,6 +1001,26 @@ both reports this (`c3 doctor`) and repairs it in place.
   `<codex home>/c3/config.json`, turns the automatic hook refresh off (`c3 doctor --fix` is always
   explicit).
 
+### Claude Code's idle compaction
+
+Claude Code can compact a conversation that sat idle just before its prompt cache expires, when the
+context holds at least 200 000 tokens. C3 lowers that threshold: when the `env` object of Claude Code's
+user settings (`settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`) has no
+`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, C3 adds it with the value `"100000"`. A value that is there is
+never changed, and nothing else in the file is.
+
+- **When.** By itself at a session start of every host (`c3 hook`), with one line when it wrote, and on
+  `c3 doctor --fix`; never inside a child C3 started. `c3 doctor` shows the state, or why C3 does not
+  write (a link, a read-only file or one that cannot be opened for writing, a leftover of an
+  interrupted write of C3 in the folder, a `CLAUDE_CONFIG_DIR` that is not absolute): information, not a
+  finding.
+- **An edit saved during C3's write** is kept beside the file on Windows (`settings.json.displaced-<time>`),
+  and a second line names it. While `settings.json` is missing and such a file, or the `.displaced`
+  leftover of an interrupted write, lies in its folder, C3 creates no new file and every session start
+  names it in one line.
+- **Switch (default ON).** `C3_IDLE_COMPACT_MIN_TOKENS=<100000 to 10000000>` names another value; `off`
+  (or `0`) keeps C3 out.
+
 ### Branches and worktrees
 
 Branches integrated by cherry-pick look unmerged forever, and a branch's state usually lives only in
@@ -1003,16 +1124,29 @@ cargo test && cargo clippy --all-targets -- -D warnings
 
 C3 is developed on Windows 11; the same tree builds, lints and tests on Ubuntu x86_64, and
 `.github/workflows/ci.yml` runs fmt, clippy and the test suites on `ubuntu-latest` and
-`windows-latest` (the `index-surreal` build only on Ubuntu). macOS is untested. What differs on
-Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs and
-`taskkill /T`, the file locks are `flock` advisory locks instead of share modes, and a detached run
+`windows-latest` (the `index-surreal` build only on Ubuntu). macOS is not supported yet: C3 builds
+there, but it cannot see processes, so a hung reviewer's children are not confirmed as ended and an
+interrupted isolated worker cannot be settled (one trial on 2026-12-15, macOS 15 on Intel: 1844 tests
+passed, 28 failed, all for this reason). What differs on Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs
+(both go by parent and start time, `taskkill /T` is not used), the file locks are `flock` advisory locks instead of share modes, and a detached run
 is a child in its own process group; the files written are the same bytes. For a sandbox whose
 egress proxy carries the credential and re-terminates TLS, the `http` engine honours `HTTPS_PROXY`,
 `C3_HTTP_AUTH_PROXY=<host,...>` (no `Authorization` header, no key read) and
 `C3_HTTP_CA_BUNDLE=<pem>` (extra trust anchors) - see `docs/port/linux-port.md`.
 
-The workspace has three crates: `crates/c3-core` (contracts and file formats), `crates/c3` (the
-runtime modules) and `crates/c3-cli` (the binary).
+The workspace has five crates: `crates/c3-core` (contracts and file formats), `crates/c3-votes` and
+`crates/c3-votes-client` (the arena votes as pure functions: what the hub checks, what the client
+decides), `crates/c3` (the runtime modules) and `crates/c3-cli` (the binary).
+
+#### The arena
+
+A local rating of the reviewers by the problems the judge proved. After checking a finding, record its
+severity and what you ran: `c3 findings --task <task> --id F02-1 --severity blocker|major|minor|note
+--evidence "<what was run>"`; a false claim is `--status rejected --note "<why>" --evidence "<what was
+run>"`. `c3 arena` then compares every two models that answered the same question: the same purpose, brief,
+tree, base commit and diff (`--cases` lists the cases, `--json` for a program). It does not decide who
+reviews. With telemetry on, the cases you decided also go to the hub as signed messages: see "Arena votes" under
+Telemetry.
 
 #### Known limits
 
@@ -1029,6 +1163,10 @@ runtime modules) and `crates/c3-cli` (the binary).
   EXTERNAL death of its recorded ancestors (not by C3), below an unrecorded intermediate and with a
   command line unrelated to codex, is not detectable -
   `docs/port/wave7-acceptance-fixes.md`, "7b".
+- **A helper whose parent has gone:** a stop follows parents and start times. A helper whose own parent had
+  ended by itself before C3 looked is not found, and on Linux neither is one whose parent started it and
+  ended, by itself or stopped by C3, between two of C3's looks; the stop then reads as confirmed although
+  that helper still runs.
 
 ### License
 

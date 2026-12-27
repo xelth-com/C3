@@ -222,6 +222,12 @@ fn format_finding_line(f: &Value, orphan: bool) -> String {
     if !same_as.is_empty() {
         line += &format!("  (same_as={same_as})");
     }
+    let judged = pv(f, "judged")
+        .map(|j| pv_str(j, "severity"))
+        .unwrap_or_default();
+    if !judged.is_empty() {
+        line += &format!("  [judged={judged}]");
+    }
     line
 }
 
@@ -447,6 +453,8 @@ struct Ctx {
     sessions_path: PathBuf,
     store: FilesStore,
     slug: TaskSlug,
+    /// What this run may do with the arena votes, read when it started.
+    votes: crate::telemetry::votes::Run,
 }
 
 /// The derived, validated arguments (`-Status`/`-Useful` are lower-cased/trimmed here, as
@@ -458,11 +466,21 @@ struct Validated {
     rating: bool,
     /// (R24) the rating's `-Telemetry on|off` (`None` = `CODEX_CONSULT_TELEMETRY`).
     telemetry: Option<bool>,
+    /// (arena) `--severity`, lower-cased: a judged severity, `none`, or empty.
+    severity: String,
 }
+
+/// (arena) The refusal of `--severity` in the plugin-compatible run (the MCP tool gives the same).
+pub const SEVERITY_IN_PLUGIN_MODE: &str = "--severity is not available with C3_PLUGIN_COMPAT=1: the plugin's findings format has no judged severity. Run it without that switch.";
 
 /// The plugin's argument validation (`codex-findings.ps1` lines 100-136), returning the
 /// derived status/useful/rating or the exact `Stop-WithError` message.
 fn validate(args: &FindingsArgs) -> Result<Validated, String> {
+    validate_in(args, c3_core::spelling::plugin())
+}
+
+/// [`validate`] with the plugin-compatible run named (`plugin`).
+fn validate_in(args: &FindingsArgs, plugin: bool) -> Result<Validated, String> {
     let mut actions = 0;
     if args.list {
         actions += 1;
@@ -544,16 +562,44 @@ fn validate(args: &FindingsArgs) -> Result<Validated, String> {
             ));
         }
     }
-    if (!args.same_as.trim().is_empty() || !args.odc.trim().is_empty()) && args.id.trim().is_empty()
+    // (arena) the judged severity: one of the judged severities with the evidence of the check,
+    // or none with a note
+    let severity = args.severity.trim().to_ascii_lowercase();
+    if !severity.is_empty() && plugin {
+        return Err(SEVERITY_IN_PLUGIN_MODE.to_string());
+    }
+    if !severity.is_empty() {
+        let judged = c3_core::findings::JUDGED_SEVERITIES;
+        if severity != "none" && !judged.contains(&severity.as_str()) {
+            return Err(format!(
+                "--severity must be one of: {}, none (got '{}').",
+                judged.join(", "),
+                args.severity.trim()
+            ));
+        }
+        if severity != "none" && args.evidence.trim().is_empty() {
+            return Err(
+                "--severity needs --evidence (the check that confirmed it: what was run)."
+                    .to_string(),
+            );
+        }
+        if severity == "none" && args.note.trim().is_empty() {
+            return Err(
+                "--severity none needs --note (why the judged severity is taken back).".to_string(),
+            );
+        }
+    }
+    if (!args.same_as.trim().is_empty() || !args.odc.trim().is_empty() || !severity.is_empty())
+        && args.id.trim().is_empty()
     {
-        return Err("--same-as/--odc require -Id <finding id>.".to_string());
+        return Err("--same-as/--odc/--severity require -Id <finding id>.".to_string());
     }
     if !args.id.is_empty() || !args.status.is_empty() {
         if args.id.is_empty() {
             return Err("-Status needs -Id <finding id>.".to_string());
         }
         if args.status.is_empty() {
-            if args.same_as.trim().is_empty() && args.odc.trim().is_empty() {
+            if args.same_as.trim().is_empty() && args.odc.trim().is_empty() && severity.is_empty() {
                 return Err(format!(
                     "-Id needs -Status <{}>.",
                     FINDING_STATUSES.join("|")
@@ -585,15 +631,19 @@ fn validate(args: &FindingsArgs) -> Result<Validated, String> {
         useful,
         rating,
         telemetry,
+        severity,
     })
 }
 
 fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
+    // (`--telemetry` goes only with a rating, which is no decision)
+    let votes = crate::telemetry::votes::Run::read(None);
     let Validated {
         status,
         useful,
         rating,
         telemetry,
+        severity,
     } = validate(&args)?;
 
     // ------------------------------------------------------------------- paths
@@ -606,6 +656,7 @@ fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
     let sessions_path = task_dir.join("sessions.json");
 
     args.status = status.clone();
+    args.severity = severity;
     let store = FilesStore::new(collab_root.clone());
     let ctx = Ctx {
         args,
@@ -620,6 +671,7 @@ fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
         sessions_path,
         store,
         slug,
+        votes,
     };
 
     if ctx.args.list {
@@ -1407,6 +1459,69 @@ fn resolve_same_as_no_cycle(
     Ok(target_same)
 }
 
+/// (arena) The coordinator's model as C3 resolves it for a consultation record
+/// (`coordinator.model`, the same resolver), empty when unknown; every history event this tool
+/// writes carries it. `None` in the plugin-compat run, which writes the plugin's events.
+fn judge_model() -> Option<String> {
+    if c3_core::spelling::plugin() {
+        return None;
+    }
+    let roster = crate::providers::read_reviewer_roster().ok();
+    let entries = roster.as_ref().filter(|r| r.exists).map(|r| &r.entries[..]);
+    Some(
+        crate::consult::orchestrate::resolve_coordinator(entries)
+            .ok()
+            .and_then(|c| c.model)
+            .map(|m| m.trim().to_string())
+            .unwrap_or_default(),
+    )
+}
+
+/// (arena) The one hint line after a change of a claimed blocker/major: what the arena still
+/// misses and the command. `verified`/`wontfix`: the canonical finding has no judged severity.
+/// `rejected`, or a rejected finding linked now: a rejection counts only at the canonical finding
+/// and only with evidence; the line names that finding. Nothing for a finding created before C3
+/// wrote `by_model`: its case never counts.
+fn arena_hint(
+    task: &str,
+    findings: &[Finding],
+    idx: usize,
+    status: &str,
+    linked: bool,
+) -> Option<String> {
+    if c3_core::spelling::plugin() {
+        return None;
+    }
+    let f = &findings[idx];
+    if !f.claims_major() || !f.created_with_by_model() {
+        return None;
+    }
+    let canon = c3_core::findings::canonical_of(findings, &f.id)?;
+    let rejected = status == "rejected" || (linked && *f.status() == FindingStatus::Rejected);
+    match status {
+        "verified" | "wontfix" if *canon.status() == FindingStatus::Rejected => Some(format!(
+            "arena: {} is the same problem as {}, which is rejected; if it is real, reopen that one first: c3 findings --task {task} --id {} --status proposed --note \"<why>\"",
+            f.id, canon.id, canon.id
+        )),
+        "verified" | "wontfix" if canon.judged.is_none() => Some(format!(
+            "arena: {} has no judged severity yet; record it: c3 findings --task {task} --id {} --severity blocker|major|minor|note --evidence \"<what was run>\"",
+            canon.id, canon.id
+        )),
+        _ if rejected && canon.refutation().is_none() => Some(if canon.id == f.id {
+            format!(
+                "arena: the rejection of {} has no evidence; record it: c3 findings --task {task} --id {} --status rejected --note \"<why>\" --evidence \"<what was run>\"",
+                f.id, f.id
+            )
+        } else {
+            format!(
+                "arena: {} is the same problem as {}, and a rejection counts for the arena only there: c3 findings --task {task} --id {} --status rejected --note \"<why>\" --evidence \"<what was run>\"",
+                f.id, canon.id, canon.id
+            )
+        }),
+        _ => None,
+    }
+}
+
 fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     if !ctx.findings_path.exists() {
         return Err(format!(
@@ -1415,7 +1530,9 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
             ctx.findings_path.display()
         ));
     }
-    let _guard = TaskLockGuard::acquire(ctx)?;
+    // (arena) resolved before any lock, as a rating's actor is
+    let by_model = judge_model();
+    let task_guard = TaskLockGuard::acquire(ctx)?;
 
     let pending = pending::read_task_pending_records(&ctx.task_dir);
     if let Some(err) = pending.error {
@@ -1471,43 +1588,29 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
             Some(Some(raw_odc))
         }
     };
-    if !ctx.status.is_empty()
-        && ctx.status == "proposed"
-        && current != "proposed"
-        && ctx.args.note.trim().is_empty()
-    {
-        return Err(format!(
-            "reopening {} ({current} -> proposed) requires -Note (why it is open again).",
-            findings.findings[idx].id
-        ));
-    }
+    let linked = matches!(canon_same_as, Some(Some(_)));
 
     let rev = revision::revision_info(&ctx.repo_root, &ctx.collab_root);
-    let target: &mut Finding = &mut findings.findings[idx];
-    if !ctx.status.is_empty() {
-        let to = FindingStatus::from_token(&ctx.status);
-        target
-            .set_status(
-                to,
-                ctx.args.note.trim(),
-                ctx.args.evidence.trim(),
-                &iso_timestamp(),
-                "coordinator",
-            )
-            .map_err(|e| format!("{} {e}", target.id))?;
-        if let Some(last) = target.history.last_mut() {
-            last.base_commit = rev.base_commit.clone();
-            last.tree_sha256 = rev.tree_sha256.clone();
-        }
-    }
-    if let Some(sa_opt) = canon_same_as {
-        target.same_as = sa_opt;
-    }
-    if let Some(odc_opt) = canon_odc {
-        target.odc = odc_opt;
-    }
-    let history_len = target.history.len();
-    let id_display = target.id.clone();
+    let when = iso_timestamp();
+    let notices = apply_change(
+        &mut findings.findings,
+        idx,
+        &Change {
+            task: &ctx.args.task,
+            status: &ctx.status,
+            note: ctx.args.note.trim(),
+            evidence: ctx.args.evidence.trim(),
+            same_as: canon_same_as,
+            odc: canon_odc,
+            severity: &ctx.args.severity,
+            when: &when,
+            by_model,
+            base_commit: &rev.base_commit,
+            tree_sha256: &rev.tree_sha256,
+        },
+    )?;
+    let history_len = findings.findings[idx].history.len();
+    let id_display = findings.findings[idx].id.clone();
 
     write_text_atomic(
         &ctx.findings_path,
@@ -1529,10 +1632,267 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     println!(
         "{TOOL}: {id_display} {current} -> {next_status} (history: {history_len} records; tree sha256 {sha}).",
     );
+    for line in notices {
+        println!("{line}");
+    }
     // The line for the changed finding, as a Value (orphan not computed for a status change).
     let value = serde_json::to_value(&findings.findings[idx]).unwrap_or(Value::Null);
     println!("{}", format_finding_line(&value, false));
+    if let Some(hint) = arena_hint(&ctx.args.task, &findings.findings, idx, &ctx.status, linked) {
+        println!("{hint}");
+    }
+    drop(task_guard);
+    // a decision was written (a status, a severity, a link - a tag is none): the votes of this task,
+    // after the command's own output and with no lock of the task held. Never fails the command; the
+    // MCP tool runs this command, so it is covered too
+    if !ctx.status.is_empty()
+        || !ctx.args.severity.is_empty()
+        || !ctx.args.same_as.trim().is_empty()
+    {
+        if let Some(line) = ctx
+            .votes
+            .end(&ctx.collab_root, std::slice::from_ref(&ctx.args.task))
+        {
+            println!("{line}");
+        }
+    }
     Ok(0)
+}
+
+/// One `-Id` change as the command asks for it, resolved and validated.
+struct Change<'a> {
+    task: &'a str,
+    /// The new status (lower-cased), or empty.
+    status: &'a str,
+    note: &'a str,
+    evidence: &'a str,
+    /// `Some(Some(id))` links (no cycle), `Some(None)` unlinks, `None` keeps the link.
+    same_as: Option<Option<String>>,
+    odc: Option<Option<String>>,
+    /// (arena) A judged severity, `none`, or empty.
+    severity: &'a str,
+    when: &'a str,
+    /// (arena) The coordinator's model for every event written; `None` in the plugin-compat run.
+    by_model: Option<String>,
+    base_commit: &'a str,
+    tree_sha256: &'a str,
+}
+
+/// The index of the canonical finding of `id` (see [`c3_core::findings::canonical_of`]).
+fn canonical_index(findings: &[Finding], id: &str) -> Option<usize> {
+    let c = c3_core::findings::canonical_of(findings, id)?;
+    findings.iter().position(|f| std::ptr::eq(f, c))
+}
+
+/// Apply one change to `findings[idx]` and, when its judged severity moves, to its canonical
+/// finding. Every refusal comes before the first change, so a refused change writes nothing.
+/// Returns the lines to print after the status line.
+///
+/// (arena) One problem has one verdict, kept at its canonical finding: a duplicate is not judged
+/// (refused with the canonical id); a rejected finding is not judged (reopen it first); a
+/// rejection takes the judged severity off; a judgment whose finding is no longer canonical after the
+/// change - the one linked now, or another one when a link of a stored cycle is cut (F02-7 of
+/// release-0.2.23) - moves to the canonical finding, or gives way to that one's own; the change is
+/// refused while that one is rejected. The plugin-compat run keeps to this too (F02-6): the plugin
+/// itself never writes a judgment, so nothing of its own changes.
+fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<String>, String> {
+    let f = &findings[idx];
+    let current = f.status().clone();
+    if c.status == "proposed" && current.as_str() != "proposed" && c.note.is_empty() {
+        return Err(format!(
+            "reopening {} ({} -> proposed) requires -Note (why it is open again).",
+            f.id,
+            current.as_str()
+        ));
+    }
+    let rejecting =
+        !c.status.is_empty() && FindingStatus::from_token(c.status) == FindingStatus::Rejected;
+    // the canonical finding after this change, when it is another one
+    let canon_after = match &c.same_as {
+        Some(Some(target)) => canonical_index(findings, target),
+        Some(None) => None,
+        None => canonical_index(findings, &f.id),
+    }
+    .filter(|&ci| ci != idx);
+    if !c.severity.is_empty() {
+        if let Some(ci) = canon_after {
+            let canon = &findings[ci].id;
+            return Err(format!(
+                "{} is the same problem as {canon}: judge the severity there (c3 findings --task {} --id {canon} --severity ...).",
+                f.id, c.task
+            ));
+        }
+        if rejecting {
+            return Err(format!(
+                "a rejected finding has no judged severity, the rejection of {} takes it off by itself: leave --severity out.",
+                f.id
+            ));
+        }
+        if current == FindingStatus::Rejected && c.status.is_empty() {
+            return Err(format!(
+                "{} is rejected, and a rejected finding has no judged severity: reopen it first (c3 findings --task {} --id {} --status proposed --note \"<why>\").",
+                f.id, c.task, f.id
+            ));
+        }
+        if c.severity == "none" && f.judged.is_none() {
+            return Err(format!("{} has no judged severity to take back.", f.id));
+        }
+    }
+    // judgments whose finding is another one's duplicate after the change: (from, its canonical one)
+    let mut hand_over: Vec<(usize, usize)> = Vec::new();
+    let mut notices = Vec::new();
+    if let Some(link) = &c.same_as {
+        let mut after = findings.to_vec();
+        after[idx].same_as = link.clone();
+        // a refutation stays where it was written and no longer counts there: said, not moved. For the
+        // finding linked now `arena_hint` says it, but not in the plugin-compat run (F11-4 of
+        // release-0.2.23; that run has no `by_model`)
+        for (j, f) in findings.iter().enumerate() {
+            if j == idx && (c.by_model.is_some() || !(c.status.is_empty() || rejecting)) {
+                continue;
+            }
+            if f.refutation().is_none() || canonical_index(findings, &f.id) != Some(j) {
+                continue;
+            }
+            if let Some(ci) = canonical_index(&after, &f.id).filter(|&ci| ci != j) {
+                if findings[ci].refutation().is_none() {
+                    notices.push(format!(
+                        "{TOOL}: {} is now the same problem as {}; the rejection of {} counts for the arena only there.",
+                        f.id, findings[ci].id, f.id
+                    ));
+                }
+            }
+        }
+        for (j, judged) in findings.iter().enumerate() {
+            if judged.judged.is_none() || (j == idx && rejecting) {
+                continue;
+            }
+            let was_canonical = canonical_index(findings, &judged.id) == Some(j);
+            let Some(ci) = canonical_index(&after, &judged.id).filter(|&ci| ci != j) else {
+                continue;
+            };
+            if j != idx && !was_canonical {
+                continue;
+            }
+            let canon = &findings[ci];
+            let canon_rejected = if ci == idx && !c.status.is_empty() {
+                rejecting
+            } else {
+                *canon.status() == FindingStatus::Rejected
+            };
+            if canon_rejected {
+                return Err(format!(
+                    "{} has a judged severity and {}, the same problem, is rejected: settle that first (reopen {}, or take the judgment of {} back with --severity none --note \"<why>\"), then change the link.",
+                    judged.id, canon.id, canon.id, judged.id
+                ));
+            }
+            hand_over.push((j, ci));
+        }
+    }
+
+    let target = &mut findings[idx];
+    if !c.status.is_empty() {
+        let had = target.judged.clone();
+        target
+            .set_status(
+                FindingStatus::from_token(c.status),
+                c.note,
+                c.evidence,
+                c.when,
+                "coordinator",
+            )
+            .map_err(|e| format!("{} {e}", target.id))?;
+        if let Some(last) = target.history.last_mut() {
+            last.base_commit = c.base_commit.to_string();
+            last.tree_sha256 = c.tree_sha256.to_string();
+            last.by_model = c.by_model.clone();
+        }
+        if let (Some(j), None) = (had, &target.judged) {
+            notices.push(format!(
+                "{TOOL}: {} judged severity {} taken off by the rejection.",
+                target.id, j.severity
+            ));
+        }
+    }
+    match &c.same_as {
+        // (F02-4 of release-0.2.24) a link changes whose problem is whose: it is an event of its own
+        Some(sa) if *sa != target.same_as && c.by_model.is_some() => {
+            // the note of a status change or a judgment belongs to its own event
+            let alone = c.status.is_empty() && c.severity.is_empty();
+            let event = c3_core::findings::Judged {
+                when: c.when.to_string(),
+                by_model: c.by_model.clone().unwrap_or_default(),
+                base_commit: c.base_commit.to_string(),
+                tree_sha256: c.tree_sha256.to_string(),
+                ..Default::default()
+            };
+            target.link(
+                sa.clone(),
+                if alone { c.note } else { "" },
+                "coordinator",
+                event,
+            );
+        }
+        Some(sa) => target.same_as = sa.clone(),
+        None => {}
+    }
+    if let Some(odc) = &c.odc {
+        target.odc = odc.clone();
+    }
+    if !c.severity.is_empty() {
+        let judged = c3_core::findings::Judged {
+            severity: c.severity.to_string(),
+            evidence: c.evidence.to_string(),
+            when: c.when.to_string(),
+            by_model: c.by_model.clone().unwrap_or_default(),
+            base_commit: c.base_commit.to_string(),
+            tree_sha256: c.tree_sha256.to_string(),
+            extra: Default::default(),
+        };
+        if c.severity == "none" {
+            target.take_back_judged(c.note, "coordinator", judged);
+            notices.push(format!("{TOOL}: {} judged severity taken back.", target.id));
+        } else {
+            // the note of a status change belongs to its own event
+            let note = if c.status.is_empty() { c.note } else { "" };
+            target.judge_severity(judged, note, "coordinator");
+            notices.push(format!(
+                "{TOOL}: {} severity judged: {}.",
+                target.id, c.severity
+            ));
+        }
+    }
+    for (from_at, ci) in hand_over {
+        let moved = findings[ci].judged.is_none();
+        let from = findings[from_at].id.clone();
+        let canon_id = findings[ci].id.clone();
+        if let Some(j) = findings[from_at].hand_over_judged(
+            &canon_id,
+            moved,
+            c.when,
+            "coordinator",
+            c.by_model.clone(),
+        ) {
+            if moved {
+                notices.push(format!(
+                    "{TOOL}: {from} judged severity {} moved to {canon_id}, the canonical finding.",
+                    j.severity
+                ));
+                findings[ci].take_over_judged(j, &from, c.when, "coordinator");
+            } else {
+                let own = findings[ci]
+                    .judged
+                    .as_ref()
+                    .map(|k| k.severity.clone())
+                    .unwrap_or_default();
+                notices.push(format!(
+                    "{TOOL}: {from} judged severity {} dropped: {canon_id}, the canonical finding, keeps its own ({own}).",
+                    j.severity
+                ));
+            }
+        }
+    }
+    Ok(notices)
 }
 
 // ----------------------------------------------------------------------------- helpers
@@ -1788,6 +2148,414 @@ mod tests {
         assert!(resolve_same_as_no_cycle(&list, "F01-1", "F01-3", p).is_err());
         let ok = resolve_same_as_no_cycle(&list, "F01-3", "f01-1", p).unwrap();
         assert_eq!(ok, "F01-1");
+    }
+
+    #[test]
+    fn validate_severity_rules() {
+        let with = |f: &dyn Fn(&mut FindingsArgs)| {
+            let mut a = base_args();
+            a.id = "F01-1".into();
+            f(&mut a);
+            validate(&a)
+        };
+        // a judged severity needs the evidence of the check
+        assert_eq!(
+            with(&|a| a.severity = "major".into()).unwrap_err(),
+            "--severity needs --evidence (the check that confirmed it: what was run)."
+        );
+        // none takes it back and needs a note
+        assert_eq!(
+            with(&|a| a.severity = "none".into()).unwrap_err(),
+            "--severity none needs --note (why the judged severity is taken back)."
+        );
+        assert!(with(&|a| a.severity = "huge".into())
+            .unwrap_err()
+            .starts_with("--severity must be one of: blocker, major, minor, note, none"));
+        // alone (no --status) and lower-cased
+        let v = with(&|a| {
+            a.severity = "Blocker".into();
+            a.evidence = "ran the test".into();
+        })
+        .unwrap();
+        assert_eq!((v.severity.as_str(), v.status.as_str()), ("blocker", ""));
+        // together with a status
+        let v = with(&|a| {
+            a.severity = "minor".into();
+            a.status = "verified".into();
+            a.evidence = "ran it".into();
+        })
+        .unwrap();
+        assert_eq!(
+            (v.severity.as_str(), v.status.as_str()),
+            ("minor", "verified")
+        );
+        assert!(with(&|a| {
+            a.severity = "none".into();
+            a.note = "misread".into();
+        })
+        .is_ok());
+        // F02-4 = F03-5: refused in the plugin-compatible run, nothing new is written there
+        let mut a = base_args();
+        a.id = "F01-1".into();
+        a.severity = "major".into();
+        a.evidence = "ran it".into();
+        assert_eq!(validate_in(&a, true).unwrap_err(), SEVERITY_IN_PLUGIN_MODE);
+        a.severity = String::new();
+        a.status = "verified".into();
+        assert!(validate_in(&a, true).is_ok());
+        // only with --id
+        let mut a = base_args();
+        a.list = true;
+        a.severity = "note".into();
+        assert!(validate(&a).is_err());
+        let mut a = base_args();
+        a.severity = "major".into();
+        a.evidence = "x".into();
+        assert!(validate(&a).is_err());
+    }
+
+    #[test]
+    fn arena_hint_names_what_is_missing() {
+        let mk = |id: &str, severity: &str, same_as: Option<&str>| -> Finding {
+            serde_json::from_value(json!({
+                "id": id, "status": "proposed", "severity": severity, "same_as": same_as,
+                "history": [{"when": "t", "status": "proposed", "by": "codex-consult", "by_model": ""}]
+            }))
+            .unwrap()
+        };
+        let mut list = vec![
+            mk("F02-1", "major", None),
+            mk("F03-1", "blocker", Some("F02-1")),
+            mk("F03-2", "note", None),
+        ];
+        list[0]
+            .set_status(FindingStatus::Verified, "", "ran it", "t", "c")
+            .unwrap();
+        let hint = arena_hint("t", &list, 0, "verified", false).unwrap();
+        assert_eq!(
+            hint,
+            "arena: F02-1 has no judged severity yet; record it: c3 findings --task t --id F02-1 --severity blocker|major|minor|note --evidence \"<what was run>\""
+        );
+        // a duplicate names its canonical finding
+        assert!(arena_hint("t", &list, 1, "wontfix", false)
+            .unwrap()
+            .contains("--id F02-1 --severity"));
+        // a claimed note: nothing to say
+        assert!(arena_hint("t", &list, 2, "verified", false).is_none());
+        // judged: nothing missing
+        list[0].judge_severity(
+            c3_core::findings::Judged {
+                severity: "major".into(),
+                evidence: "ran it".into(),
+                ..Default::default()
+            },
+            "",
+            "c",
+        );
+        assert!(arena_hint("t", &list, 0, "verified", false).is_none());
+        // rejected needs only evidence
+        let mut r = vec![mk("F04-1", "blocker", None)];
+        r[0].set_status(FindingStatus::Rejected, "no", "", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &r, 0, "rejected", false)
+            .unwrap()
+            .starts_with("arena: the rejection of F04-1 has no evidence"));
+        let mut r = vec![mk("F04-1", "blocker", None)];
+        r[0].set_status(FindingStatus::Rejected, "no", "ran it", "t", "c")
+            .unwrap();
+        r[0].history.last_mut().unwrap().by_model = Some("m".into());
+        assert!(arena_hint("t", &r, 0, "rejected", false).is_none());
+        // (F06-1) a duplicate found real while its canonical finding is rejected: reopen that one
+        let mut r = vec![r.remove(0), mk("F05-1", "major", Some("F04-1"))];
+        r[1].set_status(FindingStatus::Verified, "", "ran it", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &r, 1, "verified", false)
+            .unwrap()
+            .ends_with("--id F04-1 --status proposed --note \"<why>\""));
+        // a finding created before C3 wrote by_model: its case never counts, nothing to say
+        let mut old: Finding = serde_json::from_value(json!({
+            "id": "F05-1", "status": "proposed", "severity": "major",
+            "history": [{"when": "t", "status": "proposed", "by": "codex-consult"}]
+        }))
+        .unwrap();
+        old.set_status(FindingStatus::Verified, "", "ran it", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &[old], 0, "verified", false).is_none());
+    }
+
+    /// A finding created by a consultation that writes `by_model`.
+    fn created(id: &str, severity: &str) -> Finding {
+        serde_json::from_value(json!({
+            "id": id, "status": "proposed", "severity": severity,
+            "history": [{"when": "t", "status": "proposed", "by": "codex-consult", "by_model": ""}]
+        }))
+        .unwrap()
+    }
+
+    fn change<'a>(status: &'a str, severity: &'a str) -> Change<'a> {
+        Change {
+            task: "t",
+            status,
+            note: "why",
+            evidence: "ran it",
+            same_as: None,
+            odc: None,
+            severity,
+            when: "now",
+            by_model: Some("m".into()),
+            base_commit: "",
+            tree_sha256: "",
+        }
+    }
+
+    fn snapshot(list: &[Finding]) -> Value {
+        serde_json::to_value(list).unwrap()
+    }
+
+    // F03-1: a rejection takes the judged severity off; a rejected finding is not judged (reopen
+    // it first), refused before anything is written; reopened, it is judged again
+    #[test]
+    fn a_rejected_finding_is_not_judged() {
+        let mut list = vec![created("F02-1", "blocker")];
+        apply_change(&mut list, 0, &change("", "blocker")).unwrap();
+        let notices = apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        assert!(list[0].judged.is_none());
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 judged severity blocker taken off by the rejection."]
+        );
+        let before = snapshot(&list);
+        for (status, says) in [
+            (
+                "",
+                "reopen it first (c3 findings --task t --id F02-1 --status proposed",
+            ),
+            ("rejected", "leave --severity out"),
+        ] {
+            let err = apply_change(&mut list, 0, &change(status, "major")).unwrap_err();
+            assert!(err.contains(says), "{err}");
+            assert_eq!(snapshot(&list), before);
+        }
+        let mut fresh = vec![created("F03-1", "major")];
+        let err = apply_change(&mut fresh, 0, &change("rejected", "major")).unwrap_err();
+        assert!(err.contains("leave --severity out"), "{err}");
+        assert_eq!(fresh[0].history.len(), 1);
+        // reopened and judged in one change
+        apply_change(&mut list, 0, &change("proposed", "major")).unwrap();
+        assert_eq!(list[0].judged.as_ref().unwrap().severity, "major");
+        assert_eq!(*list[0].status(), FindingStatus::Proposed);
+    }
+
+    // F03-2: a judgment on a finding linked now moves to the canonical finding, gives way to its
+    // own, or the link is refused while the canonical finding is rejected
+    #[test]
+    fn a_judgment_follows_the_link() {
+        let fresh = || {
+            let mut list = vec![created("F02-1", "major"), created("F03-1", "blocker")];
+            apply_change(&mut list, 1, &change("", "blocker")).unwrap();
+            list
+        };
+        let link = |to: &str| Change {
+            same_as: Some(Some(to.to_string())),
+            ..change("", "")
+        };
+        // the canonical finding has none: it moves there, in the same change
+        let mut list = fresh();
+        let notices = apply_change(&mut list, 1, &link("F02-1")).unwrap();
+        assert_eq!(
+            notices,
+            ["codex-findings: F03-1 judged severity blocker moved to F02-1, the canonical finding."]
+        );
+        assert!(list[1].judged.is_none());
+        assert_eq!(list[1].same_as.as_deref(), Some("F02-1"));
+        let j = list[0].judged.as_ref().unwrap();
+        assert_eq!(
+            (
+                j.severity.as_str(),
+                j.evidence.as_str(),
+                j.by_model.as_str()
+            ),
+            ("blocker", "ran it", "m")
+        );
+        assert_eq!(
+            list[0].history.last().unwrap().note,
+            "severity judged: blocker - moved from F03-1"
+        );
+        // the canonical finding has its own: it stands, the duplicate's is dropped
+        let mut list = fresh();
+        apply_change(&mut list, 0, &change("", "minor")).unwrap();
+        let notices = apply_change(&mut list, 1, &link("F02-1")).unwrap();
+        assert_eq!(
+            notices,
+            ["codex-findings: F03-1 judged severity blocker dropped: F02-1, the canonical finding, keeps its own (minor)."]
+        );
+        assert!(list[1].judged.is_none());
+        assert_eq!(list[0].judged.as_ref().unwrap().severity, "minor");
+        // the canonical finding is rejected: refused, nothing written
+        let mut list = fresh();
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let before = snapshot(&list);
+        let err = apply_change(&mut list, 1, &link("F02-1")).unwrap_err();
+        assert!(
+            err.starts_with("F03-1 has a judged severity and F02-1, the same problem, is rejected: settle that first"),
+            "{err}"
+        );
+        assert_eq!(snapshot(&list), before);
+        // a duplicate is not judged
+        let mut list = fresh();
+        apply_change(&mut list, 1, &link("F02-1")).unwrap();
+        let err = apply_change(&mut list, 1, &change("", "major")).unwrap_err();
+        assert!(err.starts_with("F03-1 is the same problem as F02-1: judge the severity there"));
+    }
+
+    // F02-7 of release-0.2.23: cutting one link of a stored cycle makes another finding canonical; the
+    // verdict kept at the former one moves with it, or the cut is refused
+    #[test]
+    fn a_verdict_follows_the_cut_of_a_cycle() {
+        let cycle = || {
+            let mut list = vec![
+                created("F02-1", "blocker"),
+                created("F03-1", "major"),
+                created("F04-1", "major"),
+            ];
+            apply_change(&mut list, 0, &change("", "blocker")).unwrap();
+            for (i, to) in [(0, "F03-1"), (1, "F04-1"), (2, "F02-1")] {
+                list[i].same_as = Some(to.into());
+            }
+            list
+        };
+        let cut = || Change {
+            same_as: Some(None),
+            ..change("", "")
+        };
+        let canon = |l: &[Finding]| {
+            c3_core::findings::canonical_of(l, "F04-1")
+                .unwrap()
+                .id
+                .clone()
+        };
+        let mut list = cycle();
+        assert_eq!(canon(&list), "F02-1");
+        let notices = apply_change(&mut list, 1, &cut()).unwrap();
+        assert_eq!(canon(&list), "F03-1");
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 judged severity blocker moved to F03-1, the canonical finding."]
+        );
+        assert!(list[0].judged.is_none());
+        assert_eq!(list[1].judged.as_ref().unwrap().severity, "blocker");
+        // the next canonical finding is rejected: refused, nothing written
+        let mut list = cycle();
+        apply_change(&mut list, 1, &change("rejected", "")).unwrap();
+        let before = snapshot(&list);
+        let err = apply_change(&mut list, 1, &cut()).unwrap_err();
+        assert!(
+            err.starts_with("F02-1 has a judged severity and F03-1"),
+            "{err}"
+        );
+        assert_eq!(snapshot(&list), before);
+        // the former canonical finding was refuted: that does not move, and is said
+        let mut list = cycle();
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let notices = apply_change(&mut list, 1, &cut()).unwrap();
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 is now the same problem as F03-1; the rejection of F02-1 counts for the arena only there."]
+        );
+        // a refuted finding linked in the plugin-compat run: said too, the hint is silent there
+        let mut list = vec![created("F02-1", "major"), created("F03-1", "major")];
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let link = |by_model: Option<String>| Change {
+            same_as: Some(Some("F03-1".into())),
+            by_model,
+            ..change("", "")
+        };
+        let notices = apply_change(&mut list.clone(), 0, &link(None)).unwrap();
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 is now the same problem as F03-1; the rejection of F02-1 counts for the arena only there."]
+        );
+        assert!(apply_change(&mut list, 0, &link(Some("m".into())))
+            .unwrap()
+            .is_empty());
+        // the cut at the canonical finding itself changes nothing
+        let mut list = cycle();
+        assert!(apply_change(&mut list, 0, &cut()).unwrap().is_empty());
+        assert_eq!(list[0].judged.as_ref().unwrap().severity, "blocker");
+    }
+
+    // F02-1: a rejection written on a duplicate, or a rejected finding linked now, gets the hint
+    // that names the canonical finding
+    #[test]
+    fn a_rejection_counts_only_at_the_canonical_finding() {
+        let mut list = vec![created("F02-1", "major"), created("F03-1", "blocker")];
+        list[1].same_as = Some("F02-1".into());
+        apply_change(&mut list, 1, &change("rejected", "")).unwrap();
+        let hint = arena_hint("t", &list, 1, "rejected", false).unwrap();
+        assert_eq!(
+            hint,
+            "arena: F03-1 is the same problem as F02-1, and a rejection counts for the arena only there: c3 findings --task t --id F02-1 --status rejected --note \"<why>\" --evidence \"<what was run>\""
+        );
+        // linked after the rejection: the same line
+        let mut list = vec![created("F02-1", "major"), created("F03-1", "blocker")];
+        apply_change(&mut list, 1, &change("rejected", "")).unwrap();
+        assert!(arena_hint("t", &list, 1, "", false).is_none());
+        let link = Change {
+            same_as: Some(Some("F02-1".into())),
+            ..change("", "")
+        };
+        apply_change(&mut list, 1, &link).unwrap();
+        assert_eq!(arena_hint("t", &list, 1, "", true).unwrap(), hint);
+        // the canonical finding refuted with evidence: nothing missing
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        assert!(arena_hint("t", &list, 1, "", true).is_none());
+    }
+
+    // (F02-4 of release-0.2.24) A link alone, and its cut, are events: the case's marks move with them, so
+    // a vote sent before is revised. The same link again, and the plugin-compat run, write none. A link
+    // of a rejected finding does not hide its rejection.
+    #[test]
+    fn a_link_is_an_event_of_its_own() {
+        use c3_core::arena::Mark;
+        let mut list = vec![created("F02-1", "major"), created("F03-1", "major")];
+        let link = |to: Option<&str>| Change {
+            same_as: Some(to.map(str::to_string)),
+            ..change("", "")
+        };
+        let before = Mark::of(&list[1]);
+        apply_change(&mut list, 1, &link(Some("F02-1"))).unwrap();
+        let linked = Mark::of(&list[1]);
+        assert!(before.older_than(&linked) && !linked.older_than(&before));
+        let e = list[1].history.last().unwrap();
+        assert_eq!(e.same_as.as_deref(), Some("F02-1"));
+        assert!(e.note.starts_with("same problem as F02-1"), "{}", e.note);
+        assert_eq!(
+            (e.status.as_str(), e.by.as_str()),
+            ("proposed", "coordinator")
+        );
+        assert!(e.by_model.is_some());
+        apply_change(&mut list, 1, &link(Some("F02-1"))).unwrap();
+        assert_eq!(Mark::of(&list[1]), linked);
+        apply_change(&mut list, 1, &link(None)).unwrap();
+        assert!(linked.older_than(&Mark::of(&list[1])));
+        let e = list[1].history.last().unwrap();
+        assert_eq!(e.same_as.as_deref(), Some("none"));
+        assert!(e.note.starts_with("no longer the same problem as F02-1"));
+        assert!(list[1].same_as.is_none());
+        let n = list[1].history.len();
+        let compat = Change {
+            by_model: None,
+            ..link(Some("F02-1"))
+        };
+        apply_change(&mut list, 1, &compat).unwrap();
+        assert_eq!(list[1].history.len(), n);
+        assert_eq!(list[1].same_as.as_deref(), Some("F02-1"));
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let refuted = list[0].refutation().map(|e| e.when.clone());
+        assert!(refuted.is_some());
+        apply_change(&mut list, 0, &link(None)).unwrap();
+        list[0].link(Some("F09-9".into()), "", "coordinator", Default::default());
+        assert_eq!(list[0].refutation().map(|e| e.when.clone()), refuted);
     }
 
     #[test]

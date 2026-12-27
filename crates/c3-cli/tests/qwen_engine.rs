@@ -19,14 +19,25 @@
 //! is ignored under `--safe-mode`; that a `$version` 3 user file is migrated unless held; that the
 //! entry's `baseUrl` wins over `OPENAI_BASE_URL` in the user's `env`. The real tool registry is
 //! checked per turn by the init guard, never by this suite.
-#![cfg(windows)]
+//!
+//! The fake is a PowerShell script: on Windows it runs under Windows PowerShell, elsewhere under
+//! `pwsh` - a system without it skips the cases (said on stderr).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
 
+#[cfg(windows)]
 const FAKE_CMD: &str = include_str!("fixtures/fake-qwen.cmd");
+/// The launcher elsewhere: the arguments as one quoted line, as `%*` gives them on Windows.
+#[cfg(unix)]
+const FAKE_SH: &str = r#"#!/bin/sh
+FAKE_QWEN_ARGS=
+for a in "$@"; do FAKE_QWEN_ARGS="$FAKE_QWEN_ARGS \"$a\""; done
+export FAKE_QWEN_ARGS
+exec pwsh -NoProfile -NonInteractive -File "$(dirname "$0")/fake-qwen.ps1"
+"#;
 const FAKE_PS1: &str = include_str!("fixtures/fake-qwen.ps1");
 const ADVISE: &str = r#"{"schema_version":"1","verdict":"ADVISE","verdict_reason":"checked qwen","reply_markdown":"reviewed","findings":[],"prior_findings":[],"unproven":[],"first_run_checklist":[]}"#;
 
@@ -54,18 +65,51 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(st.status.success(), "git {args:?}");
 }
 
+/// Whether the fake cannot run here (no `pwsh` outside Windows).
+fn no_powershell() -> bool {
+    if cfg!(windows) {
+        return false;
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let missing = !std::env::split_paths(&path).any(|d| d.join("pwsh").is_file());
+    if missing {
+        eprintln!("skipped: the fake qwen needs pwsh on PATH");
+    }
+    missing
+}
+
+/// Write the fake and its launcher into `work`; the launcher.
+fn write_fake(work: &Path) -> PathBuf {
+    std::fs::write(work.join("fake-qwen.ps1"), FAKE_PS1).unwrap();
+    #[cfg(windows)]
+    {
+        let fake = work.join("fake-qwen.cmd");
+        std::fs::write(&fake, FAKE_CMD.replace("\r\n", "\n").replace('\n', "\r\n")).unwrap();
+        fake
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = work.join("fake-qwen");
+        std::fs::write(&fake, FAKE_SH).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fake
+    }
+}
+
 /// PATH without a directory that holds a real `qwen` launcher.
 fn safe_path() -> String {
-    let path = std::env::var("PATH").unwrap_or_default();
-    path.split(';')
-        .filter(|d| {
-            !d.is_empty()
-                && !["qwen", "qwen.exe", "qwen.cmd"]
-                    .iter()
-                    .any(|n| Path::new(d).join(n).exists())
-        })
-        .collect::<Vec<_>>()
-        .join(";")
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let kept = std::env::split_paths(&path).filter(|d| {
+        !d.as_os_str().is_empty()
+            && !["qwen", "qwen.exe", "qwen.cmd"]
+                .iter()
+                .any(|n| d.join(n).exists())
+    });
+    std::env::join_paths(kept)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
 }
 
 struct Env {
@@ -97,9 +141,7 @@ fn setup(tag: &str) -> Env {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.toml"), "model = \"gpt-5.1\"\n").unwrap();
     std::fs::create_dir_all(work.join("userhome")).unwrap();
-    let fake = work.join("fake-qwen.cmd");
-    std::fs::write(&fake, FAKE_CMD.replace("\r\n", "\n").replace('\n', "\r\n")).unwrap();
-    std::fs::write(work.join("fake-qwen.ps1"), FAKE_PS1).unwrap();
+    let fake = write_fake(&work);
     let reply = work.join("advise.json");
     std::fs::write(&reply, ADVISE).unwrap();
     let log = work.join("argv.jsonl");
@@ -378,6 +420,9 @@ fn names(turn: &Value) -> Vec<String> {
 
 #[test]
 fn qwen_argv_and_child_environment_in_both_modes_with_no_key_in_login_mode() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("argv");
     e.sign_in();
 
@@ -524,6 +569,9 @@ fn qwen_argv_and_child_environment_in_both_modes_with_no_key_in_login_mode() {
 
 #[test]
 fn qwen_a_new_turn_is_usable_and_a_resume_continues_it() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("resume");
     let o = e.consult("diff-review", &[], &[("FAKE_QWEN_TOOLCALL", "1")]);
     assert!(o.status.success(), "{}", text(&o));
@@ -574,6 +622,9 @@ fn qwen_a_new_turn_is_usable_and_a_resume_continues_it() {
 
 #[test]
 fn qwen_each_failure_class_is_read_from_the_result_event() {
+    if no_powershell() {
+        return;
+    }
     let cases = [
         ("auth", "auth"),
         ("balance", "quota"),
@@ -626,6 +677,9 @@ fn qwen_each_failure_class_is_read_from_the_result_event() {
 
 #[test]
 fn qwen_the_init_guard_stops_a_turn_before_its_answer() {
+    if no_powershell() {
+        return;
+    }
     let cases: [(&str, &str, &str); 5] = [
         (
             "FAKE_QWEN_EXTRA_TOOL",
@@ -668,6 +722,9 @@ fn qwen_the_init_guard_stops_a_turn_before_its_answer() {
 
 #[test]
 fn qwen_a_timeout_keeps_the_partial_answer() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("timeout");
     let o = e.consult(
         "diff-review",
@@ -689,6 +746,9 @@ fn qwen_a_timeout_keeps_the_partial_answer() {
 
 #[test]
 fn qwen_the_billing_guard_refuses_per_token_routes() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("billing");
     // a direct endpoint run takes a plan host only
     let o = e.consult_at(
@@ -738,6 +798,9 @@ fn qwen_the_billing_guard_refuses_per_token_routes() {
 
 #[test]
 fn qwen_the_private_home_is_never_adopted_and_planted_layers_stop_every_start() {
+    if no_powershell() {
+        return;
+    }
     // a folder at the home's name that C3 did not create (not private): refused, nothing started
     let e = setup("adopt");
     std::fs::create_dir_all(e.qwen_home()).unwrap();
@@ -810,6 +873,9 @@ fn qwen_the_private_home_is_never_adopted_and_planted_layers_stop_every_start() 
 
 #[test]
 fn qwen_the_zero_read_guard_refuses_a_review_that_read_nothing() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("zero");
     let o = e.consult("diff-review", &[], &[]);
     assert!(!o.status.success(), "{}", text(&o));
@@ -824,6 +890,9 @@ fn qwen_the_zero_read_guard_refuses_a_review_that_read_nothing() {
 /// goes on, the reply stays usable, the denial is warned and counts as no read; nothing is written.
 #[test]
 fn qwen_a_denied_write_as_the_cli_reports_it_is_warned_and_writes_nothing() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("denied");
     let o = e.consult(
         "diff-review",
@@ -845,6 +914,9 @@ fn qwen_a_denied_write_as_the_cli_reports_it_is_warned_and_writes_nothing() {
 /// write: that is the measured `--exclude-tools`/plan behaviour and the case above.
 #[test]
 fn qwen_a_tree_changed_during_the_turn_withholds_the_reply() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("rogue");
     let o = e.consult(
         "framing",
@@ -874,6 +946,9 @@ fn qwen_a_tree_changed_during_the_turn_withholds_the_reply() {
 /// `<redacted:NAME>` instead.
 #[test]
 fn qwen_an_echoed_key_value_is_redacted_in_every_record_and_the_output() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("echo");
     let o = e.consult("diff-review", &[], &[("FAKE_QWEN_ERROR", "echo-key")]);
     assert!(!o.status.success(), "{}", text(&o));
@@ -896,6 +971,9 @@ fn qwen_an_echoed_key_value_is_redacted_in_every_record_and_the_output() {
 /// then does not read them is a MEASUREMENT, see the module doc); no value of them reaches a record.
 #[test]
 fn qwen_a_planted_profile_is_not_the_childs_home() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("profile");
     let uh = e.work.join("userhome");
     std::fs::create_dir_all(uh.join(".qwen")).unwrap();
@@ -940,6 +1018,9 @@ fn qwen_a_planted_profile_is_not_the_childs_home() {
 
 #[test]
 fn qwen_a_second_init_is_checked_like_the_first() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("init2");
     let o = e.consult(
         "framing",
@@ -965,6 +1046,9 @@ fn qwen_a_second_init_is_checked_like_the_first() {
 /// (`kill_confirmed`), with no partial and no continuation.
 #[test]
 fn qwen_a_guard_stop_records_its_kill_like_a_timeout_and_keeps_no_partial() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("guardkill");
     let o = e.consult(
         "diff-review",
@@ -1001,6 +1085,9 @@ fn qwen_a_guard_stop_records_its_kill_like_a_timeout_and_keeps_no_partial() {
 
 #[test]
 fn qwen_login_runs_only_on_a_measured_cli_version() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("loginver");
     e.sign_in();
     let o = e.consult_login(
@@ -1036,10 +1123,14 @@ fn qwen_login_runs_only_on_a_measured_cli_version() {
     assert!(o.status.success(), "{}", text(&o));
 }
 
-/// On Windows the user's settings file is held read-only for the turn: a CLI that tries to rewrite
-/// it (here the fake, as a migration would) fails to, the file stays byte for byte, the turn goes on.
+/// A CLI that tries to rewrite the user's settings file (here the fake, as a migration would): on
+/// Windows the file is held read-only for the turn, so it stays byte for byte and the turn goes on;
+/// elsewhere there is no such hold, the change is noticed and the reply withheld.
 #[test]
-fn qwen_login_holds_the_users_settings_file_read_only_for_the_turn() {
+fn qwen_login_a_changed_user_settings_file_never_passes_unnoticed() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("loginhold");
     e.sign_in();
     let before = std::fs::read(e.user_settings()).unwrap();
@@ -1051,6 +1142,14 @@ fn qwen_login_holds_the_users_settings_file_read_only_for_the_turn() {
             ("FAKE_QWEN_TOOLCALL", "1"),
         ],
     );
+    if cfg!(not(windows)) {
+        assert!(!o.status.success(), "{}", text(&o));
+        let c = e.last_consult();
+        assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
+        assert!(c.to_string().contains("changed during the turn"), "{c}");
+        assert!(!e.records_and(&[&o]).contains(FILE_VALUE));
+        return;
+    }
     assert!(o.status.success(), "{}", text(&o));
     assert!(usable(&e.last_consult()), "{}", e.last_consult());
     assert_eq!(
@@ -1065,6 +1164,9 @@ fn qwen_login_holds_the_users_settings_file_read_only_for_the_turn() {
 
 #[test]
 fn qwen_the_version_probe_runs_in_the_engine_environment_and_waits_for_nobody() {
+    if no_powershell() {
+        return;
+    }
     let e = setup("version");
     e.sign_in();
     let rp = e.roster(&format!(

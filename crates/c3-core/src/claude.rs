@@ -20,7 +20,7 @@ pub const CLAUDE_MODEL_ALIASES: &[&str] = &["opus", "sonnet", "haiku", "fable"];
 /// The closed model table (`$script:ClaudeModels`, 0.6.0 with `claude-haiku-5-5` of 2026-10-07): a
 /// roster entry or `-Model` of auth subscription / api-key names one of them, optionally ending
 /// with the 1M-context suffix `[1m]`. The telemetry class `anthropic`'s closed list IS this table.
-/// C3 adds `claude-fable-5-2` (the current Fable), so this table carries one id more than the
+/// C3 adds `claude-fable-5-2`, `claude-opus-5-6` and `claude-sonnet-5-6`: three ids more than the
 /// frozen plugin's `$script:ClaudeModels` (0.6.1).
 pub const CLAUDE_MODELS: &[&str] = &[
     "opus",
@@ -30,11 +30,13 @@ pub const CLAUDE_MODELS: &[&str] = &[
     "claude-fable-5-2",
     "claude-fable-5-1",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
     "claude-opus-4-7",
     "claude-opus-4-6",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
@@ -895,7 +897,7 @@ mod tests {
         assert_eq!(model_family("claude-fable-5-2"), "fable");
         assert_eq!(
             model_problem("gpt-5.1", "subscription"),
-            "is not in the claude engine's model table, nor of the published Claude shape claude-(fable|opus|sonnet|haiku)-<digits>[-<digits>] (opus, sonnet, haiku, fable, claude-fable-5-2, claude-fable-5-1, claude-fable-5, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-haiku-5-5, claude-haiku-4-5; each may end with [1m])"
+            "is not in the claude engine's model table, nor of the published Claude shape claude-(fable|opus|sonnet|haiku)-<digits>[-<digits>] (opus, sonnet, haiku, fable, claude-fable-5-2, claude-fable-5-1, claude-fable-5, claude-opus-5-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6, claude-sonnet-5-6, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-haiku-5-5, claude-haiku-4-5; each may end with [1m])"
         );
         // An id of an unknown family is still refused.
         assert!(!model_problem("claude-nonexistent-9", "subscription").is_empty());

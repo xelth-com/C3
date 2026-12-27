@@ -1,0 +1,200 @@
+{
+    "task_id":  "max-effort",
+    "cwd":  "C:\\Users\\Dmytro\\C3-hosts\\max-effort",
+    "codex":  {
+                  "tool":  "codex-cli 0.177.3",
+                  "consults":  [
+                                   {
+                                       "n":  1,
+                                       "when":  "2026-12-20T13:17:35+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "9068d052-6139-4dd2-9c88-4b0c4f771b77",
+                                       "consult_ref":  "4cf315e5-6581-4203-be45-b260733ff69d",
+                                       "reviewer":  {
+                                                        "provider":  "minimax",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "MiniMax-M4",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "mcode",
+                                                        "harness":  "mcode 0.8.8",
+                                                        "provider_fingerprint":  "7ea2d561f63701fa771d717ad920a6f9ee655923110e237be9a237f408770ac2",
+                                                        "provider_config":  {
+                                                                                "engine":  "mcode",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\AppData\\Roaming\\npm\\mcode.cmd",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "minimax :: MiniMax-M4",
+                                       "coordinator":  {
+                                                           "provider":  "claude-opus-5-5",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (usable reply 45 min ago)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  15,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "mvs_bf642f18e0b14879ac9c3a6279b5d3a2",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "mcode exec --model minimax/MiniMax-M4 --effort max --permission smart --no-ptc --output-format stream-json --input -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/max-effort/handoffs/01-claude-max-effort.md",
+                                       "range":  null,
+                                       "prompt_chars":  7883,
+                                       "reply":  "handoffs/02-mcode-max-effort.md",
+                                       "reply_json":  "handoffs/02-mcode-max-effort.reply.json",
+                                       "events":  "handoffs/02-mcode-max-effort.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "MiniMax-M4",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "explicit",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-20T13:15:47+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                       "reviewed_revision":  "c7cb77e",
+                                       "tree_sha256":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                       "tree_sha256_after":  "659a2afd7dd809673432595cafd3c0fe8b2f2e674d90389f7beb837863579211",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "d9ef891e50748ac20b08c3c59a520008ab8973ce8a921b96d9b2064c86023e45",
+                                       "brief_sha256_after":  "d9ef891e50748ac20b08c3c59a520008ab8973ce8a921b96d9b2064c86023e45",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (3 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "The table and the two vendor-list readers are right for the measured cases, but the fallbacks around them now send levels a reviewer can refuse (Codex, http, mcode) and the stall watch and the MCP bound still assume the old thinking length.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  5,
+                                                        "minor":  3,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+                                                           "F02-1",
+                                                           "F02-2",
+                                                           "F02-3",
+                                                           "F02-4",
+                                                           "F02-5",
+                                                           "F02-6",
+                                                           "F02-7",
+                                                           "F02-8"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  128738,
+                                                     "cached_input_tokens":  4014448,
+                                                     "output_tokens":  39260,
+                                                     "reasoning_output_tokens":  0,
+                                                     "total_tokens":  4182446
+                                                 },
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  684.6,
+                                       "finished_at":  "2026-12-20T13:29:03+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "c7cb77e720e8e1f2de53cb957c5d2c0dcc637aaf",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-2c4398cf62324492b88501561e94dca6"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "07a87c7..c7cb77e",
+                                                    "patch":  ".collab/max-effort/handoffs/01-claude-max-effort.40257b6c25b14b110cc5ea1ada9c04c9a065cb027cd1c985e85253f2340053e3.patch",
+                                                    "sha256":  "40257b6c25b14b110cc5ea1ada9c04c9a065cb027cd1c985e85253f2340053e3",
+                                                    "files":  16,
+                                                    "bytes":  34534,
+                                                    "redactions":  0
+                                                },
+                                       "telemetry":  "off"
+                                   }
+                               ]
+              }
+}

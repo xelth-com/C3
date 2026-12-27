@@ -134,6 +134,8 @@ impl Env {
             }
         }
         cmd.current_dir(&self.repo)
+            // (coordinator model) never the developer's Claude Code session journal
+            .env_remove("CLAUDE_CODE_SESSION_ID")
             .env("CODEX_HOME", &self.home)
             .env("HOME", self.work.join("userhome"))
             .env("USERPROFILE", self.work.join("userhome"))
@@ -294,7 +296,9 @@ fn ledger_order_consult_ref_and_the_consultation_event() {
     let ledger = e.ledger();
     assert_eq!(ledger.len(), 2);
     // (0.6.1) the exact key order of the plugin's entry
+    // the first run showed the notice, so it has no arena mark; the second has C3's own member
     assert_eq!(keys(&ledger[0]), LEDGER_ORDER);
+    assert_eq!(keys(&ledger[1]), format!("{LEDGER_ORDER},arena"));
     let r1 = ledger[0]["consult_ref"].as_str().unwrap();
     let r2 = ledger[1]["consult_ref"].as_str().unwrap();
     assert!(is_ref(r1) && is_ref(r2), "{r1} {r2}");
@@ -1321,9 +1325,27 @@ fn telemetry_status_and_the_form_refusals() {
     let forget = e.c3(&["telemetry", "--forget"], &[]);
     assert_eq!(forget.status.code(), Some(1));
     assert!(text(&forget).contains("needs -PublicRef <ref>"));
+    // T9: the instance does not hang on what a host hands on of its environment
+    let tel = e.home.join("c3").join("telemetry");
+    std::fs::create_dir_all(&tel).unwrap();
+    std::fs::write(tel.join("salt"), "a salt").unwrap();
+    let instance = |unset: &[(&str, &str)]| {
+        let t = text(&e.c3(&["telemetry", "--status"], unset));
+        let line = t.lines().find(|l| l.starts_with("instance id: "));
+        line.unwrap_or_else(|| panic!("{t}")).to_string()
+    };
+    if cfg!(windows) {
+        let bare = instance(&[("COMPUTERNAME", ""), ("HOSTNAME", "another")]);
+        assert_eq!(bare, instance(&[]));
+        assert!(bare.contains(" (SHA-256 of the salt "), "{bare}");
+    }
+    std::fs::remove_file(tel.join("salt")).unwrap();
     // forget-me without any stored reference: nothing sent, nothing removed
     let fm = e.c3(&["forget-me", "--yes"], &[]);
     assert_eq!(fm.status.code(), Some(1), "{}", text(&fm));
-    assert!(text(&fm).contains("no public reference is stored"));
+    assert!(
+        text(&fm).contains("this run found no instance with a reference of a delivered complaint")
+    );
+    assert!(text(&fm).contains("there is no key here"));
     let _ = std::fs::remove_dir_all(&e.work);
 }

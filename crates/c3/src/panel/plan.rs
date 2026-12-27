@@ -178,14 +178,37 @@ pub fn entry_lab(declared_lab: &str, model: &str, lineage: &str) -> (String, Lab
 
 /// The lab of a roster entry as the panel seats it: (0.6.0, wave 29b, E5) a claude endpoint entry
 /// without a declared `lab` takes the lab of its base URL's host first, else [`entry_lab`] on the
-/// resolved `model` / `lineage`.
+/// resolved `model` / `lineage`. (0.2.23) A model id that names another maker wins over the host: a
+/// plan may serve a foreign model (`DeepSeek-Flash` on MiniMax's endpoint is DeepSeek's). Only a
+/// `claude` id does not: such an endpoint maps Claude's names to its own model. In the plugin-compat
+/// run the host decides alone, as in the plugin (F02-5 of release-0.2.23).
 pub fn member_lab(entry: &RosterEntry, model: &str, lineage: &str) -> (String, LabSource) {
+    member_lab_in(entry, model, lineage, c3_core::spelling::plugin())
+}
+
+/// [`member_lab`] with the plugin-compatible run named (`plugin`).
+fn member_lab_in(
+    entry: &RosterEntry,
+    model: &str,
+    lineage: &str,
+    plugin: bool,
+) -> (String, LabSource) {
     let host_lab = match (&entry.endpoint, entry.lab.trim().is_empty()) {
         (Some(ep), true) if entry.auth == "endpoint" => c3_core::claude::lab_of_host(&ep.host_name),
         _ => "",
     };
     if !host_lab.is_empty() {
-        (host_lab.to_string(), LabSource::Vendor)
+        let named = if plugin {
+            String::new()
+        } else {
+            model_lab(model)
+        };
+        let lab = if named.is_empty() || named == "anthropic" {
+            host_lab.to_string()
+        } else {
+            named
+        };
+        (lab, LabSource::Vendor)
     } else {
         entry_lab(&entry.lab, model, lineage)
     }
@@ -224,27 +247,156 @@ pub fn coordinator_lab(c: &c3_core::ledger::Coordinator) -> String {
 /// nothing known - the lab of the detected host ([`host_lab`]). `""` when none is known (the rule
 /// is then off).
 pub fn coordinator_lab_in(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> String {
-    if c.named() {
-        if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
-            return lab;
-        }
-        if let Some(p) = c.provider.as_deref() {
-            let lab = lab_named_by(p);
-            if !lab.is_empty() {
-                return lab;
-            }
-            let first = p.split(['-', '_', '.']).next().unwrap_or("");
-            let lab = lab_named_by(first);
-            if !lab.is_empty() {
-                return lab;
-            }
-            let lab = roster_label_lab(p, entries);
-            if !lab.is_empty() {
-                return lab;
-            }
+    coordinator_in(c, entries).lab
+}
+
+/// (coordinator model) The coordinator as the coordinator-lab rule sees it: its lab
+/// ([`coordinator_lab_in`]; `""` = the rule is off) and its own model when the record names one
+/// and the lab came from that named identity (not from the host alone). The one value every place
+/// that applies the rule carries; [`CoordinatorLab::keeps_out`] is the one decision.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoordinatorLab {
+    pub lab: String,
+    pub model: Option<String>,
+}
+
+impl From<&str> for CoordinatorLab {
+    /// A coordinator of which only the lab is known (the whole lab stays out on every purpose).
+    fn from(lab: &str) -> Self {
+        CoordinatorLab {
+            lab: lab.to_string(),
+            model: None,
         }
     }
-    host_lab(&c.host).to_string()
+}
+
+/// (coordinator model) The ladders of the labs whose families are ranked, low to high: on a
+/// weighty purpose a reviewer of the coordinator's lab may sit only when its family stands above
+/// the coordinator's. A lab without a ladder keeps its whole lab out. The ladder lets a reviewer
+/// past this rule only: `on_request`, a reserve hold and every other gate still keep it out. Arena
+/// ratings are not used for this.
+const LAB_LADDERS: &[(&str, &[&str])] = &[
+    ("anthropic", &["haiku", "sonnet", "opus", "fable"]),
+    (
+        "google",
+        &["flash-lite", "flash", "helium", "carbon", "neon"],
+    ),
+    ("openai", &["luna", "terra", "sol", "astra"]),
+    ("meta", &["glimmer", "ember", "spark", "wonder"]),
+];
+
+/// (coordinator model) The rung of `model` on `ladder`: the family that is a whole word of the id
+/// (between `-`, `.`, `_`, `/` or the ends; any case and a trailing `[1m]` ignored; a longer family
+/// such as `flash-lite` before the shorter `flash` it contains). `None` when no family, or two different ones, are found.
+fn ladder_rung(ladder: &[&str], model: &str) -> Option<usize> {
+    let lower = model.trim().to_lowercase();
+    let words: Vec<&str> = lower
+        .strip_suffix("[1m]")
+        .unwrap_or(&lower)
+        .split(['-', '.', '_', '/'])
+        .collect();
+    let mut found: Option<usize> = None;
+    let mut i = 0;
+    while i < words.len() {
+        // the longest family that starts at this word
+        let hit = ladder
+            .iter()
+            .enumerate()
+            .filter_map(|(rung, family)| {
+                let parts: Vec<&str> = family.split('-').collect();
+                words[i..]
+                    .starts_with(&parts)
+                    .then_some((rung, parts.len()))
+            })
+            .max_by_key(|&(_, len)| len);
+        match hit {
+            Some((rung, len)) => {
+                if found.is_some_and(|f| f != rung) {
+                    return None;
+                }
+                found = Some(rung);
+                i += len;
+            }
+            None => i += 1,
+        }
+    }
+    found
+}
+
+/// (arena) Whether two models of `lab` are of one family on that lab's ladder ([`ladder_rung`]):
+/// `None` when the lab has no ladder or either family is not known.
+pub fn same_family(lab: &str, a: &str, b: &str) -> Option<bool> {
+    let (_, ladder) = LAB_LADDERS.iter().find(|(l, _)| *l == lab)?;
+    Some(ladder_rung(ladder, a)? == ladder_rung(ladder, b)?)
+}
+
+impl CoordinatorLab {
+    /// (coordinator model) The one decision of the coordinator-lab rule: whether a reviewer of
+    /// `member_lab` running `member_model` is kept out of a seat on `purpose`. Not of the
+    /// coordinator's lab (or no lab known): never. Of it: on a weighty purpose
+    /// ([`c3_core::purpose::is_weighty`]) only a reviewer whose family stands ABOVE the
+    /// coordinator's on that lab's ladder may sit; the same family (another version, effort,
+    /// provider or engine), a lower one, and anything not known (the coordinator's model, either
+    /// family, a lab without a ladder) stay out. On every other purpose the whole lab stays out.
+    pub fn keeps_out(&self, member_lab: &str, member_model: &str, purpose: &str) -> bool {
+        if self.lab.is_empty() || member_lab != self.lab {
+            return false;
+        }
+        if !c3_core::purpose::is_weighty(purpose) {
+            return true;
+        }
+        let Some(own) = self.model.as_deref() else {
+            return true;
+        };
+        let Some((_, ladder)) = LAB_LADDERS.iter().find(|(lab, _)| *lab == self.lab) else {
+            return true;
+        };
+        match (ladder_rung(ladder, own), ladder_rung(ladder, member_model)) {
+            (Some(coordinator), Some(member)) => member <= coordinator,
+            _ => true,
+        }
+    }
+}
+
+/// (coordinator model) [`CoordinatorLab`] of a coordinator record: [`coordinator_lab_in`]'s lab,
+/// and the record's model when that lab came from its named model or provider.
+pub fn coordinator_in(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> CoordinatorLab {
+    if c.named() {
+        let lab = named_coordinator_lab(c, entries);
+        if !lab.is_empty() {
+            return CoordinatorLab {
+                lab,
+                model: c
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_string),
+            };
+        }
+    }
+    CoordinatorLab::from(host_lab(&c.host))
+}
+
+/// The lab of a named coordinator: of its model (the prefix table), else of its provider, else of
+/// the roster entries its provider label names; `""` when none is known.
+fn named_coordinator_lab(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> String {
+    if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
+        return lab;
+    }
+    if let Some(p) = c.provider.as_deref() {
+        let lab = lab_named_by(p);
+        if !lab.is_empty() {
+            return lab;
+        }
+        let first = p.split(['-', '_', '.']).next().unwrap_or("");
+        let lab = lab_named_by(first);
+        if !lab.is_empty() {
+            return lab;
+        }
+        return roster_label_lab(p, entries);
+    }
+    String::new()
 }
 
 /// (0.2.16, F02-2) The lab of the roster entries a provider `label` names (any case), as the panel
@@ -322,29 +474,37 @@ pub fn coordinator_lab_fallback_note(lab: &str) -> String {
 }
 
 /// (0.2.16) The coordinator-lab rule over the members a panel draw (or the routed bare default)
-/// seats from: every `run` member of `lab` that is not `required` becomes `skipped` (kind
-/// [`COORDINATOR_LAB_SKIP`], [`coordinator_lab_reason`]), and the line to print is returned. When
-/// that would leave no candidate (no `run` member, and no required member a soft gate held back),
-/// nothing is changed and the fallback line is returned. `None` when the rule changed nothing (no
-/// lab, no member of it). Pure: the caller decides whether the rule is in force.
+/// seats from on `purpose`: every `run` member the coordinator keeps out
+/// ([`CoordinatorLab::keeps_out`]: its lab, but on a weighty purpose not a senior family of it)
+/// that is not `required` becomes `skipped` (kind [`COORDINATOR_LAB_SKIP`],
+/// [`coordinator_lab_reason`]), and the line to print is returned. When that would leave no
+/// candidate (no `run` member, and no required member a soft gate held back), nothing is changed
+/// and the fallback line is returned. `None` when the rule changed nothing (no lab, no member kept
+/// out). Pure: the caller decides whether the rule is in force.
 pub fn apply_coordinator_lab_rule(
     members: &mut [MemberInput],
-    lab: &str,
+    coordinator: &CoordinatorLab,
+    purpose: &str,
     required: &[i64],
     flag: &str,
 ) -> Option<String> {
+    let lab = coordinator.lab.as_str();
     if lab.is_empty() {
         return None;
     }
     let is_req = |m: &MemberInput| required.contains(&(m.entry.position as i64));
-    let of_lab = |m: &MemberInput| {
+    let kept_out = |m: &MemberInput| {
         let lineage = format_reviewer_lineage(&m.provider, &m.model, &m.engine);
-        member_lab(&m.entry, &m.model, &lineage).0 == lab
+        coordinator.keeps_out(
+            &member_lab(&m.entry, &m.model, &lineage).0,
+            &m.model,
+            purpose,
+        )
     };
     let hit: Vec<usize> = members
         .iter()
         .enumerate()
-        .filter(|(_, m)| m.state == "run" && !is_req(m) && of_lab(m))
+        .filter(|(_, m)| m.state == "run" && !is_req(m) && kept_out(m))
         .map(|(i, _)| i)
         .collect();
     if hit.is_empty() {
@@ -1020,8 +1180,10 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
     let mut fallback = String::new();
     // (M9) a published prior cell is evidence too: a fresh installation with priors routes
     // instead of falling back to the roster order. Without priors this is the plugin's rule.
+    // (0.2.23) C3's neutral draw needs no evidence: it is always drawn.
     let has_prior_cell = prior_uses.iter().any(|u| u.prior_basis != "none");
     if mode == "routed"
+        && !ctx.neutral
         && !has_prior_cell
         && !eligible_idx
             .iter()
@@ -1149,7 +1311,10 @@ pub fn select_panel_routing_with(
         nonce_source,
         ..
     } = input;
-    let neutral = ROUTING_NEUTRAL;
+    // (0.2.23) The plugin's draw fills the first seats among labs weighing at least `neutral`: a
+    // reviewer marked better than an unknown one. Without marks every weight is the budget alone,
+    // and that floor would shut out every plan a little ahead of its calendar.
+    let neutral = if ctx.neutral { 0.0 } else { ROUTING_NEUTRAL };
     let Prepared {
         mut seated,
         prior_uses,
@@ -1199,10 +1364,15 @@ pub fn select_panel_routing_with(
                 neutral,
                 ROUTING_EXPLORE,
                 &upper,
+                routing::LabModel::Draw,
             );
-            for s in
-                routing::invoke_lab_draw_reserve(&cands, &d.seats, &seed_bytes, ROUTING_EXPLORE)
-            {
+            for s in routing::invoke_lab_draw_reserve(
+                &cands,
+                &d.seats,
+                &seed_bytes,
+                ROUTING_EXPLORE,
+                routing::LabModel::Draw,
+            ) {
                 reserve_positions.push(s.position);
             }
             kept_out = d.lab_seated;
@@ -1403,6 +1573,11 @@ pub fn select_panel_routing_with(
     // [the upper-tier positions, empty when the guarantee was not in force]}`. Otherwise the draws
     // are the same and the record stays the plugin's.
     let mut ext = router::routing_ext(ctx, &prior_uses);
+    // (0.2.23) the draw weighed the budget alone, without the plugin's floor: replay must know
+    if ctx.neutral && mode == "routed" {
+        let v = ext.get_or_insert_with(|| serde_json::json!({ "c3": {} }));
+        v["c3"]["weighs"] = serde_json::json!("budget");
+    }
     let labs_shared = cands
         .iter()
         .enumerate()
@@ -1414,6 +1589,12 @@ pub fn select_panel_routing_with(
     if lab_rule && (labs_shared || tier_seated || acceptor_tier) {
         let v = ext.get_or_insert_with(|| serde_json::json!({ "c3": {} }));
         v["c3"]["seating"] = serde_json::json!({ "labs": "one-per-lab", "tier": tier });
+        // (0.2.23) a routed record was drawn with the entry of a lab drawn among its entries
+        // (`lab_model: "draw"`); one without the key was drawn with the lab's best entry and
+        // replays under that rule. Roster order takes the first entry, so it has no key.
+        if mode == "routed" {
+            v["c3"]["seating"]["lab_model"] = serde_json::json!("draw");
+        }
         // (0.2.19) the acceptor tier: its kind and its draw weights, so `c3 router replay` draws the
         // same seats (every seat the acceptors fill, by these weights, no exploration)
         if acceptor_tier {
@@ -1632,30 +1813,61 @@ pub fn lab_seat_marks(ctx: &RouterContext, input: &PanelRoutingInput) -> SeatMar
         weights: &p.tier_weights,
         explore: p.acceptor_tier.then_some(0.0),
     };
-    let stands =
-        routing::lab_stands_tiered(&p.cands, p.k.max(0) as usize, &upper, p.mode != "routed");
+    let stands = routing::lab_stands_tiered(
+        &p.cands,
+        p.k.max(0) as usize,
+        &upper,
+        p.mode != "routed",
+        routing::LabModel::Draw,
+    );
+    // (0.2.23) "#1 76 %, #6 24 %": the chances of a drawn seat, whole percents
+    let chances = |list: &[(i64, f64)]| -> String {
+        list.iter()
+            .map(|(p, c)| format!("#{p} {} %", (c * 100.0).round() as i64))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     for c in p.cands.iter().filter(|c| !c.pinned) {
         let Some(st) = stands.iter().find(|s| s.lab == c.lab) else {
             continue;
         };
         let lab = &st.lab;
         let me = c.position;
+        // the old wording where the lab's seat has one candidate, the drawn lists where it has several
+        let multi_tier = st.tier_draw.len() > 1;
+        let multi_open = st.open_draw.len() > 1;
         let text = if let Some(&pin) = st.pins.first() {
             Some(format!(
                 "lab {lab}: #{pin} takes its seat (required) - one seat per lab"
             ))
         } else {
             match (st.tier, st.open) {
+                (Some(_), _) if st.tier_certain && multi_tier => {
+                    let list = chances(&st.tier_draw);
+                    Some(if st.tier_draw.iter().any(|(p, _)| *p == me) {
+                        format!("lab {lab}: its seat (upper tier) is drawn among {list}")
+                    } else {
+                        format!("lab {lab}: its seat goes to the upper tier ({list}) - one seat per lab")
+                    })
+                }
                 (Some(t), _) if st.tier_certain => (t != me).then(|| {
                     format!("lab {lab}: #{t} takes its seat (upper tier) - one seat per lab")
                 }),
-                (Some(t), Some(r)) if t != r => Some(if me == r {
-                    format!("lab {lab}: #{t} takes its seat instead when the upper-tier draw falls to lab {lab}")
-                } else if me == t {
-                    format!("lab {lab}: #{r} takes its seat unless the upper-tier draw falls to lab {lab} (then #{me})")
-                } else {
-                    format!("lab {lab}: #{r} takes its seat, #{t} when the upper-tier draw falls to lab {lab} - one seat per lab")
-                }),
+                (Some(t), Some(_)) if multi_open => {
+                    let own = format!("its seat is drawn among {}", chances(&st.open_draw));
+                    let upper = if multi_tier {
+                        format!("it is drawn among {}", chances(&st.tier_draw))
+                    } else {
+                        format!("#{t} takes it")
+                    };
+                    Some(format!(
+                        "lab {lab}: {own}; when the upper-tier draw falls to lab {lab}, {upper}"
+                    ))
+                }
+                (_, Some(_)) if multi_open => Some(format!(
+                    "lab {lab}: its seat is drawn among {}",
+                    chances(&st.open_draw)
+                )),
                 (_, Some(r)) => {
                     (r != me).then(|| format!("lab {lab}: #{r} takes its seat - one seat per lab"))
                 }
@@ -1909,7 +2121,8 @@ mod tests {
             member(1, "zai", "glm-5.3", "run"),
             member(7, "openai", "gpt-6", "run"),
         ];
-        let note = apply_coordinator_lab_rule(&mut ms, &lab("zai"), &[], "--require");
+        let note =
+            apply_coordinator_lab_rule(&mut ms, &lab("zai").as_str().into(), "", &[], "--require");
         assert_eq!(
             note.as_deref(),
             Some("1 reviewer(s) of the coordinator's lab (zhipu) not seated; name one with --require")
@@ -1932,7 +2145,7 @@ mod tests {
             member(3, "anthropic", "claude-sonnet-5", "run"),
             member(4, "gemini", "gemini-3-pro", "skipped"),
         ];
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require");
         assert_eq!(
             line.as_deref(),
             Some("2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
@@ -1954,7 +2167,7 @@ mod tests {
             member(2, "zai", "glm-5.3", "run"),
             member(3, "anthropic", "claude-sonnet-5", "run"),
         ];
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[3], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[3], "--require");
         assert_eq!(
             line.as_deref(),
             Some("1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
@@ -1965,11 +2178,11 @@ mod tests {
         // no lab, or no member of it: nothing changes, nothing is said
         let mut ms = vec![member(1, "zai", "glm-5.3", "run")];
         assert_eq!(
-            apply_coordinator_lab_rule(&mut ms, "", &[], "--require"),
+            apply_coordinator_lab_rule(&mut ms, &"".into(), "", &[], "--require"),
             None
         );
         assert_eq!(
-            apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require"),
+            apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require"),
             None
         );
         assert_eq!(ms[0].state, "run");
@@ -1984,7 +2197,7 @@ mod tests {
             member(1, "anthropic", "opus", "run"),
             member(2, "zai", "glm-5.3", "skipped"),
         ];
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require");
         assert_eq!(
             line.as_deref(),
             Some("only reviewers of the coordinator's lab (anthropic) are available; seated anyway (the coordinator-lab rule fell back)")
@@ -1996,7 +2209,7 @@ mod tests {
             member(2, "zai", "glm-5.3", "skipped"),
         ];
         ms[1].skip_kind = "weighty".into();
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[2], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[2], "--require");
         assert!(line.unwrap().starts_with("1 reviewer(s)"));
         assert_eq!(ms[0].state, "skipped");
     }
@@ -2011,7 +2224,7 @@ mod tests {
                 member(2, "zai", "glm-5.3", "run"),
                 member(3, "gemini", "gemini-3-pro", "run"),
             ];
-            apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require").unwrap();
+            apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require").unwrap();
             let r = select_panel_routing(&PanelRoutingInput {
                 members: &ms,
                 size,
@@ -2035,6 +2248,359 @@ mod tests {
         }
     }
 
+    /// (coordinator model) A coordinator of `lab` running `model`.
+    fn led_by(lab: &str, model: &str) -> CoordinatorLab {
+        CoordinatorLab {
+            lab: lab.into(),
+            model: Some(model.into()),
+        }
+    }
+
+    /// (coordinator model) The members of `ms` the rule leaves in the draw on `purpose`.
+    fn seated_after_rule(
+        mut ms: Vec<MemberInput>,
+        c: &CoordinatorLab,
+        purpose: &str,
+        required: &[i64],
+    ) -> (Vec<usize>, Option<String>) {
+        let line = apply_coordinator_lab_rule(&mut ms, c, purpose, required, "--require");
+        let run = ms
+            .iter()
+            .filter(|m| m.state == "run")
+            .map(|m| m.entry.position)
+            .collect();
+        (run, line)
+    }
+
+    /// (coordinator model, B1-B3) Opus leads: Fable may sit on each weighty purpose, never on
+    /// diff-review or a bare run; Opus and Sonnet stay out on every purpose, through either provider
+    /// (the native claude entry and the Antigravity one, with an effort suffix). The line about the
+    /// others keeps today's text.
+    #[test]
+    fn under_opus_only_fable_of_the_lab_may_take_a_weighty_seat() {
+        let ms = || {
+            vec![
+                member(1, "anthropic", "fable", "run"),
+                member(2, "anthropic", "opus", "run"),
+                member(3, "anthropic-agy", "claude-opus-5-5-high", "run"),
+                member(4, "anthropic", "claude-sonnet-5-5", "run"),
+                member(5, "anthropic-agy", "claude-fable-5-2-max", "run"),
+                member(6, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let opus = led_by("anthropic", "claude-opus-5-5");
+        for purpose in c3_core::purpose::WEIGHTY_PURPOSES {
+            let (run, line) = seated_after_rule(ms(), &opus, purpose, &[]);
+            assert_eq!(run, vec![1, 5, 6], "{purpose}");
+            assert_eq!(
+                line.as_deref(),
+                Some("3 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require"),
+                "{purpose}"
+            );
+        }
+        for purpose in ["diff-review", "checkpoint", "chore", ""] {
+            let (run, line) = seated_after_rule(ms(), &opus, purpose, &[]);
+            assert_eq!(run, vec![6], "{purpose:?}");
+            assert!(line.unwrap().starts_with("5 reviewer(s)"), "{purpose:?}");
+        }
+        // the reason of a kept-out member stays today's text
+        let mut kept = ms();
+        apply_coordinator_lab_rule(&mut kept, &opus, "acceptance", &[], "--require");
+        assert_eq!(kept[1].skip_kind, COORDINATOR_LAB_SKIP);
+        assert_eq!(
+            kept[1].reason,
+            "coordinator's lab (anthropic) - name it with --require"
+        );
+        // an alias as the coordinator's model, and an effort suffix on it, change nothing
+        for own in ["opus", "claude-opus-5-5-high", "CLAUDE-OPUS-5-5[1m]"] {
+            let (run, _) = seated_after_rule(ms(), &led_by("anthropic", own), "acceptance", &[]);
+            assert_eq!(run, vec![1, 5, 6], "{own}");
+        }
+    }
+
+    /// (`F02-4` of release-0.2.22) `[1m]` after a bare alias hides no family.
+    #[test]
+    fn a_long_context_suffix_changes_no_rung() {
+        for own in ["opus[1m]", "claude-opus-5-5[1m]", "opus"] {
+            let opus = led_by("anthropic", own);
+            for senior in ["fable", "fable[1m]", "claude-fable-5-2[1m]"] {
+                assert!(
+                    !opus.keeps_out("anthropic", senior, "acceptance"),
+                    "{own} {senior}"
+                );
+                assert!(opus.keeps_out("anthropic", senior, "diff-review"));
+            }
+            for same in ["opus[1m]", "Sonnet[1M]", "haiku"] {
+                assert!(
+                    opus.keeps_out("anthropic", same, "acceptance"),
+                    "{own} {same}"
+                );
+            }
+        }
+    }
+
+    /// (coordinator model, B1) Fable leads: nothing of the lab stands above it - Opus and every other
+    /// Anthropic reviewer stay out on every purpose.
+    #[test]
+    fn under_fable_the_whole_lab_stays_out() {
+        let fable = led_by("anthropic", "claude-fable-5-2");
+        for purpose in ["acceptance", "stuck", "framing", "diff-review"] {
+            let (run, _) = seated_after_rule(
+                vec![
+                    member(1, "anthropic", "fable", "run"),
+                    member(2, "anthropic", "opus", "run"),
+                    member(3, "anthropic-agy", "claude-opus-5-5-high", "run"),
+                    member(4, "zai", "glm-5.3", "run"),
+                ],
+                &fable,
+                purpose,
+                &[],
+            );
+            assert_eq!(run, vec![4], "{purpose}");
+        }
+    }
+
+    /// (coordinator model, B1-B2) The Google and OpenAI ladders: Helium leads -> Carbon and Neon
+    /// may sit, Flash and Helium not; Neon leads -> nothing; Sol leads -> Astra may sit, another
+    /// Sol version (either way round) and Terra not.
+    #[test]
+    fn the_google_and_openai_ladders_let_only_a_senior_family_sit() {
+        let google = || {
+            vec![
+                member(1, "gemini", "gemini-4-flash-lite", "run"),
+                member(2, "gemini", "gemini-4-flash", "run"),
+                member(3, "gemini", "gemini-helium-high", "run"),
+                member(4, "gemini", "gemini-4-carbon", "run"),
+                member(5, "gemini-agy", "gemini-4-neon-medium", "run"),
+                member(6, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-helium"),
+            "decision",
+            &[],
+        );
+        assert_eq!(run, vec![4, 5, 6]);
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-4-neon-high"),
+            "decision",
+            &[],
+        );
+        assert_eq!(run, vec![6]);
+        // flash-lite is its own rung below flash: under Flash-Lite, Flash may sit
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-4-flash-lite"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![2, 3, 4, 5, 6]);
+
+        let openai = || {
+            vec![
+                member(1, "openai", "gpt-6.3-astra", "run"),
+                member(2, "openai", "gpt-6.1-sol", "run"),
+                member(3, "openai-sol", "gpt-6.2-sol-xhigh", "run"),
+                member(4, "openai", "gpt-6-terra", "run"),
+                member(5, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.2-sol"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1, 5], "gpt-6.1-sol under gpt-6.2-sol stays out");
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.1-sol-high"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1, 5], "gpt-6.2-sol under gpt-6.1-sol stays out");
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.3-astra"),
+            "core-contract",
+            &[],
+        );
+        assert_eq!(run, vec![5]);
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.2-sol"),
+            "diff-review",
+            &[],
+        );
+        assert_eq!(run, vec![5]);
+    }
+
+    /// (coordinator model, B3) Not known = kept out: the coordinator's model not known, a family
+    /// that is on no ladder on either side (`gemini-4-argon`), a lab without a ladder (xAI), an
+    /// unknown model - the whole lab stays out on every purpose, as today.
+    #[test]
+    fn anything_not_known_keeps_the_whole_lab_out() {
+        let google = || {
+            vec![
+                member(1, "gemini", "gemini-4-neon", "run"),
+                member(2, "gemini", "gemini-4-argon", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ]
+        };
+        for c in [
+            CoordinatorLab::from("google"),
+            led_by("google", "gemini-4-argon"),
+            led_by("google", "mystery-model"),
+        ] {
+            let (run, _) = seated_after_rule(google(), &c, "acceptance", &[]);
+            assert_eq!(run, vec![3], "{c:?}");
+        }
+        // the reviewer's family unknown: Argon stays out under Helium, Neon may sit
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-helium"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1, 3]);
+        // xAI has no ladder
+        let (run, _) = seated_after_rule(
+            vec![
+                member(1, "xai", "grok-5-heavy", "run"),
+                member(2, "xai", "grok-5", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ],
+            &led_by("xai", "grok-5"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![3]);
+        // a model of no lab-ladder family in an Anthropic lab: kept out
+        let (run, _) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "fable", "run"),
+                member(2, "zai", "glm-5.3", "run"),
+            ],
+            &led_by("anthropic", "claude-mystery-1"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![2]);
+    }
+
+    /// (coordinator model, B2) The Meta ladder: Spark leads -> Wonder may sit on a weighty purpose
+    /// (not on diff-review); Wonder leads -> Spark stays out. The ladder lets a member past this rule
+    /// only: an on-request Wonder (held back by its own gate before the rule) stays out.
+    #[test]
+    fn the_meta_ladder_lets_wonder_sit_under_spark_but_never_past_on_request() {
+        let meta = || {
+            vec![
+                member(1, "muse", "muse-wonder", "run"),
+                member(2, "muse", "muse-spark-1.3", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let spark = led_by("meta", "muse-spark");
+        let (run, _) = seated_after_rule(meta(), &spark, "decision", &[]);
+        assert_eq!(run, vec![1, 3]);
+        // the contributor edition is a Spark: Wonder may sit under it, another Spark may not
+        let contributor = led_by("meta", "muse-spark-1.3-contributor");
+        let (run, _) = seated_after_rule(meta(), &contributor, "acceptance", &[]);
+        assert_eq!(run, vec![1, 3]);
+        let (run, _) = seated_after_rule(meta(), &spark, "diff-review", &[]);
+        assert_eq!(run, vec![3]);
+        let (run, _) = seated_after_rule(meta(), &led_by("meta", "muse-wonder"), "stuck", &[]);
+        assert_eq!(run, vec![3]);
+        // an on-request Wonder: the panel's own gate held it back, the rule does not seat it
+        let mut on_request = meta();
+        on_request[0].state = "skipped".into();
+        on_request[0].skip_kind = "request".into();
+        on_request[0].entry.on_request = true;
+        let (run, _) = seated_after_rule(on_request, &spark, "acceptance", &[]);
+        assert_eq!(run, vec![3]);
+    }
+
+    /// (coordinator model, B5) `--require` still seats a kept-out member, and the fallback still
+    /// seats the lab when nothing else is available; a senior member let through is a candidate,
+    /// so the rule applies then.
+    #[test]
+    fn require_and_the_fallback_stand_under_the_senior_rule() {
+        let opus = led_by("anthropic", "claude-opus-5-5");
+        let (run, _) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "anthropic", "sonnet", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ],
+            &opus,
+            "acceptance",
+            &[1],
+        );
+        assert_eq!(run, vec![1, 3]);
+        let (run, line) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "zai", "glm-5.3", "skipped"),
+            ],
+            &opus,
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1]);
+        assert_eq!(
+            line.as_deref(),
+            Some("only reviewers of the coordinator's lab (anthropic) are available; seated anyway (the coordinator-lab rule fell back)")
+        );
+        let (run, line) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "anthropic", "fable", "run"),
+                member(3, "zai", "glm-5.3", "skipped"),
+            ],
+            &opus,
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![2]);
+        assert!(line.unwrap().starts_with("1 reviewer(s)"));
+    }
+
+    /// (coordinator model) The coordinator's model is carried only when the record names it and
+    /// the lab came from that identity: an inferred record, or a named one whose lab only the host
+    /// gives, carry the lab alone.
+    #[test]
+    fn the_coordinators_model_is_carried_only_with_a_lab_it_names() {
+        assert_eq!(
+            coordinator_in(
+                &coord(
+                    c3_core::host::HOST_MODEL_SOURCE,
+                    Some("anthropic"),
+                    Some("claude-opus-5-5"),
+                    "claude-code"
+                ),
+                &[]
+            ),
+            led_by("anthropic", "claude-opus-5-5")
+        );
+        assert_eq!(
+            coordinator_in(&coord("inferred", None, None, "claude-code"), &[]),
+            CoordinatorLab::from("anthropic")
+        );
+        assert_eq!(
+            coordinator_in(
+                &coord("explicit", Some("byteplus"), Some("mystery-1"), "grok"),
+                &[]
+            ),
+            CoordinatorLab::from("xai")
+        );
+        assert_eq!(
+            coordinator_in(&coord("explicit", Some("anthropic"), None, "codex"), &[]),
+            CoordinatorLab::from("anthropic")
+        );
+    }
+
     /// (0.2.16, RC5) When the coordinator-lab rule leaves a framing or decision panel below two
     /// seats, the panel-floor warning still fires beside the rule's own line.
     #[test]
@@ -2044,7 +2610,8 @@ mod tests {
                 member(1, "anthropic", "opus", "run"),
                 member(2, "zai", "glm-5.3", "run"),
             ];
-            let note = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+            let note =
+                apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require");
             assert_eq!(
                 note.as_deref(),
                 Some("1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
@@ -2392,7 +2959,88 @@ mod tests {
             params: Default::default(),
             priors: Some(crate::router::Priors::validate(body.as_bytes()).unwrap()),
             source: Default::default(),
+            neutral: false,
         }
+    }
+
+    /// (0.2.23) C3's own draw: the marks weigh nothing, and it draws without any.
+    #[test]
+    fn the_neutral_draw_weighs_the_budget_alone() {
+        let mut members = vec![
+            member(1, "openai", "gpt-6", "run"),
+            member(2, "zai", "glm-5.3", "run"),
+            member(3, "google", "gemini-3", "run"),
+        ];
+        members[1].budget_mult = 0.5;
+        let now = Utc::now();
+        let marks: Vec<Rating> = (0..9)
+            .map(|_| Rating {
+                provider: "zai".into(),
+                model: "glm-5.3".into(),
+                engine: "codex".into(),
+                purpose: "framing".into(),
+                topics: vec![],
+                consult_when: Some(now.into()),
+                useful: "yes".into(),
+            })
+            .collect();
+        let ctx = RouterContext {
+            neutral: true,
+            ..Default::default()
+        };
+        let draw = |ratings: &[Rating], nonce: &str| {
+            select_panel_routing_with(
+                &ctx,
+                &PanelRoutingInput {
+                    members: &members,
+                    size: 1,
+                    size_source: "-PanelSize",
+                    order: "routed",
+                    ratings,
+                    purpose: "framing",
+                    topics: &[],
+                    utc_now: now,
+                    task: "task",
+                    brief_sha: "sha",
+                    nonce,
+                    nonce_source: "date",
+                    required: &[],
+                },
+            )
+        };
+        let mut first: std::collections::BTreeMap<i64, i64> = Default::default();
+        for i in 0..400 {
+            let nonce = i.to_string();
+            let res = draw(&marks, &nonce);
+            assert_eq!(
+                (res.routing.mode.as_str(), res.routing.fallback.as_str()),
+                ("routed", "")
+            );
+            for e in &res.routing.eligible {
+                assert_eq!(
+                    (e.score, e.basis.as_str(), e.ratings),
+                    (ROUTING_NEUTRAL, "neutral", 0.0)
+                );
+            }
+            assert_eq!(res.picked[0].position, draw(&[], &nonce).picked[0].position);
+            // the record says what it weighed, and replays; under the plugin's floor (#2 could
+            // never be drawn there) a seat of #2 would not
+            let v = crate::panel::run::routing_value(&res.routing);
+            assert_eq!(v["ext"]["c3"]["weighs"], "budget");
+            let replay = |v: &serde_json::Value| {
+                crate::router::replay::replay_record(&serde_json::from_value(v.clone()).unwrap())
+            };
+            assert_eq!(replay(&v), None, "nonce {nonce}");
+            if res.picked[0].position == 2 {
+                let mut old = v.clone();
+                old["ext"]["c3"].as_object_mut().unwrap().remove("weighs");
+                assert!(replay(&old).is_some(), "nonce {nonce}");
+            }
+            *first.entry(res.picked[0].position).or_insert(0) += 1;
+        }
+        // nine marks "yes" do not help #2; its half spent plan seats it about half as often
+        assert!(first[&2] < first[&1] && first[&2] < first[&3], "{first:?}");
+        assert!((first[&1] - first[&3]).abs() < 60, "{first:?}");
     }
 
     fn routed(ctx: &RouterContext, members: &[MemberInput]) -> PanelRoutingResult {
@@ -2626,6 +3274,7 @@ mod tests {
         assert_eq!(ext["c3"]["seating"]["labs"], "one-per-lab");
         // routed (with ratings), over many seeds: never two zhipu seats
         let ratings = ratings_on("ZAI-claude", "glm-5.3-flash", "claude", "framing");
+        let mut flash_seats = [0usize; 2];
         for n in 1..=200 {
             let nonce = n.to_string();
             let mut inp = input(&members, 3, "purpose", "framing", &nonce, &[]);
@@ -2638,9 +3287,16 @@ mod tests {
                 1,
                 "nonce {n}: {labs:?}"
             );
-            // the better-rated flash is zhipu's pick
-            assert!(res.picked.iter().any(|p| p.position == 2), "nonce {n}");
+            // (0.2.23) the lab's seat is drawn between the two entries, the better-rated flash
+            // more often
+            for p in [1, 2] {
+                flash_seats[p - 1] += res.picked.iter().filter(|x| x.position == p as i64).count();
+            }
         }
+        assert!(
+            flash_seats[0] > 0 && flash_seats[1] > flash_seats[0],
+            "{flash_seats:?}"
+        );
     }
 
     // Qwen and DeepSeek behind ONE label are two labs: both seatable.
@@ -2819,6 +3475,44 @@ mod tests {
         m
     }
 
+    // (0.2.23) The acceptor seat of a lab with two acceptors is drawn between them, and the record of
+    // such a panel replays to the one that sat.
+    #[test]
+    fn a_drawn_acceptor_seat_replays() {
+        let members = vec![
+            acceptor(member(1, "gemini", "gemini-4-neon-high", "run")),
+            acceptor(member(2, "gemini", "gemini-4-carbon-high", "run")),
+            acceptor(member(3, "mimo", "mimo-v2.6-pro", "run")),
+            member(4, "ZAI", "glm-5.3", "run"),
+        ];
+        let ratings = ratings_for("ZAI", "glm-5.3", "acceptance");
+        let mut sat = [0usize; 2];
+        for n in 1..=100 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 3, "purpose", "acceptance", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            let google: Vec<i64> = res
+                .picked
+                .iter()
+                .map(|p| p.position)
+                .filter(|p| *p < 3)
+                .collect();
+            assert_eq!(google.len(), 1, "nonce {n}");
+            sat[google[0] as usize - 1] += 1;
+            let v = crate::panel::run::routing_value(&res.routing);
+            assert_eq!(v["ext"]["c3"]["seating"]["tier_kind"], "acceptor");
+            assert_eq!(v["ext"]["c3"]["seating"]["lab_model"], "draw");
+            let rec: c3_core::ledger::PanelRouting = serde_json::from_value(v).unwrap();
+            assert_eq!(
+                crate::router::replay::replay_record(&rec),
+                None,
+                "nonce {n}"
+            );
+        }
+        assert!(sat[0] > 20 && sat[1] > 20, "{sat:?}");
+    }
+
     // (0.2.19) A standing purpose seats the acceptors first - every seat they can fill after the
     // pins, one per lab - and the ordinary draw fills the rest; the seats say what they are.
     #[test]
@@ -2958,7 +3652,14 @@ mod tests {
             acceptor(member(2, "gemini", "gemini-3", "run")),
             member(3, "mimo", "mimo-v2.6-pro", "run"),
         ];
-        assert!(apply_coordinator_lab_rule(&mut members, "anthropic", &[], "--require").is_some());
+        assert!(apply_coordinator_lab_rule(
+            &mut members,
+            &"anthropic".into(),
+            "",
+            &[],
+            "--require"
+        )
+        .is_some());
         let res = select_panel_routing(&input(&members, 2, "-PanelSize", "acceptance", "n", &[]));
         let picked: Vec<(i64, &str)> = res
             .picked
@@ -3075,6 +3776,21 @@ mod tests {
         assert_eq!(
             member_lab(&ep, "MiniMax-M2", "minimax-claude :: MiniMax-M2").0,
             lab("", "minimax-m2")
+        );
+        // (0.2.23) a foreign model on that plan is its maker's; a Claude name there is the host's own
+        assert_eq!(
+            member_lab(&ep, "DeepSeek-Flash", "minimax-claude :: DeepSeek-Flash").0,
+            "deepseek"
+        );
+        assert_eq!(
+            member_lab(&ep, "claude-opus-5-5", "minimax-claude :: claude-opus-5-5").0,
+            "minimax"
+        );
+        // (F02-5 of release-0.2.23) the plugin goes by the host alone, and so does its compat run
+        let lineage = "minimax-claude :: DeepSeek-Flash";
+        assert_eq!(
+            member_lab_in(&ep, "DeepSeek-Flash", lineage, true).0,
+            "minimax"
         );
     }
 
@@ -3323,28 +4039,193 @@ mod tests {
         let mut inp = input(&members, 3, "purpose", "framing", "", &[]);
         inp.ratings = &ratings;
         let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
-        assert_eq!(
-            mark(&marks, 1).as_deref(),
-            Some(
-                "lab zhipu: #2 takes its seat instead when the upper-tier draw falls to lab zhipu"
-            )
-        );
-        assert_eq!(
-            mark(&marks, 2).as_deref(),
-            Some("lab zhipu: #1 takes its seat unless the upper-tier draw falls to lab zhipu (then #2)")
-        );
-        assert_eq!(
-            mark(&marks, 4).as_deref(),
-            Some("lab zhipu: #1 takes its seat, #2 when the upper-tier draw falls to lab zhipu - one seat per lab")
-        );
-        // and the panel seats zhipu only through #1 or #2
+        // (0.2.23) every zhipu entry carries the same mark: the drawn list of the lab's ordinary
+        // seat, and the single tier entry that takes it when the upper-tier draw falls to the lab
+        let want = "lab zhipu: its seat is drawn among #1 61 %, #2 19 %, #4 19 %; when the upper-tier draw falls to lab zhipu, #2 takes it";
+        for p in [1, 2, 4] {
+            assert_eq!(mark(&marks, p).as_deref(), Some(want), "#{p}");
+        }
+        assert_eq!(mark(&marks, 3), None);
+        // and the panel never seats two zhipu entries
         for n in 1..=60 {
             let nonce = n.to_string();
             let mut inp = input(&members, 3, "purpose", "framing", &nonce, &[]);
             inp.ratings = &ratings;
             let res = select_panel_routing(&inp);
-            assert!(!res.picked.iter().any(|p| p.position == 4), "nonce {n}");
+            let zhipu = res
+                .picked
+                .iter()
+                .filter(|p| [1, 2, 4].contains(&p.position))
+                .count();
+            assert_eq!(zhipu, 1, "nonce {n}");
         }
+    }
+
+    // (0.2.23) Where a lab has several open entries the routed seat is drawn among them, and
+    // `explain` says so on EVERY entry of the lab, the best one included, with the chances.
+    #[test]
+    fn explain_marks_name_the_drawn_entries_of_a_lab() {
+        // no upper tier: two equally rated zhipu entries share the lab's seat
+        let members = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            member(2, "ZAI", "glm-5.3-flash", "run"),
+            member(3, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        let mut ratings = ratings_for("ZAI", "glm-5.3", "diff-review");
+        ratings.extend(ratings_for("ZAI", "glm-5.3-flash", "diff-review"));
+        let mut inp = input(&members, 2, "purpose", "diff-review", "", &[]);
+        inp.ratings = &ratings;
+        let marks = lab_seat_marks(&RouterContext::default(), &inp);
+        assert_eq!(marks.mode, "routed");
+        for p in [1, 2] {
+            assert_eq!(
+                mark(&marks.marks, p).as_deref(),
+                Some("lab zhipu: its seat is drawn among #1 50 %, #2 50 %"),
+                "#{p}"
+            );
+        }
+        assert_eq!(mark(&marks.marks, 3), None);
+
+        // an upper-tier seat certain to go to one lab, with two tier entries in it: the tier seat
+        // is drawn between them; the lab's other entry says the seat goes to the upper tier
+        let members = vec![
+            member(1, "ZAI", "glm-5.3-flash", "run"),
+            weighty(member(2, "ZAI", "glm-5.3", "run")),
+            weighty(member(3, "ZAI", "glm-5.2", "run")),
+            member(4, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        let mut ratings = ratings_for("ZAI", "glm-5.3", "framing");
+        ratings.extend(ratings_for("ZAI", "glm-5.2", "framing"));
+        let mut inp = input(&members, 3, "purpose", "framing", "", &[]);
+        inp.ratings = &ratings;
+        let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
+        for p in [2, 3] {
+            assert_eq!(
+                mark(&marks, p).as_deref(),
+                Some("lab zhipu: its seat (upper tier) is drawn among #2 50 %, #3 50 %"),
+                "#{p}"
+            );
+        }
+        assert_eq!(
+            mark(&marks, 1).as_deref(),
+            Some(
+                "lab zhipu: its seat goes to the upper tier (#2 50 %, #3 50 %) - one seat per lab"
+            )
+        );
+        // the panel agrees: one of the two tier entries sits, each in some panels, never #1
+        let mut sat = [0usize; 2];
+        for n in 1..=80 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 3, "purpose", "framing", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            let ps: Vec<i64> = res.picked.iter().map(|p| p.position).collect();
+            assert!(!ps.contains(&1), "nonce {n}: {ps:?}");
+            assert_eq!(
+                ps.iter().filter(|p| **p == 2 || **p == 3).count(),
+                1,
+                "nonce {n}: {ps:?}"
+            );
+            sat[ps.contains(&3) as usize] += 1;
+        }
+        assert!(sat[0] > 10 && sat[1] > 10, "{sat:?}");
+
+        // roster order takes the first entry: the wording is the old one
+        let mut inp = input(&members, 3, "purpose", "framing", "", &[]);
+        inp.order = "roster";
+        let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
+        assert_eq!(
+            mark(&marks, 1).as_deref(),
+            Some("lab zhipu: #2 takes its seat (upper tier) - one seat per lab")
+        );
+        assert_eq!(
+            mark(&marks, 3).as_deref(),
+            Some("lab zhipu: #2 takes its seat (upper tier) - one seat per lab")
+        );
+        assert_eq!(mark(&marks, 2), None);
+        // a pin holds its lab's seat, drawn or not
+        let mut inp = input(&members, 3, "purpose", "framing", "", &[1]);
+        inp.ratings = &ratings;
+        let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
+        for p in [2, 3] {
+            assert_eq!(
+                mark(&marks, p).as_deref(),
+                Some("lab zhipu: #1 takes its seat (required) - one seat per lab"),
+                "#{p}"
+            );
+        }
+    }
+
+    // (0.2.23) A new routed record says `lab_model: "draw"` and replays identically; a record
+    // without the key was seated by the lab's best entry and replays under that rule; a seat
+    // changed in a record is found either way.
+    #[test]
+    fn a_record_without_lab_model_replays_under_the_old_rule() {
+        let members = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            member(2, "ZAI", "glm-5.3-flash", "run"),
+            member(3, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        // #2 is rated better: it is the lab's best entry, #1 the one the draw sometimes seats
+        let ratings = ratings_for("ZAI", "glm-5.3-flash", "framing");
+        let replay = |v: &serde_json::Value| {
+            let rec: c3_core::ledger::PanelRouting = serde_json::from_value(v.clone()).unwrap();
+            crate::router::replay::replay_record(&rec)
+        };
+        let set_zhipu_seat = |v: &mut serde_json::Value, position: i64| {
+            for row in v["picked"].as_array_mut().unwrap() {
+                if [1, 2].contains(&row["position"].as_i64().unwrap()) {
+                    row["position"] = serde_json::json!(position);
+                }
+            }
+        };
+        let (mut drew_weaker, mut drew_best) = (0, 0);
+        for n in 1..=60 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 2, "purpose", "framing", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            let v = crate::panel::run::routing_value(&res.routing);
+            assert_eq!(v["ext"]["c3"]["seating"]["lab_model"], "draw", "nonce {n}");
+            assert_eq!(replay(&v), None, "nonce {n}");
+            let seated = res
+                .picked
+                .iter()
+                .find(|p| [1, 2].contains(&p.position))
+                .unwrap()
+                .position;
+            let mut old = v.clone();
+            old["ext"]["c3"]["seating"]
+                .as_object_mut()
+                .unwrap()
+                .remove("lab_model");
+            if seated == 1 {
+                drew_weaker += 1;
+                // the old rule would have seated the best entry: this record no longer replays...
+                assert!(replay(&old).is_some(), "nonce {n}");
+                // ...and a new record whose seat was changed to the best entry is found
+                let mut moved = v.clone();
+                set_zhipu_seat(&mut moved, 2);
+                assert!(replay(&moved).is_some(), "nonce {n}");
+                // an old record of that panel (the best entry, no key) replays as it was
+                set_zhipu_seat(&mut old, 2);
+            } else {
+                drew_best += 1;
+                assert_eq!(replay(&old), None, "nonce {n}");
+            }
+            assert_eq!(replay(&old), None, "nonce {n}");
+        }
+        assert!(
+            drew_weaker > 0 && drew_best > drew_weaker,
+            "{drew_weaker} {drew_best}"
+        );
+        // roster order takes the first entry and carries no key
+        let mut inp = input(&members, 2, "purpose", "framing", "n", &[]);
+        inp.order = "roster";
+        let res = select_panel_routing(&inp);
+        let v = crate::panel::run::routing_value(&res.routing);
+        assert!(v["ext"]["c3"]["seating"].get("lab_model").is_none());
+        assert_eq!(replay(&v), None);
     }
 
     // (R4, F16-6) A routed record keeps its scores and multipliers rounded for display and carries

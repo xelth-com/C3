@@ -1,0 +1,83 @@
+# Handoff 23 - Claude: the shared crate `c3-votes` (decision pass)
+
+Date: 2026-12-19. Base: `07ef2a4` (the frozen text). The object is everything under `crates/c3-votes/`.
+
+## Question
+
+Does the crate keep sections 6 and 7 of the frozen text `.collab/arena/votes-b.md` (and the words of sections 1
+and 8 that the wire uses), as narrowed by the rulings R1-R9 at the end of `.collab/votes-b/state.md`?
+The text is not under review; the crate is. The hub (another repository) and the C3 client will both call it.
+
+## The object
+
+- `src/` (about 4,000 lines, `sha2` only, `#![forbid(unsafe_code)]`): `payload.rs` (the six payloads, strict
+  decode, an accepted payload re-encodes to itself), `request.rs` (envelope, signed bytes, name, voter id,
+  `check_request` in the text's order 413/400/401/400 with the signature check passed in), `json.rs` (a small
+  reader written by hand, no `serde_json`), `answer.rs` (building answers; "confirmed"; `Retry-After`),
+  `merge.rs` (limits as a parameter), `hub.rs` (rows H1-H6 as functions: everything read is an argument,
+  everything written is returned; `remove_run_out` for E3), `code.rs`, `limits.rs`, `hex.rs`.
+- `tests/`: `vectors.rs` (the corpus runner), `hub_rows.rs`, `limits.rs` (each production limit and one past it),
+  `mutations.rs` (single-byte changes), `votes_model.rs` (the explorer, moved here from `c3-core`).
+- `vectors/` (data, 436 vectors, `README.md` gives every shape) and `SENTENCES.md` (sentence of sections 6-8 ->
+  the test that pins it; rulings -> tests).
+
+## What is independent of what
+
+- The vectors were written from the text by a Python script (`.collab/votes-b/tools/vectors.py`); its author did
+  not read the crate and ran no Rust. Hand-worked results are checked inside the script by a second derivation.
+- The crate's author did not read the generator. At their first meeting one vector disagreed with the crate (the
+  second a code runs out); the text supported the vector.
+- The explorer steps through the CRATE's `merge` and compares every explored state with its own set-function
+  oracle, which calls nothing of the crate. Four changes planted into the crate's merge result (keeps the first
+  message; a strict subset counts again; `over` does not stay; a lower rules number overwrites) are each found.
+  Eleven searches, 13.4 million states: the same state and transition counts as before the move.
+
+## Rulings to look at
+
+Nine rulings were made where the text left a result open (class U: a vector, not a sentence). Three are worth
+your eye; class one as D if you would rule otherwise, with the sentence you would put in its place:
+
+- **R2** - a run-out attempt is removed as soon as the signature verified, whatever follows - also under E4's
+  `404`, whose sentence says "changes nothing". It touches what the hub stores.
+- **R3** - at the one second `now == until` the hub answers a repeated `link` with `expires_in: 0`, which its own
+  client does not confirm.
+- **R4** - an integer in an answer is at most 2^64-1 and spelled as in a payload; `Retry-After` is HTTP's digits.
+
+## How findings count (the stopping rule: one decision pass, one closure pass)
+
+- **C** - an input or a sequence on which the crate breaks a sentence of sections 1-6: blocker.
+- **D** - a decision still open that touches consent, what the hub stores, or bytes fixed for good: major.
+- **M** - the crate against a vector, the oracle or a frozen sentence of sections 6-8: major, with the input.
+- **U** - unspecified one layer down: not a finding; one line under "for the vectors".
+
+## Known limits (say so if one of them hides a C or an M)
+
+- The explorer does not step through the crate's hub rows (it has rows of its own); the crate's rows are pinned by
+  `vectors/hub.json` (31 sequences, 118 steps, the whole hub state compared after each) and `tests/hub_rows.rs`.
+  A refinement check - every step of the crate's rows is one of the model's branches - was assessed as feasible
+  and is not done.
+- Strict verification and weak keys are the verifier's that the hub passes in; the tests use `verify_strict`.
+- With real signatures the single-byte test tries two bit flips per byte, not all 255 values.
+- `vectors/ledger.json` is the client's beyond its payload bytes; `ledger-e2-tied-n` fails against today's stage 1
+  until the client adds the tie-break of E2.
+- Section 10 of the frozen text still names the explorer's old path.
+- Not in this object: the client's rows C0-C7 and files, the hub's storage, HTTP, clock and rate limit, and how
+  the hub pins the crate (decision 6).
+
+## Verification (all in the worktree, this package only)
+
+- `cargo test -p c3-votes -j 1`: unit 32, `hub_rows` 22, `limits` 5, `mutations` 3, `vectors` 7 (every one of the
+  436 vectors; merge sequences in every order; nothing ignored), `votes_model` 19 passed and 11 ignored (the
+  searches).
+- `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test -p c3-votes --test votes_model -j 1 -- --ignored`: 11 passed in
+  97.8 s; states per search 447,423 / 3,438,703 / 2,106,860 / 1,040,774 / 1,113,140 / 295,881 / 101,715 /
+  1,406,024 / 893,833 and the two GitHub searches 1,737,826 / 853,360 - equal to the numbers before the move.
+- `cargo clippy -p c3-votes --all-targets -j 1 -- -D warnings` clean; `cargo fmt --all -- --check` clean.
+- The generator run twice changes no byte; `.collab/arena/votes-b-vectors.json` is byte-identical to the file you
+  recomputed (it is `vectors/base.json`).
+
+## Verdict wanted
+
+ACCEPT: the crate is the reference for this layer; the next objects are the hub, then the client.
+HOLD: only for a C, a D or an M - each with the input, vector or test that shows it. A list "for the vectors" is
+welcome either way.

@@ -1,0 +1,2063 @@
+{
+    "task_id":  "votes-determinism",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  683
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  256
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  281
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  29
+                                           }
+                                       ],
+                         "claim":  "A rollback of local state can both resurrect a withdrawn vote and suppress a necessary withdrawal. A counter in the same rollback domain cannot establish freshness.",
+                         "trigger":  "Restore a valid snapshot from before a delivered withdrawal, or from before the original case was recorded, while retaining the signing key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:679-706",
+                                              "observation":  "The stale branch increments above the hub revision and can rebuild a due message from the restored local outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:254-284",
+                                              "observation":  "An absent case can produce no withdrawal, and wholly unattempted local votes are cleared on the assumption the hub knows nothing."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:52-55",
+                                              "observation":  "Restoring a counter and records together leaves no independent evidence of the later state."
+                                          }
+                                      ],
+                         "verification":  "Replay both restoration traces against a persistent fake hub and compare its final active players with the complete current task records.",
+                         "remedy":  "Give the hub durable authority over accepted evidence and withdrawals. If retaining A, require independent rollback detection or reconciliation before renumbering or suppressing a withdrawal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  61
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  75
+                                           }
+                                       ],
+                         "claim":  "B\u0027s superset-only acceptance rule is order dependent for incomparable histories and changes the existing first-read policy into first-delivery policy.",
+                         "trigger":  "Deliver two snapshots with evidence sets {a,b} and {a,c} and opposite outcomes in opposite orders.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:61-65",
+                                              "observation":  "An incomparable incoming message is discarded while the first accepted one remains."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only in-memory JavaScript enumeration of B\u0027s comparison rule",
+                                              "observation":  "The two delivery orders left score and withdrawal respectively for the same pair of snapshots."
+                                          }
+                                      ],
+                         "verification":  "Permute deliveries of two conflicting branches, their duplicates and a later covering snapshot, comparing the final hub state after each permutation.",
+                         "remedy":  "Retain their evidence union and suppress scoring until an outcome covers the union. Explicitly approve this change to the worktree policy.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  62
+                                           }
+                                       ],
+                         "claim":  "A union-based replacement must distinguish absence of a covering message from contradictory messages at the same coverage, or a legitimate merged snapshot can remain blocked.",
+                         "trigger":  "Receive {a,b} and {a,c}, then a single reconciled outcome for {a,b,c}.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "In-memory JavaScript merge versus direct reference oracle, three events, two versions and three outcomes",
+                                              "observation":  "Conflating both states failed 5,184 of 74,088 ordered triples. Separating them passed all 74,088 and the revised merge passed associativity over 343,000 abstract state triples, commutativity and idempotence."
+                                          }
+                                      ],
+                         "verification":  "Add the three-message trace and all permutations to the protocol reference suite, alongside a distinct equal-coverage contradiction trace.",
+                         "remedy":  "Represent coverage with no candidate separately from coverage with conflicting candidates. Permit an exact covering candidate to fill the former and require greater coverage or a newer evaluation for the latter.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  212
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  272
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  143
+                                           },
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  59
+                                           }
+                                       ],
+                         "claim":  "A stateless projection of current dependencies can lose previously observed evidence after unlinking, and flattening existing event IDs loses finding identity.",
+                         "trigger":  "A case links to another finding, that finding is judged, then the link is cut and the case should withdraw. Alternatively, two findings contain identical event members.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:212-222,272-292",
+                                              "observation":  "The event ID lacks a finding identifier and used_findings follows current links only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:132-153",
+                                              "observation":  "The existing planner checks the whole folder against old marks and unions retained marks specifically to survive link cuts."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:320-345",
+                                              "observation":  "Link changes append history events and replace the current same_as value."
+                                          }
+                                      ],
+                         "verification":  "Generate a vote through a linked target, cut the link and compare the old and new projected token sets, including two identical events on different findings.",
+                         "remedy":  "Use typed, case-scoped tokens with stable finding and occurrence identities. Define an append-only dependency projection that follows historical links and retains the required target evidence.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  180
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  198
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  189
+                                           },
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  58
+                                           }
+                                       ],
+                         "claim":  "HMAC over the current digest preserves the Windows task spelling defect and can create two hub identities for one case.",
+                         "trigger":  "Read the same case-insensitive directory with --task t, --task T and an unfiltered enumeration.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:178-203",
+                                              "observation":  "The named path uses the supplied task component and derives the record name from it, while enumeration uses actual directory entries."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:186-193",
+                                              "observation":  "The digest includes the exact task name bytes."
+                                          }
+                                      ],
+                         "verification":  "On Windows compare the digests and outbound identities from both named spellings and directory enumeration.",
+                         "remedy":  "Resolve the canonical directory-entry identity before case construction and decision matching, preserving distinct names on case-sensitive filesystems.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  82
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  85
+                                           },
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  64
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  254
+                                           }
+                                       ],
+                         "claim":  "An immutable outbox carrying only counted snapshots cannot express initial withdrawals or hold an obsolete queued score when a case becomes ineligible.",
+                         "trigger":  "Queue a counted snapshot, then remove its duel or add an unlisted player before it is due. Alternatively, observe the withdrawal before reading an older counted worktree.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:78-86",
+                                              "observation":  "The contract requires withdrawals, holding due messages while waiting and replacing an unsent outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:198-218,254-274",
+                                              "observation":  "The existing planner persists waiting knowledge but can discard a first non-counting read."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:64-70",
+                                              "observation":  "Independent immutable due files do not invalidate each other, and silence carries no causal information to the hub."
+                                          }
+                                      ],
+                         "verification":  "Exercise counted-to-waiting, counted-to-withdrawn and withdrawal-first traces with all due-time orderings and inspect both transmitted messages and final scoring.",
+                         "remedy":  "Define model-free waiting and withdrawal snapshots, including on the first relevant read. Coalesce pending sends transactionally if retaining the local suppression promise, or explicitly limit correctness to delivered snapshots.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  62
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  38
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  17
+                                           }
+                                       ],
+                         "claim":  "Equal evidence can legitimately produce different results across evaluation or model-list versions, an ambiguity B leaves unresolved.",
+                         "trigger":  "An old client waits for an unknown model and an upgraded client recognizes it without any task history change. The old client later retries.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/read.rs:38-65,145-161",
+                                              "observation":  "The local model classification and alias resolution determine whether an otherwise unchanged case waits."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:59-63",
+                                              "observation":  "The proposal defines equality with identical outcome but provides no version precedence or equal-evidence disagreement rule."
+                                          }
+                                      ],
+                         "verification":  "Replay a waiting snapshot and a counted snapshot over identical evidence under consecutive rule versions in both orders.",
+                         "remedy":  "Define a hub-approved ordered evaluation version covering scoring and player mapping. Require coverage of all observed evidence at the highest accepted version and quarantine contradictory results at equal coverage and version.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-8",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  59
+                                           },
+                                           {
+                                               "path":  ".collab/arena/design-stage2.md",
+                                               "line":  17
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  7
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  24
+                                           }
+                                       ],
+                         "claim":  "B expands the disclosed metadata and has no demonstrated bound on evidence size. Reused event tokens can associate different cases, and large histories can exceed the envelope limit.",
+                         "trigger":  "Two cases share a linked finding, or one case accumulates enough history to exceed 16 KiB even with a small outcome.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/design-stage2.md:17-25",
+                                              "observation":  "The design expressly limits transmitted data to case identity, revision, rules, player classes and problem numbers."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:7",
+                                              "observation":  "The full JSON envelope is capped at 16 KiB."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:59,69",
+                                              "observation":  "The proposed deterministic voter-wide event token repeats across cases for equal inputs. The estimate of dozens of IDs is not an enforced maximum."
+                                          }
+                                      ],
+                         "verification":  "Compare tokens for one linked event in two cases and serialize progressively longer history snapshots through the complete envelope encoder.",
+                         "remedy":  "Scope tokens per case, disclose remaining metadata and retention, bound both message and accumulated hub evidence, and specify a visible non-scoring overflow state without silent truncation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-9",
+                         "status":  "proposed",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  66
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  40
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  23
+                                           }
+                                       ],
+                         "claim":  "A permanent revocation marker prevents resurrection only when every hub mutation is serialized with deletion and the marker survives recovery.",
+                         "trigger":  "A vote or GitHub confirmation checks a live voter, forget commits and acknowledges deletion, then the earlier operation writes. A hub restore that drops revocations has the same exposure.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:23-25,37-41",
+                                              "observation":  "The current contract describes voter deletion and one hub\u0027s write lock, without a permanent revocation transaction or recovery rule."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:66-68",
+                                              "observation":  "A revocation check separated from the final write allows a delayed mutation to commit after deletion."
+                                          }
+                                      ],
+                         "verification":  "Pause a vote and a confirmation before their commits, complete forget, resume both, restart the hub and retry each request with the retired identity.",
+                         "remedy":  "Make voter retirement, case deletion and confirmation invalidation one durable serializable operation. Check retirement in every mutation transaction, acknowledge repeated forget idempotently and document permanent retention of the revocation identifier.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-10",
+                         "status":  "proposed",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  67
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  757
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  927
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  99
+                                           }
+                                       ],
+                         "claim":  "Atomic key replacement alone does not serialize local request admission, prevent old messages being signed under a new generation or coordinate independent homes sharing a key.",
+                         "trigger":  "Pause a sender after reading the active key, publish forget intent, then resume it. Alternatively, restore a second home with the retired key and automatically rotate it before rereading pre-deletion tasks.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:757-765,927-951",
+                                              "observation":  "The current final check precedes the transport invocation, and an empty-state shortcut can bypass durable deletion intent."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:64-68",
+                                              "observation":  "Independent homes cannot observe one another\u0027s local pending marker. A new signing identity is outside the old voter\u0027s revocation scope."
+                                          }
+                                      ],
+                         "verification":  "Place barriers around admission and rotation in two processes, then retry with a cloned home and replay the old outbox after successful forget.",
+                         "remedy":  "Use one durable local transaction for generation and admission, bind every queued message and acknowledgement to that generation, preserve pending deletion until confirmed, reject retired identities without automatic enrollment and require fresh post-deletion decision provenance.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-11",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/walk_tests.rs",
+                                               "line":  6
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/walk_tests.rs",
+                                               "line":  16
+                                           },
+                                           {
+                                               "path":  ".collab/release-0.2.24/handoffs/26-claude-acceptance-four.md",
+                                               "line":  57
+                                           }
+                                       ],
+                         "claim":  "The verification domain omits behaviors explicitly included in the acceptance question, so passing random walks cannot establish the requested guarantees.",
+                         "trigger":  "A failure needs concurrent admission, linked findings, waiting cases, permanent hub refusal or convergence following restoration.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/walk_tests.rs:1-18",
+                                              "observation":  "The suite documents simulation of held locks, exclusions of concurrency, links and waits, and conditional convergence checking."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/26-claude-acceptance-four.md:38-60",
+                                              "observation":  "The brief lists accepted limits but still requests counterexamples across concurrent processes, damage, restoration and links."
+                                          }
+                                      ],
+                         "verification":  "Map each frozen contract sentence to a model invariant and implementation trace, identifying any scope with no executable check.",
+                         "remedy":  "Model the client and hub jointly before implementation, enumerate bounded interleavings, and replay counterexamples against production boundaries with deterministic failure injection.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-12",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1643
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  304
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/spool.rs",
+                                               "line":  1505
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/arena.rs",
+                                               "line":  63
+                                           }
+                                       ],
+                         "claim":  "Implementing C solely by disabling the background sender would leave planning and explicit account operations reachable and could accumulate votes for later disclosure.",
+                         "trigger":  "Run findings decisions, arena reads or GitHub confirmation during the disabled release, then upgrade to a release that enables sending.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1643, crates/c3/src/arena.rs:304, crates/c3/src/telemetry/spool.rs:1505, crates/c3/src/cli/arena.rs:60-66",
+                                              "observation":  "Decision planning, arena planning, flush and account commands have distinct call sites."
+                                          }
+                                      ],
+                         "verification":  "Run the disabled build through decisions, arena, account commands and flush against a loopback hub, then inspect the telemetry home and captured requests.",
+                         "remedy":  "Gate the whole stage-two feature at planning and network entry points, preserve local rankings and any necessary deletion recovery, and verify that the disabled release creates no vote backlog.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-openai.md",
+                                        "thread":  "01a28a96-ce97-72b3-8cea-eac654410b83",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:21:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  61
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  272
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  321
+                                           }
+                                       ],
+                         "claim":  "B as written does not converge after a link is cut: `seen` is computed from the records as read, so the events of the former link target leave the set; the new vote is not a superset of the stored one, the hub answers `behind` on every attempt, and the outcome that rested on the target stands at the hub for good.",
+                         "trigger":  "Finding X of a counted case is linked (`--same-as`) to a finding Z outside the reply group; the vote resting on Z\u0027s history is stored. The link is cut and X is judged on its own. Every later plan of every copy lacks Z\u0027s events.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:272-292",
+                                              "observation":  "`used_findings` follows `same_as` from the group\u0027s finding ids along the links that stand NOW; `marks_of` is `Mark::of` of exactly those findings. What a case rests on is the closure over current links."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:318-346",
+                                              "observation":  "`link` appends one HistoryEvent per change. On a cut the event\u0027s `same_as` member is `Some(\"none\")`; the former target survives only in the `note` text and in the earlier link event that the append-only history keeps."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:79-80",
+                                              "observation":  "Today\u0027s design closes the same hole with stored knowledge: \u0027What is known of a case only grows: a finding that is no longer used keeps its mark\u0027. B has no store."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:59-63",
+                                              "observation":  "After the cut no copy can produce a superset of the stored `seen`, so `behind` is final."
+                                          }
+                                      ],
+                         "verification":  "Add link(X to Z outside the group) and cut(X) to the model; after the cut plan every copy and assert the hub stores the new vote instead of answering `behind`.",
+                         "remedy":  "Define `seen` as the `event_id`s of every finding that the group\u0027s findings name anywhere in their history — current and former link targets — plus the replies. Put into the contract that a finding\u0027s history only grows and every change is an event (the code keeps this: `set_status`, `judge_severity`, `take_back_judged`, `link` all append).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  67
+                                           }
+                                       ],
+                         "claim":  "B.5 replaces the key file by one rename with a NEW key, which is last-writer-wins between processes: a second `forget-me` that read the old key overwrites the key the first installed, and votes already sent under that key stay at the hub with no key left to delete them — F20-2\u0027s class.",
+                         "trigger":  "P1 and P2 both read key K1. P1 runs to the end (pending, hub 200, new key K2); a plan and a send store cases of K2\u0027s voter. P2, frozen after its read, resumes: its pending file replaces K2, the hub answers 200, P2 installs its own key K2\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:67-68",
+                                              "observation":  "\u0027Locally one atomic rename replaces the key file by a new key\u0027 — the file is rewritten in place; nothing records which content a writer read, so the rename cannot be conditional."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/20-codex-acceptance-three.md (F20-2)",
+                                              "observation":  "The same sequence exists in the current design: two forget processes, a newer voter bound in between, the caller posts with the cached old key and removes the newer voter\u0027s key, \u0027returning success with the newer votes still at the hub\u0027."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:67",
+                                              "observation":  "A rename is unconditional: a stale writer\u0027s bytes win whatever happened in between."
+                                          }
+                                      ],
+                         "verification":  "In the model (the walk harness\u0027s model hub and two copies with exhaustive enumeration in place of the random draw, or TLA+) let two processes run forget-begin/confirm with a freeze between every pair of steps and a plan and a send in between; assert that every voter holding cases at the hub is the current key\u0027s voter or is tombstoned.",
+                         "remedy":  "Keys are generations: `key.\u003cn\u003e` is created with create-new and never rewritten, the highest present is the key, `seed\u003cn+1\u003e` is derived from `seed\u003cn\u003e`, a deletion is `forget.\u003cn\u003e` created new. A stale process can then only create a file that exists with the same bytes; any step removes key files below the highest.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  64
+                                           },
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  68
+                                           }
+                                       ],
+                         "claim":  "Outbox files survive a deletion and the sender signs with whatever key is current, so a file planned before the deletion — for a decision older than the key\u0027s \u0027time from which cases count again\u0027 — is posted under the new voter: the floor B.5 promises is not kept.",
+                         "trigger":  "A due file for case C (newest decision 10:00) is in the outbox. `c3 forget-me` at 11:00 ends with a new key. The sender runs at 12:00 and posts the file signed with the new key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:64-68",
+                                              "observation":  "B.4: immutable message files, \u0027the sender posts a due file and removes it on any final answer\u0027; B.5: the new key \u0027carries the time from which cases count again\u0027 and \u0027an old outbox file cannot bring a vote back\u0027. No rule makes the sender compare a file with the key."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:59,64",
+                                              "observation":  "The case id inside the file was computed with the old seed at plan time, the signature is the new voter\u0027s at send time; the hub cannot see the difference."
+                                          }
+                                      ],
+                         "verification":  "Model steps: plan, forget (confirmed), send the remaining file; assert that no vote is stored whose newest decision is older than the current key\u0027s time.",
+                         "remedy":  "Each outbox file records the key generation it was planned under and the case\u0027s newest decision time; the sender drops a file unless the generation is the current one and the time is not older than the key\u0027s. Deleting the files at deletion remains cleanup, not the guard.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  66
+                                           }
+                                       ],
+                         "claim":  "The tombstone needs two rules B does not state: `forget` must answer 200 for a voter already forgotten, and a client whose vote is refused as forgotten must move to the next key itself. Without the first, a second home or process that shares the key stays pending for good; without the second, it plans and sends refused votes on every run.",
+                         "trigger":  "Home 2 holds a copy of the key Home 1 forgot. Its next send is refused as forgotten; its next `c3 forget-me` signs with a key the hub already refuses.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:66",
+                                              "observation":  "\u0027the hub deletes the cases and keeps a tombstone of that voter id (it refuses the key for good)\u0027 — nothing on forget\u0027s answer for a tombstoned voter nor on the client\u0027s reaction to a refusal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:24",
+                                              "observation":  "Today\u0027s rule is \u0027Repeating it is fine (cases: 0)\u0027; the tombstone must keep that explicitly."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:66-67",
+                                              "observation":  "A client waits for 200 to end its pending state; a refusal that never lifts is a hold for good."
+                                          }
+                                      ],
+                         "verification":  "Model steps `send` and `forget-begin` by a process still on generation n after another reached n+1; assert both terminate and no vote is stored.",
+                         "remedy":  "Hub: forget of a tombstoned voter is 200. Client: on \u0027forgotten\u0027 for key n do what a confirmed deletion does from its second action on (next generation, remove that generation\u0027s outbox files); `c3 arena` names it. The contract says the hub keeps the voter id after a deletion.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  62
+                                           }
+                                       ],
+                         "claim":  "With one stored message per case the outcome of two divergent copies depends on arrival order, and their independent units are never joined unless one copy holds both.",
+                         "trigger":  "Copy A judged X, copy B judged Y, same case, no conflict. A\u0027s vote arrives first; B\u0027s is `behind`; Y is never counted.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:62-63",
+                                              "observation":  "\u0027Two copies that each saw what the other did not: the first stands until one copy holds both.\u0027"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:61",
+                                              "observation":  "First-stands is an order-dependent rule by definition; nothing in B.3 joins independent units."
+                                          }
+                                      ],
+                         "verification":  "Model: decide X in A and Y in B, plan both in both orders, compare the hub\u0027s outcome.",
+                         "remedy":  "State it as a limit, or join per unit at the hub: each unit (opaque id = HMAC(seed, finding id)) carries its own `seen`; a unit is stored iff its `seen` covers the stored one for that unit; a withdrawn unit is a model-free fact with a covering `seen`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  70
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  297
+                                           }
+                                       ],
+                         "claim":  "Without memory the client cannot know that a case once had a duel, so a withdrawal cannot be sent \u0027only when needed\u0027: either every decided group sends (content-free without a duel) or a lost duel is never withdrawn. A case with an unlisted player cannot send its positive vote either, so a duel it had stored stays with the old player count.",
+                         "trigger":  "A stored case loses its last duel by a taken-back judgment; a group judged only minor never had one; a stored case gains a reply from an unlisted model.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:294-305",
+                                              "observation":  "`decided_of` is non-empty exactly when a coordinator decision exists in the histories of the findings a group uses — the memoryless signal for \u0027this group was decided\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:82-83",
+                                              "observation":  "Today: \u0027Only a case with at least one duel is sent. A model outside the closed list: the whole case waits\u0027."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md:70",
+                                              "observation":  "\u0027a group without a duel must either send a content-free message or stay a stated limit\u0027 — the choice has a hub cost (rows or requests) either way."
+                                          }
+                                      ],
+                         "verification":  "Model: decide-minor, take-back, add-unlisted; assert that no duel remains after the take-back and that the unlisted case\u0027s limit is what the contract says.",
+                         "remedy":  "Plan a file for every decided group (`decided` non-empty), duel or not; the hub stores nothing for a content-free vote of an unknown case. Keep the unlisted rule and state it as a limit.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-7",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  40
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  212
+                                           }
+                                       ],
+                         "claim":  "B moves the race to the hub and the privacy boundary into `seen`: the compare-and-store must be atomic in the hub\u0027s store, not under a process-local lock, if the hub ever runs as more than one instance; the `seen` ids are opaque but link the cases of one voter that rest on the same event and show how many events a case rests on, so they need a cap.",
+                         "trigger":  "Two hub instances behind one address; a case resting on hundreds of events.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:40",
+                                              "observation":  "\u0027Writes of one hub go through one async lock: read the stored rev, compare, write.\u0027 — a lock of one process."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:208-223",
+                                              "observation":  "`event_id` = 16 hex of SHA-256 over when, status, by_model, severity, same_as and note; B hashes it again with the seed before it leaves."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "the hub (crates/telemetry of xelth.com)",
+                                              "observation":  "Its code is in another repository and was not read."
+                                          }
+                                      ],
+                         "verification":  "Ask whether /T/v2/arena can run as more than one process; if so, make the upsert a conditional update in the store.",
+                         "remedy":  "Contract: \u0027the hub\u0027s store makes compare-and-store atomic; one hub instance otherwise\u0027. Cap: a vote over 16 KiB or over N ids is not planned and `c3 arena` names the case.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-council-zai.md",
+                                        "thread":  "sess_561b6d0d-70a3-431e-b9af-11b74d657711",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:50:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Alternative B as written is order-dependent: when two worktree copies hold incomparable `seen` sets, the hub keeps whichever message arrives first, so the stored vote is a function of network timing rather than of the task records — the same class of nondeterminism that made the current design unconvergent, now at the hub.",
+                         "trigger":  "Two homes with one key (copied records), each seeing an event the other lacks; both send; the hub\u0027s stored outcome flips with arrival order.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md (alternative B, item 3)",
+                                              "observation":  "B specifies \u0027the first stands until one copy holds both\u0027 for two copies that each saw what the other did not — arrival order decides the stored vote."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/release-0.2.24/handoffs/28-codex-acceptance-four.md (F28-7, F28-9)",
+                                              "observation":  "Pass 4 already showed order/timing dependence of stored outcomes (stale-revision promotion, unchanged-copy release) in the current design; B\u0027s superset rule does not remove order dependence for incomparable sets, only for comparable ones."
+                                          }
+                                      ],
+                         "verification":  "RC3: model-check the protocol with two clients holding incomparable seen sets and assert the final hub state is identical for both delivery orders.",
+                         "remedy":  "Total order at the hub: larger `seen` wins; on equal-size incomparable sets the lexicographically greater payload hash wins and the loser gets \"behind\"; only a strict superset replaces the stored message.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-council-mistral.md",
+                                        "thread":  "32e52e6b-5979-f698-2d57-f85688dda5cb",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:23:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "B\u0027s event ids are HMAC(records\u0027 salt, event id), and copied records share the salt, so two different voters (keys) whose records were copied emit identical `seen` ids; the hub can link those voters\u0027 cases and observe their growth, breaking pseudonymity.",
+                         "trigger":  "A telemetry home or task records copied to a second machine with a different key; both send votes whose `seen` lists coincide on shared events.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md (C3 section: \u0027What is known of a case\u0027)",
+                                              "observation":  "Event ids are SHA-256 over event content and the case id is derived from the records\u0027 salt, which is made with the records and copied with them; only the voter id derives from the key."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md (B item 2)",
+                                              "observation":  "B specifies `seen` as HMAC(seed, event id) of the records\u0027 seed — shared by copies, keyed by no voter secret."
+                                          }
+                                      ],
+                         "verification":  "With a loopback hub, send cases from two keys over copied records and check whether the hub sees identical event-id sets under two voter ids.",
+                         "remedy":  "Derive event ids from the voter key (HMAC(key bytes, event id)) so identical records under different keys yield unlinkable ids; keep the case id key-derived as already specified.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-council-mistral.md",
+                                        "thread":  "32e52e6b-5979-f698-2d57-f85688dda5cb",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:23:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  180
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  198
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  93
+                                           }
+                                       ],
+                         "claim":  "B\u0027s case id = HMAC(seed, content digest) inherits the case-sensitivity defect from pass 4: on a case-insensitive filesystem, `--task T` and `--task t` produce two content digests and therefore two hub case ids for one task, splitting one case\u0027s votes.",
+                         "trigger":  "On Windows, run the arena read with different capitalizations of the same task name, or mix a named read with an enumerated read that uses the directory entry\u0027s spelling.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/28-codex-acceptance-four.md (F28-5)",
+                                              "observation":  "Reviewer confirmed case-insensitive directory lookup in the workspace and that the exact task bytes enter the content digest which determines the salted hub id; remedy proposed there: resolve the canonical task identity once."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs (lines 1-60)",
+                                              "observation":  "The current digest path is exactly where B would put the case id, so the defect carries over unchanged."
+                                          }
+                                      ],
+                         "verification":  "RC from pass 4 (RC3 there): run the arena fixture on Windows with `--task t`, then `--task T`, then unfiltered, and assert exactly one digest and one hub id.",
+                         "remedy":  "Canonicalize the task identity (resolve the directory entry\u0027s actual spelling, case-fold per filesystem semantics) once, before the content digest, and use it for both named and enumerated reads.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-council-mistral.md",
+                                        "thread":  "32e52e6b-5979-f698-2d57-f85688dda5cb",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:23:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "In B the forget and every case message must be serialized under one per-voter hub lock with the tombstone checked inside that lock; the contract currently specifies one async lock for the revision compare but the tombstone refusal must be covered by the same critical section, or a vote in flight can be accepted after the forget confirmation and survive it.",
+                         "trigger":  "Client sends a case message and a forget concurrently (sender in flight when forget-me runs); hub processes the case write after the forget\u0027s tombstone insertion but without a shared lock.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md (hub section)",
+                                              "observation":  "The contract states \u0027Writes of one hub go through one async lock: read the stored rev, compare, write\u0027 — scoped to case writes; the forget/tombstone path is described separately and the lock coverage of the tombstone check is not stated."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/28-codex-acceptance-four.md (F28-3)",
+                                              "observation":  "The client-side analog of this race is a confirmed blocker in pass 4: a case request can start after the deletion marker is published because admission and publication are not one serialized boundary; B must not reproduce it hub-side."
+                                          }
+                                      ],
+                         "verification":  "RC2: inspect the hub implementation and confirm one per-voter lock guards tombstone insertion and every case/link message acceptance; or run two concurrent requests against a stateful fake hub and assert no case row exists after a confirmed forget.",
+                         "remedy":  "Specify and implement a single per-voter critical section covering tombstone check, case accept/reject, and forget; a tombstoned voter gets a final refusal for every message kind.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-council-mistral.md",
+                                        "thread":  "32e52e6b-5979-f698-2d57-f85688dda5cb",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:23:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "A swapped or restored key file is an identity swap, not a state defect: `forget` deletes whichever voter the current key names (the F28-2 shape), and no client-side design — current or B — can detect it; it must be declared explicitly out of scope in the contract rather than left as a hidden assumption.",
+                         "trigger":  "Restore an old telemetry home (old key) beside records, or swap in another installation\u0027s key, then run forget-me; the other voter is deleted with an unqualified exit 0.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/28-codex-acceptance-four.md (F28-2)",
+                                              "observation":  "Pass 4 blocker: a restored unbound state plus a foreign key permits a signed deletion of the wrong voter with exit 0; remedy there is explicit recovery — which is an operational assumption, not a mechanism."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/votes-determinism/handoffs/01-claude-why-no-convergence.md (B item 5)",
+                                              "observation":  "B\u0027s tombstone makes the old key permanently refused, which contains the damage after the fact but does not prevent deleting the wrong voter before that."
+                                          }
+                                      ],
+                         "verification":  "Attempt F28-2\u0027s RC5 sequence under design B and confirm the contract\u0027s out-of-scope clause is the only barrier; then decide whether the hub should require a second factor for forget.",
+                         "remedy":  "State in the contract: the key file is the voter\u0027s identity and is protected by the user like an SSH key; a key replaced from outside is a different voter by definition, out of scope for the acceptance question.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-council-mistral.md",
+                                        "thread":  "32e52e6b-5979-f698-2d57-f85688dda5cb",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:23:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  69
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  93
+                                           }
+                                       ],
+                         "claim":  "Under B a case id derived from the content digest (task, purpose, brief, tree, base commit, diff hashes) makes withdrawal of a case unexpressible: once the tree, base commit or diff changes, the records no longer produce that case id, and since nothing is stored and the message is a pure function of the records, no message can ever supersede or withdraw the vote already at the hub. Votes therefore accumulate at the hub with no path to removal other than a full forget.",
+                         "trigger":  "A commit, a rebase or an edited diff between a review and a later read of the same question, in a home that already sent the case.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:183-194",
+                                              "observation":  "content_digest hashes task, purpose, brief_sha256, tree_sha256, base_commit and diff_sha256; any change to the tree, base or diff yields a different digest."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/read.rs:93",
+                                              "observation":  "the case digest is computed per read from the reply\u0027s case_key, so it follows the current repository state, not the question."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:69-71",
+                                              "observation":  "the contract already states the id belongs to the content and that records put back give a case the id it was sent with - which depends on stored state that B removes."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "handoff 01, alternative B1/B2",
+                                              "observation":  "B stores no ids and no knowledge, so a message for a case id the records no longer produce cannot be constructed at all."
+                                          }
+                                      ],
+                         "verification":  "In the model of RC1, add a step that changes the content digest of a case after it was stored and check whether any reachable state withdraws or supersedes the stored message; expect none.",
+                         "remedy":  "Either derive the case id from a stable question identity (canonical task name + purpose + brief hash, not tree/base/diff), or state in the contract that a case whose content digest changed stays at the hub and is out of scope - do not leave it implicit.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  73
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  345
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  254
+                                           }
+                                       ],
+                         "claim":  "B does not remove the worktree-divergence class of defects; it relocates the existing rule (\u0027of two copies that each hold a decision the other lacks, the one read first stands\u0027) from client state to the hub. With no stored knowledge the client can no longer know that a decision exists in another copy, so F28-6 and F28-9 remain reachable in the same shape and are decided by arrival order at the hub.",
+                         "trigger":  "Two worktree copies of one task\u0027s records that each hold a coordinator decision the other lacks, never reconciled.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:73-80",
+                                              "observation":  "the current rule is explicitly first-read-wins until one copy holds both, and it is enforced by stored \u0027what is known\u0027 sets."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/28-codex-acceptance-four.md:75,78",
+                                              "observation":  "F28-6 and F28-9 are exactly divergence defects that depend on the client remembering what it saw."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "handoff 01, alternative B3",
+                                              "observation":  "B\u0027s hub rule \u0027first stands until one copy holds both\u0027 is the same rule, so the class survives the rewrite."
+                                          }
+                                      ],
+                         "verification":  "Include in the RC1 model two record copies with incomparable event sets and check whether the stored outcome can be one that a copy holding both would contradict.",
+                         "remedy":  "Say in the contract that unreconciled divergence is out of scope and that the hub keeps the first message until a copy holding the union arrives; do not present B as fixing this class.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  16
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  29
+                                           }
+                                       ],
+                         "claim":  "B\u0027s superset comparison is only meaningful if both sides derive seen ids the same way, but the message carries no seen-version; the case message has \u0027rules\u0027 for the vote content and nothing for the seen set. A C3 version that changes which events enter seen, or the id derivation, makes old and new sets incomparable, and the hub then silently keeps the first message forever with no error the client can act on.",
+                         "trigger":  "A hub holding a message from C3 version N receiving a message from version N+1 whose seen set includes a new class of event ids, or vice versa.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:16,29",
+                                              "observation":  "the message carries \u0027v\u0027 and \u0027rules\u0027 but no field describing how seen ids are derived; the answers have no code for incomparable sets."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "handoff 01, alternative B3",
+                                              "observation":  "a partial-order rule with no version marker degenerates silently when the order\u0027s elements change meaning between versions."
+                                          }
+                                      ],
+                         "verification":  "In RC2, generate messages with two different seen-id derivations for one case and check that the hub\u0027s rule is total and reports an error rather than keeping the first.",
+                         "remedy":  "Add a seen-version to the message; the hub refuses an incomparable version with a distinct answer, and the client falls back to the documented behaviour for that version.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  111
+                                           }
+                                       ],
+                         "claim":  "Under B the outbox entry is removed on any final answer, so `c3 arena --sent` (\u0027every vote word for word with its state\u0027) has no local source; the promise in the contract cannot be kept without either a hub read endpoint or keeping the last acknowledged message per case.",
+                         "trigger":  "A user running `c3 arena --sent` after a vote has been accepted and its outbox file removed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:111",
+                                              "observation":  "the contract promises every vote word for word with its state."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "handoff 01, alternative B4",
+                                              "observation":  "the outbox is described as immutable files removed on any final answer, and B keeps no other state."
+                                          }
+                                      ],
+                         "verification":  "Check whether a hub read endpoint for a voter\u0027s own cases exists in the contract or the hub crate; if not, the promise is unkeepable under B.",
+                         "remedy":  "Keep one acknowledged message per case in the outbox until a newer message supersedes it, or add a signed read of the voter\u0027s own cases and say which one `--sent` uses.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-5",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  24
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  33
+                                           }
+                                       ],
+                         "claim":  "The tombstone in B needs its own answer code and a terminal client state. With the answers as specified (400/401/403/429/502/503), a tombstoned key looks like a retryable failure, so outbox files accumulate forever and a user whose key file was copied or restored gets a permanently refused key with no actionable message.",
+                         "trigger":  "A key file copied to a second home before a forget, or restored from a backup after a forget, then a due outbox message is posted.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:24,33",
+                                              "observation":  "the answer list has no code for \u0027this key is gone for good\u0027; 403 means the cap of cases, which the client treats as final for a different reason."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "handoff 01, alternative B5",
+                                              "observation":  "the tombstone is described as refusing the key for good, but nothing in the protocol tells the client that the refusal is permanent."
+                                          }
+                                      ],
+                         "verification":  "In RC1, model a key restored from a pre-forget copy and check whether the client reaches a terminal state with an empty outbox and a message naming the reason.",
+                         "remedy":  "Add a distinct answer (for example 410 gone) for a tombstoned voter; the client removes the outbox entries for that key, refuses to plan, and says that the key was forgotten and how to make a new one.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-6",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  198
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  93
+                                           }
+                                       ],
+                         "claim":  "The raw spelling of the task name enters the content digest, so on a case-insensitive filesystem `--task t` and `--task T` yield two digests and therefore two case ids for one task; B inherits this because its case id is derived from the same digest, and B removes the stored id that today at least keeps the second id recognisable.",
+                         "trigger":  "Running `c3 arena --task t` and then `c3 arena --task T` against one eligible task directory named t on Windows or macOS.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:179-202",
+                                              "observation":  "the named lookup joins the supplied task string and takes TaskRecords.name from the supplied path component without resolving the directory entry\u0027s actual spelling."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:186-193",
+                                              "observation":  "content_digest hashes the task name bytes as given, so the spelling is part of the identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/28-codex-acceptance-four.md:74",
+                                              "observation":  "F28-5 reports the same defect in the current design with the same two code locations."
+                                          }
+                                      ],
+                         "verification":  "Run the arena fixture on Windows with --task t, then --task T, then no filter, and compare the digests and hub ids produced.",
+                         "remedy":  "Resolve the canonical task identity once (the directory entry\u0027s actual spelling, via readdir) for both named and enumerated reads, and feed that canonical name into the digest.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-7",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  82
+                                           }
+                                       ],
+                         "claim":  "B\u0027s option \u0027a group without a duel stays a stated limit\u0027 leaves a wrong vote at the hub with no withdrawal, because the message for a case that no longer yields a duel is only expressible while its records still exist; the contract today withdraws such a case explicitly.",
+                         "trigger":  "A case that was sent, then loses its duel, and whose task records are later deleted or unreadable.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:82-83",
+                                              "observation":  "today a case that is read and no longer gives a duel is withdrawn, and a withdrawal names no model."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "handoff 01, alternative B, cost paragraph",
+                                              "observation":  "B offers silence as an option for such a group, which leaves whatever the hub already holds in place."
+                                          }
+                                      ],
+                         "verification":  "In RC1, store a counted message, then remove the case\u0027s records and check whether any reachable state withdraws the stored message.",
+                         "remedy":  "Require a content-free message (units 0, players empty, seen = current events) whenever a case that was sent no longer yields a duel, and state that a case whose records are gone stays as it is.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-mcode-council-minimax.md",
+                                        "thread":  "mvs_76de4c6972e746f997fc42be1857a7ef",
+                                        "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                        "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T20:24:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "80a1fd00c290efe5577a135f4358d669d257f1ce657814fee0ddd89ce2f3551e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "34fdc536-713a-4d38-81e3-616d3ed663eb",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "decision",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T20:17:47+01:00",
+                        "useful":  "yes",
+                        "note":  "The decisive answer: authority given to information that can disappear; B\u0027s superset rule is order dependent - the hub must keep the union of evidence and score only an outcome that covers it; checked its merge by enumeration; C must switch off planning and account operations too.",
+                        "when":  "2026-12-18T20:53:14+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797623594
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "534a3d00-8442-4f76-b515-4f80a04a9cab",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "decision",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T20:19:45+01:00",
+                        "useful":  "yes",
+                        "note":  "Same ranking with four concrete corrections to B (key generations, an outbox file per decided group, the hub\u0027s rule with rules numbers, the tombstone answering 200) and a usable guarantee text.",
+                        "when":  "2026-12-18T20:53:15+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797623595
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "131882d4-1489-4134-a0d8-01f0d5cbb4f7",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "decision",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T20:18:45+01:00",
+                        "useful":  "yes",
+                        "note":  "Clear diagnosis and six concrete places where B breaks; a guarantee with assumptions; the split into discover before code and confirm after.",
+                        "when":  "2026-12-18T20:53:15+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797623595
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "6b23d30d-5fc4-43c3-adb4-3322c27daad2",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "decision",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T20:19:45+01:00",
+                        "useful":  "yes",
+                        "note":  "Same ranking; eight numbered amendments to B (total order, canonical digest, per-voter lock at the hub, event ids keyed by the voter key) and a model small enough to check.",
+                        "when":  "2026-12-18T20:53:16+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797623596
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "f1fe5c85-8f30-4afb-969e-d5ae7504b3e3",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "decision",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T20:19:45+01:00",
+                        "useful":  "yes",
+                        "note":  "Same ranking; names that the worktree-divergence class moves to the hub rather than goes away, proposes a Rust model checker and the order contract, model, reference model, code, reviewer.",
+                        "when":  "2026-12-18T20:53:16+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797623596
+                    }
+                ]
+}

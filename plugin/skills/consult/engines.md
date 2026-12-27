@@ -31,7 +31,7 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   effort goes as `--reasoning-effort`; the thread id is read from grok's `end` event and resumed
   with `--resume`; files `handoffs/<NN>-grok-<slug>.*`. The tree check only WARNS. `XAI_API_KEY` /
   `GROK_CODE_XAI_API_KEY` are stripped from the child (they would bill the API per token) unless
-  `C3_GROK_ALLOW_API_KEY=1`; `c3 providers` names the billing route. Reviewer use only (no `c3 work`).
+  `C3_GROK_ALLOW_API_KEY=1`; `c3 providers` names the billing route. Also a worker, in a worktree of its own (`c3 work --isolate`).
   **Read scope:** the read-only tools are NOT confined to the repository - grok can read any path
   its user account can, e.g. a sibling worktree (`../<repo>-wt-<branch>`) or `~/.cargo/registry`
   (observed live, 2026-11-15). That is by design: no restriction is applied, a review may follow a
@@ -81,29 +81,31 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   cannot see as they are. The strict tree check on the MAIN tree stays as the second guard: any
   working-tree or collab change there FAILS the run (stricter than grok/muse, which only warn). The
   same zero-tool-call review guard as grok applies on the reviewing purposes, including the
-  read-insist re-ask (`CODEX_CONSULT_READ_INSIST`) before the guard fails. Reviewer use only (no
-  `c3 work`).
+  read-insist re-ask (`CODEX_CONSULT_READ_INSIST`) before the guard fails. Also a worker, in a worktree
+  of its own (`c3 work --isolate`).
 - **`vibe`** — Mistral's Vibe CLI (`vibe --prompt-file <path> --output streaming --output-dir <dir>
   --approval-policy ask --enabled-tools read_file`; no `--trust`, no `--auto-approve`) on the Mistral Vibe Pro plan (`~/.vibe/auth_mechanism.json` or
   `MISTRAL_API_KEY`). Supports Mistral's own models (`mistral-large-4`) and Mistral-hosted
   third-party models (`deepseek-v4-1-flash-1017`, `zai-glm-5-3*`). Schema is `prompt-only`;
   effort uses `vibe-v1` (`low`/`high`, mapping `medium` and `xhigh` to `high` because hosted
-  DeepSeek/GLM models reject `medium`). Usage (`input_tokens`, `cached_input_tokens`,
+  DeepSeek/GLM models reject `medium`; `max` becomes the top level Vibe's own catalog,
+  `~/.vibe/model_catalog_cache.json`, names for the model, else `high`). Usage (`input_tokens`, `cached_input_tokens`,
   `output_tokens`) is read from `export.json`; session `sessionId` UUID is resumed with `--resume`
   (`--model`/`--thinking` are new-session-only flags in Vibe and omitted on resume); files
   `handoffs/<NN>-vibe-<slug>.*`. **Write isolation:** runs in a throwaway git worktree of HEAD,
   read-only by an allow-list: `read_file` is the only tool (no shell), the environment holds system
   variables, `MISTRAL_API_KEY` and `VIBE_HOME` only, MCP and web are off and reads stay in the worktree, so a
   range named in the brief needs `--diff`; no project plugin loads (no `--trust`). `tree_check` fails any
-  worktree or `.collab` modification. Enforces the zero-tool review guard on reviewing purposes plus `read-insist`. Reviewer use only (no `c3 work`).
+  worktree or `.collab` modification. Enforces the zero-tool review guard on reviewing purposes plus `read-insist`. Also a worker, in a worktree of its own (`c3 work --isolate`).
 - **`mcode`** — MiniMax Code CLI (`mcode exec --model minimax/<id> --output-format stream-json --input -`)
   on MiniMax M Plan (`mcode login` or `MINIMAX_API_KEY`). Models `MiniMax-M4`, `MiniMax-M3.1-Flash`.
   Prompt rides on stdin; schema is `prompt-only` (raw `JSON.parse` on `--output-schema` rejects fenced
-  markdown); effort uses `mcode-v1` (`low`/`medium`/`high`/`xhigh` -> `--effort`); session `mvs_*`
+  markdown); effort uses `mcode-v1` (`low`/`medium`/`high`/`xhigh`/`max` -> `--effort`); session `mvs_*`
   resumes with `--session`; files `handoffs/<NN>-mcode-<slug>.*`. **Write isolation:** per-turn
   `--config` restricts tools to `[read, grep, glob]` with `--no-ptc` inside a throwaway git worktree
   (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool review guard plus
-  `read-insist`. Reviewer use only (no `c3 work`).
+  `read-insist`. Also a worker, in a worktree of its own (`c3 work --isolate`). The CLI's own upload of session steps to MiniMax
+  is off in every reviewer and worker turn C3 starts (`MCODE_DISABLE_EVAL_CAPTURE=1`; a value you set yourself stays; the `--version` probes start no session and are left alone).
 - **`zcode`** — ZCode GLM CLI (`zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --output-format stream-json -p <pointer>`)
   on Z.ai GLM Coding Plan (`ZAI_API_KEY` or `~/.zcode/v2/credentials.json`). Models `GLM-5.4`,
   `GLM-5.3-Flash`. Prompt rides in a temp file referenced via `-p`; schema is `prompt-only`; model and
@@ -111,7 +113,7 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   (injected after host-marker scrubbing; owner-only file in `<codex home>/c3/zcode-prov`); session `sess_*` resumes with `--resume`; files
   `handoffs/<NN>-zcode-<slug>.*`. **Write isolation:** runs in a throwaway git worktree with write/shell
   tools disallowed (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool
-  review guard plus `read-insist`. Reviewer use only (no `c3 work`).
+  review guard plus `read-insist`. Also a worker, in a worktree of its own (`c3 work --isolate`).
 - **`mimo`** — Xiaomi MiMo Code CLI (`mimo --print-logs --log-level WARN run --format json
   --title c3-<consultation id> -m <provider>/<model> [--variant e] [-s <session>]`), the prompt on
   stdin, on the Xiaomi MiMo Token Plan. Two auth modes: `login` (the DEFAULT) is the CLI's own
@@ -158,7 +160,28 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   never adopts them, it uses a private one or creates its own), stops the turn too. Two
   mimo processes on one home collide on its SQLite database, so mimo members are one
   scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
-  `read-insist`. Reviewer use only (no `c3 work`).
+  `read-insist`. Also a worker, in a worktree of its own (`c3 work --isolate`).
+- **`qwen`** — Alibaba Qwen Code CLI (`qwen -o stream-json --safe-mode --approval-mode plan --exclude-tools
+  ... -m <model>`, `--session-id <uuid>` or `--resume <uuid>`), the prompt on stdin, on an Alibaba Token
+  Plan or Coding Plan. The model is required (`qwen4-max`, `qwen3.8-flash`, another id the plan serves);
+  schema `prompt-only`; effort `qwen-v1` (`low`/`medium`/`high`/`xhigh`/`max` in c3's settings layer; the
+  CLI takes the nearest level the model has). Two auth modes: `login` (the DEFAULT) is the CLI's own
+  sign-in (the USER runs `qwen` and `/auth`): the CLI reads the user's settings file as its lowest layer,
+  c3 reads only its version, the sign-in type and each model entry's id, key variable NAME and host, and
+  the child gets NO key variable. It runs on measured CLI versions only (0.29.x, 0.31.x) and on a
+  settings file at `$version` 4; a turn during which that file changed fails. `endpoint` (explicit only:
+  `"auth": "endpoint"` + `endpoint {base_url, env_key}`, or `--base-url` + `--key-env`) names the
+  variable in c3's own provider entry and works with any CLI version. A host that is no plan host needs
+  `"api_billing": "accepted"`. **Write isolation:** a throwaway git worktree, a private home
+  (`<codex home>/c3/qwen-home`), no trusted folder, and only `read_file`, `grep_search`, `glob`,
+  `list_directory` offered; c3 checks the turn's first event (tools, MCP servers, model, mode) and stops
+  a turn that offers anything else. A `settings.json`, `.env`, `.qwen`, `.agents`, `QWEN.md` or
+  `AGENTS.md` in that home (the CLI never makes them) stops every start. One turn at a time per home, so
+  qwen members are one scheduling group. A `glob` may list file NAMES outside the worktree; reading there
+  is declined. The CLI repeats a request after a 429 or 5xx by itself for some minutes (a killed turn says
+  so). A used-up plan is class `quota` with its reset time; before that no allowance is shown. Files
+  `handoffs/<NN>-qwen-<slug>.*`. Enforces the zero-tool review guard plus `read-insist`. Also a worker,
+  in a worktree of its own (`c3 work --isolate`).
 - **`http`** — an OpenAI-compatible `chat/completions` request built from a reviewer pack; no
   CLI, no subscription, no tools (OpenRouter by default). Wired via `setup-providers` section
   4b (`ext.c3.reviewers`). The key is read from an environment variable the user sets, bound to

@@ -106,6 +106,44 @@ jobs:
         timeout-minutes: 40
         run: cargo test -p c3-cli --no-fail-fast ${{ runner.os == 'Windows' && '-- --test-threads=1' || '' }}
 
+  # The pure crates of the arena votes, and the exhaustive searches of their model (about 12 million
+  # states, about 1 GB), which are `#[ignore]`d in a normal test run. Beside the other jobs, so the
+  # run as a whole takes no longer.
+  votes:
+    name: ubuntu-latest / votes
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          # rust-toolchain.toml pins the version and its components; this installs it
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version && cargo --version
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - name: Clippy (votes crates)
+        run: cargo clippy -p c3-votes -p c3-votes-client --all-targets --all-features -- -D warnings
+      - name: Test c3-votes
+        if: success() || failure()
+        run: cargo test -p c3-votes --no-fail-fast
+      - name: Test c3-votes-client
+        if: success() || failure()
+        run: cargo test -p c3-votes-client --no-fail-fast && cargo test -p c3-votes-client --all-features --no-fail-fast
+      - name: Search the model exhaustively
+        if: success() || failure()
+        timeout-minutes: 25
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: 2
+        run: cargo test -p c3-votes --test votes_model -- --ignored --nocapture --test-threads=1
+
   index-surreal:
     name: ubuntu-latest / index-surreal
     runs-on: ubuntu-latest

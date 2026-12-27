@@ -1,0 +1,698 @@
+{
+    "task_id":  "own-changes",
+    "findings":  [
+                     {
+                         "id":  "F05-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  443
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  325
+                                           }
+                                       ],
+                         "claim":  "A crash between the ledger write and the run.json mirror in the confirm check-settle path (and the same two-write shape in update_trusted_run_verification callers) permanently bricks confirmation: the ledger list grows, run.json keeps the old list, and every later confirm refuses with \u0027differs\u0027 with no code path that re-syncs the mirror.",
+                         "trigger":  "Kill the process between the ledger write and the run.json write in settle\u0027s hits branch, then retry --apply --own-changes with any code.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:443-461",
+                                              "observation":  "settle merges ran.hits into row.tampered_paths via edit_row, then mirrors into run.json; a crash between them leaves the lists diverged."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:325-330",
+                                              "observation":  "confirm entry refuses whenever mirror_agrees is false, before any repair; nothing else re-mirrors the grown list."
+                                          }
+                                      ],
+                         "verification":  "Kill between the two writes (or hand-edit run.json one path short of the ledger), then confirm the retry always refuses with \u0027differs\u0027 and no retry path repairs it.",
+                         "remedy":  "Make the ledger-plus-mirror update atomic (single failure point), or let confirm entry re-mirror a ledger-newer list into run.json (display sync, no confirmation recorded) before the code check so a retry can proceed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-muse-diff-review-meta.md",
+                                        "thread":  "01a27c1f-1df2-79a2-ba93-5dbe9076e3dd",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T00:56:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "run.json behind the ledger is written anew from the ledger\u0027s list by the next confirmation",
+                                             "evidence":  "cargo test -p c3 --lib tests_own (9 tests), cargo test -p c3-cli --test work_isolate own_changes (6 tests), Windows: a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "cargo test -p c3 --lib tests_own (10 tests), cargo test -p c3-cli --test work_isolate own_changes (6 tests), Windows, 2026-12-16",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5152
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  370
+                                           }
+                                       ],
+                         "claim":  "A live-checkout edit landing after confirm\u0027s after-snapshot (including the unlock gap between settle and the apply preflight) is never added to tampered_paths, yet the already-recorded code stays valid; the apply preflight only conflicts on files the worker changed, so an edit to a worker-untouched file slips through unconfirmed.",
+                         "trigger":  "Two commands at once, or a timed edit: while --apply --own-changes runs its check, write a new worker-untouched file in the live checkout.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:505-531",
+                                              "observation":  "confirm runs the check and both snapshots without the repository lock, then releases the lock again before the apply section, which decides purely on stored lists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5152-5157",
+                                              "observation":  "apply blocks on tamper_blocks/mirror_agrees over stored lists, with no fresh live snapshot before deciding."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5390-5421",
+                                              "observation":  "preflight compares live-vs-start only for each worker-changed path, so unverified-file edits are invisible there."
+                                          }
+                                      ],
+                         "verification":  "Add the new path mid-confirm and show the apply still succeeds with the old code and the path never joins tampered_paths.",
+                         "remedy":  "Take one final live snapshot under the apply lock after confirm and merge it into the list before the tamper_blocks decision, killing the stale code when it grows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-muse-diff-review-meta.md",
+                                        "thread":  "01a27c1f-1df2-79a2-ba93-5dbe9076e3dd",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T00:56:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:27+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "tampered is about changes while the worker runs. After the run the checkout is the coordinator\u0027s again, as for every --apply of an untampered run; the per-file preflight guards what is written.",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-3",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  370
+                                           }
+                                       ],
+                         "claim":  "A transient snapshot failure (or unattributed/incomplete marker) during confirm\u0027s own check is merged into the permanent union list, which never shrinks, so one flaky snapshot during confirmation permanently makes the run never-confirmable.",
+                         "trigger":  "A snapshot error (or unattributed change) occurring only while confirm\u0027s check runs, on a run whose original list was clean.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:370-383",
+                                              "observation":  "run_check_once maps an after-snapshot error to a \u0027\u003csnapshot-error:...\u003e\u0027 hit."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:445-451",
+                                              "observation":  "settle unconditionally merges hits into the persistent union list."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:78-91",
+                                              "observation":  "any such marker makes never_confirmable return Some forever."
+                                          }
+                                      ],
+                         "verification":  "Force the after-snapshot to fail once during confirm, then show the ledger keeps the marker and all later codes refuse as never-confirmable.",
+                         "remedy":  "Do not persist confirm-time snapshot-error markers into the union, or allow a later clean snapshot pair to clear markers that confirm-time observation introduced.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-muse-diff-review-meta.md",
+                                        "thread":  "01a27c1f-1df2-79a2-ba93-5dbe9076e3dd",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T00:56:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "On purpose: the check runs what the worker wrote. Dropping the marker would let the next attempt start from a checkout that may hold an unseen change. The way by hand stays. Reason now in the code.",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  125
+                                           }
+                                       ],
+                         "claim":  "The \u0027differs\u0027 refusal prints only the ledger list, never run.json\u0027s list, so the operator cannot see what differs and cannot decide which side is right.",
+                         "trigger":  "Hand-edit run.json tampered_paths to differ by one path, then run --apply and read the refusal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:123-155",
+                                              "observation":  "tampered_refusal prefers row.tampered_paths whenever non-empty and the differs message adds no rec list."
+                                          }
+                                      ],
+                         "verification":  "Produce a diverged pair and check the refusal text contains both lists.",
+                         "remedy":  "When the lists differ, print both the ledger list and the run.json list side by side in the refusal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-muse-diff-review-meta.md",
+                                        "thread":  "01a27c1f-1df2-79a2-ba93-5dbe9076e3dd",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T00:56:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The refusal names the paths run.json has and the ledger does not",
+                                             "evidence":  "cargo test -p c3 --lib tests_own (9 tests), cargo test -p c3-cli --test work_isolate own_changes (6 tests), Windows: a_refused_confirmation_changes_nothing",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "cargo test -p c3 --lib tests_own (10 tests), cargo test -p c3-cli --test work_isolate own_changes (6 tests), Windows, 2026-12-16",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-5",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  405
+                                           }
+                                       ],
+                         "claim":  "settle\u0027s changed-meanwhile guard omits check_cmd, scope and verified_files, so a ledger edit to those between admission and settle is silently accepted with a stale check result.",
+                         "trigger":  "A concurrent ledger mutation to check_cmd or verified_files landing while confirm\u0027s check runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:405-415",
+                                              "observation":  "changed_meanwhile compares generation, paths, outcome, check state, own_changes and worktree_path only."
+                                          }
+                                      ],
+                         "verification":  "Mutate check_cmd mid-check and show settle still records success against the new command.",
+                         "remedy":  "Compare check_cmd, scope and verified_files too before accepting the check result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-muse-diff-review-meta.md",
+                                        "thread":  "01a27c1f-1df2-79a2-ba93-5dbe9076e3dd",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T00:56:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:28+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "settle also compares check_cmd, scope, verified files and fingerprints",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-6",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  36
+                                           }
+                                       ],
+                         "claim":  "The 12-hex (48-bit) code is short enough to brute-force for a chosen list, and it binds run id plus generation plus paths but not task or collab identity, so an identical trio elsewhere shares the code.",
+                         "trigger":  "Same run id, generation and path list under a different task or collab dir; or offline brute force of 2^48.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:36-50",
+                                              "observation":  "code_for hashes a fixed prefix plus run id, generation and sorted paths, truncated to 12 hex chars."
+                                          }
+                                      ],
+                         "verification":  "Compute code_for for two tasks with identical ids/generations/lists and show equality.",
+                         "remedy":  "Bind task and collab identity into the hash and print a longer code.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-muse-diff-review-meta.md",
+                                        "thread":  "01a27c1f-1df2-79a2-ba93-5dbe9076e3dd",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T00:56:54+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:29+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "The generation is random per run, so the trio is not shared; the code is no secret against the coordinator, who is shown it.",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "rejected",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4255
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4258
+                                           }
+                                       ],
+                         "claim":  "resume_once moves the Result of run_check_and_self_fix in the first if-let and uses that same value in the second if-let. Result\u003cbool, String\u003e is not Copy, so crates/c3 does not compile and no quota or timeout resume that reaches --check can run.",
+                         "trigger":  "cargo check -p c3, or c3 work --resume on an isolated run whose --check is non-empty.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4253-4276",
+                                              "observation":  "checked is bound to run_check_and_self_fix(...), consumed by if let Ok(stopped) = checked, then used again by if let Err(e) = checked."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5627-5632 and 1990-2010",
+                                              "observation":  "The function returns Result\u003cbool, String\u003e. The first-attempt path matches that Result once. The resume path matches it twice."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Rust move rules for Result\u003cbool, String\u003e",
+                                              "observation":  "String is not Copy, so the second match is E0382."
+                                          }
+                                      ],
+                         "verification":  "In the repository root run cargo check -p c3 --offline and expect error[E0382] at crates/c3/src/work/mod.rs:4258.",
+                         "remedy":  "Match the Result once, as run_prepared does at mod.rs 1990: Ok sets check_stopped, Err calls finalize_attempt_error.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-grok-diff-review-grok.md",
+                                        "thread":  "01a27c1f-14b2-7051-bd2c-806eeecba1af",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T01:07:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:29+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Not so: the binding copies a bool out of the Result, nothing is moved. clippy -D warnings and the suites ran on e1e1821. The place is written plainer now.",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  242
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  443
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  481
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  492
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5165
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5198
+                                           }
+                                       ],
+                         "claim":  "If the process dies after settle\u0027s ledger write and before run.json is mirrored, a confirmation check that already passed cannot be applied. The retry skips the check and does not copy status or the check record. A crash after a live-hit path merge and before the mirror makes the lists differ and the refusal prints no new code.",
+                         "trigger":  "Kill the process after write_trusted_ledger returns from settle\u0027s success edit_row (own_changes.rs 481-490) and before mirror (492). Or kill it after the hits edit_row (443-451) and before its mirror. Then run the same --apply --own-changes command.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:242-246 and 481-499",
+                                              "observation":  "Success edit_row sets outcome done, check_passed true and own_changes. mirror then sets run.json status and check. mirror itself copies only tampered, tampered_paths and own_changes before the closure."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:98-100 and 341-351",
+                                              "observation":  "A retry sees check_passed Some(true), so check_needed is false, and record_confirmation calls mirror with an empty closure."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5165-5202 and own_changes.rs:137-145",
+                                              "observation":  "apply_run refuses when run.json status is not done or the check record did not pass. When the path lists differ, tampered_refusal returns before it prints a code."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6544-6628",
+                                              "observation":  "discard_run\u0027s verify_rec_matches_trusted does not compare status to outcome, and the following gates do not either, for an active run that is not yet applied."
+                                          }
+                                      ],
+                         "verification":  "Under a debugger, stop after the success edit_row\u0027s write_trusted_ledger and skip the mirror. Run --apply --id \u003crun\u003e --own-changes \u003ccode\u003e again. Expect a refusal that status is not done or the check did not pass, while the ledger row is already outcome done with check_passed true. Then --discard --discard-reason operator should still succeed.",
+                         "remedy":  "On a retry, if the ledger already has outcome done, check_passed true and a matching confirmation, write that status and check record into run.json before the apply gates. If a live-hit merge was committed only to the ledger, still print the new code after showing both lists, or mirror the ledger list under the lock before refusing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-grok-diff-review-grok.md",
+                                        "thread":  "01a27c1f-14b2-7051-bd2c-806eeecba1af",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T01:07:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The retry writes a check the ledger knows as passed into run.json; the longer list is shown with its code",
+                                             "evidence":  "cargo test -p c3 --lib tests_own (9 tests), cargo test -p c3-cli --test work_isolate own_changes (6 tests), Windows: a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation, own_changes_a_check_stopped_by_the_change_runs_again",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "cargo test -p c3 --lib tests_own (10 tests), cargo test -p c3-cli --test work_isolate own_changes (6 tests), Windows, 2026-12-16",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  181
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  399
+                                           }
+                                       ],
+                         "claim":  "Arena tamper suppression and the status exit code treat any run.json that has own_changes set and is applied or reverted as not tampered. They never check the ledger, the code, or that the stored paths still match.",
+                         "trigger":  "Edit that run\u0027s run.json so own_changes is an object and apply_state is applied, while tampered stays true and the ledger has no confirmation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:181-185",
+                                              "observation":  "confirmed_own is rec.own_changes.is_some() \u0026\u0026 (is_applied || is_reverted). raw_tampered is then forced false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:398-401",
+                                              "observation":  "exit_of uses the same own_changes.is_some() \u0026\u0026 applied|reverted test against the public record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:354-362",
+                                              "observation":  "OwnChanges fields default, so a JSON object {} deserializes as Some."
+                                          }
+                                      ],
+                         "verification":  "On a tampered, unconfirmed run, set run.json own_changes to {} and apply_state to applied. Run c3 work --arena --json and expect tampered 0 for that provider.",
+                         "remedy":  "Count a run as confirmed only when the ledger row\u0027s own_changes.code equals code_for of that row\u0027s current tampered_paths, and the run is applied or reverted.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-grok-diff-review-grok.md",
+                                        "thread":  "01a27c1f-14b2-7051-bd2c-806eeecba1af",
+                                        "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                        "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T01:07:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "36f33fab2ce58ebc222b351d85eb8a3c2d00a8064b2a3d01258aff099a0d2c58"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T01:20:30+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "The record counts as confirmed only with a code and for its own current list (changes_confirmed). Not checked against the ledger: arena and --status read records only, by design.",
+                                             "evidence":  "",
+                                             "base_commit":  "e1e1821090d32b0238b7343e7d5ebee79a75f89c",
+                                             "tree_sha256":  "d48eb12ab0596d14daa4079ecd252c449e3ee3d0ad14de93491dad9d5c715678"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  4,
+                        "consult_id":  "ca3b894a-f547-4765-a189-652c0115cea8",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T00:52:18+01:00",
+                        "useful":  "yes",
+                        "note":  "Found the crash gap between ledger and run.json (F05-1) and two small ones; F05-2 argues against the decided meaning of tampered",
+                        "when":  "2026-12-16T01:20:47+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797380447
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "1fbbbeb4-c39c-4101-8201-5f037b022533",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T00:52:18+01:00",
+                        "useful":  "partly",
+                        "note":  "Found the worse half of the crash gap (F06-2: a passed check lost) and F06-3; its blocker F06-1 (does not compile) was wrong",
+                        "when":  "2026-12-16T01:20:47+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797380447
+                    }
+                ]
+}

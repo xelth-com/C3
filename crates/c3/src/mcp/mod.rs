@@ -35,8 +35,11 @@ use c3_core::task_slug::{contained_join, is_slug};
 /// The protocol version echoed when a client's `initialize` omits its own.
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
 
-/// Per-tool timeouts: a consultation may take an hour; everything else is bounded.
-const CONSULT_TIMEOUT: Duration = Duration::from_secs(3600);
+/// Per-tool timeouts: a consultation may take an hour, and its repair, retry and continuation turns
+/// half an hour more; everything else is bounded.
+const CONSULT_TIMEOUT: Duration = Duration::from_secs(7200);
+/// The longest wait a tool call may ask for: below [`CONSULT_TIMEOUT`], which ends the call.
+const MAX_WAIT_SEC: i64 = 7000;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Log to stderr only under `C3_DEBUG=1`.
@@ -607,7 +610,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             }
             if wait {
                 let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(300);
-                validate_range(wt, 1, 3600, "wait_timeout_sec")?;
+                validate_range(wt, 1, MAX_WAIT_SEC, "wait_timeout_sec")?;
                 v.push("--wait-timeout-sec".into());
                 v.push(wt.to_string());
             }
@@ -673,8 +676,20 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             v.push(req_str(args, "task")?);
             v.push("--id".into());
             v.push(req_str(args, "id")?);
-            v.push("--status".into());
-            v.push(req_str(args, "status")?);
+            // (arena) a judged severity may go alone; without one the status is required
+            let severity = findings_severity(args, c3_core::spelling::plugin())?;
+            match (opt_str(args, "status"), &severity) {
+                (Some(st), _) => {
+                    v.push("--status".into());
+                    v.push(st);
+                }
+                (None, Some(_)) => {}
+                (None, None) => return Err("missing required string argument 'status'".into()),
+            }
+            if let Some(sev) = severity {
+                v.push("--severity".into());
+                v.push(sev);
+            }
             if let Some(n) = opt_str(args, "note") {
                 v.push("--note".into());
                 v.push(n);
@@ -916,13 +931,14 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 "board_read",
                 "board_post",
                 "board_resolve",
+                "record",
                 "arena",
                 "recommend",
             ];
             let action = opt_str(args, "action").unwrap_or_else(|| "run".into());
             validate_enum(&action, ACTIONS, "action")?;
             v.push("work".into());
-            if matches!(action.as_str(), "arena" | "recommend") {
+            if matches!(action.as_str(), "record" | "arena" | "recommend") {
                 if let Some(task) = opt_str(args, "task") {
                     validate_slug(&task, "task")?;
                     v.push("--task".into());
@@ -956,11 +972,12 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                         v.push("--id".into());
                         v.push(id);
                     }
-                    if let Some(t) = opt_i64(args, "wait_timeout_sec") {
-                        validate_range(t, 1, 86400, "wait_timeout_sec")?;
-                        v.push("--wait-timeout-sec".into());
-                        v.push(t.to_string());
-                    }
+                    // below the server's own limit for the call (CONSULT_TIMEOUT), which would
+                    // cut a longer wait as an error
+                    let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(MAX_WAIT_SEC);
+                    validate_range(wt, 1, MAX_WAIT_SEC, "wait_timeout_sec")?;
+                    v.push("--wait-timeout-sec".into());
+                    v.push(wt.to_string());
                     push_collab(&mut v, args)?;
                     Ok((v, CONSULT_TIMEOUT))
                 }
@@ -1097,11 +1114,11 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                     push_collab(&mut v, args)?;
                     Ok((v, DEFAULT_TIMEOUT))
                 }
-                "arena" | "recommend" => {
-                    v.push(if action == "arena" {
-                        "--arena".into()
-                    } else {
+                "record" | "arena" | "recommend" => {
+                    v.push(if action == "recommend" {
                         "--recommend".into()
+                    } else {
+                        "--record".into()
                     });
                     if let Some(tk) = opt_str(args, "task_kind") {
                         v.push("--task-kind".into());
@@ -1225,6 +1242,21 @@ fn validate_slug(val: &str, field: &str) -> Result<(), String> {
     }
 }
 
+/// (arena) The `severity` of `c3_findings_status`, lower-cased and checked; refused in the
+/// plugin-compatible run (`plugin`) with the command's own sentence.
+fn findings_severity(args: &Value, plugin: bool) -> Result<Option<String>, String> {
+    let Some(sev) = opt_str(args, "severity").map(|s| s.to_ascii_lowercase()) else {
+        return Ok(None);
+    };
+    if plugin {
+        return Err(crate::findings_tool::SEVERITY_IN_PLUGIN_MODE.to_string());
+    }
+    if sev != "none" {
+        validate_enum(&sev, c3_core::findings::JUDGED_SEVERITIES, "severity")?;
+    }
+    Ok(Some(sev))
+}
+
 /// Validate `val` against a fixed enumeration.
 fn validate_enum(val: &str, allowed: &[&str], field: &str) -> Result<(), String> {
     if allowed.contains(&val) {
@@ -1331,7 +1363,7 @@ fn run_cli(argv: &[String], timeout: Duration) -> Result<CliResult, String> {
             Ok(None) => {
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
-                    let _ = child.wait();
+                    crate::engines::subprocess::root_exited_within(&mut child, 10_000);
                     timed_out = true;
                     break None;
                 }
@@ -1403,7 +1435,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_consult",
-            "description": "Ask one read-only reviewer (a different lab's model, through the engine its roster entry names: codex, claude, agy, muse, kimi, grok, vibe, mcode, zcode, mimo, qwen or http) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout up to one hour). For several reviewers, or a run in the background, use `c3_panel` (detached by default) and read it with `c3_status`. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
+            "description": "Ask one read-only reviewer (a different lab's model, through the engine its roster entry names: codex, claude, agy, muse, kimi, grok, vibe, mcode, zcode, mimo, qwen or http) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout two hours). For several reviewers, or a run in the background, use `c3_panel` (detached by default) and read it with `c3_status`. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1416,7 +1448,7 @@ fn tool_defs() -> Value {
                     "thread": { "type": "string", "description": "The thread uuid to fork or resume (needs mode fork or resume)." },
                     "provider": { "type": "string", "description": "The provider label; needs `model`." },
                     "model": { "type": "string", "description": "The model id." },
-                    "effort": { "type": "string", "description": "low | medium | high | xhigh." },
+                    "effort": { "type": "string", "description": "low | medium | high | xhigh | max. Leave it out: the default is max, the highest level the reviewer takes (low for a chore)." },
                     "max_words": { "type": "integer", "description": "reply_markdown word cap (0 = the purpose preset)." },
                     "timeout_sec": { "type": "integer", "description": "Run timeout in seconds (0 = the purpose default)." },
                     "continue_sec": { "type": "integer", "description": "Timeout-continuation budget (-1 = min(timeout,900); 0 = none)." },
@@ -1452,7 +1484,7 @@ fn tool_defs() -> Value {
                     "order": { "type": "string", "description": "routed (a seeded weighted draw, default) | roster." },
                     "require": { "type": "array", "items": { "type": "string" }, "description": "Required reviewer matcher(s) (#n, a label, or `<provider> :: <model> [engine]`); at most 8, each at most 128 bytes, no control characters, never starting with '-'." },
                     "role": { "type": "string", "description": "One role (a slug) assigned to every panel member." },
-                    "roles": { "type": "array", "items": { "type": "string" }, "description": "Roles (slugs) assigned to panel seats by score rank and willingness." },
+                    "roles": { "type": "array", "items": { "type": "string" }, "description": "Roles (slugs) assigned to panel seats by seat order and willingness." },
                     "topics": { "type": "array", "items": { "type": "string" }, "description": "Topic tag(s) (slugs) for routing/rating." },
                     "dry_run": { "type": "boolean", "description": "Print the plan and exit; writes nothing (default false)." },
                     "detach": { "type": "boolean", "description": "Run in the background and return at once. DEFAULT TRUE." },
@@ -1473,7 +1505,7 @@ fn tool_defs() -> Value {
                     "task": { "type": "string", "description": "The task slug." },
                     "id": { "type": "string", "description": "A detach id, or its beginning, to select one run." },
                     "wait": { "type": "boolean", "description": "Block until the detached run(s) are done instead of reporting the current state (default false)." },
-                    "wait_timeout_sec": { "type": "integer", "description": "1..=3600; default 300 when wait is true." },
+                    "wait_timeout_sec": { "type": "integer", "description": "1..=7000; default 300 when wait is true." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
                 "required": []
@@ -1532,20 +1564,21 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_findings_status",
-            "description": "Move one tracked finding to a new status and record it in `findings.json`. Status is one of proposed | implemented | verified | rejected | wontfix | superseded. A `note` is required for `rejected` and for reopening to `proposed`; `evidence` (what was run / where the proof is) is required for `verified`. This records the state change only — it never commits code.",
+            "description": "Move one tracked finding to a new status and record it in `findings.json`. Status is one of proposed | implemented | verified | rejected | wontfix | superseded. A `note` is required for `rejected` and for reopening to `proposed`; `evidence` (what was run / where the proof is) is required for `verified`. `severity` records the severity you confirmed by a check (blocker | major | minor | note, with `evidence`; none with a `note` takes it back), alone or with a status, at the canonical finding and not on a rejected one (a rejection takes it off); the arena (`c3 arena`) counts only judged problems. This records the state change only — it never commits code.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "task": { "type": "string", "description": "The task slug." },
                     "id": { "type": "string", "description": "Finding id (`F<NN>-<k>`)." },
-                    "status": { "type": "string", "description": "proposed | implemented | verified | rejected | wontfix | superseded." },
-                    "note": { "type": "string", "description": "Why (required for rejected and for a reopen to proposed)." },
-                    "evidence": { "type": "string", "description": "What was run / where the proof is (required for verified)." },
+                    "status": { "type": "string", "description": "proposed | implemented | verified | rejected | wontfix | superseded (required unless severity is given)." },
+                    "severity": { "type": "string", "description": "The severity confirmed by a check: blocker | major | minor | note (needs evidence), or none to take it back (needs note). Judge a duplicate at its canonical finding." },
+                    "note": { "type": "string", "description": "Why (required for rejected, for a reopen to proposed and for severity none)." },
+                    "evidence": { "type": "string", "description": "What was run / where the proof is (required for verified and for a severity)." },
                     "same_as": { "type": "string", "description": "Optional canonical finding id this finding duplicates (--same-as)." },
                     "odc": { "type": "string", "description": "Optional ODC defect tag: checking | interface | algorithm | assignment | timing | build | docs | security | performance | none (clears)." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
-                "required": ["task", "id", "status"]
+                "required": ["task", "id"]
             }
         },
         {
@@ -1699,11 +1732,11 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `record`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | arena | recommend (default run)." },
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | record (each worker's own record; `arena` is its old name) | recommend (default run)." },
                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
                     "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
@@ -1721,7 +1754,7 @@ fn tool_defs() -> Value {
                     "scope": { "type": "array", "items": { "type": "string" }, "description": "Allowed repo-relative globs (`--scope`)." },
                     "check": { "type": "string", "description": "Verification command (`--check`) run before and after the worker." },
                     "max_self_fix": { "type": "integer", "description": "Bounded self-fix retries on check failure (0..=3)." },
-                    "task_kind": { "type": "string", "description": "Optional passive Arena task kind tag." },
+                    "task_kind": { "type": "string", "description": "Optional task kind tag kept with the run's record." },
                     "board_kind": { "type": "string", "description": "For board_post: interface | note | question | answer | blocker | handoff." },
                     "board_to": { "type": "string", "description": "Target recipient for board_post (default all)." },
                     "board_author": { "type": "string", "description": "Author label for board_post / board_resolve." },
@@ -1730,7 +1763,7 @@ fn tool_defs() -> Value {
                     "board_reply_to": { "type": "string", "description": "Optional parent board id for board_post." },
                     "board_max_rounds": { "type": "integer", "description": "Optional round cap (1..=12) for board_post." },
                     "detach": { "type": "boolean", "description": "Start action=run in the background (`--detach`)." },
-                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait." },
+                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait: 1..=7000, default 7000; call again to wait on." },
                     "discard_reason": { "type": "string", "description": "Required when action=discard: operator | superseded | bad_code | tampered | check_failed | out_of_scope." },
                     "json": { "type": "boolean", "description": "Emit compact JSON (default true for status)." },
                     "quota_window_sec": { "type": "integer", "description": "Quota window override for action=resume." },
@@ -1817,6 +1850,30 @@ mod tests {
                 .unwrap_or(false));
             assert_eq!(t["inputSchema"]["type"], "object");
         }
+    }
+
+    /// (own-changes) Saying that the changes a tampered run saw are your own belongs to the command
+    /// line: the schema has no field for it, and an argument of that name is not passed on.
+    #[test]
+    fn c3_work_never_offers_own_changes() {
+        let reply = handle_message(&req(2, "tools/list", json!({}))).unwrap();
+        let tools = reply["result"]["tools"].as_array().unwrap();
+        let work = tools.iter().find(|t| t["name"] == "c3_work").unwrap();
+        let props = work["inputSchema"]["properties"].as_object().unwrap();
+        assert!(props.keys().all(|k| !k.contains("own")), "{props:?}");
+        let schema = work.to_string();
+        assert!(!schema.contains("own_changes") && !schema.contains("own-changes"));
+        let (argv, _) = build_argv(
+            "c3_work",
+            &json!({ "action": "apply", "task": "t", "id": "01", "own_changes": "0123456789ab" }),
+        )
+        .unwrap();
+        assert!(argv.contains(&"--apply".to_string()), "{argv:?}");
+        assert!(
+            argv.iter()
+                .all(|a| !a.contains("own") && a != "0123456789ab"),
+            "{argv:?}"
+        );
     }
 
     #[test]
@@ -2157,10 +2214,44 @@ mod tests {
     fn status_rejects_wait_timeout_out_of_range() {
         let err = build_argv(
             "c3_status",
-            &json!({ "task": "t", "wait": true, "wait_timeout_sec": 3601 }),
+            &json!({ "task": "t", "wait": true, "wait_timeout_sec": 7001 }),
         )
         .unwrap_err();
         assert!(err.contains("between"), "got: {err}");
+    }
+
+    /// A wait of `c3_work` ends before the server would cut the call: bounded like `c3_status`, and
+    /// never without a limit.
+    #[test]
+    fn work_wait_is_bounded_below_the_servers_own_limit() {
+        assert!(Duration::from_secs(MAX_WAIT_SEC as u64) < CONSULT_TIMEOUT);
+        let (argv, _t) = build_argv("c3_work", &json!({ "action": "wait", "task": "t" })).unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                "work",
+                "--task",
+                "t",
+                "--wait",
+                "--wait-timeout-sec",
+                "7000"
+            ]
+        );
+        let err = build_argv(
+            "c3_work",
+            &json!({ "action": "wait", "task": "t", "wait_timeout_sec": 7001 }),
+        )
+        .unwrap_err();
+        assert!(err.contains("between"), "got: {err}");
+    }
+
+    /// `arena` is the old name of `record`.
+    #[test]
+    fn work_record_answers_to_its_old_name() {
+        for action in ["record", "arena"] {
+            let (argv, _t) = build_argv("c3_work", &json!({ "action": action })).unwrap();
+            assert_eq!(argv, vec!["work", "--record", "--json"], "{action}");
+        }
     }
 
     #[test]
@@ -2574,6 +2665,42 @@ mod tests {
         .unwrap();
         assert!(f_argv.windows(2).any(|w| w == ["--odc", "none"]));
         assert!(f_argv.windows(2).any(|w| w == ["--same-as", "none"]));
+        // (arena) a judged severity alone, or with a status; a bad one or neither is refused
+        let (s_argv, _) = build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "severity": "Major", "evidence": "ran it" }),
+        )
+        .unwrap();
+        assert!(s_argv.windows(2).any(|w| w == ["--severity", "major"]));
+        assert!(!s_argv.contains(&"--status".to_string()));
+        let (s_argv, _) = build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "status": "verified", "severity": "blocker", "evidence": "ran it" }),
+        )
+        .unwrap();
+        assert!(s_argv.windows(2).any(|w| w == ["--status", "verified"]));
+        assert!(s_argv.windows(2).any(|w| w == ["--severity", "blocker"]));
+        assert!(build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "severity": "huge", "evidence": "x" })
+        )
+        .is_err());
+        assert!(build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1" })
+        )
+        .is_err());
+        // the plugin-compatible run refuses a severity as the command does
+        let sev = json!({ "task": "w1", "id": "F01-1", "severity": "major", "evidence": "x" });
+        assert_eq!(
+            findings_severity(&sev, true).unwrap_err(),
+            crate::findings_tool::SEVERITY_IN_PLUGIN_MODE
+        );
+        assert_eq!(
+            findings_severity(&sev, false).unwrap().as_deref(),
+            Some("major")
+        );
+        assert_eq!(findings_severity(&json!({}), true).unwrap(), None);
         let _ = std::fs::remove_dir_all(&base);
     }
 }

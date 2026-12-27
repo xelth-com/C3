@@ -1,0 +1,595 @@
+{
+    "task_id":  "lab-draw",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  703
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  474
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  95
+                                           }
+                                       ],
+                         "claim":  "`lab_chances` applies the 5 % floor to the *share* before normalising, so the final chance of a weak entry of a lab with many entries is far below 5 %; README.md and the plugin reference both advertise the chance as \"never below about 5 %\", which is then false.",
+                         "trigger":  "A lab with many eligible entries, e.g. weights [2.0] + [0.1 x 19]: the 19 weak shares are floored to 0.05, the sum becomes 1.45 and each weak entry ends at about 3.4 %, displayed by `c3 router explain` as \"3 %\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:682-707",
+                                              "observation":  "`floored = cubes.map(|c| (c / total).max(LAB_MODEL_FLOOR))` and then `floored.iter().map(|c| c / sum)` - the floor is on the pre-normalisation share, so the final chance can be below the floor."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1792-1797",
+                                              "observation":  "`chances` prints `(c * 100.0).round() as i64` percent, so a 3.4 % chance is shown as \"3 %\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:474 and plugin/skills/consult/reference.md:95",
+                                              "observation":  "both documents say the chance \"is never below about 5 %\"; CHANGELOG.md:18 states the accurate version (\"never below 5 % before the chances are normalised\")."
+                                          }
+                                      ],
+                         "verification":  "Add a scratch unit test calling `lab_chances(\u0026[2.0].repeat(1).chain(vec![0.1; 19]).collect::\u003cVec\u003c_\u003e\u003e())` and print the minimum element; the observation that settles it is a value clearly below 0.05.",
+                         "remedy":  "Either apply the floor after normalisation (clamp each chance to \u003e= 0.05 and renormalise, or document the effective floor), or reword README.md:474 and plugin/skills/consult/reference.md:95 to \"at least 5 % of the share before normalisation\" as CHANGELOG.md:18 already does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_f71ebbd4287a462092b611e1022661f0",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:11:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Texts reworded: about 5 %, a little less in a lab with many entries; the floor itself stays, four entries are the most a lab has today",
+                                             "evidence":  "README.md, reference.md read; lab_chances test",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1824
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  1039
+                                           }
+                                       ],
+                         "claim":  "`c3 router explain` lists a lab\u0027s upper-tier candidates inside the ordinary seat\u0027s chance list (the open pool keeps tier positions) and then adds a clause saying the tier draw may give the tier candidate the seat, so the same entry appears to have two chances; the percentages shown for it are its ordinary weight, not its tier weight.",
+                         "trigger":  "A lab that has both an upper-tier entry and an open entry on a purpose with an upper tier, where the tier draw is not certain for that lab (more tier labs than tier seats): the mark reads \"lab X: its seat is drawn among #1 60 %, #2 40 %; when the upper-tier draw falls to lab X, #2 takes it\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:1039 and 931-941",
+                                              "observation":  "`open = open_pool(candidates, \u0026pins, tier, false)` keeps tier positions (only_tier=false), so `open_draw` contains the tier candidate with its ordinary weight."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1824-1834",
+                                              "observation":  "the arm `(Some(t), Some(_)) if multi_open` prints the ordinary list and then the tier clause for the same entry."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/panel/routing.rs:1156-1163 and 1214",
+                                              "observation":  "the panel indeed may seat a tier candidate in an ordinary seat (the ordinary pool holds tier positions), so the numbers are correct - only the wording is ambiguous."
+                                          }
+                                      ],
+                         "verification":  "Run `cargo test -p c3 --lib panel::plan::tests::explain_marks_name_the_drawn_entries_of_a_lab` and read the mark printed for a lab holding both a tier and an open entry; the observation that settles it is the printed sentence naming the tier entry twice.",
+                         "remedy":  "In the multi_open arm, mark the tier entries inside the ordinary list (e.g. \"#2 (upper tier) 40 %\") or say that the upper-tier entry is listed with its ordinary weight, so the reader does not count two chances.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_f71ebbd4287a462092b611e1022661f0",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:11:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Both sentences are true: the entry can sit in the ordinary seat by its own weight and take the upper-tier seat",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  4006
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  1841
+                                           }
+                                       ],
+                         "claim":  "No test covers the record/replay of a panel whose *tier* seat was itself drawn among a lab\u0027s tier entries: the new replay test uses a panel without an upper tier, and the acceptor-tier test checks only the panel, not the record.",
+                         "trigger":  "An acceptor-tier panel with two acceptors of one lab (or a weighty tier whose lab has two tier entries): the record carries `lab_model: \"draw\"` plus `tier_kind`/`tier_weights`, and `c3 router replay` must reproduce the drawn tier entry; today nothing asserts that.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:4006-4078",
+                                              "observation":  "the new test builds members without a `panel: weighty` member and purpose \"framing\" with size 2, so no upper tier is in force and only the ordinary seat is drawn."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:1841-1878",
+                                              "observation":  "the acceptor-tier test drives `invoke_lab_draw_tiered` directly and asserts the seats, but never builds a record or calls `replay_record`."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/router/replay.rs:138-166",
+                                              "observation":  "the replay rebuilds the acceptor tier from the recorded `tier_kind`/`tier_weights` and then runs `invoke_lab_draw_tiered` with `recorded_lab_model` - the path is only exercised by the untested combination."
+                                          }
+                                      ],
+                         "verification":  "Write a test that builds such a panel, serialises the record (`crate::panel::run::routing_value`) and asserts `crate::router::replay::replay_record(\u0026rec) == None` over many seeds; the observation that settles it is `None` (no difference) for every seed.",
+                         "remedy":  "Add the test: an acceptor tier with two acceptors of one lab, the record written with `lab_model: \"draw\"`, replayed identically.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_f71ebbd4287a462092b611e1022661f0",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:11:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Test added",
+                                             "evidence":  "a_drawn_acceptor_seat_replays: 100 seeds, both acceptors sit, every record replays",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  189
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/claude.rs",
+                                               "line":  864
+                                           }
+                                       ],
+                         "claim":  "`member_lab` now lets any model id that names a maker override the host\u0027s lab for every endpoint on a host `lab_of_host` knows; only a `claude` id is exempted, so an endpoint that is a gateway serving the host\u0027s own model under a foreign-looking id leaves the host\u0027s lab and can no longer hold that lab\u0027s seat.",
+                         "trigger":  "An endpoint entry on api.minimax.io whose resolved model id is `gpt-4o-mini` (a gateway serving MiniMax\u0027s own model under a foreign name): the lab becomes `openai`, so the entry is no longer MiniMax\u0027s and opens the openai lab instead.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:184-200",
+                                              "observation":  "the host\u0027s lab is used only when `model_lab(model)` is empty or `\"anthropic\"`; every other maker wins."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/claude.rs:864-880",
+                                              "observation":  "`lab_of_host` knows openai.com/chatgpt.com, z.ai/bigmodel.cn, xiaomimimo.com, kimi.ai/moonshot.ai and api.minimax.io/.cn - for all of them the sensible ids (`MiniMax-M2`, `glm-5.3`, `kimi-k2`, `mimo-v2.6`, `gpt-5.1`) still resolve to the host\u0027s own lab, so no realistic entry breaks."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/providers.rs:805 and 1850",
+                                              "observation":  "the same `member_lab` decides the coordinator-lab rule in the provider walk, so a re-labelled entry also changes which entries that rule keeps out."
+                                          }
+                                      ],
+                         "verification":  "In the `member_lab` unit test of crates/c3/src/panel/plan.rs (the endpoint-lab case near line 3626), add a case for a gateway id such as `gpt-4o-mini` on api.minimax.io and read the resulting lab; the observation that settles it is the lab value (`openai` today).",
+                         "remedy":  "Keep the host\u0027s lab when the model id\u0027s maker is not the plan\u0027s own maker but the entry is declared as that plan\u0027s model (e.g. honour a declared `lab`, or exempt ids that the host\u0027s own catalog lists), and say in the CHANGELOG that a gateway id re-labels the entry.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_f71ebbd4287a462092b611e1022661f0",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:11:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:47+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "A gateway entry with a foreign looking id declares its lab with \"lab\"; a declared lab still comes first",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/router/replay.rs",
+                                               "line":  347
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1563
+                                           }
+                                       ],
+                         "claim":  "Version skew: a 0.2.22 binary replaying a record written by 0.2.23 ignores the new `ext.c3.seating.lab_model` key and draws with the lab\u0027s best entry, so any seed where the draw seated a non-best sibling is reported as a seat change (false tamper alarm) until every reader is upgraded.",
+                         "trigger":  "0.2.22 `c3 router replay` over a ledger containing a 0.2.23 routed record whose draw seated a sibling of its lab.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/replay.rs:347-360",
+                                              "observation":  "Draw is chosen only when the key reads \"draw\"; the code defaults to Best for anything else — an old binary has no key handling at all and always drew Best."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1563-1565",
+                                              "observation":  "The key is written only by the new code (`mode == \"routed\"`), so it exists only on 0.2.23+ records."
+                                          }
+                                      ],
+                         "verification":  "Replay a 0.2.23 record whose draw seated a sibling with a 0.2.22 build (or with the key stripped); replay reports a difference the new build does not.",
+                         "remedy":  "Document the ordering (upgrade readers before writers circulate new records) in the release notes; there is no in-band marker an old binary would reject loudly.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-diff-review-zai.md",
+                                        "thread":  "sess_50ea9703-9719-4e00-b3d0-51324f112a92",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:17:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Said in the CHANGELOG: replay new records with this version or a later one",
+                                             "evidence":  "CHANGELOG.md [Unreleased]",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1835
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  1187
+                                           }
+                                       ],
+                         "claim":  "With the acceptor tier in force and more acceptor-labs than seats, a lab that loses the acceptor draw gets no seat at all (the tier loop fills all k seats and the open phase never runs), yet its open-seat mark (\"its seat is drawn among …\" / \"#r takes its seat\") claims an open chance. Pre-existing wording shape, carried into the new arms unchanged.",
+                         "trigger":  "Routed panel, acceptor tier, acceptor-labs \u003e k − pins, a lab with non-acceptor entries that loses the acceptor draw.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:1147-1221",
+                                              "observation":  "The tier loop exits on seats==k or empty pool; the open loop is guarded by `seats.len() \u003c k`, so once the acceptor draw consumes k no open seat exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1824-1841",
+                                              "observation":  "Arms 3–5 announce an open seat without knowing whether the acceptor draw will consume all seats."
+                                          }
+                                      ],
+                         "verification":  "Build such a panel (5 acceptor labs, k=3, one lab also holding a non-acceptor entry), run `c3 router explain` and 200 seeds; the marked open entry never sits.",
+                         "remedy":  "When the tier pool\u0027s labs exceed the room, qualify or suppress the open-seat marks (e.g. \"only if an acceptor seat is left\").",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-diff-review-zai.md",
+                                        "thread":  "sess_50ea9703-9719-4e00-b3d0-51324f112a92",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:17:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Older than this change: explain does not say that the acceptor draw may use up all seats; wording of a display only",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1792
+                                           }
+                                       ],
+                         "claim":  "Chances are rounded to whole percents independently, so a displayed list can sum to 99 or 101 % — the new test itself expects \"61 %, 19 %, 19 %\" (99).",
+                         "trigger":  "Any multi-entry lab whose chances do not round to a sum of 100.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1791-1797",
+                                              "observation":  "Each chance is rounded separately (`(c * 100.0).round() as i64`) and joined."
+                                          }
+                                      ],
+                         "verification":  "Display-only; if exact sums matter, check a few real `c3 router explain` outputs for the sum.",
+                         "remedy":  "Largest-remainder rounding if exact sums are wanted; otherwise leave as is.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-diff-review-zai.md",
+                                        "thread":  "sess_50ea9703-9719-4e00-b3d0-51324f112a92",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:17:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Display only, the list may add up to 99 or 101 %",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  693
+                                           }
+                                       ],
+                         "claim":  "`lab_chances` treats \"some cube overflowed to +inf\" like \"no positive weight\": the total becomes inf and ALL entries get equal chances, silently discarding a dominant weight; the doc comment says equal chances happen only \"when no weight is above 0 and finite\".",
+                         "trigger":  "A lab entry with weight \u003e ~5.6e102 (w³ overflows f64) — unreachable for today\u0027s score×mult magnitudes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:682-708",
+                                              "observation":  "Cubes are mapped (non-finite → 0.0), summed, and `!(total.is_finite() \u0026\u0026 total \u003e 0.0)` returns equal chances — an inf total from one overflowing cube hits the same branch."
+                                          }
+                                      ],
+                         "verification":  "`lab_chances(\u0026[1e200, 1.0])` returns [0.5, 0.5].",
+                         "remedy":  "Drop non-finite cubes before summing, or clamp w before cubing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-diff-review-zai.md",
+                                        "thread":  "sess_50ea9703-9719-4e00-b3d0-51324f112a92",
+                                        "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                        "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T15:17:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "751ec9b23bfe79ef566c1bc6028a440adef8743cdeb15471e7c8df30f6c4879b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T15:19:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Weights are at most 4 (score 2 x budget 2); an overflow cannot happen",
+                                             "evidence":  "",
+                                             "base_commit":  "3c2f1271664021f6d3c8129bde65d85345484262",
+                                             "tree_sha256":  "5586af7d2c1e9667d35ec8cbae7f7416fdec1958ecc061b5dcb665118aa0b96a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "e4286668-68a2-4058-a60e-aa7d1e8317a6",
+                        "lineage":  "minimax :: MiniMax-M3.1-Flash [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M3.1-Flash",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T15:03:24+01:00",
+                        "useful":  "yes",
+                        "note":  "Read every path of the draw; found the missing replay test for a drawn acceptor seat and an inexact sentence",
+                        "when":  "2026-12-16T15:20:08+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797430808
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "16ade1dc-b4cf-4716-b449-322ecb1a2fea",
+                        "lineage":  "zai :: GLM-5.3-Flash [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.3-Flash",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T15:03:24+01:00",
+                        "useful":  "partly",
+                        "note":  "Right and thorough, four notes, one of them worth a sentence in the CHANGELOG",
+                        "when":  "2026-12-16T15:20:09+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797430809
+                    }
+                ]
+}

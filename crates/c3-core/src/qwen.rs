@@ -20,8 +20,9 @@
 pub const AUTH_MODES: [&str; 2] = ["login", "endpoint"];
 
 /// One flat Alibaba plan as the installed CLI's own provider presets define it: the key variable its
-/// setup flow writes and the hosts of its base URLs. Read from `@qwen-code/qwen-code` 0.29.5
-/// (`chunks/chunk-KA7U64HZ.js`: `TOKEN_PLAN_*`, `CODING_PLAN_*`, `QWENCLOUD_TOKEN_PLAN_*`).
+/// setup flow writes and the hosts of its base URLs. Read from `@qwen-code/qwen-code` 0.31.0
+/// (`chunks/chunk-KN3PMH3K.js`: `tokenPlanProvider`, `codingPlanProvider`,
+/// `qwencloudTokenPlanProvider`; the hosts and key variables are the same as 0.29.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlanPreset {
     pub name: &'static str,
@@ -78,10 +79,11 @@ pub const API_KEY_VARS: [&str; 5] = [
 pub const SETTINGS_VERSION: i64 = 4;
 
 /// (F03-4, layer 1) The qwen CLI versions the login mode runs on: `<major>.<minor>` of the release
-/// line whose settings layers, migration and folder trust were MEASURED (0.29.5, 2026-12-09). The
+/// line whose settings layers, migration and folder trust were MEASURED (0.29.5, 2026-12-09;
+/// 0.31.0, 2026-12-27 on Linux). The
 /// login mode makes the user's own settings file a layer of the run, and what a CLI version does
 /// with that file (migrate, rewrite) is only known for a measured one.
-pub const LOGIN_MEASURED_LINES: [(u64, u64); 1] = [(0, 29)];
+pub const LOGIN_MEASURED_LINES: [(u64, u64); 2] = [(0, 29), (0, 31)];
 
 /// Why the login mode does not run on the qwen CLI `version` (as `qwen --version` printed it in
 /// C3's home; `""` = it runs): any version outside [`LOGIN_MEASURED_LINES`], or one that cannot be
@@ -115,6 +117,23 @@ pub fn login_version_problem(version: &str) -> String {
             crate::one_line(v).chars().take(40).collect::<String>()
         },
         lines.join(", ")
+    )
+}
+
+/// The values of the CLI's `model.reasoningEffort` (0.31.0; the CLI passes over any other with a
+/// notice, so the turn would run at the model's default without a word in C3's record).
+pub const EFFORTS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+
+/// The refusal of an effort level the CLI does not know (`""` = none asked for, or a known one).
+pub fn effort_problem(effort: &str) -> String {
+    let e = effort.trim();
+    if e.is_empty() || EFFORTS.contains(&e) {
+        return String::new();
+    }
+    format!(
+        "'{}' is not a reasoning effort of the qwen CLI ({}); nothing was started",
+        crate::one_line(e).chars().take(40).collect::<String>(),
+        EFFORTS.join(", ")
     )
 }
 
@@ -1019,6 +1038,7 @@ mod tests {
             "v0.29.12",
             "0.29.6-nightly.1",
             " 0.29.5\n",
+            "0.31.0",
         ] {
             assert_eq!(login_version_problem(v), "", "{v}");
         }
@@ -1027,7 +1047,7 @@ mod tests {
         ] {
             let why = login_version_problem(v);
             assert!(why.contains("endpoint mode"), "{v}: {why}");
-            assert!(why.contains("0.29.x"), "{v}: {why}");
+            assert!(why.contains("0.29.x, 0.31.x"), "{v}: {why}");
         }
         assert!(login_version_problem("0.30.1").contains("version 0.30.1"));
         assert!(login_version_problem("").contains("version unknown"));

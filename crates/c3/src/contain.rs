@@ -693,7 +693,7 @@ enum Gone {
 }
 
 fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
-    let staged_id = stage_temp(p)?;
+    let staged_id = stage_temp(p, false)?;
     let exp_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
     let staged = match verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, exp_mode) {
@@ -983,20 +983,23 @@ fn remove_partial_temp_verified(p: &Publish<'_>, staged_id: FileId) -> Option<io
 /// file created exclusively relative to the directory's handle, written and synced (its permission
 /// bits set), and the caller's check again. Returns the staged file's [`FileId`] so callers retain
 /// authenticated ownership through publication and cleanup (`F21-16`).
-fn stage_temp(p: &Publish<'_>) -> Result<FileId, PublishFailure> {
+///
+/// The temporary file's bytes are never readable by more accounts than the file's: on Unix it is
+/// private until it gets `p.permissions` ([`create_temp`]); on Windows, with `like_leaf`, it gets
+/// the access list of `p.leaf` while it is still empty.
+fn stage_temp(p: &Publish<'_>, like_leaf: bool) -> Result<FileId, PublishFailure> {
     (p.check)(Stage::BeforeCreate).map_err(|why| failure(p, PublishError::Check(why), None))?;
     race_point(&format!("{}-create", p.race));
-    let mut o = OpenOptions::new();
-    o.write(true).create_new(true);
-    let mut f = p
-        .dir
-        .open_with(p.tmp, &o)
-        .map_err(|e| failure(p, PublishError::Create(e), None))?;
+    let mut f = create_temp(p, like_leaf).map_err(|e| failure(p, PublishError::Create(e), None))?;
     let staged_id = f
         .metadata()
         .map(|m| identity(&m))
         .map_err(|e| failure(p, PublishError::Write(e), None))?;
     let written = (|| -> io::Result<()> {
+        #[cfg(windows)]
+        if like_leaf {
+            copy_access_list(p.dir, p.leaf, &f)?;
+        }
         write_hook(&mut f, p.bytes)?;
         f.sync_all()?;
         if let Some(perm) = &p.permissions {
@@ -1020,6 +1023,77 @@ fn stage_temp(p: &Publish<'_>) -> Result<FileId, PublishFailure> {
         ));
     }
     Ok(staged_id)
+}
+
+/// Create the NEW, empty temporary file `p.tmp`. On Unix with mode 0600 when `p.permissions` names
+/// the final mode, which [`stage_temp`] sets after the bytes are written; without one the mode of
+/// the create IS the final mode, so the default stays. On Windows `like_leaf` asks for the right to
+/// change its access list.
+fn create_temp(p: &Publish<'_>, like_leaf: bool) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(windows)]
+    if like_leaf {
+        use cap_std::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_WRITE, WRITE_DAC};
+        o.access_mode(FILE_GENERIC_WRITE | WRITE_DAC);
+    }
+    #[cfg(not(windows))]
+    let _ = like_leaf;
+    #[cfg(unix)]
+    if p.permissions.is_some() {
+        use cap_std::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    p.dir.open_with(p.tmp, &o)
+}
+
+/// (Windows) Give the open file `to` the access list (DACL) of the file `leaf` of `dir`.
+#[cfg(windows)]
+fn copy_access_list(dir: &Dir, leaf: &OsStr, to: &File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Security::{
+        GetKernelObjectSecurity, SetKernelObjectSecurity, DACL_SECURITY_INFORMATION,
+    };
+    let from = open_file_in(dir, leaf).map_err(|why| match why {
+        Step::Io(e) => e,
+        other => io::Error::other(format!("the file it replaces {other}")),
+    })?;
+    let mut size = 0u32;
+    // SAFETY: the handle is open for the call; no buffer is given, only the size is asked for.
+    unsafe {
+        GetKernelObjectSecurity(
+            from.as_raw_handle(),
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            0,
+            &mut size,
+        )
+    };
+    // (u64: a security descriptor has to be aligned)
+    let mut buf = vec![0u64; (size as usize).div_ceil(8).max(1)];
+    let len = (buf.len() * 8) as u32;
+    // SAFETY: both handles are open for the calls and `buf` holds `len` writable bytes; the second
+    // call reads the descriptor the first one put there.
+    let ok = unsafe {
+        GetKernelObjectSecurity(
+            from.as_raw_handle(),
+            DACL_SECURITY_INFORMATION,
+            buf.as_mut_ptr().cast(),
+            len,
+            &mut size,
+        ) != 0
+            && SetKernelObjectSecurity(
+                to.as_raw_handle(),
+                DACL_SECURITY_INFORMATION,
+                buf.as_mut_ptr().cast(),
+            ) != 0
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// (F57-10, F02-2) The test hook that makes [`publish_exchange`] behave as on a system without an
@@ -1148,7 +1222,55 @@ pub(crate) fn publish_exchange_strict(
     expected_mode: Option<u32>,
     expect: ExchangeExpect,
 ) -> Result<Exchanged, PublishFailure> {
-    let staged_id = stage_temp(p)?;
+    publish_exchange_with(p, basis, expected_mode, expect, None)
+}
+
+/// (Windows) [`publish_exchange_strict`] of a file that is there and whose access list matters
+/// (Claude Code's user settings can hold tokens):
+/// - `p.check` is asked again directly before EVERY `ReplaceFileW` call, so no wait of this module
+///   lies between the caller's last look at the file and the call;
+/// - `ReplaceFileW` may ignore no error: when it cannot carry the file's access list, attributes or
+///   named streams over, it fails and the file stays as it was;
+/// - the temporary file has the file's access list from before its first byte;
+/// - should the file's own version be left aside with nothing in its place, it keeps the name
+///   `<p.tmp>.displaced`, by which the caller finds an interrupted write.
+///
+/// `tries`: how often `ReplaceFileW` is called while another program holds the file, with 250 ms
+/// between two calls.
+#[cfg(windows)]
+pub(crate) fn publish_exchange_guarded(
+    p: &Publish<'_>,
+    basis: &[u8],
+    tries: u32,
+) -> Result<Exchanged, PublishFailure> {
+    let check = || {
+        race_point(&format!("{}-try", p.race));
+        (p.check)(Stage::BeforeRename)
+    };
+    let guard = Guard {
+        check: &check,
+        tries,
+    };
+    publish_exchange_with(p, basis, None, ExchangeExpect::MustExist, Some(guard))
+}
+
+/// How [`publish_exchange_guarded`] exchanges.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy)]
+struct Guard<'a> {
+    /// The caller's last look at the file, directly before each try.
+    check: &'a dyn Fn() -> Result<(), String>,
+    tries: u32,
+}
+
+fn publish_exchange_with(
+    p: &Publish<'_>,
+    basis: &[u8],
+    expected_mode: Option<u32>,
+    expect: ExchangeExpect,
+    guard: Option<Guard<'_>>,
+) -> Result<Exchanged, PublishFailure> {
+    let staged_id = stage_temp(p, guard.is_some())?;
     let staged_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
     // (`F25-4`) the verified staged file stays open until the publication was checked
@@ -1217,7 +1339,7 @@ pub(crate) fn publish_exchange_strict(
                 Some(Err(e)) => return Err(failure(p, PublishError::Rename(e), None)),
                 None => None,
             };
-            exchange(p.dir, p.tmp, p.leaf, &backup)
+            exchange(p.dir, p.tmp, p.leaf, &backup, guard)
         };
         let tried = match tried {
             Exchange::Unsupported(_)
@@ -1283,10 +1405,23 @@ pub(crate) fn publish_exchange_strict(
                 drop(staged.take());
                 return refuse(why);
             }
+            Exchange::Refused(why) => {
+                drop(staged.take());
+                return Err(failure(
+                    p,
+                    PublishError::Check(why),
+                    remove_temp_verified(p, staged_id),
+                ));
+            }
             Exchange::Failed(e, left) => {
                 drop(staged.take());
-                let kept = left.and_then(|at| settle_displaced(p.dir, &at, p.leaf, None, None));
-                let e = match kept.map(|k| k.name) {
+                let kept = match guard {
+                    Some(_) => left,
+                    None => left
+                        .and_then(|at| settle_displaced(p.dir, &at, p.leaf, None, None))
+                        .map(|k| k.name),
+                };
+                let e = match kept {
                     Some(name) => io::Error::new(
                         e.kind(),
                         format!(
@@ -1330,7 +1465,7 @@ pub(crate) fn restore_displaced_if_matching(
     let tried = if no_exchange {
         Exchange::Unsupported("atomic exchange disabled by hook".to_string())
     } else {
-        exchange(dir, displaced, leaf, &backup)
+        exchange(dir, displaced, leaf, &backup, None)
     };
     match tried {
         Exchange::Swapped(at) => {
@@ -1348,7 +1483,7 @@ pub(crate) fn restore_displaced_if_matching(
             leaf.to_string_lossy(),
             displaced.to_string_lossy()
         )),
-        Exchange::Unsupported(why) => Err(format!(
+        Exchange::Unsupported(why) | Exchange::Refused(why) => Err(format!(
             "cannot safely restore `{}` without clobbering (`{}` kept at {}): {why}",
             leaf.to_string_lossy(),
             leaf.to_string_lossy(),
@@ -1489,13 +1624,27 @@ enum Exchange {
     Missing,
     /// No atomic exchange on this system or file system: why.
     Unsupported(String),
+    /// The [`Guard`] refused, nothing was exchanged: why.
+    Refused(String),
     /// It failed; a displaced version it left at this name (Windows), if any.
     Failed(io::Error, Option<OsString>),
 }
 
-/// (Windows) `ReplaceFileW`: `tmp` takes the place of `leaf`, whose version lands at `backup`.
+/// (Windows) The test hook that makes an exchange stop half-done (any value): the file was moved to
+/// the backup name, the new one is not in its place (error 1177), and it is not moved back, as when that fails.
 #[cfg(windows)]
-fn exchange(dir: &Dir, tmp: &OsStr, leaf: &OsStr, backup: &OsStr) -> Exchange {
+pub(crate) const HALF_REPLACED_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_HALF_REPLACED";
+
+/// (Windows) `ReplaceFileW`: `tmp` takes the place of `leaf`, whose version lands at `backup`. With
+/// a `guard` no error of carrying the metadata over is ignored ([`publish_exchange_guarded`]).
+#[cfg(windows)]
+fn exchange(
+    dir: &Dir,
+    tmp: &OsStr,
+    leaf: &OsStr,
+    backup: &OsStr,
+    guard: Option<Guard<'_>>,
+) -> Exchange {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, ReplaceFileW, REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS,
@@ -1507,7 +1656,6 @@ fn exchange(dir: &Dir, tmp: &OsStr, leaf: &OsStr, backup: &OsStr) -> Exchange {
     const ERROR_NOT_SUPPORTED: i32 = 50;
     const ERROR_UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
     const ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
-    const ATTEMPTS: u32 = 8;
     let base = match dir_path(dir) {
         Ok(b) => b,
         Err(e) => return Exchange::Failed(e, None),
@@ -1520,24 +1668,44 @@ fn exchange(dir: &Dir, tmp: &OsStr, leaf: &OsStr, backup: &OsStr) -> Exchange {
             .collect()
     };
     let (target, replacement, displaced) = (wide(leaf), wide(tmp), wide(backup));
+    let (flags, tries) = match guard {
+        Some(g) => (0, g.tries),
+        None => (
+            REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS,
+            8,
+        ),
+    };
+    let half_done = c3_core::test_hooks::hook(HALF_REPLACED_HOOK).is_some();
     let mut attempt = 1;
     loop {
+        if let Some(Err(why)) = guard.map(|g| (g.check)()) {
+            return Exchange::Refused(why);
+        }
         // SAFETY: three NUL-terminated UTF-16 strings that outlive the call; the two reserved
         // arguments are null, as the API requires.
         let ok = unsafe {
-            ReplaceFileW(
-                target.as_ptr(),
-                replacement.as_ptr(),
-                displaced.as_ptr(),
-                REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
+            if half_done {
+                MoveFileExW(target.as_ptr(), displaced.as_ptr(), 0);
+                0
+            } else {
+                ReplaceFileW(
+                    target.as_ptr(),
+                    replacement.as_ptr(),
+                    displaced.as_ptr(),
+                    flags,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            }
         };
         if ok != 0 {
             return Exchange::Swapped(backup.to_os_string());
         }
-        let e = io::Error::last_os_error();
+        let e = if half_done {
+            io::Error::from_raw_os_error(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
+        } else {
+            io::Error::last_os_error()
+        };
         match e.raw_os_error() {
             Some(ERROR_FILE_NOT_FOUND) => return Exchange::Missing,
             Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED) => {
@@ -1545,12 +1713,12 @@ fn exchange(dir: &Dir, tmp: &OsStr, leaf: &OsStr, backup: &OsStr) -> Exchange {
             }
             Some(
                 ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_UNABLE_TO_REMOVE_REPLACED,
-            ) if attempt < ATTEMPTS => {
+            ) if attempt < tries => {
                 attempt += 1;
                 std::thread::sleep(std::time::Duration::from_millis(250));
             }
             code => {
-                if code == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) {
+                if code == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) && !half_done {
                     // the file was moved to `backup` but the new one not into its place: put it
                     // back (no replace - should a file have appeared there, both stay)
                     // SAFETY: as above.
@@ -1598,9 +1766,18 @@ fn dir_path(dir: &Dir) -> io::Result<PathBuf> {
 /// (Linux, Android, Apple) `renameat2(RENAME_EXCHANGE)` / `renamex_np(RENAME_SWAP)` relative to the
 /// directory's descriptor: `tmp` and `leaf` swap, the displaced version lands at `tmp`.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-fn exchange(dir: &Dir, tmp: &OsStr, leaf: &OsStr, _backup: &OsStr) -> Exchange {
+fn exchange(
+    dir: &Dir,
+    tmp: &OsStr,
+    leaf: &OsStr,
+    _backup: &OsStr,
+    guard: Option<Guard<'_>>,
+) -> Exchange {
     use rustix::fs::{renameat_with, RenameFlags};
     use rustix::io::Errno;
+    if let Some(Err(why)) = guard.map(|g| (g.check)()) {
+        return Exchange::Refused(why);
+    }
     match renameat_with(dir, tmp, dir, leaf, RenameFlags::EXCHANGE) {
         Ok(()) => Exchange::Swapped(tmp.to_os_string()),
         Err(e) if e == Errno::NOENT => Exchange::Missing,
@@ -1626,7 +1803,13 @@ fn exchange(dir: &Dir, tmp: &OsStr, leaf: &OsStr, _backup: &OsStr) -> Exchange {
     target_os = "android",
     target_vendor = "apple"
 )))]
-fn exchange(_dir: &Dir, _tmp: &OsStr, _leaf: &OsStr, _backup: &OsStr) -> Exchange {
+fn exchange(
+    _dir: &Dir,
+    _tmp: &OsStr,
+    _leaf: &OsStr,
+    _backup: &OsStr,
+    _guard: Option<Guard<'_>>,
+) -> Exchange {
     Exchange::Unsupported("this system has no atomic exchange of two names".to_string())
 }
 
@@ -2838,6 +3021,85 @@ fn swap_for_link(point: &str, dir: &Path, target: &Path, mode: SwapMode) {
     }
 }
 
+/// (Windows, tests) The access list of a file, through `icacls`: accounts by their SID and only the
+/// entries compared, so neither the system's language nor the account counts.
+#[cfg(all(test, windows))]
+pub(crate) mod access_lists {
+    use std::path::Path;
+
+    /// The Guests group with the right to read: no folder gives this entry by itself.
+    pub(crate) const GUESTS_READ: &str = "*S-1-5-32-546:(R)";
+
+    fn run(dir: &Path, program: &str, args: &[&str]) -> String {
+        let out = std::process::Command::new(program)
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// `icacls <name> <args>` in `dir`.
+    pub(crate) fn icacls(dir: &Path, name: &str, args: &[&str]) -> String {
+        run(dir, "icacls", &[&[name], args].concat())
+    }
+
+    /// The SID of the current account, as `icacls` takes it.
+    pub(crate) fn me() -> String {
+        // "<account>","<SID>"
+        let out = run(Path::new("."), "whoami", &["/user", "/fo", "csv", "/nh"]);
+        let sid = out.trim().trim_end_matches('"').rsplit('"').next().unwrap();
+        assert!(sid.starts_with("S-1-"), "{out}");
+        format!("*{sid}")
+    }
+
+    /// The entries of the file `name` in `dir`, one string each, `(I)` of an inherited one included.
+    /// (`icacls` prints the name as it was given, then an entry a line, an empty line, a summary.)
+    pub(crate) fn entries(dir: &Path, name: &str) -> Vec<String> {
+        let out = icacls(dir, name, &[]);
+        let list = out.strip_prefix(name).unwrap_or_else(|| panic!("{out}"));
+        let entries: Vec<String> = list
+            .lines()
+            .map(|l| l.trim().to_string())
+            .take_while(|l| !l.is_empty())
+            .collect();
+        assert!(!entries.is_empty(), "{out}");
+        entries
+    }
+
+    /// Change the list of `name` with each of `steps`, and return its entries - which have to differ
+    /// from those a new file in `dir` gets, or the test that asks proves nothing.
+    pub(crate) fn set_own(dir: &Path, name: &str, steps: &[&[&str]]) -> Vec<String> {
+        for step in steps {
+            icacls(dir, name, step);
+        }
+        let own = entries(dir, name);
+        let sibling = "new-sibling";
+        std::fs::write(dir.join(sibling), "").unwrap();
+        let default = entries(dir, sibling);
+        std::fs::remove_file(dir.join(sibling)).unwrap();
+        assert_ne!(own, default, "the test's own list is not in place");
+        own
+    }
+
+    /// [`set_own`]: the current account and [`GUESTS_READ`], nothing inherited. (Where a folder hands
+    /// nothing down, a new file has the entries of the process's default list as its OWN: SYSTEM and
+    /// the administrators have to be removed by name.)
+    pub(crate) fn close(dir: &Path, name: &str) -> Vec<String> {
+        let me = format!("{}:(F)", me());
+        set_own(
+            dir,
+            name,
+            &[
+                &["/grant:r", &me, GUESTS_READ],
+                &["/inheritance:r"],
+                &["/remove", "*S-1-5-18", "*S-1-5-32-544"],
+            ],
+        )
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -3208,7 +3470,7 @@ pub(crate) mod tests {
         std::fs::write(dir_path.join(a), b"a").unwrap();
         std::fs::write(dir_path.join(b), b"b").unwrap();
         let swapped = matches!(
-            exchange(&dir, OsStr::new(a), OsStr::new(b), OsStr::new(kept)),
+            exchange(&dir, OsStr::new(a), OsStr::new(b), OsStr::new(kept), None),
             Exchange::Swapped(_)
         );
         for n in [a, b, kept] {
@@ -3622,6 +3884,152 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// [`publish_exchange_guarded`] of `inner/own.txt` (which holds `INSIDE`) with this check.
+    #[cfg(windows)]
+    fn guarded_own(
+        root: &Root,
+        check: &dyn Fn(Stage) -> Result<(), String>,
+    ) -> Result<Exchanged, PublishFailure> {
+        let (dir, leaf) = root.open_parent(Path::new("inner/own.txt"), false).unwrap();
+        publish_exchange_guarded(
+            &Publish {
+                dir: &dir,
+                leaf: &leaf,
+                tmp: OsStr::new(".own.g.tmp"),
+                bytes: b"NEW\n",
+                permissions: None,
+                check,
+                race: "g",
+            },
+            b"INSIDE\n",
+            8,
+        )
+    }
+
+    // While another program holds the file the exchange is tried again after a wait - and the
+    // caller's check is asked again before each try, so an edit saved during the wait stays.
+    #[cfg(windows)]
+    #[test]
+    fn a_guarded_exchange_asks_the_check_before_every_try() {
+        use std::cell::{Cell, RefCell};
+        use std::os::windows::fs::OpenOptionsExt;
+        let (base, root_p, _outside) = scratch("guard-retry");
+        let root = Root::open(&root_p).unwrap();
+        let file = root_p.join("inner").join("own.txt");
+        let (asked, held) = (Cell::new(0), RefCell::new(None));
+        let check = |_: Stage| {
+            asked.set(asked.get() + 1);
+            match asked.get() {
+                // before the create, after the temporary file was written
+                1 | 2 => Ok(()),
+                // before the first try: a program holds the file and does not share deletion
+                3 => {
+                    let mut o = std::fs::OpenOptions::new();
+                    *held.borrow_mut() = Some(o.read(true).share_mode(1).open(&file).unwrap());
+                    Ok(())
+                }
+                // before the second one: it saved and let go
+                _ => {
+                    held.borrow_mut().take();
+                    std::fs::write(&file, "EDITED").unwrap();
+                    Err("changed".to_string())
+                }
+            }
+        };
+        let failed = guarded_own(&root, &check).unwrap_err();
+        assert!(matches!(&failed.error, PublishError::Check(w) if w == "changed"));
+        assert!(failed.cleanup.is_none());
+        assert_eq!(asked.get(), 4);
+        assert_eq!(std::fs::read(&file).unwrap(), b"EDITED");
+        assert_eq!(names(&root_p.join("inner")), ["own.txt"]);
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // An edit saved after the last check is displaced, kept and named.
+    #[cfg(windows)]
+    #[test]
+    fn a_guarded_exchange_keeps_an_edit_saved_after_its_last_check() {
+        let (base, root_p, _outside) = scratch("guard-late");
+        let root = Root::open(&root_p).unwrap();
+        let file = root_p.join("inner").join("own.txt");
+        let asked = std::cell::Cell::new(0);
+        let check = |_: Stage| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 3 {
+                std::fs::write(&file, "EDITED").unwrap();
+            }
+            Ok(())
+        };
+        let done = guarded_own(&root, &check).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"NEW\n");
+        let kept = done.kept.expect("the displaced edit is kept");
+        assert_eq!(
+            std::fs::read(root_p.join("inner").join(&kept.name)).unwrap(),
+            b"EDITED"
+        );
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // The staged file is as closed as the file it will replace from its first byte on, so one a crash
+    // leaves behind is too.
+    #[cfg(windows)]
+    #[test]
+    fn a_guarded_exchange_stages_under_the_access_list_of_the_file() {
+        let (base, root_p, _outside) = scratch("guard-list");
+        let root = Root::open(&root_p).unwrap();
+        let inner = root_p.join("inner");
+        let own = access_lists::close(&inner, "own.txt");
+        let asked = std::cell::Cell::new(0);
+        let check = |_: Stage| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 2 {
+                assert_eq!(access_lists::entries(&inner, ".own.g.tmp"), own);
+            }
+            Ok(())
+        };
+        guarded_own(&root, &check).unwrap();
+        assert_eq!(asked.get(), 3);
+        assert_eq!(access_lists::entries(&inner, "own.txt"), own);
+        assert_eq!(names(&inner), ["own.txt"]);
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // The temporary file can hold what the file it replaces keeps private: nobody else can read it
+    // before it has that file's mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_file_is_private_until_it_gets_its_final_mode() {
+        use cap_std::fs::{MetadataExt, PermissionsExt};
+        let (base, root_p, _outside) = scratch("staged-mode");
+        let root = Root::open(&root_p).unwrap();
+        let (dir, leaf) = root.open_parent(Path::new("inner/own.txt"), false).unwrap();
+        let tmp = OsStr::new(".own.m.tmp");
+        let p = Publish {
+            dir: &dir,
+            leaf: &leaf,
+            tmp,
+            bytes: b"NEW\n",
+            permissions: Some(cap_std::fs::Permissions::from_mode(0o644)),
+            check: &|_| Ok(()),
+            race: "m",
+        };
+        // as `stage_temp` creates it, before it writes a byte and sets the final mode
+        let staged = create_temp(&p, false).unwrap();
+        assert_eq!(staged.metadata().unwrap().mode() & 0o7777, 0o600);
+        drop(staged);
+        dir.remove_file(tmp).unwrap();
+        // the published file has the mode it was to get
+        publish(&p).unwrap();
+        let mode = dir.metadata(&leaf).unwrap().mode();
+        assert_eq!(mode & 0o7777, 0o644);
+        assert_eq!(names(&root_p.join("inner")), ["own.txt"]);
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn strict_exchange_must_exist_must_not_exist_and_restore_preserve_edits() {
         let (base, root_p, _outside) = scratch("strict-ex");
@@ -3696,6 +4104,7 @@ pub(crate) mod tests {
                 OsStr::new(".ex-probe-a"),
                 OsStr::new(".ex-probe-b"),
                 OsStr::new(".ex-probe-bk"),
+                None,
             ),
             Exchange::Swapped(_)
         );

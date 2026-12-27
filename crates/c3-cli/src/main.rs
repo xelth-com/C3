@@ -1,4 +1,4 @@
-//! C3 — claude-codex-consult in Rust.
+//! C3 (Claude Codex Consult) — AI models from other labs for your coding assistant.
 //!
 //! The consultation bridge: a coordinator (Claude Code, Codex CLI, any shell)
 //! asks a roster of read-only reviewers from different labs to look at a
@@ -6,11 +6,10 @@
 //! brief, the reply verbatim, a JSON ledger, findings tracked by id) and can
 //! run several reviewers as a panel.
 //!
-//! This is the Rust rewrite of the PowerShell plugin `codex-consult`
-//! (github.com/xelth-com/claude-codex-consult), made from a finished copy of
-//! it. The plugin stays and is the working implementation until this binary
-//! reaches parity; the design of record is `docs/DESIGN.md`, and its milestone
-//! table lists the port order. At milestone 1 only `c3 providers` is functional.
+//! C3 is the further development of the PowerShell plugin `codex-consult`
+//! (github.com/xelth-com/claude-codex-consult); the design of record is
+//! `docs/DESIGN.md`. A roster model can also work as a coding worker
+//! (`c3 work`).
 
 use clap::{Parser, Subcommand};
 
@@ -23,7 +22,7 @@ use c3::providers;
     // `C3_VERSION` is stamped by build.rs: `0.2.3 (035d386)` (`-dirty` when tracked files differ
     // from HEAD at build time), or the plain `CARGO_PKG_VERSION` when git/.git is absent.
     version = env!("C3_VERSION"),
-    about = "C3 — claude-codex-consult in Rust",
+    about = "C3 (Claude Codex Consult) — AI models from other labs for your coding assistant: reviewers, panels and workers",
     disable_help_subcommand = true
 )]
 struct Cli {
@@ -39,35 +38,40 @@ struct Cli {
 enum Commands {
     /// List the Codex model providers and whether each one is usable right now.
     Providers(ProvidersArgs),
-    /// Ask one reviewer for a one-page consultation (milestone 2).
+    /// Ask one reviewer for a one-page consultation.
     Consult(c3::cli::consult::ConsultArgs),
-    /// Run several reviewers on one brief as a panel (milestone 4).
+    /// Not a command of its own: run a panel with `c3 consult --panel`.
     Panel,
-    /// List, move and rate tracked findings (milestone 3).
+    /// List, move and rate tracked findings.
     Findings(c3::cli::findings::FindingsArgs),
-    /// Per-reviewer usefulness scoreboard (milestone 3).
+    /// Per-reviewer usefulness scoreboard.
     Scoreboard(c3::cli::scoreboard::ScoreboardArgs),
-    /// The one-line SessionStart availability summary (milestone 3).
+    /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --record`).
+    Arena(c3::cli::arena::ArenaArgs),
+    /// The one-line SessionStart availability summary.
     Hook(c3::cli::hook::HookArgs),
-    /// File a complaint to the maintainer's intake, with a public reference (milestone 5).
+    /// Tell C3's makers of an idea, a fault or a complaint. Shows the exact payload and sends it only
+    /// after a yes (or with --yes); prints a public reference.
+    #[command(visible_alias = "suggest", aliases = ["feedback", "report", "idea"])]
     Complain(c3::cli::telemetry::ComplainArgs),
-    /// Delete every event and complaint this installation ever sent (milestone 5).
+    /// Ask the hub to delete what this installation sent - arena votes with the key here, events and
+    /// complaints with a complaint's reference; its nightly backups keep it for up to 14 days.
     ForgetMe(c3::cli::telemetry::ForgetMeArgs),
-    /// Telemetry on/off status and the instance id (milestone 5).
+    /// Telemetry on/off status and the instance id.
     Telemetry(c3::cli::telemetry::TelemetryArgs),
-    /// Build a reviewer pack for the http engine, with a `.pack.json` sidecar (milestone 7).
+    /// Build a reviewer pack for the http engine, with a `.pack.json` sidecar.
     Pack(c3::cli::pack::PackArgs),
-    /// Build an explainer pack for one claim (milestone 7).
+    /// Build an explainer pack for one claim.
     Explain(c3::cli::explain::ExplainArgs),
-    /// Take a repository snapshot, optionally as a git delta (milestone 7).
+    /// Take a repository snapshot, optionally as a git delta.
     Snapshot(c3::cli::snapshot::SnapshotArgs),
-    /// Build or query the code index (milestone 8).
+    /// Build or query the code index.
     Index(c3::cli::index::IndexArgs),
-    /// Routing: RC2 simulation, ledger replay, priors and the score table (milestone 9).
+    /// Routing: the score table of the next draw, ledger replay, priors and a simulation.
     Router(c3::cli::router::RouterArgs),
-    /// Run the stdio MCP server (milestone 10).
+    /// Run the stdio MCP server.
     Mcp,
-    /// Run a roster model as an ordinary coding worker (docs/work-mode.md).
+    /// Run a roster model as a coding worker, also isolated with apply and revert (docs/work-mode.md).
     Work(c3::cli::work::WorkArgs),
     /// Commit the task with its report (supervisor-only: workers never call it).
     Finish(c3::cli::finish::FinishArgs),
@@ -85,11 +89,11 @@ enum Commands {
     Scout(c3::cli::scout::ScoutArgs),
     /// Write the full contents of matching files of THIS repo into `.c3/scouts/`.
     Fetch(c3::cli::fetch::FetchArgs),
-    /// Check for a newer C3 release and, only with `--apply`, install it (wave 11).
+    /// Check for a newer C3 release and, only with `--apply`, install it.
     Update(c3::cli::update::UpdateArgs),
     /// Keep the engine CLIs and seated model ids fresh by itself (`--run` / `--dry-run`).
     Maintain(c3::cli::maintain::MaintainArgs),
-    /// Budget snapshots for budget-aware routing: `set` / `show` (wave 9).
+    /// Budget snapshots for budget-aware routing: `set` / `show`.
     Budget(c3::cli::budget::BudgetArgs),
 }
 
@@ -118,11 +122,6 @@ struct ProvidersArgs {
     short: bool,
 }
 
-fn stub(name: &str, milestone: u8) -> i32 {
-    eprintln!("c3 {name}: not implemented yet (milestone {milestone})");
-    2
-}
-
 /// (0.2.16, F04) The run guard's classification of every command, deny by default: inside a
 /// reviewer or worker child, or inside a throwaway reviewer worktree, C3 runs only the reading
 /// forms it also offers a child over MCP (`c3::mcp::CHILD_READ_ONLY_TOOLS`) and a short list of
@@ -136,6 +135,7 @@ fn child_gate(command: &Commands) -> ChildGate {
         Commands::Panel => ChildGate::Refused("c3 panel"),
         Commands::Findings(a) => a.child_gate(),
         Commands::Scoreboard(_) => ChildGate::Mcp("c3_scoreboard"),
+        Commands::Arena(a) => a.child_gate(),
         Commands::Hook(_) => ChildGate::SelfHandled,
         Commands::Complain(_) => ChildGate::Refused("c3 complain"),
         Commands::ForgetMe(_) => ChildGate::Refused("c3 forget-me"),
@@ -161,8 +161,49 @@ fn child_gate(command: &Commands) -> ChildGate {
     }
 }
 
+/// The exit code of a reading command that was cut off because its reader has gone: what a shell shows for
+/// a program that a closed pipe ended (128 + SIGPIPE). Never 0: for some of them (`--status`) 0 is an answer.
+const READER_GONE: i32 = 141;
+
+/// Whether a command only reads: the forms a child may run, the listings of the workers' records and the
+/// board, and `c3 doctor` without `--fix`.
+fn only_reads(command: &Commands) -> bool {
+    matches!(
+        child_gate(command),
+        ChildGate::Mcp(_) | ChildGate::LocalRead
+    ) || matches!(command, Commands::Work(a) if a.only_prints_records())
+        || matches!(command, Commands::Doctor(a) if !a.fix)
+}
+
+/// What a panic says. A command that only reads and whose reader closed the pipe (`c3 arena | head`)
+/// ends quietly with [`READER_GONE`], like any other tool in a pipe; every other command unwinds as before, so that
+/// it cleans up. After an internal error the last line says how to report it.
+fn set_panic_hook(only_reads: bool) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let text = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        let reader_gone = c3::cli::reader_is_gone(text);
+        if reader_gone && only_reads {
+            std::process::exit(READER_GONE);
+        }
+        default(info);
+        if !reader_gone {
+            if let Some(line) = c3::cli::fault_hint() {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "{line}");
+            }
+        }
+    }));
+}
+
 fn main() {
     let cli = Cli::parse();
+    set_panic_hook(cli.command.as_ref().is_some_and(only_reads));
     // (0.2.16, F04) deny by default: a writing form inside a reviewer or worker child (or a
     // throwaway reviewer worktree) is refused here, before anything starts; C3's own maintenance
     // role passes, as in every command's own check
@@ -185,9 +226,13 @@ fn main() {
             short: a.short,
         }),
         Some(Commands::Consult(a)) => c3::cli::consult::run(a),
-        Some(Commands::Panel) => stub("panel", 4),
+        Some(Commands::Panel) => {
+            eprintln!("c3 panel: run a panel with `c3 consult --panel` (see `c3 consult --help`)");
+            2
+        }
         Some(Commands::Findings(a)) => c3::cli::findings::run(a),
         Some(Commands::Scoreboard(a)) => c3::cli::scoreboard::run(a),
+        Some(Commands::Arena(a)) => c3::cli::arena::run(a),
         Some(Commands::Hook(a)) => c3::cli::hook::run(a),
         Some(Commands::Complain(a)) => c3::cli::telemetry::run_complain(a),
         Some(Commands::ForgetMe(a)) => c3::cli::telemetry::run_forget_me(a),
@@ -268,6 +313,9 @@ mod child_gate_tests {
         (&["maintain"], LocalRead),
         (&["budget", "show"], LocalRead),
         (&["branches"], LocalRead),
+        (&["arena"], LocalRead),
+        (&["arena", "--task", "t", "--json", "--cases"], LocalRead),
+        (&["arena", "--sent"], LocalRead),
         // the commands that keep their own hands off
         (&["hook"], SelfHandled),
         (&["hook", "--host", "codex"], SelfHandled),
@@ -315,7 +363,15 @@ mod child_gate_tests {
             Refused("c3 findings"),
         ),
         (&["complain", "x"], Refused("c3 complain")),
+        (&["complain", "--file", "x.md"], Refused("c3 complain")),
+        (&["suggest", "--kind", "idea", "x"], Refused("c3 complain")),
+        (&["feedback", "x"], Refused("c3 complain")),
+        (&["report", "x"], Refused("c3 complain")),
+        (&["idea", "x"], Refused("c3 complain")),
         (&["forget-me"], Refused("c3 forget-me")),
+        (&["arena", "--forget"], Refused("c3 arena")),
+        (&["arena", "--confirm-github"], Refused("c3 arena")),
+        (&["arena", "--forget-github"], Refused("c3 arena")),
         (
             &["telemetry", "--backfill-ratings"],
             Refused("codex-telemetry"),
@@ -351,6 +407,23 @@ mod child_gate_tests {
         (&["work", "--task", "t", "--resume"], Refused("c3 work")),
         (&["work", "--task", "t", "--kick"], Refused("c3 work")),
         (&["work", "--task", "t", "--apply"], Refused("c3 work")),
+        (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--id",
+                "01",
+                "--apply",
+                "--own-changes",
+                "0123456789ab",
+            ],
+            Refused("c3 work"),
+        ),
+        (
+            &["work", "--task", "t", "--status", "--own-changes", "x"],
+            Refused("c3 work"),
+        ),
         (&["work", "--task", "t", "--revert"], Refused("c3 work")),
         (
             &[
@@ -395,6 +468,7 @@ mod child_gate_tests {
             ],
             Refused("c3 work"),
         ),
+        (&["work", "--record"], Refused("c3 work")),
         (&["work", "--arena"], Refused("c3 work")),
         (&["work", "--recommend"], Refused("c3 work")),
         (
@@ -509,6 +583,9 @@ mod child_gate_tests {
                 "maintain",
                 "budget show",
                 "branches",
+                "arena",
+                "arena --task t --json --cases",
+                "arena --sent",
             ]
         );
         let self_handled: Vec<&str> = FORMS

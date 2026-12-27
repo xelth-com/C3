@@ -1,0 +1,1694 @@
+{
+    "task_id":  "release-0.2.21",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2114
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5090
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  181
+                                           }
+                                       ],
+                         "claim":  "When an isolated run ends tampered, the printed line tells the operator to discard with reason tampered. That reason, together with rec.tampered, increments the arena tamper counter, and a tamper count above zero escalates the worker on the next recommend. The apply refusal and the release docs tell the operator to use reason operator when the edit was theirs.",
+                         "trigger":  "An isolated run sets tampered, the operator follows the end-of-run stderr, and c3 work --recommend runs within 30 days.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2112-2118",
+                                              "observation":  "The finish line says to use --discard --discard-reason tampered and does not mention the worktree, patch.diff, or reason operator."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5088-5097",
+                                              "observation":  "apply_run refuses and, for the operator\u0027s own edit, says to take the work from the worktree or patch.diff and then discard with reason operator."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:178-181 and 214 and 503-506",
+                                              "observation":  "is_tampered is true when rec.tampered or the discard reason is tampered, unless the reason is operator. tampered \u003e 0 escalates immediately."
+                                          }
+                                      ],
+                         "verification":  "Finish one tampered isolated run, follow the printed discard reason, then run c3 work --recommend for that worker: tampered is 1 and the worker is escalated.",
+                         "remedy":  "Make the end-of-run line match apply_run: keep the worktree until discard, point at patch.diff, and say to use --discard-reason operator when the edit was the operator\u0027s.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate::TAMPERED_ADVICE is printed at the end of the run and by apply_run; tamper_guard_blocks_apply_and_allows_discard asserts both. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  191
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  335
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4283
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  1004
+                                           }
+                                       ],
+                         "claim":  "An operator discard does not clear the worker\u0027s score. push_kind exempts reason operator from the tamper counter only; a discarded run is still rework, so three done runs discarded as operator reach a rework rate of 1.0 and escalate (minimum evaluated runs is 3). The unit test plants only two runs, so it stays under that minimum. If the run never stored arena (a quota finish skips populate_arena_record, and the resume finish skips it while tampered), discard writes the reason only when arena is Some, and rec.tampered still increments the tamper counter.",
+                         "trigger":  "Three false-positive tampers are discarded with --discard-reason operator, or one tampered run whose run.json has no arena object is discarded that way, then --recommend runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:172-197 and 17-18",
+                                              "observation":  "operator_discard suppresses is_tampered only. is_discarded still sets is_rework_run. MIN_EVALUATED_FOR_ESCALATION is 3 and the rework threshold is 0.45."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/work-mode.md:335",
+                                              "observation":  "The release text says discard with --discard-reason operator, which does not count against the worker."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2059-2072 and 4283-4299 and isolate.rs:6500-6505",
+                                              "observation":  "The first finish skips arena population when status is quota. The resume finish skips it when tampered. discard_run sets discard_reason only inside if let Some(arena)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:1004-1031",
+                                              "observation":  "The test that says operator discards do not escalate writes one old tampered run and one operator run, then expects xiaomi still chosen. Two evaluated discards cannot trip a threshold of 3."
+                                          }
+                                      ],
+                         "verification":  "Write three done runs for one worker, each with apply_state discarded and arena.discard_reason operator, and run recommend: the worker is escalated for high rework. Repeat with one tampered run that has no arena object and an operator discard: tampered stays 1.",
+                         "remedy":  "Exclude an operator discard from rework_runs and from the tamper counter, and persist the discard reason even when arena was missing. Extend the test to three operator discards and to a record with no arena.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "arena.rs push_kind leaves an operator discard out of evaluated and rework runs unless the run failed by itself; mark_arena_discarded keeps the reason for a run without an arena part; the resume finish fills the arena part of a tampered run. Unit tests added. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  489
+                                           }
+                                       ],
+                         "claim":  "last_model_in_transcript_tail treats a JSON object with no source field as a MODEL turn. The latest such object whose model string passes the id grammar becomes the coordinator model, including a non-model record that simply has a model field.",
+                         "trigger":  "The last 1 MiB of transcript.jsonl ends with an object that has a valid model string and no source field, and CODEX_CONSULT_COORDINATOR is unset.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:488-500",
+                                              "observation":  "source_ok is true when source is absent or the string MODEL. USER_EXPLICIT and TOOL are rejected. The unit test covers those two sources and does not cover a missing source."
+                                          }
+                                      ],
+                         "verification":  "Call last_model_in_transcript_tail on a tail whose last object is {\"model\":\"gemini-2.5-pro\"} with no source; it returns that id.",
+                         "remedy":  "Accept a line only when source is the string MODEL.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "host.rs accepts a line only when source is the string MODEL; all 11204 model-turn lines in 101 real transcripts on this machine carry it. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  467
+                                           }
+                                       ],
+                         "claim":  "A MODEL id that carries the Claude [1m] suffix is rejected by valid_host_model_id because brackets are not allowed. The explicit coordinator parser strips that suffix. If no earlier plain id is in the tail, host-model fails closed and the session keeps the google host lab.",
+                         "trigger":  "The latest MODEL line\u0027s model is a claude id ending in [1m], and CODEX_CONSULT_COORDINATOR is unset.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:461-469",
+                                              "observation":  "The id charset is ASCII alphanumerics plus dot, underscore, hyphen and slash. [ and ] fail the check, so the line is skipped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:621-625",
+                                              "observation":  "resolve_coordinator_match strips a trailing [1m] from a claude model before identity checks."
+                                          }
+                                      ],
+                         "verification":  "Pass a one-line tail whose model is claude-opus-4-6[1m] through last_model_in_transcript_tail; the result is None.",
+                         "remedy":  "Strip a trailing [1m] from a claude id before the charset check, matching the explicit coordinator parser.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:35+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Antigravity\u0027s own ids never carry [1m]: the 3344 ids in 101 real transcripts are five plain ones (gemini-4-hydrogen-high, gemini-4-neon-high, gemini-4-neon-medium, gemini-3.8-flash-high, claude-opus-5-5-high). The case fails closed to the old behaviour.",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  129
+                                           }
+                                       ],
+                         "claim":  "The engine table says the agy engine runs Gemini. This release reads an Antigravity transcript so a Claude model in that CLI is the coordinator, and the worker column (needs --isolate) is the part that matches launch_requirement.",
+                         "trigger":  "A reader uses README lines 1-140 to decide what an agy roster entry runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:123-137",
+                                              "observation":  "The agy row\u0027s Runs cell is Google Antigravity CLI: Gemini, and the worker cell is needs --isolate."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:73-88",
+                                              "observation":  "agy is isolate_or_unrestricted, with claude and codex at none and muse at unrestricted, matching the rest of the table."
+                                          }
+                                      ],
+                         "verification":  "Compare the agy row with a roster entry whose engine is agy and whose model id starts with claude-.",
+                         "remedy":  "Say the agy CLI runs the roster\u0027s model (Gemini or Claude), and keep the worker requirement as --isolate or --unrestricted.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "README engine table: agy runs Gemini, and the Claude models its plan offers; read again after the edit",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F04-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  489
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  121
+                                           }
+                                       ],
+                         "claim":  "A transcript line whose JSON has no `source` member but a charset-valid `model` string is accepted as a MODEL turn (`source_ok` is true for `None`), so content echoed into the transcript as its own line (e.g. a tool result) can be taken for the model\u0027s name; the worst a wrong name causes is a wrong coordinator lab (reviewers of that lab skipped as the coordinator\u0027s own, own-model warnings misattributed), because the model charset blocks matcher-grammar injection and the provider comes from the roster or the fixed vendor table.",
+                         "trigger":  "An Antigravity session with `CODEX_CONSULT_COORDINATOR` unset whose transcript tail contains a line like `{\"model\":\"claude-opus-5-5-high\"}` without a `source` key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:474-503 (last_model_in_transcript_tail)",
+                                              "observation":  "`None =\u003e true` accepts lines with absent source; only explicit non-\"MODEL\" sources are skipped; `valid_host_model_id` restricts charset."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:122-146",
+                                              "observation":  "provider is taken from the unique matching roster entry or from `model_lab` (fixed table) / \"antigravity\", so a forged model name cannot smuggle a provider."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:226-243 + crates/c3-core/src/ledger.rs:487-490",
+                                              "observation":  "the wrong model flows into `coordinator_lab_in` via `named()` and can only suppress one lab\u0027s reviewers, with a printed note; source stays `host-model` in the ledger."
+                                          }
+                                      ],
+                         "verification":  "Write a transcript whose last line is `{\"model\":\"gemini-4-neon-high\"}` with no `source` key, run `c3 consult --dry-run` with Antigravity markers set, and observe the `coordinator :` line naming gemini-4-neon-high with `source host-model` (proves an absent-source line is taken).",
+                         "remedy":  "Require `source == \"MODEL\"` strictly (drop the `None =\u003e true` arm) unless a real Antigravity transcript shows MODEL lines without `source`; if kept, note the trust assumption in the doc comment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-vibe-diff-review-mistral.md",
+                                        "thread":  "22d223c5-a705-8876-924f-12f6dd5a8ea2",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:20:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "same fix as F03-3. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F03-3"
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  14
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  313
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  15
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  134
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1949
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5802
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  503
+                                           }
+                                       ],
+                         "claim":  "The release promises that nothing reaches the checkout before --apply. Isolation provides a separate worktree and detects direct checkout changes after they happen. A direct overwrite can already have destroyed uncommitted content when apply is refused, and no apply transaction exists for --revert to restore.",
+                         "trigger":  "An isolated worker or a command it runs writes directly to a live checkout file containing uncommitted work. The operator relied on the advertised guarantee when allowing the worker to run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:12-14,312-315; CHANGELOG.md:14-17; plugin/skills/coordinate/SKILL.md:133-138",
+                                              "observation":  "All three describe the checkout as unchanged until application."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:470-528,537-568",
+                                              "observation":  "The existing fixture writes directly into the live app.txt before the worker exits. The test verifies detection, refusal and discard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:483-506,1949-1993,5088-5098,5801-5805",
+                                              "observation":  "Detection compares snapshots, apply refuses tampering, and revert requires an existing coordinator transaction plan."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6593-6621",
+                                              "observation":  "Discard cleans up the worker worktree and updates records without restoring directly overwritten live files."
+                                          }
+                                      ],
+                         "verification":  "Use RC1 with an unsaved live-file baseline and inspect its contents after the worker exits, after the refused apply and after discard.",
+                         "remedy":  "Replace the unconditional guarantee throughout the release texts. Explain that ordinary worker output stays in its worktree, direct live writes may already have occurred when detected, and discard or revert cannot undo those writes. Advise preserving valuable uncommitted changes before running engines without filesystem enforcement.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "README, CHANGELOG, SKILL.md, workers.md, work-mode.md and TAMPERED_ADVICE say: a separate folder, detection after the fact, not restored. tamper_guard_blocks_apply_and_allows_discard asserts that the direct write stays after refusal and discard. Windows: work_isolate 56, c3 work 100, c3-cli work 32, clippy -D warnings clean",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  182
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5582
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5918
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5986
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6388
+                                           }
+                                       ],
+                         "claim":  "An operator edit during a successful check is still charged as worker rework after an operator discard. Three such runs can escalate the worker despite the new exclusion.",
+                         "trigger":  "The check command exits zero, but the subsequent live snapshot detects the operator\u0027s edit. The operator discards with reason operator.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5438-5443,5552-5584,5895-5920,5975-5988",
+                                              "observation":  "The command\u0027s successful exit code is retained while tamper detection forces passed=false, stop_reason=tampered and status=check_failed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:182-201,501-510",
+                                              "observation":  "Either the failed check flag or check_failed status establishes own_failure regardless of operator discard. Three evaluated failures exceed the rework threshold."
+                                          }
+                                      ],
+                         "verification":  "Use RC2 and inspect check.exit_code, check.stop_reason, evaluated_runs and effective_rework_rate together.",
+                         "remedy":  "Preserve the actual command result separately from the tamper gate. Exclude a solely tamper-induced check failure from scoring after operator attribution while retaining real command failures and the unconditional apply refusal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "push_kind: for an operator discard of a tampered run the check\u0027s own exit code counts; unit test with exit 0 (not judged) and exit 1 (judged). Windows: work_isolate 56, c3 work 100, c3-cli work 32, clippy -D warnings clean",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6326
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6357
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6374
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  552
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  179
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  7097
+                                           }
+                                       ],
+                         "claim":  "A ledger-only discard reconstructs a missing record as refused and omits the trusted tamper flag, check result and task kind. An operator discard can therefore erase a genuine death from evaluated failures. A different discard reason can also lose trusted tampering without any operator attribution.",
+                         "trigger":  "An isolated run has a trusted terminal failure or tamper flag but its public run.json is absent. A supported --discard --id operation recreates it, including after --reconcile recorded died.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:327-338,552-573",
+                                              "observation":  "Reconciliation records died in the ledger and permits a missing public record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1578-1599,6326-6358,6374-6384,6453-6463",
+                                              "observation":  "The trusted row retains outcome and tampering. Reconstruction defaults the public status to refused and copies selected metadata, omitting those outcome fields. The new helper records the discard reason."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:178-195,278-289",
+                                              "observation":  "Scoring reads public records. A refused operator discard with no check evidence is unevaluated. A missing tamper flag also removes the immediate escalation unless the reason itself is tampered."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:7060-7064,7086-7104",
+                                              "observation":  "The existing test exercises exactly the missing-record death and operator-discard sequence, but asserts identity and lifecycle without checking the reconstructed outcome or score."
+                                          }
+                                      ],
+                         "verification":  "Use RC3, then repeat with a trusted tampered row and reason superseded. The reconstructed record should preserve tampered=true and the arena should count it.",
+                         "remedy":  "Reconstruct known terminal outcomes, tampering, check evidence and task kind from the trusted row before marking the record discarded. Reserve refused for launches with no established terminal outcome. Seed a missing arena\u0027s task kind from the run record.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "discard_trusted_only keeps the ledger\u0027s terminal outcome, tampered, check_passed and task_kind; the r10 missing-record test asserts status died. Windows: work_isolate 56, c3 work 100, c3-cli work 32, clippy -D warnings clean",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4506
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6388
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  335
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/workers.md",
+                                               "line":  21
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  336
+                                           }
+                                       ],
+                         "claim":  "The recovery instructions describe patch.diff as omitting binary files and usable with git apply. Binary additions actually retain a binary marker and mode header without the binary payload or full index line. Git can reject the entire mixed patch, including otherwise usable text changes.",
+                         "trigger":  "A tampered isolated run adds a binary file alongside a text change and the operator follows the suggested git apply recovery route.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4379-4397,4494-4525; crates/c3/src/work/mod.rs:3039-3050",
+                                              "observation":  "Patch generation emits the new-file mode and Binary files ... differ marker, with no full index line or binary payload, then sanitizes the assembled patch."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git apply --check --verbose - with synthetic text and binary-addition sections matching patch_section output",
+                                              "observation":  "The text-only check returned 0. The mixed patch returned 1 with cannot apply binary patch without full index line. Selecting only the text path returned 0."
+                                          }
+                                      ],
+                         "verification":  "Generate a real isolated patch with one new binary file and one text file and run git apply --check against the original baseline.",
+                         "remedy":  "Describe patch.diff as a redacted review artifact. Recommend git apply --check and selecting suitable text paths, copying binary and redacted content from the retained worktree, and verifying recovery before discard.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "git apply is no longer recommended anywhere; patch.diff is described as a redacted copy for reading, the worktree as the source",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  47
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  206
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  291
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  1063
+                                           }
+                                       ],
+                         "claim":  "The changelog says operator discards no longer count in arena and recommendation at all. They remain visible in raw run and discard totals and can contribute other descriptive statistics.",
+                         "trigger":  "Inspect --arena after an otherwise successful run discarded for operator reasons.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:193-217,291-320",
+                                              "observation":  "The exclusion applies to evaluation, rework and tamper scoring. Total and discarded counters still increment."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:1029-1067",
+                                              "observation":  "The new test explicitly expects four discarded runs and one evaluated run."
+                                          }
+                                      ],
+                         "verification":  "Compare runs, discarded and evaluated_runs for a fixture containing only successful operator discards.",
+                         "remedy":  "Say that operator discards remain in the history and raw counts while being excluded from evaluation and rework unless an independent failure occurred.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "CHANGELOG: stays in the totals of --arena, is not judged unless it failed by itself",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2112
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4342
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4789
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "A tampered resumed run does not print the shared end-of-run recovery advice, despite the release description applying that behavior to the end of a run generally.",
+                         "trigger":  "A foreground resume or alarm resume finishes with a detected live-tree change.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2112-2119,2147-2174,4342-4346,4765-4794",
+                                              "observation":  "Initial completion prints TAMPERED_ADVICE. Resume prints the generic run line and returns tampered. The foreground exit wrapper only computes the exit code and scope result."
+                                          }
+                                      ],
+                         "verification":  "Resume a parked isolated fixture that detects a live edit and capture its stderr. Confirm whether it contains --discard-reason operator and the recovery instructions.",
+                         "remedy":  "Share the tampered completion reporter between initial and resumed attempts, including the named paths and both discard reasons.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "print_tampered is called by the first finish and by resume_once; r4_rc1 asserts the advice in the log of the resumed alarm run. Windows: work_isolate 56, c3 work 100, c3-cli work 32, clippy -D warnings clean",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-7",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  910
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  2359
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  141
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  761
+                                           }
+                                       ],
+                         "claim":  "The host-model warning test for a native Claude reviewer uses a coordinator engine that real transcript resolution never produces. An Antigravity coordinator running the same Claude model as an explicitly seated native Claude reviewer receives no own-model warning through that branch.",
+                         "trigger":  "The transcript names a Claude model, the resolver assigns engine agy, and a native Claude subscription reviewer of that model is explicitly requested or seated through the lab fallback.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:121-150",
+                                              "observation":  "Every transcript-derived matcher is constructed with engine agy."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:902-919,2359-2370",
+                                              "observation":  "The native Claude warning accepts only an unnamed, codex or claude coordinator engine. The test replaces the actual agy engine with claude before asserting the warning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:759-769; crates/c3/src/panel/plan.rs:226-247",
+                                              "observation":  "Panel warnings use this function. The separate lab selection correctly recognizes the Claude vendor prefix."
+                                          }
+                                      ],
+                         "verification":  "Pass the unmodified host-model coordinator from the existing test into coordinator_reviewer_warning_auth with an identical native Claude model and subscription authentication.",
+                         "remedy":  "Test the actual agy identity. Either support an unambiguous cross-engine Claude match for host-model records or explicitly document that the warning requires matching engine identity and retain the existing lab-level exclusion.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:05+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt: the lab exclusion already keeps such a reviewer out of the draws; only the warning for a reviewer seated by name is missing.",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  100
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  113
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  226
+                                           }
+                                       ],
+                         "claim":  "The coordinator skill still says an unset explicit coordinator variable selects the host\u0027s own lab. Antigravity now selects a recognized transcript model\u0027s lab first.",
+                         "trigger":  "A coordinator follows the skill in an Antigravity session running Claude without CODEX_CONSULT_COORDINATOR.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:96-101",
+                                              "observation":  "The skill describes the unset-variable outcome as the host\u0027s own lab."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:113-153; crates/c3/src/panel/plan.rs:226-247",
+                                              "observation":  "The transcript may supply a named model whose vendor takes precedence over the host lab."
+                                          }
+                                      ],
+                         "verification":  "Compare the skill\u0027s prediction to an Antigravity Claude transcript dry-run with Gemini and Claude panel candidates.",
+                         "remedy":  "Mention Antigravity transcript detection, the explicit override and the host-lab fallback when detection is unavailable or disabled.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "SKILL.md names the Antigravity transcript\u0027s model before the host\u0027s lab",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-9",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  117
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/consult.rs",
+                                               "line":  74
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/reviewed.rs",
+                                               "line":  1879
+                                           }
+                                       ],
+                         "claim":  "The README says --diff puts the patch into the prompt. For CLI reviewers the prompt names a written patch file and instructs the reviewer to read it. The HTTP engine receives the patch through its pack.",
+                         "trigger":  "An operator expects a CLI reviewer to receive the patch inline without needing file access.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/consult.rs:74-80; crates/c3/src/consult/reviewed.rs:1879-1882",
+                                              "observation":  "The implementation writes the patch into handoffs and formats an instruction naming its path. The HTTP pack is handled separately."
+                                          }
+                                      ],
+                         "verification":  "Inspect the generated prompt and handoff artifacts of a CLI consultation using --diff.",
+                         "remedy":  "Describe --diff as writing a filtered, redacted patch and directing CLI reviewers to its path, with HTTP reviewers receiving it in their pack.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-codex-acceptance-astra.md",
+                                        "thread":  "01a27b6a-c228-70d1-bc69-21caf06d63d1",
+                                        "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                        "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da",
+                                        "live_head":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:40:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "1bc9d10891acdf7ce5cca32d6d943085d812095f7a5c7f10b62a394c64c777da"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:00:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "README: --diff writes the redacted patch beside the brief and tells the reviewer to read it; http gets it in its pack",
+                                             "base_commit":  "e9dfb3ae5f203bf1061e91e7c3db7e8c73f861eb",
+                                             "tree_sha256":  "a77c207c5a2e10e11700ce7eba5a8a4d3982cd454e25d2cf4e132475d39b3db4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  184
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  638
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6330
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6369
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2037
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4266
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5589
+                                           }
+                                       ],
+                         "claim":  "Ledger-only reconstruction restores the failed check gate without the command exit evidence needed to exclude an operator-caused tamper failure. The recovered run can count against the worker even though the same intact run would be excluded.",
+                         "trigger":  "An isolated check exits zero, an operator edit causes the subsequent snapshot to mark the check failed, run.json disappears, and the operator discards the run by ID with reason operator.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5582–5596,5981–5994",
+                                              "observation":  "Tamper detection forces passed=false and stop_reason=tampered while retaining the command exit code in CheckRecord."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2024–2040,4253–4269 and crates/c3/src/work/isolate.rs:638,1598",
+                                              "observation":  "The trusted verification record receives the final passed boolean. It has no corresponding command exit code or check stop reason."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6326–6370",
+                                              "observation":  "Reconstruction restores check_failed and arena.check_passed=false but leaves the missing CheckRecord absent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:184–203",
+                                              "observation":  "The new exclusion requires rec.check with exit_code Some(0). Without it, the restored failed status and arena boolean establish an evaluated failure."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and compare the intact and reconstructed versions of both the zero-exit and nonzero-exit fixtures.",
+                         "remedy":  "Persist the independently observed check command outcome and enough attribution information in the trusted row, then restore that evidence during reconstruction. Preserve conservative handling of older rows with unknown results.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt (recorded 2026-12-15): a rebuilt record only; touches recommendations, never the apply gate",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6366
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6386
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6624
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  334
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  290
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1594
+                                           }
+                                       ],
+                         "claim":  "A reconciled death with its original published run.json still present can disappear from task-kind statistics. The task-kind repair only runs during trusted-only reconstruction.",
+                         "trigger":  "A worker launched with a nonempty task kind is interrupted before normal arena population. Reconciliation marks its existing public record died, followed by an operator discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1575–1597",
+                                              "observation":  "The initial published record already carries the task kind, generation and isolation metadata."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:327–338",
+                                              "observation":  "The reconciliation sync sets died and the end timestamp without creating an arena record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6364–6370,6386–6398,6465–6477,6623–6625",
+                                              "observation":  "Only the missing-record branch fills the arena task kind. The ordinary discard branch creates a default arena with an empty task kind."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:289–298",
+                                              "observation":  "Task-kind filtering reads arena.task_kind exclusively and skips a record whose value does not match the filter."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and compare the filtered arena totals for otherwise identical reconciled runs.",
+                         "remedy":  "Initialize an absent or empty arena task kind from rec.task_kind in mark_arena_discarded and populate the top-level task kind from the trusted row when synthesizing a record.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt (recorded 2026-12-15): a rebuilt record only; touches recommendations, never the apply gate",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6336
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6351
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  151
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  181
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  1010
+                                           }
+                                       ],
+                         "claim":  "Restoring trusted tampering while assigning the reconstruction time as the run\u0027s end can restart the 30-day tamper escalation window for a historical run.",
+                         "trigger":  "A tampered isolated run remains pending for more than 30 days after completion, loses its public record, and is subsequently discarded by ID with a non-operator reason.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:927–941,6336,6351–6362",
+                                              "observation":  "An active isolated row is retained. The reconstruction copies its tamper flag and original start but supplies the current time for a missing end."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:151–168,181,509–513",
+                                              "observation":  "The tamper window prefers ended over started and a recent tamper triggers escalation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:1010–1037",
+                                              "observation":  "The existing regression fixture explicitly expects a 31-day-old tampered run to avoid escalation."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 with equivalent intact and reconstructed records and compare the resulting tamper counts and candidate decisions.",
+                         "remedy":  "Persist the original terminal timestamp in the trusted ledger and restore it during synthesis. For legacy rows, distinguish an unknown completion time from the discard timestamp and define an explicit fallback for scoring.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt (recorded 2026-12-15): a rebuilt record only; touches recommendations, never the apply gate",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-4",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  910
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  2359
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  143
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  365
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  761
+                                           }
+                                       ],
+                         "claim":  "The acknowledged F06-7 warning gap remains. An Antigravity coordinator can receive a native Claude reviewer of its own model without the specific own-model warning, including through the lab fallback.",
+                         "trigger":  "Transcript resolution produces an agy coordinator running Claude and a matching native Claude subscription reviewer is explicitly seated or retained because the lab exclusion would leave no candidate.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:113–149",
+                                              "observation":  "Transcript-derived identities are resolved with engine agy."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:902–916,2358–2373",
+                                              "observation":  "The native Claude warning rejects the agy engine, while its test substitutes claude and the anthropic provider before asserting the warning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:324–366 and crates/c3/src/panel/run.rs:761",
+                                              "observation":  "The lab rule keeps candidates when exclusion would leave none, and the panel uses the affected warning function."
+                                          }
+                                      ],
+                         "verification":  "Exercise coordinator_reviewer_warning_auth with the unmodified transcript-derived identity and a matching native subscription model, then cover the all-own-lab fallback.",
+                         "remedy":  "Track F06-7 as deferred debt and add a real agy identity regression test when implementing unambiguous cross-engine Claude matching or documenting the warning limitation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:37+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F06-7, tech debt",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3482
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3500
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4311
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4349
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  465
+                                           }
+                                       ],
+                         "claim":  "The new resumed-alarm log assertion can race with the final recovery message because --wait observes terminal record publication before the alarm prints that message.",
+                         "trigger":  "The detached alarm publishes its final record and is delayed before print_tampered while the waiting process returns and the test immediately reads .log.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4308–4349",
+                                              "observation":  "The resumed record is persisted before capture cleanup, the run line and the tamper advice."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:463–482",
+                                              "observation":  "The wait loop exits when no selected record has pending status. It does not await completion of final logging."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:3475–3502",
+                                              "observation":  "The test reads the log once immediately after --wait and asserts that this snapshot contains the advice."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Ordering of record publication, wait completion and log capture",
+                                              "observation":  "The scheduling window permits a false-negative assertion even when the resumed worker eventually prints the expected advice."
+                                          }
+                                      ],
+                         "verification":  "Run the resumed-alarm test with a temporary synchronization delay between final record publication and print_tampered and observe whether the immediate assertion fails.",
+                         "remedy":  "Poll the log for the expected advice with a short bounded timeout, retaining the final log contents in the failure message.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "the test polls the log for up to 10 s; r4_rc1 passes on Windows",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "a1cbf58c-bfe9-4a1d-8de7-e803ca721ad5",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T21:01:17+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T21:32:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797366756
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "cba616be-bcd4-4438-8da1-0a5fa946a4f9",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T21:01:17+01:00",
+                        "useful":  "partly",
+                        "note":  "",
+                        "when":  "2026-12-15T21:32:37+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797366757
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "a0f4eadf-050b-4eee-8b4a-b63152ff73ce",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T21:35:22+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T22:00:06+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797368406
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "97631598-40d2-4898-9ae3-0fd59d19a867",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T22:01:25+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T22:06:38+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797368798
+                    }
+                ]
+}

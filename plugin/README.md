@@ -109,14 +109,14 @@ prompt. See `docs/hosts.md` for the JSON contracts.
 Platforms: the `c3` binary builds and passes its test suites on Windows 11 and on Ubuntu
 x86_64 (the Linux port, `docs/port/linux-port.md`); the plugin's own files are the same on
 both, and the `.collab` files a Linux `c3` writes are byte-compatible with the Windows ones.
-macOS is untested.
+macOS is not supported yet: the binary builds there but cannot see processes (root README, "Platforms").
 
 The `skills/consult/SKILL.md`, `skills/coordinate/SKILL.md` and
 `skills/setup-providers/SKILL.md` files are the C3 versions of the PowerShell plugin's
 `consult-codex`, `coordinate` and `setup-providers` skills: same rules, every command
 rewritten to `c3 <subcommand> --kebab-case-flag` form. Today's `c3` binary implements the
-full working surface — the routed panel, detach/status/wait/kick, the eleven
-engines (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`),
+full working surface — the routed panel, detach/status/wait/kick, the twelve
+engines (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `qwen`, `http`),
 ratings, the scoreboard, packs, the index and the router — so the skills document
 those directly; `c3 <subcommand> --help` is the authoritative current flag list, and
 `skills/consult/reference.md` holds the detailed flag/panel reference the short
@@ -169,8 +169,8 @@ Installing `c3` means accepting its telemetry terms — one anonymous event per
 consultation (outcome classes only, never task names, prompts, briefs, paths or keys), off
 with `CODEX_CONSULT_TELEMETRY=off` or `--telemetry off` per run, never blocking a run. See
 the C3 repository's root [README.md](../README.md), section "Telemetry", for exactly what is
-sent, what never is, and how to inspect (`c3 telemetry status`), complain about
-(`c3 complain "<text>"`) or delete (`c3 forget-me`) your data.
+sent, what never is, and how to inspect (`c3 telemetry status`), tell us something
+(`c3 suggest "<text>"`: an idea, a fault, a complaint) or delete (`c3 forget-me`) your data.
 
 ## Updating
 

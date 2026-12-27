@@ -11,9 +11,376 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Added
 
+- **The `qwen` reviewer engine (Alibaba Qwen Code CLI): internal part and first draft - not yet shown live with a model's answer.** `--engine qwen` / `"engine": "qwen"` runs one `qwen -o stream-json` turn per consultation in a throwaway worktree, reviewer use only. Two modes, as `mimo`. `login` (the default) is the CLI's own stored sign-in: C3 points the CLI's lowest settings layer (`QWEN_CODE_SYSTEM_DEFAULTS_PATH`) at the user's own `settings.json`, so the CLI itself reads its provider entries and the key it keeps there; the child gets no key variable, and of that file C3 reads only `$version`, `security.auth.selectedType` and each provider entry's `id`, `envKey` and the host of `baseUrl` - never the `env` object. A file whose `$version` is not 4 is refused (the CLI would rewrite it), and so is a Qwen OAuth sign-in, with the step to take. `endpoint` is explicit (`"auth": "endpoint"` with `endpoint {base_url, env_key}`, or `--base-url` with `--key-env`): the key is named, and its value goes only into the child's environment. Isolation: a home of C3's own (`<codex home>/c3/qwen-home`: private already or created by C3, never adopted; a settings file, `.env`, `.qwen`, `.agents`, `QWEN.md` or `AGENTS.md` found in it stops every start), `HOME`, `USERPROFILE` and the system settings layer redirected into it, the reviewed folder treated as untrusted (its `.env`, `.qwen/.env`, `.qwen/settings.json` and every parent folder's `.env` stay out), an allow list for the child's environment (no inherited `QWEN_*`, `OPENAI_*` or Alibaba key), `--safe-mode`, plan mode and an exclusion list. Billing guard: a login entry or an endpoint that is not one of the CLI's flat-plan presets is refused unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`. `c3 providers` shows the sign-in from the same read, and the CLI's version is probed in C3's home (it can differ from the copy an interactive CLI updated itself to). Measured offline on qwen 0.29.5 (a local stand-in endpoint, fabricated keys, scratch homes).
+- **A guard on a reviewer's event stream (`run_turn_guarded`); the qwen engine checks read-only on every turn.** The qwen turn is stopped, its process tree killed, unless the CLI's `init` event shows no tool beyond `read_file`, `grep_search`, `glob` and `list_directory`, no MCP server, the requested model (the CLI falls back from an unknown id without an error) and plan mode; a stream that answers before any `init` event is refused too. A tool C3 does not know - a new CLI version - therefore fails closed, and the message names it.
+
+### Changed
+
+- `private_or_created` and `created_or_private_by_now` (a private folder is used or created, never adopted) moved from the mimo engine to `state_dir`; mimo's behaviour and messages are unchanged. The roster's messages about `auth` and `endpoint` name `qwen` beside `claude` and `mimo`.
+- **The qwen draft after its first diff review (Mistral and MiniMax, 2026-12-09, both HOLD; findings F02-2 to F03-8 of the task `engine-qwen`).** A stop by the init guard carries the surviving processes and the kill check like a timeout and reads "stopped by C3's init guard: <reason>" (F03-1). The guard checks every line with an init marker - an unreadable one or the head of a line over 1 MiB is refused - and every later init event; it also runs on the poll in which a timeout or a kick fires and after any end of the turn, and a refusal wins over a timeout and keeps no partial answer (F03-2). Login takes only a key sign-in (`openai`, `openai-responses`, `anthropic`, `gemini`) whose type matches the protocol of the model's entry; Qwen OAuth, a subscription sign-in, Vertex AI, no selected type and an unknown one are refused with the step to take (`/auth`) and the endpoint mode (F02-3). Login runs only on a CLI line C3 has measured (0.29.x), holds the user's settings file open against writing for the turn on Windows, and fails a turn during which that file changed in size, time or SHA-256 (F03-4). Endpoint mode replaces the key variable's value with `<redacted:NAME>` in the turn's event and stderr files before C3 reads them, in the guard text and in the error; a recorded `error.message` is capped at 400 characters (F02-2, F03-8). `c3 providers` calls a per-token login entry accepted only when the roster entry accepts it (F03-7). The tests say what they show: a changed tree withholds the reply, a denied write is the CLI's own report, and the test file's header lists the claims that rest on offline measurements, not on the fake CLI (F02-4, F03-5, F03-6).
+
+### Known limits
+
+- **The qwen engine has no live proof of a usable reply yet.** On 2026-12-09 both modes reached the vendor and passed the init guard, but the plan's monthly allowance was spent (recorded as `quota`), so a reply that reads files, a resume and a write attempt have run only against the fake CLI and a local stand-in endpoint. No release before they are shown live.
+- The CLI ignores `--core-tools` under `--safe-mode`: the tool set rests on the exclusion list and plan mode, and on the init guard that checks the result. Effort levels are not passed. Two qwen processes in one home are not measured (C3 serialises its own turns with a home lock). The CLI retries a rate-limit 429 up to ten times a minute apart; C3 only warns when such a turn is stopped. A reset time named in the plan's quota error is not parsed: the reviewer is out for 60 minutes and then asked again.
+- The init guard sees what the CLI reports - tools, MCP servers, model, mode - and not the endpoint a request goes to. That the reviewed repository's own `.qwen/settings.json`, `.env` files and a parent folder's `.env` stay out rests on offline measurements of qwen 0.29.5 with the settings layer C3 ships (folder trust on with an empty trust list, safe mode on; re-measured 2026-12-09), not on a check at run time (F03-3, F02-5). Login mode cannot scrub a key value from the CLI's texts, because C3 never holds it; the scrub of the endpoint mode catches the exact value only, not a masked or partial form, and not the CLI's own session files. The hold on the user's settings file exists on Windows only. A second init event with another tool set stops the turn, also if a later CLI version sends one legitimately. Each login turn starts one more `qwen --version`.
+
+## [0.2.28] - 2026-12-27
+
+### Added
+
+- **A way in for ideas and faults that a session finds.** The coordinator line of a session start ends, while the
+  telemetry is on, with `a fault of C3, an idea, a complaint: c3 suggest "<text>" (ask the user first)`. Until now the
+  sessions read there only that telemetry is on, and nothing told them that a text can be sent. `c3 suggest` is `c3
+  complain` under a fitting name (`feedback`, `report` and `idea` work too); `--kind idea|fault|complaint` puts that word
+  in brackets before the text; `--file <path>` reads the text from a file. As before the exact payload is shown first
+  and nothing goes without a yes; a `y` from a pipe is none any more, without a terminal only `--yes` sends. A
+  text that holds a key of a form the redactor knows is refused, and invisible characters are shown as `\u` escapes. The skills
+  `consult` and `coordinate` say when to use it and how to ask. After an internal error of C3 (a panic) the last line
+  names the command, while the telemetry is on.
+- `coordinate` skill: do not ask for a go-ahead that was already given; how a worker waits (in Claude Code a
+  subagent's prompt cache lives five minutes, the main session's one hour as its vendor says, so the rule of a look every
+  30 minutes is the coordinator's only).
+
+### Changed
+
+- **A worker's run that broke off without an answer is no defeat.** `died`, `timeout`, `artifact_error` and a
+  `quota` that is spent or put away (in old records also `exhausted`) counted as rework, so two outages of a provider in three runs were enough for `c3 work --recommend` to pass over
+  a healthy worker. Such a run is now shown as `no-answer` and counts neither as judged nor as rework, unless what it left
+  behind was judged: a failed check, a revert, a tampered tree, a discard as `bad_code`, `check_failed` or
+  `out_of_scope`, or work that was applied. `--recommend` names such runs when it knows nothing else of a worker.
+- `c3 work --arena` is now `c3 work --record` (the old name still works): each worker's own record, no ranking.
+- A text of `c3 complain` over 8 KiB is refused with its size. It was cut there without a word.
+- The `coordinate` skill is 17,500 characters instead of 23,200; the paragraphs per host and the list of removed host
+  markers moved to `hosts.md` beside it, and `c3 consult --explain coordinate` prints both. After a compaction Claude
+  Code is said to put a skill back cut to 20,000 characters (not checked by us); the part beyond was the rules for
+  workers. A test holds every `SKILL.md` below that.
+
+### Fixed
+
+- `c3_work` over MCP accepted a wait of up to a day, but the server ends a call after two hours, as an error. A wait
+  is at most 7000 s now, and 7000 s when none is given.
+- `c3 arena | head`: the reading commands (the arena table, the status and list forms, `c3 work --record`,
+  `--recommend` and `--board-read`, `c3 doctor` without `--fix`) end quietly when the reader of their output has gone,
+  with 141 as any tool in a pipe. They ended with 101 and a panic message.
+- The redactor knows today's OpenAI and Anthropic keys (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`). It knew only
+  the old form without a second hyphen, so such a key passed into a reviewer's pack, a run's stored report or a commit
+  unless it stood in quotes after a word like `api_key`.
+- One test decides whether a character garbles a line, for shown names, paths and the hub's error words. The line and
+  paragraph separators U+2028 and U+2029 passed in most places.
+
+## [0.2.27] - 2026-12-23
+
+### Added
+
+- **Claude Code's idle-compaction threshold.** Claude Code (2.1.290 or later) compacts a conversation that sat idle
+  just before its prompt cache expires, when the context holds at least 200 000 tokens. When Claude Code's user
+  settings (`settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`) have no `env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`,
+  C3 now adds it as `"100000"`: by itself at a session start of every host (`c3 hook`, one line when it wrote, never
+  inside a child C3 started) and on `c3 doctor --fix`. A key that is there is never changed, and every other byte of
+  the file stays; on Windows its access list, attributes, named streams and creation time stay too. A file C3
+  cannot edit safely (a link, one that is read-only or cannot be opened for writing, one beside a leftover of an
+  interrupted write of C3) or a `CLAUDE_CONFIG_DIR` that is not absolute is left alone; `c3 doctor` says why, as
+  information that does not change its exit code. An edit another program saves in the instant of the write is kept
+  beside the file on Windows, and a second line names it. While `settings.json` is missing and a file of C3's write
+  beside it may hold the earlier settings, C3 creates nothing and every session start names that file in one line.
+  `C3_IDLE_COMPACT_MIN_TOKENS` names another value (100000 to 10000000) or, with `off` or `0`, keeps C3 out. Limits:
+  that Claude Code honours the value was not observed yet; a value in managed, project or local settings wins over the
+  user file, and C3 does not look there; it is one value for the machine, not one per model.
+
+## [0.2.26] - 2026-12-23
+
+### Added
+
+- **Arena votes and GitHub.** `c3 arena --confirm-github` lets the arena votes of this installation's key count for a
+  GitHub account: it prints a code - on a line of its own - to type on the hub's page, signed in there with GitHub, and asks the hub every five
+  seconds for up to ten minutes whether that was done. The hub then keeps a keyed hash of the account's id with the
+  key; no name and no token of GitHub reaches C3. `c3 arena --forget-github` has the hub remove the link and leaves
+  the votes, and `c3 arena --forget` removes it with them. Both commands are refused, with the reason, in a run that
+  may not vote (telemetry off, the notice not shown yet, a child run), and C3 stores nothing of the attempt.
+
+## [0.2.25] - 2026-12-22
+
+### Added
+
+- **Arena votes.** When several reviewers answered one brief and you decided on their findings, C3 sends the case to
+  the hub as a signed message: model names, numbers and fingerprints of the records that only this machine's key can
+  make - no text, path, name or time. The message is due within a day and goes out at the end of a `c3 consult`,
+  a `c3 findings` with a decision or a `c3 arena`, which spends at most 10 s on sending and keeps its exit code; `c3 telemetry --flush` and the
+  background sender send none. A consultation's ledger entry gets a 32-digit mark (`"arena"`). The votes follow the
+  telemetry switch, and none is made before the telemetry notice, which now names them once to everybody, was shown.
+  `c3 arena --sent` shows the messages here word for word; the new `c3 arena --forget` deletes at the hub what the key
+  here signed, and so does `c3 forget-me` as its first step. The hub's nightly backups keep what was deleted for up to
+  14 days, so the notice no longer promises to erase everything. This replaces the design that 0.2.24 held and did not
+  switch on, with `c3 arena --confirm-github` and `--forget-github`; a ledger entry no longer says `"telemetry"`, which
+  only that design read. A run that sent votes says in one line, for every answer it received, the message, the hub's
+  answer and what it did to the message's file - no counts and no promise of a later try. A message file is judged by
+  what it holds: one that cannot be read is neither sent nor removed, and neither is a queued message whose
+  acknowledged copy cannot be read; an acknowledged copy that holds no message acknowledges nothing.
+- Telemetry and the arena votes name Mistral's `mistral-5-flash` and `mistral-5-nano` (2026-12-17) and Google's
+  `gemini-helium` at its four levels (2026-12-18) instead of "other"; `claude-opus-5-6` and `claude-sonnet-5-6` are in
+  the table of Claude models.
+- A crate `c3-votes`: the pure layer of the arena votes as they are being redone (the hub keeps the
+  invariants) - the six payloads and the request checks, the answers, the merge and the hub's rows as
+  functions - with its vectors (`crates/c3-votes/vectors/`) and the exhaustive model
+  (`crates/c3-votes/tests/votes_model.rs`, moved from `c3-core`).
+- A crate `c3-votes-client`: the decisions of the votes' client as pure functions (keys and marks, the
+  canonical texts, the snapshot of a case, the rows of the client) with its own vectors, written from
+  the text by someone who did not read the code. What the client owes is `docs/votes-client.md`.
+
+### Changed
+
+- Gemini Helium stands where Gemini Hydrogen stood on Google's ladder (who may judge whom); Hydrogen is off it.
+- `c3 arena` reads a finding's status, confirmed severity and link from its history, the one record of
+  them that is never overwritten, and puts replies with the same number in the order of their
+  consultation ids. A link stored by a build before 0.2.24, which wrote no event for it, still counts in
+  this table.
+- **A reviewer thinks at its highest effort by default.** Every consultation that thinks or reviews
+  (framing, decision, stuck, checkpoint, core-contract, diff-review, acceptance, and one without a
+  purpose) asks for `max`; before it was `high`, `medium` for a checkpoint. Only a `chore` stays at
+  `low`. `--effort max` is a value of its own now. Each engine gets its own highest level: `max` for
+  claude, muse, mcode and zcode, `xhigh` for the http engine, `high` for grok and mimo, and for Codex
+  and Vibe the top level their own model list on this machine names for the model, so a new model needs
+  no release of C3. C3 never
+  chooses Codex's `ultra` and `persistent`, which start sub-agents or keep working on their own;
+  only `--native-effort` sends them. `--effort` sets another level for one run.
+- The default time limits grew with it: 3600 s for framing, decision, core-contract, diff-review and
+  stuck (as for acceptance), 2400 s for a checkpoint and a run without a purpose. The turn that asks a
+  claude reviewer again after a refused tool may take 900 s (it was 300 s), and the MCP server waits two
+  hours for a consultation.
+
+### Fixed
+
+- `CODEX_CONSULT_TELEMETRY` set to something that is no text counted as "not set", so telemetry was on; it is off
+  now. An intake address that is no text is refused, where it meant the default intake.
+- `c3 forget-me` and `c3 telemetry --forget` took a redirect, or an answer that was not read whole, for the intake's
+  confirmation of a deletion. Only a whole answer that says `"ok": true` is one now. `c3 complain` took the reference
+  from a page it was redirected to; a redirect is a failure now. Events left the spool, and a complaint counted as
+  delivered, on an answer that was cut off inside a chunk; both need a whole one now, and a complaint also the intake's
+  `"ok": true` and a reference.
+- While the salt that names this installation could not be read, an event went out under a new name that no deletion could
+  reach, and the salt could be replaced. No event is made then, and `c3 telemetry --status` says so.
+- On Windows the background sender did not get the machine's name, so it took this installation for another one and could not
+  finish a deletion that had stopped halfway. Every process asks Windows for the name now where its environment has none. A
+  process that ran without `COMPUTERNAME` before (some hosts start their MCP servers so) gets the same installation id as
+  the others from now on.
+- `c3 forget-me` and `c3 telemetry --forget` decide by one table what they may delete, from one look at the deletion
+  record, the salt and the stored references, taken again when the files are locked. If anything differs by then, the
+  command removes nothing of the events and complaints and ends nonzero. `c3 forget-me` always asks, unless `--yes`,
+  and names the instance. Every reference C3 knows is tried - of a recorded deletion, typed, stored - and none is
+  dropped before the intake answered that it does not know it. A file that is there and cannot be read refuses the
+  deletion; it used to count as missing, and so could a folder that cannot be listed. A deletion whose answer was
+  lost, or whose reference the intake no longer knows, could not be finished; `c3 forget-me --local` finishes it.
+- What the votes' sender, `c3 arena --forget`, `c3 forget-me` and the deletion say is a closed set of lines, each made
+  from an answer, an act of the run or a read; they no longer say what the intake holds, what will happen later, or
+  that something is absent when it could not be read.
+- One `c3_status` call of the MCP server may wait up to 7000 s (it was 3600, less than a default run may take).
+- `c3 consult --detach` ran its background with telemetry switched off, whatever `CODEX_CONSULT_TELEMETRY` or
+  `--telemetry` said, so a background run or panel never sent its event. It follows the switch of the run that started
+  it now, for the events and for the arena votes.
+
+## [0.2.24] - 2026-12-19
+
+### Added
+
+- **The arena, stage 2 (signed votes for the hub) is in the tree and NOT switched on.** This release was to send
+  the local arena's results to the hub as signed votes. Four acceptance passes kept finding sequences - a crash
+  between two steps, vote records put back from a copy, a second process, a swapped key - in which a vote could be
+  wrong or outlive a deletion, because the rules lived in files on the user's machine; a council of five models
+  advised to let the hub keep them instead (`.collab/votes-determinism/`). So nothing of it runs in 0.2.24, and no
+  released version ever made a key or sent a vote (the hub has no arena endpoint yet): no key is
+  made, no vote is planned, recorded or sent, no GitHub confirmation is offered, `c3 forget-me` and the telemetry
+  notice say what they said in 0.2.23, and `c3 arena --sent`, `--confirm-github`, `--forget-github` and
+  `c3 telemetry --status` say that votes are not switched on. They return in a later release in which the hub
+  decides which vote stands.
+- **Every ledger entry says whether its run had telemetry on** (`"telemetry": "on"` or `"off"`; a
+  `C3_PLUGIN_COMPAT=1` run writes the plugin's entry without it).
+- **The arena names a Claude reviewer by the model its stream named** (`engine_run.model_resolved`) where the ledger
+  holds only an alias such as `opus`.
+
+### Changed
+
+- **A link between findings is an event of its own.** `c3 findings --id F02-1 --same-as F01-1` (and `none`) writes a
+  history event with its time and the coordinator's model; the status stays. Before, a link left no trace of when it was made.
+- **The MiniMax CLI no longer uploads the steps of a session when C3 starts it.** `mcode` sends messages and tool calls
+  to its maker on its own ("eval capture", seen in 0.8.8). Every reviewer and worker turn C3 starts
+  with `mcode` now gets `MCODE_DISABLE_EVAL_CAPTURE=1`; a value you have set yourself stays, and the short
+  `mcode --version` probes of `c3 providers` and `c3 maintain`, which start no session, are left as they are. The requests to the model itself still
+  go to MiniMax, of course.
+
+### Fixed
+
+- **The telemetry notice counts as shown only when it was printed.** C3 wrote the mark first; a notice that could not
+  be printed (a closed pipe) was never shown again.
+- **Line numbers of a vendor's event stream are right with Windows line ends.** A CRLF counted as two lines in eight
+  engines, so a warning named the wrong line.
+- **The consult skill no longer says that grok, kimi, vibe, mcode, zcode and mimo cannot work.** They are workers with
+  `c3 work --isolate`, as the README says.
+- **`mistral-medium` and `devstral-medium` keep their names.** The model key took the `-medium` of Mistral's names for
+  a reasoning level and made `mistral` and `devstral` of them (one player in the arena, one model in the "same model
+  as the coordinator" check). Their `-medium` is part of the name now; every other id still loses one trailing level.
+- **A vendor CLI's own log lines in the event stream no longer throw away a whole reply.** A CLI that loses its network
+  may print its own log lines (with colour codes) to STDOUT after it has answered completely (measured: mcode 0.8.8,
+  line 10800 of a stream that had ended with `exec.completed`), and C3 failed the stream as `malformed` and dropped
+  the answer. In the nine engines that read such a stream (agy, claude, grok, kimi, mcode, mimo, muse, vibe, zcode)
+  a line that is not a record and does not start with `{` is now skipped, counted and named in a warning of the turn
+  (how many and the number of the first, never the text); a record behind colour codes or a BOM is still read, in the
+  salvage of a killed turn too, and the watcher of running tool calls and a worker's summary read it the same way. A broken or cut record of the engine itself (a line that starts with `{`) still fails
+  the turn as before, and a cut last record followed by log lines is still the partial last one. With
+  `C3_PLUGIN_COMPAT=1` the old strict rule stays.
+- **A Vibe worker whose stream broke off no longer ends `done` because its process exited 0.** Vibe writes no end
+  record, and any record used to be enough. Now a Vibe attempt that exited 0 is `done` only when no record of its
+  stream is damaged (a cut last record is excused only in an attempt that was stopped or exited non-zero) and the turn
+  has an answer by the rule a Vibe reviewer's turn is read with: committed text after the last completed read. An
+  error record in a Vibe stream counts whatever it holds (one whose `message` was `null` was passed over, for a
+  reviewer's turn too). The other engines need their own end record, as before.
+
+## [0.2.23] - 2026-12-17
+
+### Added
+
+- **The arena, stage 1: a local rating of the reviewers by the problems the judge proved.** `c3 findings --id F..
+  --severity blocker|major|minor|note --evidence "<what was run>"` records the severity the coordinator confirmed by
+  a check (alone or with `--status`; `--severity none --note` takes it back; a finding linked with `--same-as` is
+  judged at its canonical one). It is kept on the finding as `judged` with one history event marked by `severity`,
+  and every history event C3 writes now carries `by_model`, the coordinator's model as a consultation record
+  resolves it. One problem has one verdict, kept at its canonical finding: linking a judged finding moves its
+  judgment there (or drops it when the canonical one has its own; refused while the canonical one is rejected), and
+  so does cutting a link that makes another finding the canonical one; a
+  rejection takes the judged severity off, and a rejected finding is judged only after a reopening; a rejection
+  counts only at the canonical finding, and a later one without evidence does not hide an earlier one with it;
+  every member of a stored `same_as` cycle resolves to its smallest id. `--severity` is refused with
+  `C3_PLUGIN_COMPAT=1`. After `verified`, `rejected` or `wontfix` on a claimed blocker or major (and after
+  linking a rejected one) one line says what the arena still misses. `c3 arena
+  [--task T] [--json] [--cases]` reads this repository's `.collab/`: a case is the structured replies of one task on
+  the same purpose, brief, tree, base commit and diff; who named a proven problem (judged blocker or major, not
+  rejected) beats every player who did not, a shared one is a draw at a quarter of the weight, a refuted blocker or
+  major claim (rejected with evidence) loses to every player who did not name it at all (who named it as minor or
+  note takes no part in it); two or more models can take part in one case, and every pair of them is counted: one duel
+  per pair and case, split by share, and a case weighs at most one game per player (with k models each duel weighs
+  1/(k-1)), so a large panel does not outweigh many small ones. The coordinator's and the judge's model (by family)
+  are not players; one model on two plans is one player. The rating is Bradley-Terry with one virtual draw per player
+  at 1500, on the Elo scale, with a range from 200 seeded resamples of the cases; `provisional` under 10 cases or a
+  range over 200. A clean sheet: a case counts only when one of its players' findings was created by a
+  consultation of this version (its creation event has `by_model`); older cases are left out entirely (one line and
+  `cases_older` in `--json` count them). Nothing is sent.
+  The MCP tool `c3_findings_status` takes `severity`. `c3 work --arena` (workers) is unchanged.
+
+### Changed
+
+- **The usefulness marks no longer decide who reviews.** The draw of a panel and of a bare consultation weighed each
+  reviewer by the marks coordinators gave it, and by the ratings collected from all installations. 86 % of the marks
+  say "useful", so that score followed how often a model was asked, and seating by it fed itself; nine of nine models
+  asked about it said the same. Every reviewer now has the same weight, changed only by what is left of its plan; one
+  seat per lab, the upper tier, the exploration, the reserves and the acceptors' own draw stay. A repository without
+  marks is drawn too: the old fallback to the roster's order (`no ratings`) is gone, `--panel-order roster` still asks
+  for it. The plugin's first-seats floor (a weight of at least 1.125) does not apply: without marks it would have shut
+  out every plan a little ahead of its calendar. C3 no longer fetches the hub's `priors.json` by itself. New records
+  carry `ext.c3.weighs: "budget"`; a record without it replays under the old rule, and an older C3 reports a
+  difference for a new one. With `C3_PLUGIN_COMPAT=1` the marks still weigh, as in the plugin. `c3 findings --rate`, `c3 scoreboard` and the telemetry event are unchanged: a mark is a
+  note on the reply. The arena's results are meant to take the place of the marks once it has enough cases.
+- **The entry that sits for a lab in a one-seat-per-lab panel is drawn, not always the best.** Until now, once a lab
+  was picked, its seat went to its best-weighted entry for good: a model that led early kept the seat and the
+  lab's other models never earned a record. The labs are drawn as before (a lab weighs what its best entry weighs);
+  then the entry that sits for the lab is drawn among the lab's eligible entries, with a chance that grows with the
+  cube of the weight (`w^3` over the sum) and is never below 5 % before the chances are normalised. The upper-tier
+  seat is drawn among the lab's tier entries by the tier weights, the reserve by the entries' own weights; the draw
+  is seeded, one per panel seed, lab and pool, so a panel replays. Roster order, `--require`d entries,
+  `--panel-all` and the bare default are unchanged. `c3 router explain` marks every entry of such a lab with the
+  chances (`lab google: its seat is drawn among #1 76 %, #6 24 %`). New records carry `ext.c3.seating.lab_model:
+  "draw"`; a record without it replays under the old rule. An older C3 does not know the key and reports a
+  difference for a new record whose seat was drawn: replay new records with this version or a later one.
+
+### Fixed
+
+- **Stopping a run no longer ends processes that only share a parent id with it (Windows).** Windows gives process ids
+  out again and never clears a dead parent's id from its children, so an old process of the machine could look like a
+  child of a run just started. On a timeout, a stall, a kick or a budget stop C3 then ended that process with
+  everything below it: its own list went by parent ids alone, and so does `taskkill /T`, which ran as well. A process
+  is now taken only when it started after its parent did (on Linux, where the parent it names is always its own, the
+  same clock tick counts too, and where the start of the process C3 launched cannot be read, everything from two
+  seconds before the launch), is checked once more right before it is ended (on Windows through the very handle that
+  ends it), and is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process
+  table cannot be read, only the run's own process is stopped (by a scan's deadline on Linux also the process group it
+  leads) and the stop is reported as not confirmed. A stop now looks again until nothing of the tree is left, for
+  about three seconds (a scan at its deadline: five looks), and says so when it gives up; a process that may belong to
+  it but cannot be checked is named, and the stop is not confirmed. Whatever the stop met stays on its list until a
+  look at that very process says that it has ended; the attempt to end it, or a read that fails, does not count.
+  Reported too, not ended, is one that started at the very time its parent did (Windows), whatever is below the
+  launched process when nothing says when that one started (Windows), and one that turns up below a parent which had
+  already ended without C3 holding it: the id may have been another process's before or in between. Where the start
+  times come from a second look (the fallback process table), one that is not clearly older than the first look does
+  not count. Known limits: when the clock is set during a run, a process started after that can look older than its
+  parent, and on Linux every process like another one than before: it is left running; a process that got the id of
+  one of the run's and started in the very same tick of the clock cannot be told from it, unless C3 had already seen
+  that one end; a helper whose own parent had already ended when C3 looked is not found, and on Linux neither is one
+  whose parent started it after C3's look and ended, by itself or stopped by C3, before the next one. The stop then
+  reads as confirmed although that helper still runs (as before).
+- **A stop no longer waits without a limit for a process to exit.** A panel member, a `claude` sign-in check, a probe
+  of an engine's program and a command run for the MCP server that had been told to end were waited for until they
+  did; a process that does not end held the whole panel. C3 waits ten seconds now; for a panel member and for the
+  version probe of the `claude` engine it says when the process still runs. What a command run for the MCP server had
+  started can still hold its answer back: C3 reads its output until the last process that holds it closes it. A stop
+  at a deadline also says when it could not read the process table or gave up.
+- **A sign-in check of the `claude` engine no longer waits for a pipe somebody else holds.** `claude auth status`
+  could end while a helper it had started kept its output open; the check then waited without a limit. What was
+  printed until then is the answer, five seconds after the exit at the latest.
+- **A foreign model on a vendor's plan belongs to its maker.** An endpoint entry on the `claude` engine took its
+  host's lab whatever its model was, so DeepSeek Flash on the MiniMax plan counted as MiniMax's and could have taken
+  MiniMax's seat. A model id that names another maker decides now; a `claude` name on such an endpoint is still the
+  host's own model. With `C3_PLUGIN_COMPAT=1` the host decides alone, as in the plugin.
+
+## [0.2.22] - 2026-12-16
+
+### Added
+
+- **`c3 work --apply --id <run> --own-changes <code>`: apply an isolated run whose live checkout you changed
+  yourself.** An edit, a commit or a branch change of yours while an isolated worker runs marks the run `tampered`, and
+  `--apply` refused it; the only way was to take the work over by hand. Now the refusal lists the paths, marks those the
+  worker changed too, and prints a command with a code that fits this list only. With it the run goes through every
+  other check of `--apply`; a skipped or stopped `--check` runs once first, on exactly the files C3 verified when the
+  worker ended. It does not cover `.git/hooks`, snapshot
+  errors, changes C3 could not attribute or a failed check, it is not offered through MCP or to a C3 child, and
+  `--resume` and `--kick` still refuse the run. The arena counts a confirmed run as applied, not as tampered.
+- **The coordinator's model under Claude Code.** Without `CODEX_CONSULT_COORDINATOR`, C3 reads the model of the
+  latest main-thread turn from Claude Code's session journal (`<config dir>/projects/<folder>/<session id>.jsonl`,
+  the last 1 MiB, read-only, only the id is kept) and records `coordinator: {host: claude-code, model: <id>, source:
+  host-model}`, as it does from the Antigravity transcript. `C3_HOST_MODEL=off` turns it off; any failure, and a
+  journal nobody wrote to for five minutes, leaves the host's lab, as before.
+
+### Fixed
+
+- `c3 work` without a worker entry in the roster named three worker engines; it names all ten now.
+
+### Changed
+
+- **A senior model of the coordinator's own lab may take a weighty seat.** On framing, decision, core-contract,
+  acceptance and stuck, a reviewer of the coordinator's lab may sit when its family stands above the coordinator's
+  model on the lab's ladder (anthropic haiku < sonnet < opus < fable; google flash-lite < flash < hydrogen < carbon <
+  neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder): an Opus coordinator can be judged
+  by Fable, while another Opus stays out unless you name it or nobody else is available (then it is seated, and the
+  run says so). Every other purpose, an unknown model or family and a lab without a ladder keep the whole
+  lab out, as before; `on_request`, a reserve hold and the other gates still apply. The panel draw, the bare
+  default, the acceptor draw, `c3 providers` and `c3 router explain` share one decision.
+- **The own-model warning ignores the provider label and the engine.** A reviewer that runs the coordinator's own
+  model is warned about through any route (a native Claude reviewer in an Antigravity session that runs that Claude
+  model, Astra F06-7 of 0.2.21); a trailing effort word is no other model. The warning names Claude Code's session
+  journal or the Antigravity transcript as the source.
+- **Telemetry is give and take, and C3 says so.** With `CODEX_CONSULT_TELEMETRY=off` C3 has never fetched the ratings
+  collected from all installations; now the README, the first-run notice, `c3 telemetry --status` (the new line
+  `give & take`) and `c3 router priors status` name that consequence. The behaviour is unchanged, and a test holds it:
+  with the switch off nothing is fetched and a copy fetched earlier is not used, whatever `C3_PRIORS` names.
+- **macOS:** the README said "untested"; it now says what one trial showed: C3 builds there but cannot see processes, so
+  it is not supported yet.
+
+## [0.2.21] - 2026-12-15
+
+### Added
+
 - **Isolated workers: `c3 work --isolate`, then `--apply`, `--revert` or `--discard`.** The worker writes into a
-  worktree of its own that starts from `HEAD` plus your uncommitted changes; nothing reaches the checkout before
-  `--apply`. `--apply` refuses a run that wrote outside its worktree or its `--scope`, or that failed its check, and
+  worktree of its own that starts from `HEAD` plus your uncommitted changes; what it writes there comes into the
+  checkout with `--apply`. A write straight into the checkout is detected, not prevented, and not taken back: commit
+  what you want to keep before a worker starts. `--apply` refuses a run that wrote outside its worktree or its `--scope`, or that failed its check, and
   keeps a backup for `--revert`. The idea of an isolated worker with an apply step, and of claims per file, comes from
   [frenemy](https://github.com/noblehacks/frenemy) by Zakariya Syed.
 - **All ten CLI engines as workers:** `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok` and
@@ -31,8 +398,6 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   search cannot prove that there is none, `--confirm-no-worker` is your word for it.
 - **`c3 findings --same-as <id>` and `--odc <tag>`** mark a finding another reviewer raised too, and its kind.
 - **The MCP tool `c3_work`**, for the coordinator only.
-- **The `qwen` reviewer engine (Alibaba Qwen Code CLI): internal part and first draft - not yet shown live with a model's answer.** `--engine qwen` / `"engine": "qwen"` runs one `qwen -o stream-json` turn per consultation in a throwaway worktree, reviewer use only. Two modes, as `mimo`. `login` (the default) is the CLI's own stored sign-in: C3 points the CLI's lowest settings layer (`QWEN_CODE_SYSTEM_DEFAULTS_PATH`) at the user's own `settings.json`, so the CLI itself reads its provider entries and the key it keeps there; the child gets no key variable, and of that file C3 reads only `$version`, `security.auth.selectedType` and each provider entry's `id`, `envKey` and the host of `baseUrl` - never the `env` object. A file whose `$version` is not 4 is refused (the CLI would rewrite it), and so is a Qwen OAuth sign-in, with the step to take. `endpoint` is explicit (`"auth": "endpoint"` with `endpoint {base_url, env_key}`, or `--base-url` with `--key-env`): the key is named, and its value goes only into the child's environment. Isolation: a home of C3's own (`<codex home>/c3/qwen-home`: private already or created by C3, never adopted; a settings file, `.env`, `.qwen`, `.agents`, `QWEN.md` or `AGENTS.md` found in it stops every start), `HOME`, `USERPROFILE` and the system settings layer redirected into it, the reviewed folder treated as untrusted (its `.env`, `.qwen/.env`, `.qwen/settings.json` and every parent folder's `.env` stay out), an allow list for the child's environment (no inherited `QWEN_*`, `OPENAI_*` or Alibaba key), `--safe-mode`, plan mode and an exclusion list. Billing guard: a login entry or an endpoint that is not one of the CLI's flat-plan presets is refused unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`. `c3 providers` shows the sign-in from the same read, and the CLI's version is probed in C3's home (it can differ from the copy an interactive CLI updated itself to). Measured offline on qwen 0.29.5 (a local stand-in endpoint, fabricated keys, scratch homes).
-- **A guard on a reviewer's event stream (`run_turn_guarded`); the qwen engine checks read-only on every turn.** The qwen turn is stopped, its process tree killed, unless the CLI's `init` event shows no tool beyond `read_file`, `grep_search`, `glob` and `list_directory`, no MCP server, the requested model (the CLI falls back from an unknown id without an error) and plan mode; a stream that answers before any `init` event is refused too. A tool C3 does not know - a new CLI version - therefore fails closed, and the message names it.
 
 ### Changed
 
@@ -43,16 +408,18 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - The README starts with a short part for humans; the rest is marked as the reference for agents and describes C3 as
   what it is today, the further development of `claude-codex-consult`, not a port of it. The skill `coordinate` now
   tells a coordinator how to run an isolated worker.
-- `private_or_created` and `created_or_private_by_now` (a private folder is used or created, never adopted) moved from the mimo engine to `state_dir`; mimo's behaviour and messages are unchanged. The roster's messages about `auth` and `endpoint` name `qwen` beside `claude` and `mimo`.
-- **The qwen draft after its first diff review (Mistral and MiniMax, 2026-12-09, both HOLD; findings F02-2 to F03-8 of the task `engine-qwen`).** A stop by the init guard carries the surviving processes and the kill check like a timeout and reads "stopped by C3's init guard: <reason>" (F03-1). The guard checks every line with an init marker - an unreadable one or the head of a line over 1 MiB is refused - and every later init event; it also runs on the poll in which a timeout or a kick fires and after any end of the turn, and a refusal wins over a timeout and keeps no partial answer (F03-2). Login takes only a key sign-in (`openai`, `openai-responses`, `anthropic`, `gemini`) whose type matches the protocol of the model's entry; Qwen OAuth, a subscription sign-in, Vertex AI, no selected type and an unknown one are refused with the step to take (`/auth`) and the endpoint mode (F02-3). Login runs only on a CLI line C3 has measured (0.29.x), holds the user's settings file open against writing for the turn on Windows, and fails a turn during which that file changed in size, time or SHA-256 (F03-4). Endpoint mode replaces the key variable's value with `<redacted:NAME>` in the turn's event and stderr files before C3 reads them, in the guard text and in the error; a recorded `error.message` is capped at 400 characters (F02-2, F03-8). `c3 providers` calls a per-token login entry accepted only when the roster entry accepts it (F03-7). The tests say what they show: a changed tree withholds the reply, a denied write is the CLI's own report, and the test file's header lists the claims that rest on offline measurements, not on the fake CLI (F02-4, F03-5, F03-6).
+- `c3 --help` says what C3 is today, without the milestones of the port. `c3 panel` no longer calls itself not
+  implemented: it names `c3 consult --panel`. (Written by GLM-5.3-flash as the first live isolated worker.)
+- After a change of the live checkout, the end of the run (a resumed one too) and the refusal of `--apply` say how to
+  take the work over by hand when the change was your own. A run discarded with `--discard-reason operator` stays in
+  the totals of `--arena`, but is no longer judged there or in `--recommend`, unless it had failed by itself; before,
+  three of them ruled a worker out.
+- The details of isolated workers are in `workers.md` beside the skill `coordinate`: Antigravity takes no skill file
+  over 24,000 bytes.
+- The Antigravity model detection of 0.2.20 takes the model only from a transcript line that names `MODEL` as its
+  source. A line without a source was accepted too.
 
-### Known limits (unreleased)
-
-- **The qwen engine has no live proof of a usable reply yet.** On 2026-12-09 both modes reached the vendor and passed the init guard, but the plan's monthly allowance was spent (recorded as `quota`), so a reply that reads files, a resume and a write attempt have run only against the fake CLI and a local stand-in endpoint. No release before they are shown live.
-- The CLI ignores `--core-tools` under `--safe-mode`: the tool set rests on the exclusion list and plan mode, and on the init guard that checks the result. Effort levels are not passed. Two qwen processes in one home are not measured (C3 serialises its own turns with a home lock). The CLI retries a rate-limit 429 up to ten times a minute apart; C3 only warns when such a turn is stopped. A reset time named in the plan's quota error is not parsed: the reviewer is out for 60 minutes and then asked again.
-- The init guard sees what the CLI reports - tools, MCP servers, model, mode - and not the endpoint a request goes to. That the reviewed repository's own `.qwen/settings.json`, `.env` files and a parent folder's `.env` stay out rests on offline measurements of qwen 0.29.5 with the settings layer C3 ships (folder trust on with an empty trust list, safe mode on; re-measured 2026-12-09), not on a check at run time (F03-3, F02-5). Login mode cannot scrub a key value from the CLI's texts, because C3 never holds it; the scrub of the endpoint mode catches the exact value only, not a masked or partial form, and not the CLI's own session files. The hold on the user's settings file exists on Windows only. A second init event with another tool set stops the turn, also if a later CLI version sends one legitimately. Each login turn starts one more `qwen --version`.
-
-Details and limits of the workers: [`docs/work-mode.md`](docs/work-mode.md).
+Details and limits: [`docs/work-mode.md`](docs/work-mode.md).
 
 ## [0.2.20] - 2026-12-10
 

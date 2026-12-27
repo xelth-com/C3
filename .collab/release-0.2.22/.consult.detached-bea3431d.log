@@ -1,0 +1,202 @@
+codex-consult: detached run bea3431d (detach id bea3431d-c158-4ccc-8dd9-1224871ad103) - pid 23340 on LAPTOP-9SGIHQ03, started 2026-12-16T13:10:04+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\.consult.detached-bea3431d.status.json
+Panel b330b8f0: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id b330b8f0-54af-40f1-be8e-ad4ed0c75916)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - member, n=9, handoff 14, required, acceptor
+  #2 openai :: gpt-6.3-astra - member, n=10, handoff 15, required, acceptor
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 2
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 2
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - not picked: panel size 2
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 2
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 2
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: stand-in for #4; it runs when #4 is out (name it to run it now)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed a6887899cf13 (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #1 gemini :: gemini-4-neon-high [agy] (lab google by vendor; score 1.708 purpose of 10; required), #2 openai :: gpt-6.3-astra (lab openai by vendor; score 1.917 purpose of 19; required), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.65 all-purpose of 3), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.79 all-purpose of 23), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 0.95 purpose of 3), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.417 all-purpose of 4), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.708 all-purpose of 4), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #1 gemini :: gemini-4-neon-high [agy] (required), 2. #2 openai :: gpt-6.3-astra (required)
+  required: gemini :: gemini-4-neon-high [agy], openai :: gpt-6.3-astra
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: gemini x1, openai x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 2 of 2 finished: openai :: gpt-6.3-astra - usable reply (327.1 s)
+  panel member 1 of 2 finished: gemini :: gemini-4-neon-high [agy] - usable reply (532 s)
+
+=== panel b330b8f0 member 1 of 2: gemini :: gemini-4-neon-high [agy] (roster #1) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - gemini :: gemini-4-neon-high [agy], mode new, thread f3c81bb7-9785-4ca5-9b5e-53f0912fb3ab (source: events), wall 420.3 s
+verdict    : ACCEPT - All round 2 findings marked fixed (F08-1..F08-3, F09-1, F09-2, F09-4) and diff-review fixes (F11-1..F11-3, F12-1) hold under code inspection with no blocker or major defect remaining.
+findings   : 0 blocker, 0 major, 0 minor, 2 note -> F14-1..F14-2 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\14-agy-acceptance-3-gemini.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\14-agy-acceptance-3-gemini.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\14-agy-acceptance-3-gemini.events.jsonl
+
+**Verdict: ACCEPT.** Round 3 closes every round 2 finding marked fixed, preserves the verified-files guarantee, and replaces PID heuristics with an OS-managed file lock without introducing a blocker or major defect.
+
+1. **Round 2 fixed findings (`F08-1`, `F08-2`, `F08-3`, `F09-1`, `F09-2`, `F09-4`):** None still fails.
+   - `F08-1` / `F09-1`: `busy_reason` (`reconcile.rs:91-93`) counts a live `own_check`, blocking overlapping workers, second confirmations, and `--discard`; `settle` (`own_changes.rs:786-819`) drops `ensure_no_conflicting_live_runs_for_mutation` and falls back to `write_result` under `repo_mutation_lock` alone if `with_run_open` fails.
+   - `F08-2` / `F09-4`: `OwnCheck::is_running` (`own_changes.rs:55-64`) probes a shared file lock instead of PIDs or `/proc`, removing PID-reuse and `hidepid`/macOS lockouts.
+   - `F08-3` / `F09-2`: `confirm` (`own_changes.rs:1006-1057`) reserves under both locks first; only the holder runs `prepare_check` and `arm_check`, so no verification or takeover snapshot predates the reservation or the prior holder's exit, and `give_back` preserves a cut-off `live_digest` on early failure.
+
+2. **Double check, lost result, or permanent lockout (outside known cases):** No blocking case found.
+   - Concurrent checks are prevented unless the lock file is deleted manually (known).
+   - Failed checks and live-checkout hits reach the ledger even when `run.json` is unreadable or `admission_lock` fails. Two minor non-blocking bounds remain: a passing check whose `with_run_open` hits a 10 s `admission_lock` timeout clears `own_check` and reruns; and exhausting `wait_for_repo_lock` (~10 min) or hitting a ledger write error leaves `own_check` armed (rerunning on unchanged checkout or recording `<interrupted-check>` on change).
+   - No normal path locks out a run: `is_running` opens read-only (`F11-1`), and `CheckHold::take` retries 2 s past momentary shared-lock probes. (If a leftover lock file is made unreadable, `--discard` fails closed via `live_coordinator` without printing the lock path; finding #2.)
+
+3. **Unearned pass or apply (other than `F09-3`):** No. `holds_verified_output` checks `HEAD`, file set, raw bytes, and Unix modes before (`prepare_check`) and after (`run_check_once`) the check; `write_result` sets `Confirmed` only when `ours && same_run_state && drift.is_none() && hits.is_empty() && refused.is_none()`; and `apply_run` re-verifies the worktree under locks before touching the live checkout.
+
+4. **Lock file hazards:**
+   - **Leftover:** Harmless. Unlocked leftovers report `is_running() == false` even when read-only (`F11-1`), use unique `generation` names, and are removed on `--discard` via `forget_check_lock` (`F11-3`, rebuilt path). Dying between clearing `own_check` and `hold.release()` leaves at most one inert 0-byte file.
+   - **Deletion at the wrong moment:** C3 only unlinks under `repo_mutation_lock` after closing the handle or verifying unheld. Only after the known manual-deletion race could `give_back` (`own_changes.rs:1093`) unlink a replacement holder's lock file on `!ours` (finding #1).
+   - **Inheritance by the check process:** No. Rust `OpenOptions::open` sets `O_CLOEXEC` on Unix and non-inheritable handles on Windows, so `run_check_cmd`'s child and any orphaned descendant never inherit the lock.
+
+*Not read/run:* read-only consultation (no commands/tests executed); CI logs and files outside the patch and its direct callees (`own_changes.rs`, `reconcile.rs`, `isolate.rs`, `work/mod.rs`, `tree_check.rs`, `revision.rs`, `work_isolate.rs`) were not read.
+
+### Findings
+
+- **F14-1** [note] `crates/c3/src/work/isolate/own_changes.rs:1093` - give_back calls hold.release() unconditionally even when arm_check returned Err(changed_meanwhile) because another process replaced r.own_check (!ours), unlike settle which guards hold.release() with written.get(); after an external manual deletion of the lock file, this would unlink the replacement holder's live lock file. Trigger: Manually delete the lock file in C3's private ledger directory while confirmation A is inside prepare_check, let confirmation B take over and create a new lock file at the same path, and let A proceed into arm_check and give_back. Evidence: read-code: arm_check returns Err(changed_meanwhile) when r.own_check != was.own_check, leaving reserved.row unchanged; confirm routes that Err to give_back, which unconditionally calls hold.release() (dropping its handle and unlinking the path) at line 1093.; read-code: settle only calls hold.release() when written.get() is true, so a !ours mismatch in write_result drops CheckHold without unlinking the path. Verify: Use race_point work-own-changes-reserved to unlink the lock file and let a second confirmation acquire a new lock before the first resumes; verify the second holder's lock file remains present after the first exits. Remedy: In give_back, skip hold.release() (just drop hold) when r.own_check was already replaced by another reservation (i.e. not equal to row.own_check and not cleared by our own cut_off arm_check).
+- **F14-2** [note] `crates/c3/src/work/isolate/reconcile.rs:53`, `crates/c3/src/work/isolate.rs:6514` - live_coordinator omits OwnCheck::lock from the --discard refusal message (unlike OwnCheck::busy_with), so if a leftover lock file ever becomes unreadable and causes is_running() to fail closed, --discard refuses without naming the lock file path. Trigger: Kill C3 during a confirmation check, strip read permissions from the leftover <key>.<generation>.check.lock file, and run c3 work --task <t> --id <run> --discard --discard-reason operator. Evidence: read-code: OwnCheck::is_running returns true on any File::open error other than NotFound, and busy_with includes self.lock in its refusal string.; read-code: live_coordinator returns only (c.owner_pid, "runs its check for --own-changes"), and discard_run formats only pid and that static string without the lock path. Verify: In a Unix unit test, chmod 000 the leftover lock file for a tampered row with own_check set, call discard_run, and check whether the error names the lock file path. Remedy: Return a String (or include OwnCheck::busy_with()) from live_coordinator so --discard refusals name the lock file path just like busy_reason refusals do.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All round 2 findings marked fixed (F08-1..F08-3, F09-1, F09-2, F09-4) and diff-review fixes (F11-1..F11-3, F12-1) hold under code inspection with no blocker or major defect remaining.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Linux and macOS CI results on commit 7befdaa7a04e (including point 5: wait_for_repo_lock, read-only try_lock_shared, and forget_check_lock); CI was only reported green for 4913106.
+- Lock non-inheritance while an orphaned check process is still running after C3 is killed: own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout unblocks the waiting check via its gate file before re-confirming, so non-inheritance is inferred from Rust stdlib O_CLOEXEC and non-inheritable Windows handle defaults rather than directly asserted while the orphan stays alive.
+- Multi-minute repo_mutation_lock contention in wait_for_repo_lock (explicitly untested per findings.json F11-2/F12-1).
+- Windows --discard behavior on a leftover lock file that still has the read-only attribute set (tests_own.rs:1000 restores writable permissions before calling discard_run).
+
+### First-run checklist (observable)
+
+- [ ] On a tampered isolated run whose --check was skipped, run plain `c3 work --task <t> --id <run> --apply` and observe the refusal listing all changed paths plus the exact `--apply --own-changes <code>` command.
+- [ ] Run `c3 work --task <t> --id <run> --apply --own-changes <code>` with a slow check and, while the check is executing, verify that `<work-ledger>/<key>.<generation>.check.lock` exists and that a concurrent second confirmation, `--discard`, and overlapping `c3 work --task <t> --isolate` are all refused naming the running check.
+- [ ] After the passing confirmation exits 0, observe that `<work-ledger>/<key>.<generation>.check.lock` is deleted, the trusted ledger row has `own_check` absent, `check_passed: true`, `own_changes.code == <code>`, and `lifecycle: "applied"`, and `run.json` + `check.log` reflect the passed check and `apply_state: "applied"`.
+- [ ] Verify Linux (and macOS if configured) CI is green on the release commit `7befdaa7a04e` (including point 5: `wait_for_repo_lock`, read-only `try_lock_shared`, and `forget_check_lock`) before tagging 0.2.22.
+
+=== panel b330b8f0 member 2 of 2: openai :: gpt-6.3-astra (roster #2) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - openai :: gpt-6.3-astra, mode new, thread 01a27ec2-f6e1-7673-b380-fc6df0b920f8 (source: events), wall 319.1 s
+quota      : 5h 16% until 17:22; wk 57% until Dec 19; this run 1390099 input tokens (1317091 cached) in 30 calls, max 72921 per call of 258400; sub-agents 0
+verdict    : HOLD - A relative lock path can let discard remove a live reservation, and completed check results can still be lost under lock contention.
+findings   : 1 blocker, 2 major, 1 minor, 1 note -> F15-1..F15-5 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\15-codex-acceptance-3-openai.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\15-codex-acceptance-3-openai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\15-codex-acceptance-3-openai.events.jsonl
+
+## Acceptance 0.2.22, round 3
+
+**HOLD.** Finding #1 breaks the reservation guarantee. Findings #2 and #3 leave gaps in result persistence.
+
+1. **Round 2.** F08-1 and F09-1 are fixed for callers resolving the same lock path, but worker admission can still miss a live reservation through a relative `CODEX_HOME` (#1). The original overlapping-worker settlement failure is fixed. F08-2 and F09-4 are fixed because PID identity no longer determines ownership. F08-3 and F09-2 are fixed by reserving before preparation and retaining the previous digest across failed preparation. F09-3 remains intentionally accepted.
+
+2. **Duplicate execution and lost results.** Yes. F11-2 and F12-1 survive the longer repository-lock wait (#2). A ten-second admission-lock timeout also throws away a passing result despite readable `run.json` (#3). A read-only leftover permits inspection but can prevent takeover (#4). Ordinary completed failures with readable ledger storage survive an unreadable public record.
+
+3. **Unearned pass or apply.** I found no bypass of the verified-file fingerprint comparison itself. There is a further input exclusion beyond F09-3. Git-visible files under the collaboration or prompt staging directory can influence a check without entering either comparison (#5). Ordinary apply still checks the verified manifest and live conflicts.
+
+4. **Lock lifecycle.** Normal release and cleanup occur under the repository lock. An unlocked writable leftover is reusable. The stored relative path creates a C3-driven premature deletion case (#1). I found no explicit inheritance of the lock by the check command. The existing kill test releases the child before retry, so it does not independently establish non-inheritance.
+
+I reviewed the supplied patch, its matching SHA-256, the brief, relevant findings, design section, the complete `own_changes.rs` logic and targeted callers. I did not read unrelated release history, entire surrounding modules or CI logs. I ran no builds or tests.
+
+## Requested checks
+
+- RC1 — Repository root, workspace-write, one gated fixture. Confirm with relative `CODEX_HOME`, then discard from a subdirectory using the same absolute home. Require refusal and an intact lock (#1).
+- RC2 — Repository root, workspace-write, 13 minutes. Hold the repository lock across a gated failure through retry exhaustion, release and reconfirm. Require one invocation and durable failure (#2).
+- RC3 — Repository root, workspace-write, 30 seconds. Hold `.admission.lock` for 15 seconds across a gated pass, release and retry. Require one invocation (#3).
+- RC4 — Repository root, workspace-write, one killed-holder fixture. Keep the orphan check gated and probe the reservation before releasing it. Require successful lock acquisition by the probe.
+
+### Findings
+
+- **F15-1** [blocker] `crates/c3/src/work/isolate/own_changes.rs:60`, `crates/c3/src/work/isolate/own_changes.rs:89`, `crates/c3/src/work/isolate/own_changes.rs:689`, `crates/c3/src/work/isolate.rs:765`, `crates/c3/src/work/isolate.rs:6520`, `crates/c3/src/work/isolate/reconcile.rs:53`, `crates/c3/src/work/isolate/reconcile.rs:91` - A relative CODEX_HOME makes the stored reservation lock relative to the holder's working directory. Another caller can reach the same ledger while probing a different lock path, admit an overlapping worker or discard the live run, and remove the actual held lock file. Trigger: From /tmp/demo/repo confirm a gated check with CODEX_HOME=../home. From /tmp/demo/repo/sub invoke C3 for the same task and run with CODEX_HOME=/tmp/demo/home. The stored ../home/c3/work-ledger/... resolves under /tmp/demo/repo for the second caller, where it is absent. On Unix discard can unlink the actual held file and proceed with worktree cleanup. Evidence: read-code: The environment value is used as supplied when constructing the ledger base. Only the repository identity is canonicalized.; read-code: The reservation stores hold.path as a string, probes that string directly, treats NotFound as free and computes the cleanup path separately from the current ledger location.; read-code: Repository and collaboration roots can remain the same across invocation directories. Discard tests live_coordinator before removing the recomputed lock and subsequently cleaning the worktree.; inferred: The busy probe and deletion can refer to different files without anyone manually deleting the lock. A second confirmation alone still encounters CheckHold::take on the actual lock while its directory entry remains intact. Verify: Use RC1 with an existing repository subdirectory, then also attempt an overlapping worker from that subdirectory and observe whether both operations refuse while the original gate remains closed. Remedy: Derive the lock used by every ownership probe from the current trusted ledger location and generation. Make ledger paths absolute before storing them and require successful exclusive ownership of the actual file before discard removes it. Add a cross-working-directory integration test.
+- **F15-2** [major] `crates/c3/src/work/isolate/own_changes.rs:795`, `crates/c3/src/work/isolate/own_changes.rs:812`, `crates/c3/src/work/isolate/own_changes.rs:824`, `crates/c3/src/work/isolate/own_changes.rs:712` - A completed failure can still be lost when repository-lock retries expire or both ledger publication attempts fail. The next confirmation can rerun that failed check over an unchanged checkout and accept a later pass. Trigger: A gated check fails while another process keeps the repository mutation lock through all 60 attempts, approximately eleven minutes including sleeps. Release the lock after confirmation exits and retry the unchanged run with its original code. A persistent ledger publication error during settlement has the same consequence once storage recovers. Evidence: read-code: The wait returns an error after 60 attempts. The early return drops CheckHold without recording ran. Two unsuccessful record calls also leave written false.; read-code: Each busy repository-lock acquisition waits up to ten seconds.; read-code: An unheld armed reservation with a matching digest is taken over and the check is invoked again. There is no durable completed-result state outside the ledger.; inferred: The longer wait reduces incidence but leaves the original failure mode after the new deadline. A changed checkout instead produces permanent interrupted-check refusal. Verify: Run RC2 with a check that fails only on its first invocation and uses a counter outside the checkout. Observe the ledger and counter after retry. Remedy: Keep the completed result until it is durably recorded. Use a recoverable, generation-bound pending-result record written before relinquishing ownership, or keep retrying while ownership is held and require explicit recovery if persistence cannot complete. Supersedes: F11-2, F12-1.
+- **F15-3** [major] `crates/c3/src/work/isolate/own_changes.rs:518`, `crates/c3/src/work/isolate/own_changes.rs:803`, `crates/c3/src/work/isolate/own_changes.rs:812`, `crates/c3/src/work/isolate/own_changes.rs:898`, `crates/c3/src/work/record.rs:854` - A transient task admission-lock timeout discards an otherwise valid passing check even when run.json remains readable and unchanged. Retrying the same code invokes the check again. Trigger: Keep the task's .admission.lock exclusively held for more than ten seconds as an unchanged, verified confirmation check exits successfully. Release it and repeat confirmation. Evidence: read-code: with_run_open acquires the admission lock before reading run.json and returns an error after ten seconds of contention.; read-code: The fallback passes the acquisition error as refused, clears own_check and leaves the check open because recording a pass requires refused.is_none().; read-code: An unrecorded pass still satisfies check_needed on the next confirmation. Verify: Run RC3 with the invocation counter outside the repository and verify whether the second command increments it. Remedy: Distinguish temporary admission contention from a genuinely unreadable or divergent record. Retry admission after releasing the repository lock while retaining CheckHold and the completed result, or persist the pending pass for subsequent validation without another execution.
+- **F15-4** [minor] `crates/c3/src/work/isolate/own_changes.rs:60`, `crates/c3/src/work/isolate/own_changes.rs:102`, `crates/c3/src/work/isolate/tests_own.rs:513` - A readable but non-writable leftover lock no longer makes the task appear busy, but confirmation takeover still fails indefinitely until its permissions are repaired or the file is removed. Trigger: Kill a coordinator during its check, make the leftover lock read-only on Windows or non-writable for the Unix caller, and retry confirmation while the checkout digest remains unchanged. Evidence: read-code: is_running uses a read-only open, while CheckHold::take still requests read and write access to the existing file.; read-code: The new test checks the read-only probe and restores writable permissions before discard. It does not attempt confirmation takeover while the file remains read-only. Verify: Extend the killed-holder fixture to attempt a real confirmation with the stale lock still read-only and observe whether the check starts. Remedy: Handle an unlocked read-only stale file under the repository lock using an ownership-safe replacement where supported, or explicitly diagnose the required permission repair and document that takeover limitation.
+- **F15-5** [note] `crates/c3/src/work/isolate/own_changes.rs:608`, `crates/c3/src/work/isolate.rs:2152`, `crates/c3/src/work/isolate.rs:4605`, `docs/work-mode.md:336` - The documented worktree comparison exclusion is broader than files Git does not report. Git-visible collaboration-directory and prompt-staging files can also influence the check without participating in the manifest comparison or apply. Trigger: In a repository where the collaboration directory is Git-visible, use a check that passes for the baseline but requires a fixture beneath that directory for the worker's modified app. Add the fixture only to the retained worktree before confirmation and leave it there. Evidence: read-code: Candidate discovery explicitly removes collaboration and prompt-staging paths even when Git reports them.; read-code: Both check comparisons and the ordinary apply rescan use the same filtered candidate set. The command itself runs in the retained worktree.; inferred: The fixture can make verification succeed while remaining absent from the applied output. This is a pre-existing exclusion and does not permit applying unseen bytes. Verify: Use a gated isolated fixture with a Git-visible collaboration directory and demonstrate that Git reports the added fixture while confirmation and the apply rescan omit it. Remedy: Document the control-directory exclusions alongside ignored files and mode handling. If checks must establish independence from those directories, provide a clean verification environment without mutable control inputs.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+A relative lock path can let discard remove a live reservation, and completed check results can still be lost under lock contention.
+
+### Blockers
+
+- **F15-1** `crates/c3/src/work/isolate/own_changes.rs:60`, `crates/c3/src/work/isolate/own_changes.rs:89`, `crates/c3/src/work/isolate/own_changes.rs:689`, `crates/c3/src/work/isolate.rs:765`, `crates/c3/src/work/isolate.rs:6520`, `crates/c3/src/work/isolate/reconcile.rs:53`, `crates/c3/src/work/isolate/reconcile.rs:91` - A relative CODEX_HOME makes the stored reservation lock relative to the holder's working directory. Another caller can reach the same ledger while probing a different lock path, admit an overlapping worker or discard the live run, and remove the actual held lock file. Verify: Use RC1 with an existing repository subdirectory, then also attempt an overlapping worker from that subdirectory and observe whether both operations refuse while the original gate remains closed. Remedy: Derive the lock used by every ownership probe from the current trusted ledger location and generation. Make ledger paths absolute before storing them and require successful exclusive ownership of the actual file before discard removes it. Add a cross-working-directory integration test.
+
+### Unproven scenarios
+
+- The cross-working-directory discard and admission cases were established by code inspection and have not been executed.
+- No independent Windows, Linux or macOS build, test suite or current-commit CI result was obtained in this read-only consultation.
+- Lock inheritance while an orphan check remains alive was not exercised. The existing integration test lets the orphan exit before attempting takeover.
+- Repository-lock exhaustion, transient admission contention, ledger publication failure and read-only takeover were not exercised at runtime.
+- The Git-visible control-directory fixture scenario was inferred from the candidate filtering code.
+- Unrelated release history, complete surrounding modules, detached consultation logs and CI logs were not read.
+
+### First-run checklist (observable)
+
+- [ ] Observe the initial apply refusal naming the exact tampered paths and a 12-hex confirmation code, with live worker-target files unchanged.
+- [ ] During a gated confirmation observe one check invocation, an own_check ledger entry with a nonempty lock path and a 64-hex digest, and refusal of a second confirmation, discard and overlapping isolated and non-isolated workers. Repeat from a different working directory pointing to the same ledger.
+- [ ] After a successful check observe exactly one new invocation, exit code 0 in the check record, matching ledger and run.json confirmation codes and paths, check_passed true, own_check absent, and the expected worker bytes in the live checkout.
+- [ ] After a failed check observe check_failed and check_passed false in the ledger, no applied files and no additional check invocation on retry, including when run.json was unreadable at settlement.
+- [ ] After killing the holder observe that the lock can be acquired without waiting for the orphan check to exit. With unchanged checkout, takeover must preserve the digest. With changed checkout, observe <interrupted-check>, no new confirmation code and no apply.
+- [ ] Observe that a persistent worktree fingerprint change refuses confirmation or invalidates its result, and that an edit to a worker-targeted live file still produces a conflict without partial application.
+- [ ] Under contention observe the ledger-wait diagnostic followed by a durable result, with no second execution after either lock is released.
+
+Panel b330b8f0: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 532.1 s; at once)
+  gemini :: gemini-4-neon-high [agy]             ACCEPT   0 blocker, 0 major, 0 minor, 2 note  prior: none  420.3 s  handoffs/14-agy-acceptance-3-gemini.md
+  openai :: gpt-6.3-astra                        HOLD     1 blocker, 2 major, 1 minor, 1 note  prior: none  319.1 s  handoffs/15-codex-acceptance-3-openai.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  stand-in for #4; it runs when #4 is out (name it to run it now)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): zai :: GLM-5.4 [zcode], meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]

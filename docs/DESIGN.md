@@ -19,8 +19,10 @@ OpenRouter panel with an advisory judge, and the T-hub telemetry client.
 
 - The coordinator stays Claude Code; Fable is the lead. The panel is mandatory but variable in thickness, from one cheap
   reviewer shadowing a checkpoint (`shadow`) to every available reviewer on a framing (`consilium`).
-- Participation is telemetry-driven: a reviewer that was more useful on a purpose and topic before is drawn more often;
-  exploration keeps everyone in rotation; new models start neutral.
+- Participation is to follow proven results: a reviewer that found real problems others missed is to be drawn more
+  often (the arena). Until it has enough cases every reviewer weighs the same, changed only by what is left of its plan
+  (since 0.2.23; before that the coordinators' marks of usefulness decided); acceptors of a release weigh their rank on
+  a public coding board too; exploration keeps everyone in rotation.
 - Subscriptions are the primary path. An API path exists for people who will not juggle subscriptions and rarely consult:
   OpenRouter as the concentrator, any OpenAI-compatible endpoint behind it.
 - Packs: (a) a slice of a project for a chat model; (b) an explainer, a claim plus a curated slice that anyone pastes into
@@ -165,7 +167,9 @@ hash.
 - Policy v1: per (reviewer, purpose, topic tag) a smoothed score from the reward with a global prior from `priors.json`
   (hierarchical: the server's aggregate is the prior, local evidence the posterior); exploration as a mixture over feasible
   panels, not a per-member floor. Later policies (Thompson sampling once enough rated consultations exist; similarity over
-  stored briefs) are new `Router` versions chosen by simulation, never by argument.
+  stored briefs) are new `Router` versions chosen by simulation, never by argument. Since 0.2.23 C3's own draw uses no
+  marks and no priors: every reviewer weighs the same times what is left of its plan (`RouterContext.neutral`), until the
+  arena's results can take their place; policy v1 runs only with `C3_PLUGIN_COMPAT=1`.
 
 ## 6. Packs and snapshots
 

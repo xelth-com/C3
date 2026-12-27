@@ -1,0 +1,28 @@
+[package]
+name = "c3-votes"
+description = "Arena votes, variant B: the pure shared layer (payloads, envelope, answers, merge, hub rows) under the frozen contract. Used by the hub and by C3."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[features]
+# The corpus (`vectors/*.json`) as text, for a consumer's own tests: the hub runs the same vectors
+# through its storage (council decision 6: the vectors travel with the crate). Adds no behaviour.
+vectors = []
+
+[dependencies]
+sha2.workspace = true
+
+[dev-dependencies]
+# serde_json: reading the vector files in `tests/vectors.rs` only - the crate itself has its own
+# strict parsers (council decision 2, F17-5).
+serde_json.workspace = true
+# c3-votes-client: the client's rows, which the explorer (`tests/votes_model.rs`) steps beside the
+# model's own rules - WITHOUT its feature `records` (ruling R11). It depends on this crate; cargo
+# allows the circle through a dev-dependency.
+c3-votes-client = { path = "../c3-votes-client" }
+# ed25519-dalek: real signatures in the tests; the crate takes signature verification injected.
+ed25519-dalek.workspace = true

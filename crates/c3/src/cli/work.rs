@@ -112,6 +112,12 @@ pub struct WorkArgs {
     /// a process that IS found, or a live coordinator, still refuses.
     #[arg(long)]
     pub confirm_no_worker: bool,
+    /// With --apply --id <run>: the code that the refusal of a run marked tampered printed. It says
+    /// that every change it listed is your own; the run then goes through all other checks of
+    /// --apply (a skipped or stopped --check is run once first). Not for git hooks, snapshot errors
+    /// or unattributed changes; never offered through MCP.
+    #[arg(long, value_name = "CODE")]
+    pub own_changes: Option<String>,
     /// Post-run verification gate command (and optional pre-run baseline check).
     #[arg(long, default_value = "")]
     pub check: String,
@@ -121,13 +127,15 @@ pub struct WorkArgs {
     /// Emit compact machine-readable JSON for --status/--wait.
     #[arg(long)]
     pub json: bool,
-    /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
+    /// Task category kept with the run's record (e.g. bugfix, feature, refactor, test, docs).
     #[arg(long, default_value = "")]
     pub task_kind: String,
-    /// Aggregate passive worker Arena statistics from existing `run.json` records (no LLM calls).
-    #[arg(long)]
+    /// Each worker's own record from the existing `run.json` files: applied, reverted, discarded,
+    /// reworked, without an answer. No ranking: every worker had other tasks. (`--arena` is the old
+    /// name; the reviewers' arena is `c3 arena`.)
+    #[arg(long = "record", visible_alias = "arena")]
     pub arena: bool,
-    /// Recommend the cheapest healthy worker tier using passive Arena metrics & health state.
+    /// Recommend the cheapest healthy worker tier from the workers' records and the health state.
     #[arg(long)]
     pub recommend: bool,
     /// Read the task's cross-lab pointer-only collaboration board.
@@ -175,6 +183,7 @@ impl WorkArgs {
             && !self.revert
             && !self.discard
             && !self.reconcile
+            && self.own_changes.is_none()
             && self.resume.is_none()
             && !self.kick
             && !self.board_read
@@ -187,6 +196,14 @@ impl WorkArgs {
         } else {
             super::ChildGate::Refused("c3 work")
         }
+    }
+
+    /// The forms that print the workers' records or the board and change nothing. A child is refused them all the
+    /// same ([`Self::child_gate`]), so that answer does not tell.
+    pub fn only_prints_records(&self) -> bool {
+        self.arena
+            || self.recommend
+            || (self.board_read && !self.board_post && self.board_resolve.trim().is_empty())
     }
 }
 
@@ -238,6 +255,7 @@ pub fn run(args: WorkArgs) -> i32 {
         discard_reason: args.discard_reason,
         reconcile: args.reconcile,
         confirm_no_worker: args.confirm_no_worker,
+        own_changes: args.own_changes,
         check: args.check,
         max_self_fix: args.max_self_fix,
         json: args.json,

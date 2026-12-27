@@ -11,15 +11,20 @@ word cap and timeout:
 
 | `--purpose` | Effort | Max words | Default timeout (s) |
 |---|---|---|---|
-| *(none)* | high | 700 | 900 |
-| `framing` | high | 700 | 1800 |
-| `decision` | high | 700 | 1800 |
-| `checkpoint` | medium | 500 | 900 |
-| `core-contract` | xhigh | 900 | 2400 |
-| `acceptance` | high | 900 | 3600 |
-| `diff-review` | high | 700 | 2400 |
-| `stuck` | xhigh | 700 | 2400 |
+| *(none)* | max | 700 | 2400 |
+| `framing` | max | 700 | 3600 |
+| `decision` | max | 700 | 3600 |
+| `checkpoint` | max | 500 | 2400 |
+| `core-contract` | max | 900 | 3600 |
+| `acceptance` | max | 900 | 3600 |
+| `diff-review` | max | 700 | 3600 |
+| `stuck` | max | 700 | 3600 |
 | `chore` | low | 400 | 600 |
+
+`max` is the highest level the reviewer takes: each engine's own word for it, and for Codex and Vibe
+the top level their own model list names for the model. A reviewer is never run cheaper to save
+quota; the budget decides who is asked, not how hard they think. C3 never chooses
+Codex's `ultra` and `persistent`, which start sub-agents or keep working on their own; only `--native-effort` sends them.
 
 `chore` is a bounded search/extraction task — a plain-text reply like `--raw` (no schema,
 no findings bookkeeping) for grunt work that should not cost a weighty reviewer's tokens;
@@ -37,7 +42,7 @@ hand it to a cheap roster member. `--effort` and `--max-words` override the pres
 | `--prompt <text>` | the one-line ask (points at the brief; do not paste the brief here). The reviewer sees the repository and the staged task files only - never your knowledge base or memory: quote what it needs in the brief (a project may forbid a topic to go to a panel at all) |
 | `--model <id>` | omit and the model comes from the roster entry, else the Codex config top level |
 | `--purpose <name>` | see table above |
-| `--effort low\|medium\|high\|xhigh` | overrides the purpose preset |
+| `--effort low\|medium\|high\|xhigh\|max` | overrides the purpose preset |
 | `--native-effort <value>` | an effort value sent verbatim; excludes `--effort` (endpoints with no known vocabulary) |
 | `--sandbox read-only\|workspace-write` | default `read-only`; `danger-full-access` is refused |
 | `--max-words <n>` | 0 = purpose preset |
@@ -73,6 +78,44 @@ stream), appends findings to `findings.json` (structured mode, when there is at 
 and one `sessions.json` ledger entry (the commit point). A failed run is still recorded as an
 entry; a refusal exits non-zero with a `c3: <message>` line and writes nothing.
 
+## Findings and the arena
+
+`c3 findings --task <t> --id <F..> --severity blocker|major|minor|note --evidence "<what was run>"`
+records the severity the coordinator confirmed by a check (`judged` on the finding, one history
+event with the status unchanged and `severity`); alone or with `--status`. `--severity none --note
+"<why>"` takes it back. One problem has one verdict, kept at its canonical finding: a finding linked
+with `--same-as` is judged there (refused here); linking a judged finding moves its judgment there,
+or drops it when the canonical finding has its own, and is refused while the canonical finding is
+rejected. A rejection takes the judged severity off; a rejected finding is not judged (reopen it
+first); a rejection counts only at the canonical finding. Refused with `C3_PLUGIN_COMPAT=1`. Every
+history event C3 writes carries `by_model`, the coordinator's model (empty when unknown).
+
+`c3 arena [--task <t>] [--json] [--cases]` rates the reviewers over this repository's `.collab/`:
+a case is the structured replies of one task on the same purpose, brief, tree, base commit and
+diff; who named a proven (judged blocker/major, not rejected) problem beats the players who did
+not, a shared one is a draw at a quarter of the weight, a refuted blocker/major claim (rejected
+with evidence) loses to the players who did not name it at all (who named it minor or note takes
+no part in it). Any number of models can share a case; every pair of them is counted, and the case
+weighs at most one game per player (with k models each duel weighs 1/(k-1)). The coordinator's and the judge's model (by family) are not players. The table
+shows rating, range (90 % of 200 seeded resamples of the cases), cases, found alone, missed,
+shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
+per case. A case counts only when one of its findings was created with `by_model` in its first
+history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
+wait for the judge. Workers have a record of their own: `c3 work --record`.
+
+With telemetry on, a decided case also goes to the hub as a signed message - model names, numbers and
+fingerprints of the records, no text - due within a day, at the end of a `c3 consult`, a `c3 findings` with a
+decision or a `c3 arena`.
+`c3 arena --sent` shows the messages here word for word; `c3 arena --forget` deletes at the hub what the key
+here signed (refused in a child run; the hub's nightly backups keep it for up to 14 days).
+`c3 arena --confirm-github` / `--forget-github` link the votes to the user's GitHub account and remove the link (a
+person types the code on the hub's page; refused in a child run). These two are the person's own commands: do not
+run them yourself, and do not ask for the code - whoever types it links their own GitHub account. When the user
+wants one of them, tell them to run it in their own terminal. The `"arena"` mark in
+a ledger entry is how this installation knows its own replies again: leave it as it is.
+Judge with `--severity` as soon as the check is done, and link the same problem with `--same-as`: the
+local table needs both.
+
 ## Engines (`--engine`)
 
 The per-engine contracts (`codex`, `agy`, `muse`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`) are in
@@ -89,21 +132,26 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
   the entry's `"lab"` or its model id's prefix (`glm` and `zai-<id>` zhipu, `qwen` alibaba, `deepseek`, `kimi`/`k3`
   moonshot, `mimo` xiaomi, `gemini` google, `muse` meta, `mistral`/`devstral` mistral, `grok` xai,
   `gpt`/`o<n>` openai, `claude` anthropic, `dola`/`seed` bytedance), NOT the provider label: `kimi` and `kimi-claude`
-  are one lab, Qwen and DeepSeek behind `alibaba-claude` are two. Each lab is represented by its
-  best-weighted eligible entry (the first in roster order without ratings), then the draw runs
-  among labs. A sibling shows `not picked: lab zhipu already seated by #3`; a size above the lab
+  are one lab, Qwen and DeepSeek behind `alibaba-claude` are two (a `claude` name on a vendor's endpoint is
+  that vendor's own model and counts as its lab). The labs are drawn
+  by weight (a lab weighs what its best entry weighs); then the entry that sits for a lab is drawn
+  among its eligible entries, with a chance that grows with the cube of the weight; the weakest
+  keeps about 5 %, a little less in a lab with many entries (roster order: the first one). A sibling shows `not picked: lab zhipu already seated by #3`; a size above the lab
   count is cut to one seat per lab with a warning. Every `--require`d entry is seated (two of one
   lab with a warning); `--panel-all` seats every eligible entry and warns once; the bare default's
   single pick is unchanged. `c3 router explain` marks an entry its lab's pick keeps out.
-- **The coordinator's lab** (`CODEX_CONSULT_COORDINATOR`, else the host) is not seated by itself: the draw
-  (`--panel-all` too), the bare default and the acceptor draw skip it unless `--require`, `--provider` or
-  `--model` names one, and say so in one line; if only that lab is available it is seated anyway, and said.
+- **The coordinator's lab** (`CODEX_CONSULT_COORDINATOR`, else the model of the session's latest turn in
+  Claude Code or Antigravity, else the host) is not seated by itself: the draw (`--panel-all` too), the bare
+  default and the acceptor draw skip it unless `--require`, `--provider` or `--model` names one, and say so in
+  one line; if only that lab is available it is seated anyway, and said. On a weighty purpose a family above
+  the coordinator's model on its lab's ladder may sit (the ladders: the `consult` skill, *The coordinator's
+  lab*); an unknown model or family keeps the whole lab out.
 - **The upper tier on weighty questions.** On framing / decision / core-contract / acceptance /
   stuck, a panel of two or more seats gives one seat to a `"panel": "weighty"` entry when one is
   eligible (available, not held, not on-request) and no required entry already is one (rule
   `tier-draw`, or `tier` in roster order).
 - `--panel-all` — include `"weighty"` roster entries whatever the purpose (forces size 0).
-- `--panel-order routed` (default, a seeded weighted draw by track record) or `roster`.
+- `--panel-order routed` (default, a seeded draw that weighs the budget left of each plan; the usefulness marks weigh nothing) or `roster`.
 - `--panel-seed <nonce>` — pins the draw so a dry run and the real run seat the same members.
 - `--panel-concurrency <k>` — 0 = no cap, 1 = strictly sequential, k = at most k at once.
 - Each member is a complete, independent consultation: its own preflight, lineage and reply
@@ -115,7 +163,7 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
 or `<provider> :: <model> [engine]`. One that is out refuses the run before anything starts;
 `--require none` alone drops the roster's requirement (only after the operator agreed).
 
-`--role <name>` (one role for every member) / `--roles <a> --roles <b>` (roles by score rank):
+`--role <name>` (one role for every member) / `--roles <a> --roles <b>` (roles by willingness, then seat order):
 `edge-cases`, `security`, `tests`, `docs` ship as `templates/role-*.md`; a repo adds its own as
 `<collab>/roles/<name>.md`. The role narrows what the reviewer looks at; the format and verdict
 rules stay.

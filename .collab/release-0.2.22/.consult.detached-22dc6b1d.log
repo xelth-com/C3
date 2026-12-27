@@ -1,0 +1,205 @@
+codex-consult: detached run 22dc6b1d (detach id 22dc6b1d-55be-4388-897f-88d31ec7a8a7) - pid 26148 on LAPTOP-9SGIHQ03, started 2026-12-16T11:46:29+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\.consult.detached-22dc6b1d.status.json
+Panel 3e6f8446: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 3e6f8446-9e8b-4d27-87fb-9d4340ddfabd)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #2 openai :: gpt-6.3-astra - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - member, n=3, handoff 05, required
+  #5 zai :: GLM-5.3-Flash [zcode] - not picked: lab zhipu already seated by #4
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - member, n=4, handoff 06, required
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed 81eab0773756 (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.125 neutral; required), #5 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.903 purpose of 16), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.918 purpose of 30), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.475 purpose of 3; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #4 zai :: GLM-5.4 [zcode] (required), 2. #13 mistral :: mistral-large-4 [vibe] (required)
+  required: zai :: GLM-5.4 [zcode], mistral :: mistral-large-4 [vibe]
+Concurrency: at once - endpoint groups: zai x1, mistral x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 2 of 2 finished: mistral :: mistral-large-4 [vibe] - usable reply (668.1 s)
+  panel member 1 of 2 finished: zai :: GLM-5.4 [zcode] - usable reply (1729 s)
+
+=== panel 3e6f8446 member 1 of 2: zai :: GLM-5.4 [zcode] (roster #4) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - zai :: GLM-5.4 [zcode], mode new, thread sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad (source: events), wall 1589.2 s
+verdict    : ACCEPT - All 12 fixed findings hold in the code as far as reading shows; what remains are two low-probability ways the new reservation outlives its holder and four notes, none of which lets an unearned pass or apply through.
+findings   : 0 blocker, 0 major, 2 minor, 4 note -> F05-1..F05-6 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\05-zcode-delta-review-zai.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\05-zcode-delta-review-zai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\05-zcode-delta-review-zai.events.jsonl
+
+**Verdict: ACCEPT.** Nothing was run; this is reading only. Read: the brief, the whole patch, `own_changes.rs` whole, the 13 findings and the code the delta leans on (tamper detection, tree comparison, pid liveness, `compute_isolated_changed`, `run_check_cmd`, `discard_run`, the `apply_run` gate, `fingerprint_git_admin`). Not read: end-of-run paths of `work/mod.rs`, `work_isolate.rs` outside the diff.
+
+### 1. The fixed findings
+
+- **F02-1, F03-1** hold: the worktree is compared with the ledger before and after the check; else the check is not run or not kept.
+- **F02-2** holds: the plain `--apply` prints the finishing command.
+- **F02-3, F03-4** hold: `mirror` completes the record from the ledger.
+- **F03-2** holds for the ledger; `run.json` can stay behind for good after a crash before the mirror of a **failed** check (#5).
+- **F03-3** holds; what is left is #1.
+- **F03-5** holds: `note_changes` is the only writer of the ledger's list.
+- **F02-4, F03-8, F03-9** hold. **F03-7** holds for the Claude journal only (#4).
+
+### 2. The reservation
+
+Two lock-outs are not listed. (#1) A dead holder whose pid now belongs to a process whose start time reads empty stays `is_running()`: confirmation and `--discard` both refuse, with no override. (#2) In a linked worktree the digest holds `wt-admin/index`, so an index refresh or a background fetch between kill and retry gives `<interrupted-check>` with no edit. Twice: only the orphan of a killed C3, and a result that was not kept - both listed.
+
+### 3. An unearned pass or apply
+
+None found. `live_digest` covers everything `detect_live_tamper` compares, so a takeover happens only over an unchanged checkout; hits, drift and a refused state each keep a pass out of the ledger.
+
+### 4. The mirror
+
+One value: `ended`, the time of the confirmation (#3). The older F06-2 record (`exit_code: Some(0)`, `log_path` of `check.log`) is now reached also when `check.log` was never written. #6 is a text untrue in one case.
+
+## Requested checks
+
+- **RC1** (#1; repository root; workspace-write; 10 min) in `tests_own.rs`: copy `a_running_check_of_a_confirmation_holds_the_run` with the test process's pid, another `owner_start` and hook `CODEX_CONSULT_TEST_START_UNREADABLE=<pid>`; `cargo test -p c3 --lib`. Settled if `discard_run` refuses with `runs its check`.
+- **RC2** (#2; repository root; workspace-write; 20 min) in `work_isolate.rs`: a linked-worktree `IsoEnv.repo`; the unchanged branch of `own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout` with `touch app.txt` and `git status` between kill and retry (`cargo test -p c3-cli --test work_isolate`). Settled if the retry says `was interrupted`.
+- **RC3** (#4; repository root; workspace-write; 5 min) in `host.rs`: assert `last_model_in_transcript_tail` gives `None` for a MODEL line without `model` after one naming `haiku-5` (`cargo test -p c3-core --lib`). Settled if it gives `Some(haiku-5)`.
+- **RC4** (#5; repository root; workspace-write; 15 min) end the process at race point `work-own-changes-settled` in the `town_log_fail` branch of `own_changes_an_unwritable_check_log_loses_nothing`, then `c3 work --task town_log_fail --id <id> --status` and `--apply`. Settled if `--status` shows the old status and `--apply` says `its --check failed`.
+
+### Findings
+
+- **F05-1** [minor] `crates/c3/src/work/isolate/own_changes.rs:49`, `crates/c3/src/work/isolate/own_changes.rs:611`, `crates/c3/src/work/isolate/reconcile.rs:53`, `crates/c3/src/liveness/proc.rs:157`, `crates/c3/src/liveness/proc.rs:1391`, `crates/c3/src/liveness/proc.rs:1576` - A reservation left by a dead holder reads as running for as long as its pid belongs to a process whose start time cannot be read. `--apply --own-changes` refuses with 'its check runs already' and `--discard` refuses with 'runs its check for --own-changes'; nothing clears it and no flag overrides it, so the run can neither be confirmed nor discarded through C3 - a lock-out the brief does not list. Trigger: C3 is killed during a confirmation's check; before the retry its pid is reused by a process that denies the start-time query (access denied on Windows: a protected or another session's process), by a process of another user where /proc hides pids (hidepid on Linux), or by any process on a host without /proc, where the start time is always empty. Evidence: read-code: OwnCheck::is_running is is_owner_alive(owner_pid, owner_start) and nothing else.; read-code: pid_alive returns false for a differing start time only when both the recorded and the live start time are non-empty; an empty one on either side ends in true.; read-code: Windows: OpenProcess failing with ERROR_ACCESS_DENIED gives Some(empty), by design never 'gone'. Linux: a pid /proc cannot show gives Some(empty); without /proc every start time is empty.; read-code: A holder that reads as running refuses the second confirmation.; read-code: discard_run refuses through live_coordinator while own_check reads as running; own_check is written in only two places (reserve_check, settle) and nothing else clears it. Verify: RC1: a reservation that names a live pid with a start time that is deliberately made unreadable still refuses discard_run. Remedy: In OwnCheck::is_running use pid_identity: Unknown counts as running only when the image name of the pid is c3's own executable (process_info gives the name). Or let --discard through a reservation whose identity is Unknown.
+- **F05-2** [minor] `crates/c3/src/work/isolate/own_changes.rs:65`, `crates/c3/src/work/isolate/own_changes.rs:617`, `crates/c3/src/work/isolate.rs:440` - The takeover test is stricter than 'the checkout is as it was before the check'. In a checkout that is a linked worktree the digest contains wt-admin/index, so a stat-cache refresh of the index ends in <interrupted-check>; in every checkout a background git fetch does the same through refs and packed-refs. Neither is an edit, and the run can then never be confirmed. Trigger: The coordinator works in a linked worktree; C3 is killed during the check; an IDE runs git status on a stat-dirty file, or autofetch runs, before the retry. The same change during the worker's run is only a listed path that can be confirmed. Evidence: read-code: When --git-dir differs from the common dir (a linked worktree), fingerprint_git_admin adds wt-admin/HEAD, wt-admin/config and wt-admin/index.; read-code: live_digest hashes base_commit, content_sha256 and every git_admin and live_modes entry.; read-code: A dead holder whose digest differs gets <interrupted-check>, which never_confirmable refuses for good.; assumed: git status rewrites the index's stat cache when stat information is stale, and git fetch writes under refs and packed-refs; neither was produced here.; assumed: The test changes only other.txt between kill and retry; IsoEnv's repository looks like a plain one, and nothing touches the index. Verify: RC2: a linked-worktree checkout and an index refresh alone between the kill and the retry. Remedy: Leave wt-admin/index out of the takeover digest (it carries no content), or name the index refresh and a fetch among the known cases in the brief and docs/work-mode.md.
+- **F05-3** [note] `crates/c3/src/work/isolate/own_changes.rs:375`, `crates/c3/src/work/isolate/own_changes.rs:387` - The mirror writes two things the ledger does not hold. `ended`: when run.json never heard of the end, it is set to the time of the confirmation. And the F06-2 record: a passed CheckRecord with exit_code Some(0), duration_ms 0 and log_path check.log, which is now reached also when check.log was never written, so the path names a missing or older log. Trigger: Ledger final, run.json still running or died, and a confirmation completes it. Or: settle wrote the ledger, check.log could not be written or C3 died before it, and the finishing command takes the F06-2 block. Evidence: read-code: When the record is pending or died and differs from the ledger's outcome, ended is filled with iso_now at the time of the mirror.; read-code: TrustedRunRecord has started and no end time.; read-code: The F06-2 block writes the passed CheckRecord with exit_code Some(0), duration_ms 0 and log_path check.log whenever run.json does not know the passed check.; read-code: settle goes on without check.log when it cannot be written; a crash after edit_row leaves it unwritten too.; read-code: passed is status.success(), so exit code 0 is implied by the ledger. Verify: In a_run_json_that_never_heard_of_the_end_is_completed_from_the_ledger, assert rec.ended and compare it with the time of the call. Remedy: Record the end time in the ledger when the run ends and mirror it; when check.log was not written, write an empty log_path in the F06-2 block too.
+- **F05-4** [note] `crates/c3-core/src/host.rs:545` - F03-7 is fixed for the Claude journal only. In the Antigravity transcript a latest line with source MODEL and no string model still yields an earlier turn's id. Trigger: The last MODEL line of the tail has no model field or a non-string one, after a MODEL line that names another model. Evidence: read-code: The transcript closure returns None for a MODEL line whose model is absent or not a string.; read-code: last_model_in_tail goes on to the previous line when pick returns None; only a Some(model) that is invalid ends the search.; assumed: That a MODEL line without a string model occurs was not checked. Verify: RC3. Remedy: As the Claude closure does: return Some(model) for every MODEL line with unwrap_or_default, so an empty id ends the search without a model.
+- **F05-5** [note] `crates/c3/src/work/isolate/own_changes.rs:484`, `crates/c3/src/work/isolate/own_changes.rs:740`, `crates/c3/src/work/isolate.rs:5165` - After C3 dies between settle's ledger write and the mirror of a check that FAILED, run.json keeps the earlier state for good (done with the check skipped, or check_failed with stop_reason tampered): every later --own-changes refuses in refuse_unless_confirmable before any mirror, and the plain --apply only returns the refusal. --status and the arena then read a state the ledger does not hold. Trigger: A confirmation's check fails, and C3 is killed after edit_row and before the mirror in settle, or run.json cannot be written then. Evidence: read-code: failed writes outcome check_failed and check_passed false to the ledger in one edit_row.; read-code: run.json is mirrored only after that write.; read-code: Every later --own-changes refuses on never_confirmable before a mirror.; read-code: The plain --apply only returns the refusal. Verify: RC4. Remedy: When the only reason to refuse is a final ledger outcome that run.json is behind, mirror first and refuse after.
+- **F05-6** [note] `crates/c3/src/work/isolate/own_changes.rs:262`, `crates/c3/src/work/isolate/own_changes.rs:490` - tampered_refusal prints 'C3 ended before it had written that down everywhere' whenever !tamper_blocks(row), also when ledger and run.json are complete and only the code given is wrong: refuse_unless_confirmable appends that text to 'is not the code'. Trigger: A confirmed run whose --apply was refused for another reason; the coordinator repeats the command with a mistyped code. Evidence: read-code: The text is returned whenever !tamper_blocks(row), without looking at confirmation_unfinished.; read-code: A wrong code appends tampered_refusal to the refusal. Verify: At the end of the 04-r block of a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation, call apply_run with code 000000000000; the error carries the text for a run that is fully written. Remedy: Use that text only when confirmation_unfinished(row, rec); otherwise print the ordinary command.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All 12 fixed findings hold in the code as far as reading shows; what remains are two low-probability ways the new reservation outlives its holder and four notes, none of which lets an unearned pass or apply through.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- No command was run: the test counts (66, 258, 35) and the CI result are the brief's word.
+- Finding #2 rests on reading fingerprint_git_admin and on git's index refresh and fetch behaviour; no linked-worktree checkout was observed.
+- Finding #1's access-denied and hidden-pid readings are read from liveness/proc.rs, not produced on a machine.
+- Rows of a version before verified_fingerprints existed, if any are still unapplied, would fail holds_verified_output on every path; whether such rows can exist was not checked.
+- Hosts without /proc (macOS) were examined only through the blank start time.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel 3e6f8446 member 2 of 2: mistral :: mistral-large-4 [vibe] (roster #13) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - mistral :: mistral-large-4 [vibe], mode new, thread d959cfc7-9953-fdf1-c5c3-f36eedfb48d0 (source: events), wall 570.1 s
+verdict    : ACCEPT - All twelve fixed findings check out in the code except a minor F03-7 residual on the Antigravity transcript path; no new lock-out, double-check, or unearned-pass path beyond the brief's known list was found, so the delta is accepted with two minor findings and one note.
+findings   : 0 blocker, 0 major, 2 minor, 1 note -> F06-1..F06-3 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\06-vibe-delta-review-mistral.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\06-vibe-delta-review-mistral.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\06-vibe-delta-review-mistral.events.jsonl
+
+Read: the full patch (1657 lines), `crates/c3/src/work/isolate/own_changes.rs` whole (826 lines), the `apply_run` gate and worktree re-verification in `isolate.rs` (~5100-5480), `verify_rec_matches_trusted` (isolate.rs:5057), `update_trusted_run_verification` (isolate.rs:1590+), `discard_run` and `live_coordinator` (isolate.rs:6498+, reconcile.rs:46-68), `record.rs` (is_owner_alive/self_owner/is_pending), `liveness/proc.rs` (pid_alive), `host.rs` (tail scanners), `findings.json`, the design addendum.
+
+**1. Is each fixed finding really fixed?**
+- **F02-1 / F03-1: yes.** `holds_verified_output` compares set, content and mode against `verified_files`/`verified_fingerprints` before the check (`prepare_check`) and after it (`run_check_once.drift`); `settle` keeps a pass only when `drift.is_none()`, `hits.is_empty()` and `refused.is_none()`; `apply_run` re-verifies the worktree set and fingerprints against the ledger at apply time (isolate.rs:5344-5360). No residual path found.
+- **F02-2: yes.** `confirmation_unfinished` is in the apply gate (isolate.rs:5165-5172) and `tampered_refusal` prints the finishing `--own-changes <code>` command when `!tamper_blocks`.
+- **F02-3 / F03-4: yes.** `mirror_agrees` is gone; `unknown_to_ledger` is one-directional (run.json may lag), `mirror` backfills pending/`died` records, and the pending-live-owner guard refuses while the original coordinator still writes. `verify_rec_matches_trusted` never compared `tampered`.
+- **F03-2: yes.** `settle` commits everything in one `edit_row` before `check.log`; an unwritable log only loses the log (eprintln + empty `log_path`).
+- **F03-3: yes.** `reserve_check` writes `own_check` under repo+admission locks; a second confirmation and `--discard` (via `live_coordinator`) are refused while the holder lives.
+- **F03-5: yes.** `tamper_sightings` is in `code_for`; `note_changes` is used at every sighting site (end-of-run, settle hits, interrupted takeover).
+- **F02-4: yes.** `[1m]` stripped after lowercasing; the test's `Sonnet[1M]` case works.
+- **F03-7: only half.** The Claude journal fails closed, but the Antigravity transcript still falls back to an older valid MODEL line (finding #1).
+- **F03-8 / F03-9: yes**, texts in CHANGELOG/docs/hosts.md match the code I read.
+
+**2. Can the reservation lock a run for good or run a check twice, in a case not listed?** No new case found. Dead holder + changed digest gives the permanent `<interrupted-check>` (brief item 2); dead holder + same digest is taken over; live holder refuses. Two concurrent confirmations serialize on the locks; the loser sees `own_check != mine` in `settle`. One unlisted window: on non-Windows the owner start time is blank, so `is_running` is pid-existence only and a reused pid holds the reservation until that process exits (finding #2). A hung check command with a live C3 likewise holds it; killing C3 opens the takeover path.
+
+**3. Any way left to a recorded pass or an apply the verified files did not earn?** No. A pass is recorded only by `settle` with before/after drift checks, or by the run's own end path (unchanged); `apply_run` re-computes the worktree set and fingerprints against the ledger before writing anything. Made-and-taken-back edits during the check stay unseen (listed as known).
+
+**4. Does the mirror write into run.json what the ledger does not say?** Only cosmetics: `rec.ended` is stamped with "now" during backfill, and a passed `CheckRecord` is fabricated with `exit_code Some(0)`, `duration_ms 0`, `log_path "check.log"` that the ledger never stored; a stale non-pending status is overwritten without backfilling `files_changed`/`error` (finding #3, note). Nothing is permitted on those words — `--apply` decides from the ledger.
+
+## Requested checks
+- **RC1** (workspace-write to `target/`, read-only on the repo): `cargo test -p c3-cli --test work_isolate own_changes` on Linux — observe the four new tests pass there, especially `own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout`, which exercises blank-start liveness (finding #2). Budget: one test run.
+- **RC2** (workspace-write, test only): add a c3-core host unit test feeding `last_model_in_transcript_tail` a tail whose last `source: "MODEL"` line has `"model": 7` after a valid MODEL line; expect `None`. It currently returns the older model (finding #1).
+- **RC3** (workspace-write, throwaway repo): on Linux run an isolated `--check` run, start `--apply --own-changes`, `kill -9` the c3, then occupy its pid with a sleeper and retry `--own-changes`; observe "its check runs already" while the reused pid lives (finding #2).
+
+### Findings
+
+- **F06-1** [minor] `crates/c3-core/src/host.rs:542`, `crates/c3-core/src/host.rs:552`, `crates/c3-core/src/host.rs:532` - F03-7 is fixed only for the Claude journal: `last_model_in_transcript_tail` keeps the validity filter inside `pick` (`.filter(|m| valid_host_model_id(m))`), so a latest `source: "MODEL"` line with a missing or invalid model makes `pick` return None and the reverse scan continues to an earlier valid MODEL line. The shared `last_model_in_tail` doc claims an invalid id ends the search, which only the journal pick satisfies. The Antigravity coordinator model can therefore be taken from an older turn, letting a reviewer senior to the wrong (recorded) model be seated on a weighty purpose. Trigger: An Antigravity transcript tail whose last MODEL line names no valid model id (e.g. `"model": 7` or `"a model; with words"`), preceded by a MODEL line with a valid older id; `antigravity_agent_model_from` returns the older id. Evidence: read-code: last_model_in_tail returns `valid_host_model_id(model).then(...)` only when pick yields Some; the transcript pick filters invalid models to None, so the loop continues past the latest MODEL line, while the journal pick returns Some(raw) and fails closed.; read-code: antigravity_agent_model_from feeds the transcript through last_model_in_transcript_tail, so the fallback reaches the coordinator model. Verify: RC2: a unit test with a valid older MODEL line plus a latest MODEL line with an invalid model must assert None; today it returns the older model. Remedy: Move the validity filter out of the transcript pick (return the raw model string and let `last_model_in_tail` fail closed), exactly as the journal pick now does.
+- **F06-2** [minor] `crates/c3/src/liveness/proc.rs:150`, `crates/c3/src/liveness/proc.rs:9`, `crates/c3/src/work/isolate/own_changes.rs:55` - On non-Windows the process start time is left blank (proc.rs module doc), so `pid_alive(pid, "")` is a bare existence check and `OwnCheck::is_running()` is true for any process holding the pid. A confirming C3 killed during its check whose pid is then reused keeps the reservation "running": every further `--own-changes` and `--discard` is refused until the reusing process exits. Not permanent, but a lock-out window not in the brief's known list. Trigger: On Linux: c3 is `kill -9`ed while a confirmation's check runs; the pid is reused by an unrelated long-lived process; the operator retries `--apply --own-changes` and gets "its check runs already" although no check runs. Evidence: read-code: pid_alive returns true whenever the pid exists if start_time is empty (`!start_time.is_empty() && ...` guard skips the start-time comparison).; read-code: Module doc: off Windows liveness is a best-effort existence check and the start time is left blank.; read-code: OwnCheck::is_running delegates to is_owner_alive(owner_pid, owner_start), i.e. pid_alive; reserve_check refuses a second confirmation while it holds. Verify: RC3: reproduce the reused-pid refusal on Linux as described; a cheaper unit check is `pid_alive(reused_pid, "") == true`. Remedy: Record the real `/proc` start time on non-Windows (`same_start_time` already parses it) so pid reuse reads Gone, or list the reuse window explicitly as a known limitation in the brief/docs.
+- **F06-3** [note] `crates/c3/src/work/isolate/own_changes.rs:369`, `crates/c3/src/work/isolate/own_changes.rs:386` - Answer to question 4 is "no" for anything that permits work, but `Locked::mirror` writes details the ledger does not store: when completing a lagging run.json it stamps `rec.ended` with the current time, and when the ledger says check passed but run.json lacks the check it fabricates a `CheckRecord` with `exit_code Some(0)`, `duration_ms 0` and `log_path "check.log"`. It also overwrites `rec.status` from a stale non-pending status (e.g. `artifact_error`) without backfilling `files_changed`/`error`. All permission-relevant fields (tampered, paths, own_changes, outcome, verified files) are copied from the ledger, and `--apply` re-decides from the ledger and re-verifies the worktree, so no unearned apply results. Trigger: C3 crashes between the ledger write and the run.json write at the end of a run (status still `running`/`died`/`artifact_error` in run.json, ledger `done` + check passed); the next confirmation's mirror fills run.json. Evidence: read-code: mirror sets rec.ended via `get_or_insert_with(iso_now)` and fabricates the CheckRecord with exit_code Some(0), log_path "check.log", duration default; the status backfill of files_changed/error only happens when the stale status is pending or "died".; read-code: The apply gate and the worktree set/fingerprint comparison read only the trusted row, so the cosmetic run.json fields grant nothing. Verify: Craft a row with outcome done + check_passed Some(true) and a run.json still `running` with no check block; run one confirmation and inspect the written run.json's check block and ended field. Remedy: Store the end time and check exit data in the ledger row, or mark the reconstructed CheckRecord as reconstructed; extend the backfill condition to any stale status so run.json never shows `done` with leftover error text.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All twelve fixed findings check out in the code except a minor F03-7 residual on the Antigravity transcript path; no new lock-out, double-check, or unearned-pass path beyond the brief's known list was found, so the delta is accepted with two minor findings and one note.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- live_digest hashes base_commit, content_sha256, git_admin and live_modes but not snap.tree.tree_sha256; I assumed tree_sha256 is redundant with those (revision.rs doc says it is the manifest of changed files), but did not read compare_tree_content to prove it.
+- Whether run_check_cmd has a timeout is unknown; if a check command can hang forever, a live confirming C3 holds the reservation indefinitely and only killing it opens the dead-holder takeover.
+- The four new work_isolate tests are reported passed on Windows; this read-only consultation did not execute them, on Linux or otherwise.
+- Whether a stale non-pending run.json status (artifact_error/quota) behind a done ledger row is reachable via resume after artifact_error — the mirror's missing backfill in that branch (finding #3) is untested.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel 3e6f8446: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 1729.1 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  openai :: gpt-6.3-astra                        skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.4 [zcode]                         ACCEPT   0 blocker, 0 major, 2 minor, 4 note  prior: none  1589.2 s  handoffs/05-zcode-delta-review-zai.md
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: mistral-large-4 [vibe]              ACCEPT   0 blocker, 0 major, 2 minor, 1 note  prior: none  570.1 s  handoffs/06-vibe-delta-review-mistral.md
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): openai :: gpt-6.2-sol, gemini :: gemini-4-hydrogen-high [agy], meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: deepseek-v4-1-flash-1017 [vibe], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]
+  not picked (one seat per lab): zai :: GLM-5.3-Flash [zcode] (lab zhipu already seated by #4)

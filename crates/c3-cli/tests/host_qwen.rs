@@ -74,6 +74,8 @@ fn run_hook(
         .env("CODEX_HOME", home)
         .env("HOME", home)
         .env("USERPROFILE", home)
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` may write
+        .env("CLAUDE_CONFIG_DIR", home.join("claude-config"))
         .env("C3_UPDATE_CHECK", "off")
         .env("C3_CI_CHECK", "off")
         .env("CODEX_CONSULT_TELEMETRY", "off")
@@ -229,6 +231,7 @@ fn qwen_hook_prints_plain_lines_with_the_waiting_rule_and_enters_cwd() {
         .env("CODEX_HOME", &home)
         .env("HOME", &home)
         .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join("claude-config"))
         .env("C3_UPDATE_CHECK", "off")
         .env("C3_CI_CHECK", "off")
         .env("CODEX_CONSULT_TELEMETRY", "off")

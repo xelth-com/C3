@@ -39,7 +39,8 @@ pub struct ConsultArgs {
     /// framing | decision | checkpoint | core-contract | acceptance | diff-review | stuck | chore.
     #[arg(long, default_value = "")]
     pub purpose: String,
-    /// low | medium | high | xhigh (mapped through the endpoint's effort vocabulary).
+    /// low | medium | high | xhigh | max (mapped through the endpoint's effort vocabulary; empty =
+    /// max, the highest level the reviewer takes, and low for a chore).
     #[arg(long, default_value = "")]
     pub effort: String,
     /// read-only | workspace-write (danger-full-access is refused).
@@ -197,7 +198,7 @@ pub struct ConsultArgs {
     /// One role assigned to every panel member (in the prompt after the ask).
     #[arg(long, default_value = "")]
     pub role: String,
-    /// Roles assigned to panel seats by score rank and willingness (repeatable).
+    /// Roles assigned to panel seats by seat order and willingness (repeatable).
     #[arg(long)]
     pub roles: Vec<String>,
     /// A topic tag for routing/rating (repeatable).

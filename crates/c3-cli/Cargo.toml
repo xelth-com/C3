@@ -24,6 +24,9 @@ default = []
 index-surreal = ["c3/index-surreal"]
 
 [dev-dependencies]
+# arena_votes: the hub the test runs (the accepted checks and rows) and the pure snapshot.
+c3-votes.workspace = true
+c3-votes-client = { workspace = true, features = ["records"] }
 # The moved mcp_integration test drives the JSON-RPC session with serde_json.
 serde_json.workspace = true
 # telemetry_parity: the marks' `when` as UTC client times, seeded consultation times.

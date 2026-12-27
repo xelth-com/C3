@@ -491,7 +491,7 @@ fn e2_forget_local_removes_every_not_spooled_file_and_leaves_a_foreign_name() {
     let fg = h.c3(&["telemetry", "--forget", "--local", "--yes"], &[]);
     let out = text(&fg);
     assert_eq!(fg.status.code(), Some(0), "{out}");
-    assert!(out.contains("removed locally - "), "{out}");
+    assert!(out.contains("removed here: "), "{out}");
     for n in [
         h.own().file_name().unwrap().to_string_lossy().to_string(),
         "telemetry-not-spooled.ndjson".to_string(),
@@ -892,7 +892,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     assert_eq!(spool.pending(), 1);
     assert_eq!(
         h.notes_like(&format!(
-            r"removed the forgetting marker of pid {me} \(gone\) since 2026-10-07T01:00:00\+02:00 - .*"
+            r"removed the forgetting marker of pid {me} \(gone\) since 2026-10-07T01:00:00\+02:00$"
         )),
         1,
         "{:?}",
@@ -914,8 +914,8 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
         .to_string();
     assert!(t0.elapsed() < Duration::from_secs(2), "refused at once");
     assert!(
-        refused.starts_with(&format!(
-            "c3 telemetry --forget --local is deleting the local telemetry data (pid {me}, since 2026-10-07T02:00:00+02:00; the marker "
+        refused.ends_with(&format!(
+            " says that pid {me} is deleting the local telemetry data since 2026-10-07T02:00:00+02:00"
         )),
         "{refused}"
     );
@@ -923,14 +923,14 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     assert_eq!(spool.pending(), 1);
     let st = h.status();
     let re = regex::Regex::new(&format!(
-        r"(?m)^forgetting : the marker .* - its owner pid {me} lives"
+        r"(?m)^forgetting : the marker .* says that pid {me} is deleting"
     ))
     .unwrap();
     assert!(re.is_match(&st), "{}", status_line(&st, "forgetting"));
     let fl = h.flush(&[]);
     assert_eq!(fl.status.code(), Some(1), "{}", text(&fl));
     assert!(
-        text(&fl).contains("skipped - c3 telemetry --forget --local is deleting"),
+        text(&fl).contains("is deleting the local telemetry data"),
         "{}",
         text(&fl)
     );
@@ -949,7 +949,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
         &[("CODEX_CONSULT_TEST_START_UNREADABLE", &me.to_string())],
     );
     assert!(
-        text(&su).contains(&format!("its owner pid {me} lives")),
+        text(&su).contains(&format!("says that pid {me} is deleting")),
         "{}",
         status_line(&text(&su), "forgetting")
     );
@@ -960,7 +960,9 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
         format!("{{\"pid\":{me},\"start_time\":\"{iso}\",\"since\":\"x\"}}\n"),
     )
     .unwrap();
-    assert!(h.status().contains(&format!("its owner pid {me} lives")));
+    assert!(h
+        .status()
+        .contains(&format!("says that pid {me} is deleting")));
     std::fs::write(
         mk,
         format!(
@@ -980,7 +982,7 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
     assert!(!mk.exists(), "{}", text(&fl));
     assert!(!text(&fl).contains("is deleting"), "{}", text(&fl));
     assert_eq!(
-        h.notes_like(r"removed the forgetting marker of pid 999999 \(gone\) since x - .*"),
+        h.notes_like(r"removed the forgetting marker of pid 999999 \(gone\) since x$"),
         1,
         "{:?}",
         h.notes()
@@ -992,35 +994,32 @@ fn e3_the_marker_is_judged_on_pid_and_start_ticks() {
 fn e3_a_local_forget_holds_a_marker_with_its_start_ticks_and_removes_it_last() {
     let h = setup("forget-marker");
     notspooled::append(&h.paths, "own").unwrap();
-    let seen = std::cell::RefCell::new(None::<Value>);
-    let remove = |p: &Path| {
-        if seen.borrow().is_none() {
-            let t = std::fs::read_to_string(&h.paths.marker).unwrap_or_default();
-            *seen.borrow_mut() = serde_json::from_str(&t).ok();
+    // what the marker says at the first removal
+    struct Seen<'a>(&'a Path, std::cell::OnceCell<Option<Value>>);
+    impl c3::telemetry::Disk for Seen<'_> {
+        fn remove(&self, p: &Path) -> std::io::Result<()> {
+            self.1.get_or_init(|| {
+                let t = std::fs::read_to_string(self.0).unwrap_or_default();
+                serde_json::from_str(&t).ok()
+            });
+            std::fs::remove_file(p)
         }
-        std::fs::remove_file(p)
-    };
+    }
+    let seen = Seen(&h.paths.marker, Default::default());
     let hub = c3::telemetry::Hub {
         base: "http://127.0.0.1:9/T".into(),
         source: "test".into(),
         error: String::new(),
     };
-    let out = c3::telemetry::forget_with(
-        &hub,
-        &h.dir,
-        &c3::telemetry::ForgetRequest {
-            public_ref: None,
-            local: true,
-            yes: true,
-        },
-        |_| true,
-        &remove,
-    );
-    assert_eq!(out.exit, 0, "{:?}", out.lines);
-    let m = seen
-        .borrow()
-        .clone()
-        .expect("the marker was there during the cleanup");
+    let request = c3::telemetry::deletion::Request {
+        command: c3::telemetry::deletion::Command::Forget,
+        typed: None,
+        local: true,
+    };
+    let mut said = c3::telemetry::lines::Said::default();
+    let exit = c3::telemetry::Deletion::read(&hub, &h.dir, request).act(&seen, &mut said);
+    assert_eq!(exit, 0, "{said:?}");
+    let m = (seen.1.get().cloned().flatten()).expect("the marker was there during the cleanup");
     assert_eq!(m["pid"], std::process::id());
     assert_eq!(m["start_ticks"], notspooled::own_start_ticks());
     assert!(m["start_time"].as_str().is_some_and(|s| !s.is_empty()));
@@ -1545,7 +1544,7 @@ fn f24_3_a_count_made_during_a_local_forget_never_survives_it() {
     assert_eq!(m["pid"], child.id(), "the forget holds its marker");
     let e = notspooled::append(&h.paths, "during the forget").unwrap_err();
     assert!(
-        e.contains("is not written while the local telemetry data is being deleted"),
+        e.contains("is not written: ") && e.contains(" is recorded as not finished ("),
         "{e}"
     );
     assert!(!h.own().exists(), "the refused append left no file");
@@ -1553,7 +1552,7 @@ fn f24_3_a_count_made_during_a_local_forget_never_survives_it() {
     h.write(late, &line("2026-10-09T10:00:00+02:00", "late"));
     let (code, out) = open_the_gate(child, &gate);
     assert_eq!(code, Some(0), "{out}");
-    assert!(out.contains("removed locally - "), "{out}");
+    assert!(out.contains("removed here: "), "{out}");
     assert!(out.contains(late), "the late file is named: {out}");
     assert!(h.ns_names().is_empty(), "{:?}", h.ns_names());
     assert!(!h.paths.marker.exists());
@@ -1608,14 +1607,14 @@ fn f24_5_the_plugin_home_hook_puts_the_marker_at_the_plugin_place() {
     std::fs::write(&pmk, &live).unwrap();
     let st = text(&h.c3(&["telemetry", "--status"], &hook));
     let re = regex::Regex::new(&format!(
-        r"(?m)^forgetting : the marker {} is there - its owner pid {me} lives",
+        r"(?m)^forgetting : the marker {} says that pid {me} is deleting",
         regex::escape(&pmk.display().to_string())
     ))
     .unwrap();
     assert!(re.is_match(&st), "{}", status_line(&st, "forgetting"));
     let fl = text(&h.c3(&["telemetry", "--flush", "--telemetry", "on"], &hook));
     assert!(
-        fl.contains("skipped - c3 telemetry --forget --local is deleting")
+        fl.contains("is deleting the local telemetry data")
             && fl.contains(&pmk.display().to_string()),
         "{fl}"
     );

@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::engines::stream::{stream_line, StreamLine};
+
 /// The quota block of a work run that hit a provider usage limit (`docs/work-mode.md`, quota
 /// resume): the limit wording, when the window resets, when `c3 work` will resume the child, how
 /// many times it already has, and whether the resume cap is spent.
@@ -169,9 +171,14 @@ pub struct RunRecord {
     /// Whether the live working tree changed concurrently (or unexpectedly) during this run.
     #[serde(default)]
     pub tampered: bool,
-    /// Relative paths whose live-tree change triggered [`Self::tampered`].
+    /// Relative paths whose live-tree change triggered [`Self::tampered`]. For an isolated run a copy
+    /// of the list in the trusted ledger, which decides.
     #[serde(default)]
     pub tampered_paths: Vec<String>,
+    /// The coordinator said that the changes in [`Self::tampered_paths`] are its own
+    /// (`--apply --own-changes <code>`): a copy of what the trusted ledger keeps, for `--status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_changes: Option<OwnChanges>,
     /// Content hashes (`git hash-object`) of pre-existing dirty/untracked files overlaid from the
     /// live checkout when the isolated worktree was created (allows detecting dirty-to-clean resets).
     #[serde(default)]
@@ -207,6 +214,28 @@ pub struct RunRecord {
     /// Persisted `--task-kind` category hint across detached/resumed runs.
     #[serde(default)]
     pub task_kind: String,
+}
+
+/// The coordinator's statement that the live-tree changes seen while an isolated run worked are its
+/// own (`--apply --own-changes <code>`): the code it gave, the paths that code stands for, and when.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OwnChanges {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub confirmed_at: String,
+}
+
+impl RunRecord {
+    /// Whether this record says that the changes it lists were confirmed as the coordinator's own. For
+    /// `--status` and the arena, which only read records; `--apply` asks the trusted ledger.
+    pub fn changes_confirmed(&self) -> bool {
+        self.own_changes
+            .as_ref()
+            .is_some_and(|o| !o.code.is_empty() && o.paths == self.tampered_paths)
+    }
 }
 
 /// Mechanical record of the `--check` gate and bounded self-fix attempts.
@@ -1433,11 +1462,8 @@ fn claude_usage(result_obj: &Value) -> Option<Value> {
 pub fn summarize_events(text: &str) -> EventSummary {
     let mut s = EventSummary::default();
     for line in text.split('\n') {
-        let t = line.trim();
-        if t.is_empty() || !t.starts_with('{') {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<Value>(t) else {
+        // (F33-5) a record is what the final reader takes for one (a colour code or a BOM in front)
+        let StreamLine::Record(obj) = stream_line(line) else {
             continue;
         };
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -1690,6 +1716,17 @@ mod tests {
         assert!(!d.has_result);
         assert_eq!(d.last_assistant_text, "done");
         assert_eq!(d.num_turns, None);
+    }
+
+    // (F33-5) A record with a colour code or a BOM in front is read as the final reader reads it.
+    #[test]
+    fn f33_5_the_summary_reads_a_prefixed_record() {
+        let result = "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"final report\"}";
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            let s = summarize_events(&format!("{prefix}{result}\n"));
+            assert!(s.has_result && s.result_ok, "{prefix:?}");
+            assert_eq!(s.result_text, "final report", "{prefix:?}");
+        }
     }
 
     #[test]

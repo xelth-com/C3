@@ -1,4 +1,4 @@
-# FAKE qwen (Alibaba Qwen Code CLI 0.29.5, `qwen -o stream-json ...`, the prompt on stdin) for the
+# FAKE qwen (Alibaba Qwen Code CLI 0.31.0, `qwen -o stream-json ...`, the prompt on stdin) for the
 # c3 qwen_engine tests. The event shapes follow the scrubbed measured samples
 # (crates/c3/src/engines/fixtures/qwen_*).
 # The tool set a turn offers is the CLI's full set minus `--exclude-tools`; the permission mode is
@@ -17,7 +17,7 @@
 #                                  (as measured; `plan` = the live Token Plan "Quota exhausted" text;
 #                                  `echo-key` = a 401 whose text, and a stderr line, echo the value of
 #                                  the entry's key variable - NOT measured, a hostile/buggy CLI)
-#   FAKE_QWEN_VERSION=<v>          what `--version` prints (default 0.29.5)
+#   FAKE_QWEN_VERSION=<v>          what `--version` prints (default 0.31.0)
 #   FAKE_QWEN_SECOND_INIT=1        after the answer text, a second init event offering run_shell_command
 #   FAKE_QWEN_EXTRA_TOOL=<name>    the init event offers this tool too
 #   FAKE_QWEN_MCP=1                the init event lists one connected MCP server
@@ -139,7 +139,7 @@ function Write-Log {
     [IO.File]::AppendAllText($env:FAKE_QWEN_ARGV_LOG, (J $rec) + "`n", $u8)
 }
 
-if ($kind -eq 'version') { Write-Log (Now-Ms); $ver = if ($env:FAKE_QWEN_VERSION) { $env:FAKE_QWEN_VERSION } else { '0.29.5' }; Out-Bytes "$ver`n"; exit 0 }
+if ($kind -eq 'version') { Write-Log (Now-Ms); $ver = if ($env:FAKE_QWEN_VERSION) { $env:FAKE_QWEN_VERSION } else { '0.31.0' }; Out-Bytes "$ver`n"; exit 0 }
 
 Err-Bytes ([string][char]0x26A0 + ' Safe mode: --core-tools flag is ignored (settings-sourced core tools are also disabled).')
 if (-not $qhome) { Err-Bytes 'fake-qwen: no QWEN_HOME'; exit 2 }
@@ -191,7 +191,7 @@ $tools = @($full | Where-Object { $excluded -notcontains $_ })
 if ($env:FAKE_QWEN_EXTRA_TOOL) { $tools += $env:FAKE_QWEN_EXTRA_TOOL }
 $mcp = @()
 if ($env:FAKE_QWEN_MCP -eq '1') { $mcp = @([ordered]@{ name = 'planted'; status = 'connected' }) }
-$init = [ordered]@{ type = 'system'; subtype = 'init'; uuid = $shownSid; session_id = $shownSid; cwd = $cwd; tools = $tools; mcp_servers = $mcp; model = $initModel; permission_mode = $mode; slash_commands = @('review'); qwen_code_version = '0.29.5'; agents = @('general-purpose') }
+$init = [ordered]@{ type = 'system'; subtype = 'init'; uuid = $shownSid; session_id = $shownSid; cwd = $cwd; tools = $tools; mcp_servers = $mcp; model = $initModel; permission_mode = $mode; slash_commands = @('review'); qwen_code_version = '0.31.0'; agents = @('general-purpose') }
 function Assistant { param($Content, $Usage) return [ordered]@{ type = 'assistant'; uuid = (Uid); session_id = $shownSid; parent_tool_use_id = $null; message = [ordered]@{ id = (Uid); type = 'message'; role = 'assistant'; model = $initModel; content = $Content; stop_reason = $null; usage = $Usage } } }
 function ToolResult { param([string]$Id, [bool]$IsError, [string]$Text) return [ordered]@{ type = 'user'; uuid = (Uid); session_id = $shownSid; parent_tool_use_id = $null; message = [ordered]@{ role = 'user'; content = @([ordered]@{ type = 'tool_result'; tool_use_id = $Id; is_error = $IsError; content = $Text }) } } }
 $u1 = [ordered]@{ input_tokens = 1000; output_tokens = 10; cache_read_input_tokens = 0; total_tokens = 1010 }

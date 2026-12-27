@@ -26,6 +26,8 @@ pub mod findings_tool;
 
 pub mod scoreboard;
 
+pub mod arena;
+
 pub mod hook;
 
 pub mod panel;

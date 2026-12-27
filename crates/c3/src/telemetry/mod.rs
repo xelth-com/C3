@@ -12,13 +12,21 @@
 //! Endpoints (all under `https://xelth.com/T`): `POST /v2/events`,
 //! `POST /v2/complaints`, `DELETE /v2/instances/<id>?public_ref=<ref>`.
 
+mod answer;
 pub mod backfill;
 pub mod classes;
 mod complaint;
+pub mod deletion;
+#[cfg(test)]
+mod deletion_tests;
 mod event;
+pub mod lines;
+#[cfg(test)]
+mod lines_tests;
 pub mod notspooled;
 pub mod sender;
 mod spool;
+pub mod votes;
 
 use std::path::{Path, PathBuf};
 
@@ -31,9 +39,11 @@ pub use classes::{
     close_judge, closed_judge, consult_ref_of, mark_judge, rating_actor, resolve_judge, Judge,
 };
 pub use complaint::{
-    complain, complain_to, forget, forget_at, forget_with, newest_ref, pending_deletion_in,
-    ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING, PHASE_CONFIRMED, PHASE_PENDING,
+    complain, complain_to, held_words, read_record, read_view, too_long, Deletion, Disk, RealDisk,
+    MAX_TEXT,
 };
+pub(crate) use deletion::is_public_ref;
+use deletion::Salt;
 pub(crate) use event::topic_slug;
 pub use event::{Details, Event, RatingDetails, RatingEvent, RatingInput};
 pub use notspooled::{local_paths, LocalPaths};
@@ -43,11 +53,31 @@ pub use spool::{flush_now, sender_status, FlushHooks, FlushReport, PostAnswer, S
 /// The default T-hub base URL.
 const HUB_DEFAULT: &str = "https://xelth.com/T";
 
-/// The condensed three-line first-run notice (README "Telemetry").
+/// The condensed first-run notice (README "Telemetry") around [`VOTES_NOTICE`]: what is sent, the
+/// switch, what the switch costs, how to erase.
 const NOTICE: &str = "\
-C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
+C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names — never your code, prompts, paths, or keys.
 Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
-Run `c3 forget-me` to erase everything this installation ever sent.";
+It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.";
+
+/// What the notice says of the arena votes; whoever saw the notice before them is shown this alone.
+const VOTES_NOTICE: &str = "\
+C3 telemetry also sends arena votes: when several reviewers answered one brief and you decided on their findings, a signed message goes to https://xelth.com/T/, or to the intake CODEX_CONSULT_TELEMETRY_URL names.
+It holds model names and numbers - which reviewers' findings proved true, which were refuted, who reported such a problem as a lesser one, and how many replies, findings and recorded steps (a finding made, a decision on it) the case has - and fingerprints of the case's records that only this machine's key can make: no text, no path, no name of a project or a person, no time.
+Some messages hold the fingerprints and no model names, such as that of a case in which C3 left its mark in some of the replies and not in all; a case that is too large goes out as its own fingerprint and that it was too large.
+It is signed with a key made on this machine: the hub can tell that votes come from the same installation, but nothing in them says whose it is.
+To know its own votes again, C3 writes a 32-digit mark into a consultation's ledger entry (sessions.json), which you may commit.
+CODEX_CONSULT_TELEMETRY=off stops the votes with the rest; they have no switch of their own. `c3 arena --sent` shows the messages here word for word, `c3 arena --forget` asks the hub to delete them, which takes the key they were signed with.";
+
+/// The last line of the first notice.
+const NOTICE_END: &str = "`c3 forget-me` asks the hub to delete what this installation sent: the arena votes with the key here, the events and complaints with the reference of a complaint you sent. The hub's nightly backups keep what was deleted for up to 14 days.";
+
+/// The notice marker's content once the notice that names the arena votes was shown; an older
+/// marker (`1`) gets [`VOTES_NOTICE`] once. No vote is made before the marker says this.
+pub const NOTICE_LEVEL: u32 = c3_votes_client::rows::NOTICE_LEVEL;
+
+/// What the environment switch costs, said by `c3 telemetry --status` and `c3 router priors status`.
+pub const COLLECTED_OFF: &str = "what all installations collect is neither fetched nor used";
 
 // --------------------------------------------------------------------------- error type
 
@@ -127,10 +157,14 @@ pub fn switch(override_: Option<bool>) -> Switch {
             source: "-Telemetry".into(),
         };
     }
-    let v = std::env::var("CODEX_CONSULT_TELEMETRY")
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
+    switch_of(std::env::var_os("CODEX_CONSULT_TELEMETRY").as_deref())
+}
+
+/// [`switch`] over the environment's value; one that is no text is one that cannot be read.
+fn switch_of(value: Option<&std::ffi::OsStr>) -> Switch {
+    let v = value
+        .map(|v| v.to_string_lossy().trim().to_lowercase())
+        .unwrap_or_default();
     if v.is_empty() {
         return Switch {
             on: true,
@@ -177,17 +211,16 @@ pub fn status(config: &Config) -> String {
     }
 }
 
-/// The first-run notice, returned once for the caller to print, then never again (a marker
-/// file records that it was shown). The marker lives under the REAL home config dir
-/// (`~/.codex/c3/telemetry/notice-shown`), ignoring `CODEX_HOME`, so scratch homes used by
-/// the harnesses never mark it shown nor trigger it.
-pub fn first_run_notice() -> Option<String> {
-    first_run_notice_in(&real_home_telemetry_dir())
+/// Show the first-run notice on `out`, once (a marker file records that it was shown). The marker
+/// lives under the REAL home config dir (`~/.codex/c3/telemetry/notice-shown`), ignoring
+/// `CODEX_HOME`, so scratch homes used by the harnesses never mark it shown nor trigger it.
+pub fn show_first_run_notice(out: &mut dyn std::io::Write) {
+    show_first_run_notice_in(&real_home_telemetry_dir(), out)
 }
 
 /// The real-home telemetry config dir for the notice marker, ignoring `CODEX_HOME`
 /// (`~/.codex/c3/telemetry`).
-fn real_home_telemetry_dir() -> PathBuf {
+pub(crate) fn real_home_telemetry_dir() -> PathBuf {
     let home = std::env::var("HOME")
         .ok()
         .filter(|s| !s.is_empty())
@@ -203,15 +236,34 @@ pub fn notice_marker() -> PathBuf {
     real_home_telemetry_dir().join("notice-shown")
 }
 
-/// [`first_run_notice`] at an explicit directory (for tests).
-pub fn first_run_notice_in(dir: &Path) -> Option<String> {
+/// [`show_first_run_notice`] at an explicit directory. No marker, or one that cannot be looked up: the
+/// whole notice, rather twice than never; a marker written before the arena votes (`1`): the paragraph
+/// about them, once. Either way the marker then says [`NOTICE_LEVEL`] - written only after the text
+/// went out, since what could not be printed was not shown. A marker that is there and cannot be read
+/// shows nothing.
+pub fn show_first_run_notice_in(dir: &Path, out: &mut dyn std::io::Write) {
     let marker = dir.join("notice-shown");
-    if marker.exists() {
-        return None;
+    let text = match std::fs::read_to_string(&marker) {
+        Ok(t) if notice_level_of(&t) >= NOTICE_LEVEL => return,
+        Ok(_) => VOTES_NOTICE.to_string(),
+        Err(_) if marker.exists() => return,
+        Err(_) => format!("{NOTICE}\n{VOTES_NOTICE}\n{NOTICE_END}"),
+    };
+    if writeln!(out, "{text}").and_then(|()| out.flush()).is_err() {
+        return;
     }
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(&marker, b"1");
-    Some(NOTICE.to_string())
+    let _ = std::fs::write(&marker, NOTICE_LEVEL.to_string());
+}
+
+/// The level a marker's content says (`1` for the first marker, and for anything but a number).
+fn notice_level_of(text: &str) -> u32 {
+    text.trim().parse::<u32>().unwrap_or(1)
+}
+
+/// Whether the notice that names the arena votes is on record.
+pub fn votes_notice_shown() -> bool {
+    std::fs::read_to_string(notice_marker()).is_ok_and(|t| notice_level_of(&t) >= NOTICE_LEVEL)
 }
 
 /// True when the environment switch alone (no run override) disables telemetry - any value that
@@ -235,7 +287,11 @@ pub fn record_consultation(
     }
     let mut payload = serde_json::Value::Null;
     default_spool().enqueue_built(std::time::Duration::from_secs(5), || {
-        let event = Event::from_ledger(entry, panel_size, &instance_id());
+        let event = Event::from_ledger(
+            entry,
+            panel_size,
+            &instance_to_send(&telemetry_dir()).map_err(Error::new)?,
+        );
         payload = serde_json::to_value(&event)?;
         Ok(serde_json::to_string(&event)?)
     })?;
@@ -252,7 +308,10 @@ pub fn record_rating(
 ) -> Result<serde_json::Value> {
     let mut payload = serde_json::Value::Null;
     default_spool().enqueue_built(wait, || {
-        let event = RatingEvent::from_rating(input, &instance_id());
+        let event = RatingEvent::from_rating(
+            input,
+            &instance_to_send(&telemetry_dir()).map_err(Error::new)?,
+        );
         payload = serde_json::to_value(&event)?;
         Ok(serde_json::to_string(&event)?)
     })?;
@@ -284,69 +343,86 @@ pub fn note_not_spooled_checked(why: &str) -> std::result::Result<(), String> {
 
 // --------------------------------------------------------------------------- instance id
 
-/// The stable, anonymous installation id: `sha256(salt + machine name)` where the salt is
-/// 32 random bytes written once. Uses the default directory.
-pub fn instance_id() -> String {
-    instance_id_in(&telemetry_dir())
-}
-
-/// [`instance_id`] with an explicit directory (for tests): stable across calls in the same
+/// The installation id of an explicit directory (for tests): stable across calls in the same
 /// directory, different for a different salt or machine.
 pub fn instance_id_in(dir: &Path) -> String {
-    instance_of_salt(&read_or_create_salt(dir))
+    instance_of_salt(
+        &read_or_create_salt(dir),
+        &machine_name().unwrap_or_default(),
+    )
 }
 
-/// The instance id a salt names on this machine.
-fn instance_of_salt(salt: &str) -> String {
-    let host = machine_name();
+/// The instance id a salt names on the machine of that name.
+fn instance_of_salt(salt: &str, machine: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(salt.as_bytes());
-    hasher.update(host.as_bytes());
+    hasher.update(machine.as_bytes());
     to_hex(&hasher.finalize())
 }
 
-/// What the salt file says about this installation's identity, read without creating anything
-/// (wave 2g, F19-2): a deletion and a complaint must tell a salt that is not there from one that is
-/// there but cannot be read - the second may still name the deleted instance.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SaltIdentity {
-    /// No salt file.
-    Missing,
-    /// A salt file that names no instance (empty, or not UTF-8): a producer replaces it with a new
-    /// salt, so no identity can come back from it.
-    Blank,
-    /// The salt file exists but could not be read (another handle denies sharing, permissions,
-    /// ...): its identity is UNKNOWN - neither absent nor another instance. The why, one line.
-    Unreadable(String),
-    /// The instance id the salt names.
-    Id(String),
+/// What the salt of `dir` says about this installation's identity, read without creating anything (wave
+/// 2g, F19-2): one that is there and cannot be read may still name a deleted instance. One that is empty
+/// or not UTF-8 names none, and a producer replaces it. The machine's name is a part of what it names: one
+/// that cannot be read is a salt that cannot (T9).
+pub(crate) fn read_salt(dir: &Path) -> Salt {
+    read_salt_on(dir, machine_name)
 }
 
-/// The [`SaltIdentity`] of `dir`'s salt.
-pub(crate) fn salt_identity_in(dir: &Path) -> SaltIdentity {
+fn read_salt_on(dir: &Path, machine: impl Fn() -> std::io::Result<String>) -> Salt {
     match std::fs::read(dir.join("salt")) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => SaltIdentity::Missing,
-        Err(e) => SaltIdentity::Unreadable(c3_core::one_line(&e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Salt::Absent,
+        Err(e) => Salt::Unread(c3_core::one_line(&e.to_string())),
         Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(s) if !s.trim().is_empty() => SaltIdentity::Id(instance_of_salt(s.trim())),
-            _ => SaltIdentity::Blank,
+            Ok(s) if !s.trim().is_empty() => match machine() {
+                Ok(name) => Salt::Names(instance_of_salt(s.trim(), &name)),
+                Err(e) => Salt::Unread(format!(
+                    "the machine's name, which goes with it: {}",
+                    c3_core::one_line(&e.to_string())
+                )),
+            },
+            _ => Salt::Blank,
         },
+    }
+}
+
+/// The id for what goes out from here, made when there is none yet; the caller holds the spool lock. An
+/// error for a salt that is there and cannot be read - it may name this installation - and for one that
+/// could not be stored: nobody could ask for the deletion of what went out under such an id.
+pub(crate) fn instance_to_send(dir: &Path) -> std::result::Result<String, String> {
+    let salt = dir.join("salt");
+    match read_salt(dir) {
+        Salt::Names(id) => Ok(id),
+        Salt::Unread(why) => Err(format!(
+            "the salt {} exists but cannot be read ({why})",
+            salt.display()
+        )),
+        Salt::Absent | Salt::Blank => {
+            let made = instance_id_in(dir);
+            match read_salt(dir) {
+                Salt::Names(id) if id == made => Ok(id),
+                Salt::Unread(why) => Err(format!(
+                    "the salt {} exists but cannot be read ({why})",
+                    salt.display()
+                )),
+                _ => Err(format!("the salt {} could not be made", salt.display())),
+            }
+        }
     }
 }
 
 /// The stable, anonymous installation id if it has already been created, without creating
 /// one. `None` when no salt has been written yet — this call itself writes nothing, unlike
-/// [`instance_id`]. Uses the default directory.
+/// [`instance_id_in`]. Uses the default directory.
 pub fn instance_id_if_exists() -> Option<String> {
     instance_id_if_exists_in(&telemetry_dir())
 }
 
 /// [`instance_id_if_exists`] with an explicit directory (for tests).
 /// `None` also for a salt that cannot be read: a caller that must tell that one from a missing salt
-/// reads `salt_identity_in` (F19-2).
+/// reads `read_salt` (F19-2).
 pub fn instance_id_if_exists_in(dir: &Path) -> Option<String> {
-    match salt_identity_in(dir) {
-        SaltIdentity::Id(id) => Some(id),
+    match read_salt(dir) {
+        Salt::Names(id) => Some(id),
         _ => None,
     }
 }
@@ -367,10 +443,45 @@ fn read_or_create_salt(dir: &Path) -> String {
     salt
 }
 
-/// The machine name, from the same environment the reference client reads (plus, off Windows,
-/// `/etc/hostname` when the shell exports no `HOSTNAME`).
-fn machine_name() -> String {
-    c3_core::host::machine_name()
+/// The name an environment variable holds; a blank one holds none, one that is no text is an error.
+fn named(variable: &str, value: Option<std::ffi::OsString>) -> std::io::Result<Option<String>> {
+    match value.map(std::ffi::OsString::into_string) {
+        None => Ok(None),
+        Some(Ok(name)) => Ok(Some(name).filter(|n| !n.trim().is_empty())),
+        Some(Err(_)) => Err(std::io::Error::other(format!("{variable} is no text"))),
+    }
+}
+
+/// The machine's name, as every process of this home finds it: `COMPUTERNAME`, or what Windows says where
+/// a host hands on an environment without it; elsewhere `HOSTNAME`, or `/etc/hostname`, and none where
+/// there is no such file. An error is no name.
+fn machine_name() -> std::io::Result<String> {
+    let set = |name| named(name, std::env::var_os(name));
+    if let Some(name) = set("COMPUTERNAME")? {
+        return Ok(name);
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::WindowsProgramming::GetComputerNameW;
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        // SAFETY: `name` holds `len` UTF-16 units, and the call writes no more than that.
+        if unsafe { GetComputerNameW(name.as_mut_ptr(), &mut len) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(String::from_utf16_lossy(&name[..len as usize]))
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(name) = set("HOSTNAME")? {
+            return Ok(name);
+        }
+        match std::fs::read_to_string("/etc/hostname") {
+            Ok(name) => Ok(name.trim().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(std::io::Error::new(e.kind(), format!("/etc/hostname: {e}"))),
+        }
+    }
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -428,20 +539,32 @@ pub struct Hub {
 /// `CODEX_CONSULT_TEST_MODE=1` (a harness's local intake) - anything else is refused (nothing is
 /// sent).
 pub fn hub() -> Hub {
-    if let Some(h) = std::env::var("C3_TELEMETRY_HUB")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-    {
-        return Hub {
-            base: h.trim().trim_end_matches('/').to_string(),
-            source: "C3_TELEMETRY_HUB".into(),
-            error: String::new(),
-        };
+    // a name that is set to something that is no text names an intake nobody can read: nothing is sent,
+    // above all not to another intake
+    let named = |name: &str| match std::env::var(name) {
+        Ok(v) => Ok(v.trim().to_string()),
+        Err(std::env::VarError::NotPresent) => Ok(String::new()),
+        Err(std::env::VarError::NotUnicode(_)) => Err(Hub {
+            base: String::new(),
+            source: name.to_string(),
+            error: format!("the intake URL ({name}) is not text"),
+        }),
+    };
+    match named("C3_TELEMETRY_HUB") {
+        Ok(h) if h.is_empty() => {}
+        Ok(h) => {
+            return Hub {
+                base: h.trim_end_matches('/').to_string(),
+                source: "C3_TELEMETRY_HUB".into(),
+                error: String::new(),
+            }
+        }
+        Err(refused) => return refused,
     }
-    let raw = std::env::var("CODEX_CONSULT_TELEMETRY_URL")
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let raw = match named("CODEX_CONSULT_TELEMETRY_URL") {
+        Ok(v) => v,
+        Err(refused) => return refused,
+    };
     let (raw, source) = if raw.is_empty() {
         (HUB_DEFAULT.to_string(), "the default".to_string())
     } else {
@@ -549,4 +672,43 @@ fn summarize_entry(entry: &LedgerEntry) -> String {
         "consult n={} purpose={} engine={} verdict={} findings={} wall={:.0}s",
         entry.n, purpose, engine, verdict, findings, entry.wall_seconds
     )
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use std::ffi::{OsStr, OsString};
+
+    /// A value of an environment variable that is no text.
+    fn no_text() -> OsString {
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        }
+    }
+
+    // (F39-4) a switch that cannot be read never sends
+    #[test]
+    fn a_switch_that_is_no_text_is_off() {
+        let odd = no_text();
+        assert!(odd.to_str().is_none());
+        assert!(!switch_of(Some(&odd)).on);
+        for (v, on) in [
+            ("", true),
+            (" on ", true),
+            ("YES", true),
+            ("off", false),
+            ("x", false),
+        ] {
+            assert_eq!(switch_of(Some(OsStr::new(v))).on, on, "{v:?}");
+        }
+        assert!(switch_of(None).on);
+        assert_eq!(switch_of(None).source, "the default");
+    }
 }

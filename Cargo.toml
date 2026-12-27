@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/c3-core", "crates/c3", "crates/c3-cli"]
+members = ["crates/c3-core", "crates/c3", "crates/c3-cli", "crates/c3-votes", "crates/c3-votes-client"]
 
 [workspace.package]
-version = "0.2.20"
+version = "0.2.28"
 edition = "2021"
 authors = ["xelth-com"]
 license = "MIT"
@@ -15,7 +15,13 @@ c3-core = { path = "crates/c3-core" }
 # default-features = false here so that c3-cli alone decides whether the `index-surreal`
 # feature is on (its own default) — otherwise cargo ignores the crate's `default-features`.
 c3 = { path = "crates/c3", default-features = false }
-serde = { version = "1", features = ["derive"] }
+# c3-votes: the pure layer under the frozen "arena votes, variant B" contract
+# (`.collab/arena/votes-b.md`, sections 6-8) that the hub and C3 both use.
+c3-votes = { path = "crates/c3-votes" }
+# c3-votes-client: the client's pure functions of the same contract (ruling R11): key words,
+# canonical text, cases (feature `records`) and rows; the edge in `crates/c3` does the I/O.
+c3-votes-client = { path = "crates/c3-votes-client" }
+serde ={ version = "1", features = ["derive"] }
 # preserve_order: `serde_json::Value` keeps object keys in parse/insertion order, so the
 # polymorphic ledger fields (reviewer.provider_config, panel.limits, ...) round-trip in the
 # exact on-disk order the PowerShell bridge wrote them. Required by `ps_json`.
@@ -66,7 +72,7 @@ cap-fs-ext = "4.0.3"
 # file a person may edit by hand at the same time (`crate::contain::publish_exchange`) -
 # `ReplaceFileW` and `renameat2(RENAME_EXCHANGE)` / `renamex_np(RENAME_SWAP)`. Both are already in the
 # lock file at these versions as cap-std's own platform layer, so no new crate is pulled in.
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
 # (0.2.17) `process` for `geteuid`: the owner check of `state_dir::is_private_dir` on Unix.
 rustix = { version = "1.1.5", features = ["fs", "process"] }
 # surrealdb + tokio: the derived context index (milestone 8), behind the `index-surreal`

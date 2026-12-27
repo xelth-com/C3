@@ -39,8 +39,10 @@ use c3_core::verdict::{verdict_pre_credential, verdict_with_credential};
 use crate::engines::codex::{CodexEngine, TurnFiles};
 use crate::providers;
 use crate::telemetry;
+use crate::telemetry::votes::Run as Votes;
 
 use super::args::{self, Options, Resolved};
+use super::effort::{sent_level, vocabulary_map};
 use super::ingest;
 use super::prompt::{self, OpenFinding};
 use super::revision::{self, RevisionInfo};
@@ -102,7 +104,8 @@ fn refuse(msg: &str) -> i32 {
 /// `CODEX_CONSULT_COORDINATOR`) - `Resolve-CoordinatorIdentity` with the reviewer roster and the
 /// Codex config's defaults (F09-6: the one resolver a rating's actor shares). An unparseable value
 /// refuses (`Err`, exit 1) before anything is planned. `roster` is `None` when there is no
-/// reviewer roster file (for `#<n>`).
+/// reviewer roster file (for `#<n>`). Without a value, under Antigravity or Claude Code (and not
+/// `C3_HOST_MODEL=off`), the host's own session file names the model (`source: host-model`).
 pub(crate) fn resolve_coordinator(
     roster: Option<&[c3_core::roster::RosterEntry]>,
 ) -> Result<c3_core::ledger::Coordinator, (String, i32)> {
@@ -111,14 +114,40 @@ pub(crate) fn resolve_coordinator(
         &providers::get_codex_config_path(),
     ));
     let host = c3_core::host::coordinator_host();
-    if value.trim().is_empty()
-        && host == "antigravity"
+    let read_host_model = value.trim().is_empty()
         && !c3_core::spelling::plugin()
-        && !std::env::var("C3_HOST_MODEL")
-            .unwrap_or_default()
-            .trim()
-            .eq_ignore_ascii_case("off")
-    {
+        && c3_core::host::host_model_reading_on(&|k| std::env::var(k).ok());
+    // (coordinator model) under Claude Code the model of the latest main-thread turn of the
+    // session's own journal: the claude-engine roster entry that is this model (exactly one) gives
+    // the provider label, else `anthropic`; the model stays the id as found
+    if read_host_model && host == "claude-code" {
+        if let Some(found) = c3_core::host::claude_code_session_model() {
+            let entry = roster.and_then(|entries| {
+                let mut hits = entries.iter().filter(|e| {
+                    !e.inactive
+                        && e.engine.eq_ignore_ascii_case("claude")
+                        && c3_core::host::same_model(&e.model, &found)
+                });
+                let first = hits.next()?;
+                hits.next().is_none().then_some(first)
+            });
+            let provider = entry.map_or("anthropic", |e| e.provider.as_str());
+            if let Ok(m) = c3_core::host::resolve_coordinator_match(
+                &format!("{provider} :: {found} [claude]"),
+                roster,
+                &defaults,
+            ) {
+                let mut c = c3_core::host::build_coordinator(host, Some(&m));
+                c.source = c3_core::host::HOST_MODEL_SOURCE.to_string();
+                // the entry is this model, though the roster may spell it as an alias
+                if entry.is_some() {
+                    c.in_roster = Some(true);
+                }
+                return Ok(c);
+            }
+        }
+    }
+    if read_host_model && host == "antigravity" {
         if let Some(transcript_model) = c3_core::host::antigravity_agent_model() {
             let (provider, model) = match roster.and_then(|entries| {
                 let mut hits = entries.iter().filter(|e| {
@@ -637,38 +666,6 @@ pub(crate) struct EffortPlan {
     pub(crate) error: String,
 }
 
-fn vocabulary_map(vocab: &str, requested: &str) -> Option<(&'static str, &'static str)> {
-    // (mapping-label, sent-value) for the caps-v1 vocabularies (`$script:EffortVocabularies`).
-    let (label, low, medium, high, xhigh) = match vocab {
-        "openai" => ("openai", "low", "medium", "high", "xhigh"),
-        "zai" => ("zai-v1", "low", "high", "high", "max"),
-        "mimo" => ("mimo-v1", "low", "medium", "high", "high"),
-        "ark" => ("ark-v1", "low", "medium", "high", "high"),
-        "kimi" => ("kimi-v1", "low", "high", "high", "max"),
-        "alibaba" => ("alibaba-v1", "low", "medium", "high", "xhigh"),
-        "muse" => ("muse-v1", "low", "medium", "high", "xhigh"),
-        "claude" => ("claude-v1", "low", "medium", "high", "xhigh"),
-        // grok's --reasoning-effort takes low/medium/high; xhigh maps to high (sent verbatim).
-        "grok" => ("grok-v1", "low", "medium", "high", "high"),
-        // vibe's --thinking takes low/high across all Vibe catalog models (deepseek-v4-1-flash-1017
-        // and zai-glm-5-3* reject medium with HTTP 400 code 3051; mistral-large-4-0 caps at high).
-        "vibe" => ("vibe-v1", "low", "high", "high", "high"),
-        // mcode's `--effort` takes low/medium/high/xhigh across MiniMax-M4 and MiniMax-M3.1-Flash.
-        "mcode" => ("mcode-v1", "low", "medium", "high", "xhigh"),
-        // zcode's `defaultModelSelection.options.reasoningLevel` for GLM-5.3/5.4 uses low/high/max.
-        "zcode" => ("zcode-v1", "low", "high", "high", "max"),
-        _ => return None,
-    };
-    let sent = match requested {
-        "low" => low,
-        "medium" => medium,
-        "high" => high,
-        "xhigh" => xhigh,
-        _ => return None,
-    };
-    Some((label, sent))
-}
-
 /// Whether a model is covered by a host's declared model list: listed, or a NEWER member of a
 /// listed family - the same prefix and suffix as a listed id ([`crate::maintain::version`]'s split:
 /// `qwen3.8-max` -> `qwen` / `-max`) and a version not lower than it (`qwen4-max` on the alibaba
@@ -760,16 +757,19 @@ fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPl
             };
         }
     }
-    match vocabulary_map(cap.vocabulary, requested) {
-        Some((mapping, sent)) => {
-            let basis = match cap.models {
+    match sent_level(host, cap.vocabulary, &id.model, requested) {
+        Some(level) => {
+            let mut basis = match cap.models {
                 Models::Any => format!("{}: {host}, any model", c3_core::effort::CAPS_VERSION),
                 Models::List(_) => format!("{}: {host}, {}", c3_core::effort::CAPS_VERSION, id.model),
             };
+            if let Some(list) = level.list {
+                basis.push_str(&format!("; the top level of {} from {list}", id.model));
+            }
             EffortPlan {
                 requested: requested.to_string(),
-                sent: Some(sent.to_string()),
-                mapping: mapping.to_string(),
+                sent: Some(level.sent),
+                mapping: level.mapping.to_string(),
                 caps: caps_v,
                 basis,
                 error: String::new(),
@@ -1155,6 +1155,10 @@ pub(crate) struct Context {
     pub(crate) peak_label: String,
     /// Whether telemetry is enabled for this run (`--telemetry`/env switch).
     pub(crate) telemetry_enabled: bool,
+    /// What this run may do with the arena votes (set by [`dispatch`]).
+    pub(crate) votes: Option<Votes>,
+    /// (arena votes, C1) The key this consultation remembered when it started.
+    pub(crate) votes_key: Option<c3_votes_client::KeyRef>,
     /// The dry-run `pending :` recovery lines (a dry run reports, never refuses).
     pub(crate) recovery_dry_lines: Vec<String>,
     /// The recovered/cleared lines of consumed records (set under the lock in `run_live`),
@@ -1338,24 +1342,28 @@ pub fn run(o: Options) -> i32 {
         && !o.dry_run
         && !query_only
         && crate::engines::child_or_reviewer_worktree().is_none();
-    let bg = if real {
+    // (0.2.23) the collected ratings are fetched only where the draw weighs marks
+    let bg = if real && crate::router::weighs_marks() {
         Some(crate::router::refresh_priors_in_background())
     } else {
         None
     };
-    if real {
-        if let Some(notice) = telemetry::first_run_notice() {
-            println!("{notice}");
-        }
+    // The arena votes read what this run may do BEFORE the notice is shown: the run that shows it
+    // makes none yet.
+    let votes = Votes::read(o.telemetry);
+    // a panel member and a detached background print to a pipe or a log: the notice is their starter's,
+    // which showed it to the user (or has telemetry off)
+    if real && o.panel_spec.is_empty() && o.detach_id.is_empty() {
+        telemetry::show_first_run_notice(&mut std::io::stdout());
     }
-    let code = run_inner(o);
+    let code = run_inner(o, votes);
     if let Some(bg) = bg {
         bg.join_with_cap(Duration::from_secs(3));
     }
     code
 }
 
-fn run_inner(o: Options) -> i32 {
+fn run_inner(o: Options, votes: Votes) -> i32 {
     // (Test harness) Share the fate of the PowerShell shim that launched this run: if the harness
     // kills the shim, this process exits too, rather than orphaning a run that keeps the task lock
     // and finishes a commit the test means to interrupt. No effect in production (the var is unset);
@@ -1388,12 +1396,16 @@ fn run_inner(o: Options) -> i32 {
         return refuse("-Id and -Prune go with -Status (-Id and -WaitTimeoutSec with -Wait).");
     }
     if !o.detach_id.is_empty() {
-        return super::detach::background(o, run_normal);
+        // the options of the run come from its status file, its telemetry switch among them
+        return super::detach::background(o, |o, by_starter| {
+            let votes = Votes::read(o.telemetry).and(by_starter);
+            run_normal(o, votes)
+        });
     }
     if o.detach {
-        return detach_foreground(o, home.as_deref());
+        return detach_foreground(o, home.as_deref(), votes.allowed());
     }
-    run_normal(o)
+    run_normal(o, votes)
 }
 
 /// (wave 9, D1) A panel starts NEW threads for every member unless `--mode fork` is given (a panel
@@ -1407,7 +1419,7 @@ fn apply_panel_default_mode(o: &mut Options) {
 }
 
 /// The normal run flow (a single run or a panel), reused by the detached background.
-fn run_normal(mut o: Options) -> i32 {
+fn run_normal(mut o: Options, votes: Votes) -> i32 {
     let home = std::env::var("HOME")
         .ok()
         .filter(|s| !s.is_empty())
@@ -1417,16 +1429,30 @@ fn run_normal(mut o: Options) -> i32 {
         Err(msg) => return refuse(&msg),
     };
     r.apply_companions(&mut o);
-    if o.panel || o.panel_all {
+    let (dry_run, task, collab_dir) = (o.dry_run, o.task.clone(), o.collab_dir.clone());
+    let code = if o.panel || o.panel_all {
         apply_panel_default_mode(&mut o);
-        return crate::panel::run::run(o, r, home.as_deref());
+        crate::panel::run::run(o, r, home.as_deref(), votes.allowed())
+    } else {
+        dispatch(build_context(o, r, None), &votes)
+    };
+    // The end of the run - of a panel once, after all its members: its task becomes votes and what is
+    // due goes out, after the run's own output and with no lock of the task held. The exit code stays.
+    if !dry_run && votes.allowed() {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let repo_root = providers::resolve_repo_root(&cwd);
+        let collab_root = providers::resolve_collab_root(&repo_root, &collab_dir);
+        if let Some(line) = votes.end(&collab_root, &[task]) {
+            println!("{line}");
+        }
     }
-    dispatch(build_context(o, r, None))
+    code
 }
 
 /// The foreground of `-Detach` (D2, D8): make every check a real run makes before its lock, then
-/// spawn the background — or refuse with nothing left behind.
-fn detach_foreground(mut o: Options, home: Option<&str>) -> i32 {
+/// spawn the background — or refuse with nothing left behind. `votes`: this run was allowed to make
+/// arena votes when it started, which the background takes over.
+fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
     if !o.panel_spec.is_empty() {
         return refuse("-Detach does not go with -PanelSpec (internal to -Panel).");
     }
@@ -1442,7 +1468,7 @@ fn detach_foreground(mut o: Options, home: Option<&str>) -> i32 {
     r.apply_companions(&mut o);
     if o.panel || o.panel_all {
         apply_panel_default_mode(&mut o);
-        return crate::panel::run::detach_foreground(o, r, home);
+        return crate::panel::run::detach_foreground(o, r, home, votes);
     }
     // A single detached run: build the context (the identity/preflight/launcher/brief refusals a
     // real run makes), then the pre-lock refusals (launcher missing, preflight, active record).
@@ -1523,13 +1549,23 @@ fn detach_foreground(mut o: Options, home: Option<&str>) -> i32 {
             warnings.push(w.clone());
         }
     }
-    super::detach::start_detached_run(&o, "run", &members, budget, &plan, &brief_full, &warnings)
+    super::detach::start_detached_run(
+        &o,
+        "run",
+        &members,
+        budget,
+        &plan,
+        &brief_full,
+        &warnings,
+        votes,
+    )
 }
 
 /// The shared build-context → run dispatch (single run and panel member).
-fn dispatch(built: Result<Context, (String, i32)>) -> i32 {
+fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
     match built {
-        Ok(ctx) => {
+        Ok(mut ctx) => {
+            ctx.votes = Some(votes.clone());
             // The http engine sends one OpenAI-compatible request built from a reviewer pack; it
             // has no CLI launcher, so it takes its own dry-run render and live run path and is
             // exempt from the launcher-not-found refusal below (`consult::http`, M7b-b).
@@ -1932,7 +1968,7 @@ fn build_context(
                 openai_base_url.clone(),
                 utc_now,
             )
-            .with_coordinator_lab(&crate::panel::plan::coordinator_lab_in(
+            .with_coordinator_lab(crate::panel::plan::coordinator_in(
                 &coordinator,
                 if roster.exists {
                     &roster.entries[..]
@@ -1944,9 +1980,9 @@ fn build_context(
                 walk_ctx.seed_engine_launcher(&engine_exe_engine, &engine_exe_launcher);
             }
             // (0.2.4, D) On a non-standing purpose the bare default is ONE reviewer picked by the
-            // SAME seeded routed draw a panel uses (weight = usefulness score x effective budget
-            // multiplier), so repeated bare consultations spread and a drained/held first entry
-            // yields to another. On a standing purpose (acceptance / core-contract) it stays the
+            // SAME seeded routed draw a panel uses (weight = the effective budget multiplier; the
+            // plugin-compat run also weighs the marks), so repeated bare consultations spread and a
+            // drained/held first entry yields to another. On a standing purpose (acceptance / core-contract) it stays the
             // first available roster entry - the standing partner. No candidate -> the plain walk.
             //
             // (F06-3) A bare run must not hop reviewers within a task: when the effective mode is
@@ -3735,6 +3771,8 @@ fn build_context(
         telemetry_enabled: telemetry::is_enabled(&telemetry::Config {
             telemetry: o_telemetry,
         }),
+        votes: None,
+        votes_key: None,
         recovery_dry_lines,
         recovery_lines: Vec::new(),
         panel_member: member.cloned(),
@@ -4366,6 +4404,14 @@ fn read_open_findings(store: &FilesStore, task: &TaskSlug) -> (Vec<OpenFinding>,
 // ------------------------------------------------------------------------------- live run
 
 fn run_live(mut ctx: Context) -> i32 {
+    // (arena votes, C1) the consultation starts: its key, remembered for the mark at its end
+    if let Some(votes) = &ctx.votes {
+        let (remembered, line) = votes.start();
+        ctx.votes_key = remembered;
+        if let Some(line) = line {
+            println!("{line}");
+        }
+    }
     // (0.2.5, S2 F36-6) Under the legacy folder `.eck/` a single run creates its records (the
     // handoffs directory, the task lock, the recovery record) under the folder's move lock, so it
     // cannot begin between a mover's live-run check and its rename; a panel member runs under the
@@ -4731,13 +4777,13 @@ fn run_live(mut ctx: Context) -> i32 {
     // engine could not be registered. The error travels back to `finish` through this cell.
     let register_error: std::sync::Arc<std::sync::Mutex<Option<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
-    let on_running: std::sync::Arc<dyn Fn(u32, String) + Send + Sync> = {
+    let on_running: std::sync::Arc<crate::engines::subprocess::OnRunning> = {
         let cb_store = store.clone();
         let cb_pending = pending.clone();
         let cb_rec = std::sync::Arc::clone(&rec_arc);
         let cb_events = events_rel_for_record.clone();
         let cb_error = std::sync::Arc::clone(&register_error);
-        std::sync::Arc::new(move |child_pid: u32, child_start: String| {
+        std::sync::Arc::new(move |child_pid: u32, child_start: String, launch| {
             // A forced failure (test hook) or a real write failure of the `running` record.
             let forced = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_REGISTER_FAIL")
                 .map(|v| !v.trim().is_empty() && v.trim() != "0")
@@ -4757,7 +4803,8 @@ fn run_live(mut ctx: Context) -> i32 {
                 };
                 if let Err(err) = write {
                     // Fail closed: stop the child tree by pid, leave the record at `launching`.
-                    crate::engines::subprocess::kill_tree_by_pid(child_pid);
+                    // The turn that started it still holds it.
+                    let left = crate::engines::subprocess::kill_tree_by_pid(child_pid, launch);
                     r.state = PendingState::Launching;
                     r.child_pid = None;
                     r.child_start_time = String::new();
@@ -4765,7 +4812,12 @@ fn run_live(mut ctx: Context) -> i32 {
                         "the engine process could not be registered; it was stopped".to_string();
                     let _ = cb_store.write_pending(&cb_pending, &r);
                     if let Ok(mut slot) = cb_error.lock() {
-                        *slot = Some(err);
+                        *slot = Some(match left {
+                            Some(why) => {
+                                format!("{err}; not everything below it may be stopped: {why}")
+                            }
+                            None => err,
+                        });
                     }
                 }
             }
@@ -5022,7 +5074,7 @@ fn setup_failure_outcome(msg: &str) -> (AttemptOutcome, EngineDetail) {
 /// plus the engine detail.
 fn run_primary_turn(
     ctx: &Context,
-    on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     // (wave 3e, F30-2) the main turn's kill writes its record BEFORE the kill
     on_kill: Option<crate::engines::subprocess::KillHook>,
 ) -> Result<(AttemptOutcome, EngineDetail), String> {
@@ -6910,6 +6962,19 @@ fn finish(args: Finish) -> i32 {
     } else {
         None
     };
+    // (arena votes, C1e) the mark that lets this installation know its own reply again; never in the
+    // telemetry event, whose copy of the entry is taken above
+    if let Some(votes) = &ctx.votes {
+        let (mark, line) = votes.mark_for_entry(ctx.votes_key.as_ref(), &entry.consult_id);
+        if let Some(mark) = mark {
+            entry
+                .extra
+                .insert("arena".into(), serde_json::Value::String(mark));
+        }
+        if let Some(line) = line {
+            println!("{line}");
+        }
+    }
 
     // Commit under the write lock: the handoff `.md` (and the salvaged `.partial.md`). The raw
     // `.reply.json` was already written above, before the lock (crash-safety), so it is not in

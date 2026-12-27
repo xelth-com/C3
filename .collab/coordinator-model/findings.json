@@ -1,0 +1,237 @@
+{
+    "task_id":  "coordinator-model",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "A stale journal within the 5-minute freshness window can name the previous session\u0027s model: after /clear a `c3 mcp` server keeps the old session id, and a consult within 5 minutes of the old write still counts as fresh and seats by the old model\u0027s ladder.",
+                         "trigger":  "MCP server started before /clear; user runs c3 within 5 minutes of the old journal write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:claude_code_session_model_from",
+                                              "observation":  "claude_code_session_model_from returns None only when elapsed \u003e JOURNAL_FRESH (300s); otherwise it reads the tail and returns the model."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md: journal paragraph",
+                                              "observation":  "hosts.md Limits states the mcp server keeps the session id after /clear and relies on the five-minute rule."
+                                          }
+                                      ],
+                         "verification":  "Set a scratch journal mtime to 4 minutes ago with model Opus, run the dry-run consult, and check whether Opus (stale) is recorded instead of unknown.",
+                         "remedy":  "Also treat as unknown when the tail\u0027s last main-thread turn predates the current session start, or shorten/fail-closed the window for mcp-spawned runs; at minimum assert the race in a test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27c96-f8e0-7910-8a3f-14a57c285883",
+                                        "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                        "tree_sha256":  "c9bfb9295a93b2a536d08a8144938eecb3885ca1dfb9f49e17e8fba39ea7a953"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T03:07:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                             "tree_sha256":  "c9bfb9295a93b2a536d08a8144938eecb3885ca1dfb9f49e17e8fba39ea7a953"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T03:18:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Known and documented. The window cannot be much shorter: the turn is written before the permission prompt, which a user may answer minutes later. What a wrong hit costs: one seat by the previous session\u0027s rung, within five minutes after /clear, from the MCP server only.",
+                                             "evidence":  "",
+                                             "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                             "tree_sha256":  "10dcea15f13af96f902969ec3ddffd9a838ade7cba07e01227b05943b76911d7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "A sub-agent that runs c3 is attributed the main thread\u0027s model, so the own-model warning and the senior rule reason about the wrong identity (e.g. a Haiku sub-agent records Opus).",
+                         "trigger":  "Haiku (or other) sub-agent executes c3 inside a session whose main thread runs Opus.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:last_model_in_claude_journal_tail",
+                                              "observation":  "Journal lines count when type=assistant and isSidechain is not true; sidechain turns are skipped, so only the main thread decides."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md: Limits sentence",
+                                              "observation":  "hosts.md documents that a sub-agent running c3 reads the main thread\u0027s model, not its own."
+                                          }
+                                      ],
+                         "verification":  "Write a journal whose only fresh Opus turn is main-thread plus a fresh sidechain Haiku turn, run c3 from the sidechain context, and inspect which model the coordinator line names.",
+                         "remedy":  "Keep the documented limit, but name it in the dry-run/coordinator line when the consult runs inside a sidechain (or record model as unknown there) so the warning cannot point at the wrong model.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27c96-f8e0-7910-8a3f-14a57c285883",
+                                        "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                        "tree_sha256":  "c9bfb9295a93b2a536d08a8144938eecb3885ca1dfb9f49e17e8fba39ea7a953"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T03:07:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                             "tree_sha256":  "c9bfb9295a93b2a536d08a8144938eecb3885ca1dfb9f49e17e8fba39ea7a953"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T03:18:28+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Documented limit (docs/hosts.md): a sub-agent has no own session id. Workers are told not to run consultations; the main thread\u0027s model is the one that judges.",
+                                             "evidence":  "",
+                                             "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                             "tree_sha256":  "10dcea15f13af96f902969ec3ddffd9a838ade7cba07e01227b05943b76911d7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Effort-word stripping in same_model can conflate a genuinely distinct model whose name ends in -low/-medium/-high/-xhigh/-max with its base, warning (or matching) where it should stay silent.",
+                         "trigger":  "Reviewer runs \u003cbase\u003e-max (or -high) as a distinct release while the coordinator runs \u003cbase\u003e.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:same_model",
+                                              "observation":  "key() strips one trailing -low/-medium/-high/-xhigh/-max after case-folding and [1m] removal, before Claude model_match or exact comparison."
+                                          }
+                                      ],
+                         "verification":  "Call same_model with such a pair and check whether it returns true despite naming different releases.",
+                         "remedy":  "Restrict effort-stripping to known families/ladders, or require the base to remain a known model before equating.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27c96-f8e0-7910-8a3f-14a57c285883",
+                                        "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                        "tree_sha256":  "c9bfb9295a93b2a536d08a8144938eecb3885ca1dfb9f49e17e8fba39ea7a953"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T03:07:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                             "tree_sha256":  "c9bfb9295a93b2a536d08a8144938eecb3885ca1dfb9f49e17e8fba39ea7a953"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T03:18:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The word max is dropped from Claude ids only; qwen3.8-max and qwen3.8 are two models",
+                                             "evidence":  "cargo test -p c3-core --lib host: same_model_compares_claude_ids_by_family_and_drops_an_effort_word, 35 passed, Windows, 2026-12-16",
+                                             "base_commit":  "9e190ba930162f0e5a0cbaff458f11832de3c32f",
+                                             "tree_sha256":  "10dcea15f13af96f902969ec3ddffd9a838ade7cba07e01227b05943b76911d7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "b57e0be7-9384-4b26-8394-ab7b5fa9b63e",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T03:03:16+01:00",
+                        "useful":  "yes",
+                        "note":  "Found the -max mix-up (F02-3) and named the untested paths; HOLD on one known limit",
+                        "when":  "2026-12-16T03:18:28+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797387508
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "d7c5bddf-df2f-416e-bd37-1efd65542601",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T03:03:16+01:00",
+                        "useful":  "yes",
+                        "note":  "Traced every path correctly, no false finding, named the two missing tests; did not see F02-3",
+                        "when":  "2026-12-16T03:18:28+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797387508
+                    }
+                ]
+}

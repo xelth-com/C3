@@ -546,10 +546,9 @@ pub(super) fn marked_process(marker: &str) -> std::process::Child {
 }
 
 pub(super) fn stop(mut child: std::process::Child) {
-    #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill")
-        .args(["/F", "/T", "/PID", &child.id().to_string()])
-        .output();
+    if let Some(started) = crate::liveness::proc::process_started(child.id()) {
+        crate::engines::subprocess::kill_tree_of(child.id(), started);
+    }
     let _ = child.kill();
     let _ = child.wait();
 }

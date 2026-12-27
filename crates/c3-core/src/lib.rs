@@ -19,6 +19,7 @@
 //! bridge's `codex-consult-common.ps1`, the reference these formats are ported from
 //! byte-for-byte.
 
+pub mod arena;
 pub mod availability;
 pub mod claude;
 pub mod config;

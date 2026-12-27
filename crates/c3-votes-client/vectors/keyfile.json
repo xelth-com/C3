@@ -1,0 +1,539 @@
+{
+ "about": "The key file bytes of section 4: what C3 writes, and what reads as a key. See README.md.",
+ "vectors": [
+  {
+   "name": "keyfile-write-a",
+   "group": "write",
+   "source": [
+    "§4 key write",
+    "§1 hex"
+   ],
+   "input": {
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "intake": "https://intake.example/c3"
+   },
+   "expect": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   }
+  },
+  {
+   "name": "keyfile-write-b",
+   "group": "write",
+   "source": [
+    "§4 key write",
+    "§1 hex"
+   ],
+   "input": {
+    "seed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "intake": "http://127.0.0.1:8080/"
+   },
+   "expect": {
+    "hex": "323032313232323332343235323632373238323932613262326332643265326633303331333233333334333533363337333833393361336233633364336533660a687474703a2f2f3132372e302e302e313a383038302f0a",
+    "text": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f\nhttp://127.0.0.1:8080/\n"
+   }
+  },
+  {
+   "name": "keyfile-read-as-written",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "§4 key write"
+   ],
+   "why": "what C3 writes reads as that key",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-bom",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "§8 BOM"
+   ],
+   "why": "a byte-order mark before line 1 is removed",
+   "input": {
+    "hex": "efbbbf303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "﻿000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-white-space-line-1",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "white space at both ends of line 1 is removed",
+   "input": {
+    "hex": "20093030303130323033303430353036303730383039306130623063306430653066313031313132313331343135313631373138313931613162316331643165316620090a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": " \t000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f \t\nhttps://intake.example/c3\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-unicode-white-space",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "§8 white space"
+   ],
+   "why": "white space is E11's (Unicode White_Space) on both lines",
+   "input": {
+    "hex": "e3808030303031303230333034303530363037303830393061306230633064306530663130313131323133313431353136313731383139316131623163316431653166c2a00ae2808368747470733a2f2f696e74616b652e6578616d706c652f6333e380800a",
+    "text": "　000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f \n https://intake.example/c3　\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-upper-hex",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "\"64 hex digits in either case\": upper-case hex is the same seed",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930413042304330443045304631303131313231333134313531363137313831393141314231433144314531460a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F\nhttps://intake.example/c3\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-mixed-hex",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "mixed case is the same seed",
+   "input": {
+    "hex": "323032313232323332343235323632373238323932413242324332443245324633303331333233333334333533363337333833393361336233633364336533660a687474703a2f2f3132372e302e302e313a383038302f0a",
+    "text": "202122232425262728292A2B2C2D2E2F303132333435363738393a3b3c3d3e3f\nhttp://127.0.0.1:8080/\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+     "intake": "http://127.0.0.1:8080/"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-crlf",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "§8 white space"
+   ],
+   "why": "CRLF: lines end at the line feed; the carriage return is white space at the end of each line and is removed",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660d0a68747470733a2f2f696e74616b652e6578616d706c652f63330d0a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\r\nhttps://intake.example/c3\r\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-bom-upper-crlf",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "§8 BOM",
+    "§8 white space"
+   ],
+   "why": "the three together",
+   "input": {
+    "hex": "efbbbf303030313032303330343035303630373038303930413042304330443045304631303131313231333134313531363137313831393141314231433144314531460d0a68747470733a2f2f696e74616b652e6578616d706c652f63330d0a",
+    "text": "﻿000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F\r\nhttps://intake.example/c3\r\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-intake-trimmed",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "line 2 trimmed the same way; \"intake\" is line 2 after that",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a202068747470733a2f2f696e74616b652e6578616d706c652f633309200a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n  https://intake.example/c3\t \n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-no-final-line-feed",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "the condition reads two lines; a missing final line feed leaves line 2 as it is",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f6333",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-third-line",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "the condition names lines 1 and 2 only; a third line does not keep the file from holding a key",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a616e797468696e670a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\nanything\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-63-digits",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "63 hex digits",
+   "input": {
+    "hex": "3030303130323033303430353036303730383039306130623063306430653066313031313132313331343135313631373138313931613162316331643165310a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-65-digits",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "65 hex digits",
+   "input": {
+    "hex": "30303031303230333034303530363037303830393061306230633064306530663130313131323133313431353136313731383139316131623163316431653166300a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-non-hex",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "a non-hex digit",
+   "input": {
+    "hex": "673030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "g00102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-inner-space",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "white space inside line 1 is not removed: not 64 hex digits",
+   "input": {
+    "hex": "30303031303230333034303530363037303830393061306230633064306530662031303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f 101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-0x",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "a 0x prefix",
+   "input": {
+    "hex": "3078303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-line-2-missing",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "only line 1",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-line-2-missing-no-lf",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "only line 1, no line feed",
+   "input": {
+    "hex": "30303031303230333034303530363037303830393061306230633064306530663130313131323133313431353136313731383139316131623163316431653166",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-line-2-empty",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "line 2 empty",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a0a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-line-2-white-space",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2",
+    "§8 white space"
+   ],
+   "why": "line 2 only white space (the intake on line 3 is not read)",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a2009e380800a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n \t　\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-empty",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "an empty file",
+   "input": {
+    "hex": "",
+    "text": ""
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-only-line-feed",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "a lone line feed",
+   "input": {
+    "hex": "0a",
+    "text": "\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-white-space-before-bom",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "R31: the mark is removed only at the very start of the file; white space before it - no key",
+   "input": {
+    "hex": "20efbbbf303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": " ﻿000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-two-boms",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "R31: one mark is removed; a second one - no key",
+   "input": {
+    "hex": "efbbbfefbbbf303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "﻿﻿000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-line-2-not-utf8",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "R31: the file is UTF-8 text or it holds no key - a byte 0xff in line 2",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660aff68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n�https://intake.example/c3\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-line-3-not-utf8",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "NP2"
+   ],
+   "why": "R31: the file is UTF-8 text or it holds no key - an invalid sequence in a third line",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63330ac3280a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3\n�(\n"
+   },
+   "expect": "NoKey"
+  },
+  {
+   "name": "keyfile-read-intake-slash-then-space",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31"
+   ],
+   "why": "R31: white space at both ends of line 2 is removed first; the intake then stands as \"https://intake.example/c3/\" and `usable` judges it (rows-usable-key-file-slash-then-space)",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660a68747470733a2f2f696e74616b652e6578616d706c652f63332f200a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nhttps://intake.example/c3/ \n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "https://intake.example/c3/"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-bom-on-line-2",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "R35",
+    "§8 BOM"
+   ],
+   "why": "R35: only the first line of a key file drops a byte-order mark; one on line 2 is part of the intake, and the file holds a key",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660aefbbbf68747470733a2f2f696e74616b652e6578616d706c652f63330a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n﻿https://intake.example/c3\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "﻿https://intake.example/c3"
+    }
+   }
+  },
+  {
+   "name": "keyfile-read-line-2-only-bom",
+   "group": "read",
+   "source": [
+    "§4 key read",
+    "R31",
+    "R35",
+    "§8 BOM"
+   ],
+   "why": "R35: line 2 is a lone byte-order mark: not white space, so line 2 is not empty and the file holds a key",
+   "input": {
+    "hex": "303030313032303330343035303630373038303930613062306330643065306631303131313231333134313531363137313831393161316231633164316531660aefbbbf0a",
+    "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n﻿\n"
+   },
+   "expect": {
+    "Key": {
+     "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+     "intake": "﻿"
+    }
+   }
+  }
+ ]
+}

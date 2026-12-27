@@ -40,9 +40,10 @@ const TOOL: &str = "codex-consult";
 const UNREADABLE_RECORD: &str = "unreadable";
 
 /// Run the panel path; return the process exit code.
-pub fn run(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
+/// `votes`: the run is allowed to vote, which its members take over.
+pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     match build(&o, &r) {
-        Ok(built) => schedule(o, r, built),
+        Ok(built) => schedule(o, r, Built { votes, ..built }),
         Err((msg, code)) => {
             eprintln!("{TOOL}: {msg}");
             code
@@ -52,7 +53,8 @@ pub fn run(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
 
 /// The foreground of `-Detach -Panel` (D2, D8): resolve the plan (no lock/records), compute the
 /// budget (D4) and the planned members, then spawn the background — or refuse with nothing written.
-pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
+/// `votes`: this run was allowed to make arena votes when it started.
+pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     // A missing brief is refused in the foreground (D2), before anything is planned or written.
     if !o.brief.is_empty() {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -142,7 +144,9 @@ pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>) -> i32 {
         b.seated_count, b.entry_count, b.concurrency.text, r.purpose_label, r.timeout_sec
     );
     let warnings = b.warnings.clone();
-    crate::consult::detach::start_detached_run(&o, "panel", &members, budget, &plan, "", &warnings)
+    crate::consult::detach::start_detached_run(
+        &o, "panel", &members, budget, &plan, "", &warnings, votes,
+    )
 }
 
 /// A seated runner (seat order), as `build` resolves it (no disk yet).
@@ -174,6 +178,8 @@ struct DisplayRow {
 
 /// Everything `build` resolves before the lock; `schedule` consumes it.
 struct Built {
+    /// The run is allowed to make arena votes ([`run`]).
+    votes: bool,
     panel_id: String,
     roster_path: String,
     collab_root: PathBuf,
@@ -437,11 +443,13 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
     // (0.2.16) the draw does not seat a reviewer of the coordinator's lab on its own: only one a
     // -Require (or the roster's requirement) names, or every one of them a --model names. -PanelAll
-    // does not lift it. Never in the plugin-compat run.
+    // does not lift it. Never in the plugin-compat run. (coordinator model) On a weighty purpose a
+    // senior family of the lab may sit.
     let coordinator_lab_line = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
         plan::apply_coordinator_lab_rule(
             &mut members,
-            &plan::coordinator_lab_in(&coordinator, &roster.entries),
+            &plan::coordinator_in(&coordinator, &roster.entries),
+            &o.purpose,
             &required.positions,
             "--require",
         )
@@ -876,6 +884,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
 
     Ok(Built {
+        votes: false,
         panel_id,
         roster_path: roster.path.clone(),
         collab_root,
@@ -936,6 +945,8 @@ struct Slot {
     state: SlotState,
     child: Option<Child>,
     watch: Option<Instant>,
+    /// Just before the member was started.
+    spawned_at: Option<chrono::DateTime<chrono::Utc>>,
     exit: Option<i32>,
     wall: f64,
     out_path: PathBuf,
@@ -1260,8 +1271,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 slots[i].wall = round1(elapsed);
                 slots[i].state = SlotState::Done;
             } else if elapsed > slots[i].guard {
+                let spawned_at = slots[i].spawned_at;
                 if let Some(c) = slots[i].child.as_mut() {
-                    kill_tree(c);
+                    kill_tree(c, spawned_at);
                 }
                 slots[i].exit = Some(-1);
                 slots[i].wall = round1(elapsed);
@@ -2155,6 +2167,7 @@ fn build_slot(p: &SlotBuild) -> Slot {
         state: SlotState::Waiting,
         child: None,
         watch: None,
+        spawned_at: None,
         exit: None,
         wall: 0.0,
         out_path: panel_tmp.join(format!("{nn:02}.out")),
@@ -2272,6 +2285,7 @@ fn start_member(slots: &mut [Slot], m: &MemberStart) {
     // shim), so the member must NOT inherit the harness shim's bridge pid: clear it so the member
     // records its OWN pid as the writer and starts no fate-sharing watchdog of its own.
     cmd.env_remove("CODEX_CONSULT_TEST_BRIDGE_PID");
+    slots[i].spawned_at = Some(chrono::Utc::now());
     match cmd.spawn() {
         Ok(child) => {
             slots[i].child = Some(child);
@@ -2362,6 +2376,9 @@ fn build_spec(
         // (0.6.1 parity) a panel passes its run's `--telemetry on|off` to its members ("" = the
         // environment decides).
         "telemetry": match o.telemetry { Some(true) => "on", Some(false) => "off", None => "" },
+        // whether the panel's run was allowed to make arena votes when IT started: a member that
+        // starts after the panel printed the notice must not take that for an older one
+        "arena": b.votes,
         // (wave 27) the panel run's resolved brief prefix (a member's dry run shows it)
         "brief_prefix": r.brief_prefix,
     });
@@ -2576,15 +2593,15 @@ fn patch_routing_picked(
     drop(lock);
 }
 
-/// `Get-PanelMemberGuard`: timeout + 60 + 120, plus one repair turn, one denial-retry turn
-/// (min(timeout, 300) each) and the continuation budget.
+/// `Get-PanelMemberGuard`: timeout + 60 + 120, plus one repair turn (min(timeout, 300)),
+/// one denial-retry turn (min(timeout, 900)) and the continuation budget.
 fn panel_member_guard(timeout: i64, continue_sec: i64, repair: bool, denial: bool) -> f64 {
     let mut g = timeout + 60 + 120;
     if repair {
         g += timeout.min(300);
     }
     if denial {
-        g += timeout.min(300);
+        g += timeout.min(crate::consult::detached::DENIAL_RETRY_SEC);
     }
     if continue_sec > 0 {
         g += continue_sec;
@@ -2592,30 +2609,23 @@ fn panel_member_guard(timeout: i64, continue_sec: i64, repair: bool, denial: boo
     g as f64
 }
 
-/// Kill a member's process tree (`Stop-ProcessTree`): `taskkill /F /T` on Windows, else the
-/// descendants from the process table (best effort) and then the member itself.
-fn kill_tree(child: &mut Child) {
-    #[cfg(windows)]
-    {
-        let pid = child.id();
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        for pid in crate::liveness::proc::descendants_of(child.id()) {
-            let _ = Command::new("kill")
-                .args(["-9", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+/// Kill a member's process tree (`Stop-ProcessTree`): the member, spawned just after `spawned_at`, and
+/// what it started - by lineage and start time ([`crate::bounded::stop_held_tree`]).
+fn kill_tree(child: &mut Child, spawned_at: Option<chrono::DateTime<chrono::Utc>>) {
+    if let Some(at) = spawned_at {
+        if let Some(why) = crate::bounded::stop_held_tree(child.id(), at).incomplete(child.id()) {
+            eprintln!("c3: a panel member was stopped, but not everything below it may be: {why}");
         }
     }
     let _ = child.kill();
-    let _ = child.wait();
+    // (F02-4 of release-0.2.23) never a wait without a limit: a process that does not end holds the
+    // other members and the panel's report otherwise
+    if !crate::engines::subprocess::root_exited_within(child, 10_000) {
+        eprintln!(
+            "c3: a panel member (pid {}) was told to stop and still runs; the panel goes on without it",
+            child.id()
+        );
+    }
 }
 
 /// The dry-run `pending :` tail for an inactive record (`the real run recovers it`).
@@ -2842,8 +2852,13 @@ pub(crate) fn route_single_default(
                 arena_rating: None,
             })
             .collect();
-        let line =
-            plan::apply_coordinator_lab_rule(&mut probe, &ctx.coordinator_lab, &[], "--provider");
+        let line = plan::apply_coordinator_lab_rule(
+            &mut probe,
+            &ctx.coordinator_lab,
+            &o.purpose,
+            &[],
+            "--provider",
+        );
         for (m, p) in selection.members.iter_mut().zip(probe) {
             m.state = p.state;
             m.reason = p.reason;
@@ -3072,10 +3087,11 @@ pub(crate) fn route_acceptor_default(
     if !ctx.roster.active_entries().any(|e| e.acceptor) {
         return AcceptorRoute::NoAcceptors;
     }
+    let off = plan::CoordinatorLab::default();
     let lab = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
-        ctx.coordinator_lab.as_str()
+        &ctx.coordinator_lab
     } else {
-        ""
+        &off
     };
     let gates = providers::WalkGates {
         skip_preflight: o.skip_preflight,
@@ -3132,7 +3148,7 @@ pub(crate) fn route_acceptor_default(
         if held_by_lab > 0 {
             format!(
                 "{}\n{line}",
-                plan::coordinator_lab_note(held_by_lab, lab, "--provider")
+                plan::coordinator_lab_note(held_by_lab, &lab.lab, "--provider")
             )
         } else {
             line
@@ -3273,8 +3289,13 @@ fn routing_lines(rt: &RoutingRecord, purpose: &str) -> Vec<String> {
     );
     if rt.mode == "routed" {
         let seed = &rt.seed[..rt.seed.len().min(12)];
+        let by = if crate::router::weighs_marks() {
+            "routed by the ratings"
+        } else {
+            "drawn by the budget left"
+        };
         lines.push(format!(
-            "Routing: routed by the ratings - {size_text}; seed {seed} (nonce {} from {}); exploration 0.2 per slot",
+            "Routing: {by} - {size_text}; seed {seed} (nonce {} from {}); exploration 0.2 per slot",
             rt.nonce, rt.nonce_source
         ));
     } else {
@@ -3303,6 +3324,15 @@ fn routing_lines(rt: &RoutingRecord, purpose: &str) -> Vec<String> {
                 String::new()
             };
             let req = if e.required { "; required" } else { "" };
+            if !crate::router::weighs_marks() {
+                return format!(
+                    "#{} {} (lab {}{lab_by}; budget x{}{req})",
+                    e.position,
+                    e.lineage,
+                    e.lab,
+                    fmt_ps(e.mult, 2)
+                );
+            }
             format!(
                 "#{} {} (lab {}{lab_by}; score {} {}{of}{req})",
                 e.position,
@@ -3498,10 +3528,10 @@ mod tests {
 
     #[test]
     fn guard_sums_the_budgets() {
-        // 1800 + 60 + 120 + min(1800,300) repair + min(1800,300) denial + 900 continue.
+        // 1800 + 60 + 120 + min(1800,300) repair + min(1800,900) denial + 900 continue.
         assert_eq!(
             panel_member_guard(1800, 900, true, true),
-            (1800 + 60 + 120 + 300 + 300 + 900) as f64
+            (1800 + 60 + 120 + 300 + 900 + 900) as f64
         );
         // no repair / denial / continue.
         assert_eq!(
@@ -3948,7 +3978,7 @@ mod acceptor_tests {
             context_estimate: 0,
             purpose: "acceptance",
             spend_reserve: false,
-            lab: "zhipu",
+            lab: &"zhipu".into(),
         };
         let found = ctx.acceptor_candidates("", "", &gates);
         let passed: Vec<usize> = found.passed.iter().map(|(e, _)| e.position).collect();
@@ -3958,6 +3988,61 @@ mod acceptor_tests {
             found.skipped[0].3,
             "coordinator's lab (zhipu) - name it with --provider"
         );
+    }
+
+    /// (coordinator model) The acceptor draw and the continuation of the task's previous reviewer
+    /// under a Sol coordinator: Astra, the senior family, is a candidate and may go on; another Sol is
+    /// neither, whatever its provider label. Under Astra both of the lab are out.
+    #[test]
+    fn the_acceptor_draw_and_a_continuation_take_only_a_senior_model_of_the_lab() {
+        let entries = || {
+            vec![
+                entry(1, "local", "gpt-6.3-astra", true),
+                entry(2, "ZAI", "gpt-6.2-sol", true),
+                entry(3, "MIMO", "mimo-v2.6-pro", true),
+            ]
+        };
+        let led_by = |model: &str| plan::CoordinatorLab {
+            lab: "openai".into(),
+            model: Some(model.into()),
+        };
+        let candidates = |lab: &plan::CoordinatorLab, purpose: &str| -> Vec<usize> {
+            let gates = providers::WalkGates {
+                skip_preflight: false,
+                context_estimate: 0,
+                purpose,
+                spend_reserve: false,
+                lab,
+            };
+            let ctx = ctx_of(entries(), "");
+            let found = ctx.acceptor_candidates("", "", &gates);
+            found.passed.iter().map(|(e, _)| e.position).collect()
+        };
+        assert_eq!(candidates(&led_by("gpt-6.2-sol"), "acceptance"), vec![1, 3]);
+        assert_eq!(candidates(&led_by("gpt-6.3-astra"), "acceptance"), vec![3]);
+
+        let cwd = std::env::temp_dir();
+        let go_on = |model: &str, previous: i64| {
+            let ctx = ctx_of(entries(), "").with_coordinator_lab(led_by(model));
+            match route_acceptor_default(
+                &ctx,
+                &opts("1"),
+                Utc::now(),
+                &cwd,
+                0,
+                Some(previous),
+                &equal(),
+            ) {
+                AcceptorRoute::Picked {
+                    entry, continued, ..
+                } => (entry.position, continued),
+                _ => panic!("no pick"),
+            }
+        };
+        assert_eq!(go_on("gpt-6.2-sol", 1), (1, true));
+        let (position, continued) = go_on("gpt-6.2-sol", 2);
+        assert!(!continued && position != 2, "#{position}");
+        assert_eq!(go_on("gpt-6.3-astra", 1), (3, false));
     }
 
     #[test]

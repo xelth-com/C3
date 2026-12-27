@@ -255,8 +255,10 @@ pub fn run(collab_root: &Path, switch: &Switch, dry_run: bool) -> i32 {
     } else if t_sent > 0 {
         // (wave 6) the plugin's detached sender and its two lines
         match crate::telemetry::start_sender() {
-            Ok(()) => println!("{TOOL}: the sender started (detached) - c3 telemetry --status shows the result."),
-            Err(why) => println!("{TOOL}: the sender did not start ({why}) - the next consultation's sender, or c3 telemetry --flush, delivers the spool."),
+            Ok(()) => println!(
+                "{TOOL}: the sender started (detached) - c3 telemetry --status shows the result."
+            ),
+            Err(why) => println!("{TOOL}: the sender did not start ({why}) - the spool is kept."),
         }
     }
     if t_failed > 0 {

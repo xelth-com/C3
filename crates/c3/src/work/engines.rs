@@ -28,6 +28,7 @@ pub enum WorkerEngine {
     Zcode,
     Mcode,
     Mimo,
+    Qwen,
     Kimi,
     Grok,
     Agy,
@@ -35,7 +36,7 @@ pub enum WorkerEngine {
 
 /// The engines a worker entry may run on, for the refusal wording.
 pub const WORKER_ENGINE_LIST: &str =
-    "claude, codex, muse, vibe, zcode, mcode, mimo, kimi, grok or agy";
+    "claude, codex, muse, vibe, zcode, mcode, mimo, qwen, kimi, grok or agy";
 
 impl WorkerEngine {
     /// The engine of a roster entry's `engine` string, or `None` when it is not a worker engine.
@@ -48,6 +49,7 @@ impl WorkerEngine {
             "zcode" => Some(WorkerEngine::Zcode),
             "mcode" => Some(WorkerEngine::Mcode),
             "mimo" => Some(WorkerEngine::Mimo),
+            "qwen" => Some(WorkerEngine::Qwen),
             "kimi" => Some(WorkerEngine::Kimi),
             "grok" => Some(WorkerEngine::Grok),
             "agy" => Some(WorkerEngine::Agy),
@@ -64,6 +66,7 @@ impl WorkerEngine {
             WorkerEngine::Zcode => "zcode",
             WorkerEngine::Mcode => "mcode",
             WorkerEngine::Mimo => "mimo",
+            WorkerEngine::Qwen => "qwen",
             WorkerEngine::Kimi => "kimi",
             WorkerEngine::Grok => "grok",
             WorkerEngine::Agy => "agy",
@@ -74,7 +77,7 @@ impl WorkerEngine {
     /// - `"none"` for `claude` and `codex`
     /// - `"unrestricted"` for `muse` (always requires `--unrestricted`, even under `--isolate`)
     /// - `"isolate_or_unrestricted"` for sandboxless CLI engines (`vibe`, `zcode`, `mcode`, `mimo`,
-    ///   `kimi`, `grok`, `agy`)
+    ///   `qwen`, `kimi`, `grok`, `agy`)
     pub fn launch_requirement(&self) -> &'static str {
         match self {
             WorkerEngine::Claude | WorkerEngine::Codex => "none",
@@ -83,6 +86,7 @@ impl WorkerEngine {
             | WorkerEngine::Zcode
             | WorkerEngine::Mcode
             | WorkerEngine::Mimo
+            | WorkerEngine::Qwen
             | WorkerEngine::Kimi
             | WorkerEngine::Grok
             | WorkerEngine::Agy => "isolate_or_unrestricted",
@@ -102,6 +106,7 @@ impl WorkerEngine {
             | WorkerEngine::Codex
             | WorkerEngine::Mcode
             | WorkerEngine::Mimo
+            | WorkerEngine::Qwen
             | WorkerEngine::Agy => PromptDelivery::Stdin,
             WorkerEngine::Muse
             | WorkerEngine::Vibe
@@ -395,6 +400,44 @@ pub fn mimo_work_args(
     a
 }
 
+/// The write tools a qwen worker gets beside the four read tools.
+pub const QWEN_WORKER_WRITE_TOOLS: [&str; 3] = ["write_file", "edit", "run_shell_command"];
+
+/// (qwen) `-o stream-json --safe-mode --approval-mode default --exclude-tools <the network, agent,
+/// skill, memory, scheduling and MCP tools> --allowed-tools write_file,edit,run_shell_command
+/// --allowed-mcp-server-names none -m <model> [--resume <t>]`. MEASURED on 0.31.0: C3 leaves every
+/// folder untrusted (nothing of the repository is loaded as configuration), and there the CLI turns
+/// `yolo` and `auto-edit` back to `default`; what lets the three tools run without a person is the
+/// allow list. The level goes into C3's settings layer ([`crate::engines::qwen::worker_runtime`]),
+/// not into the command line.
+pub fn qwen_work_args(model: &str, resume_thread: Option<&str>) -> Vec<String> {
+    let excluded = c3_core::engine::SubprocessEngine::QWEN_EXCLUDED_TOOLS.join(",");
+    let allowed = QWEN_WORKER_WRITE_TOOLS.join(",");
+    let mut a: Vec<String> = [
+        "-o",
+        "stream-json",
+        "--safe-mode",
+        "--approval-mode",
+        "default",
+        "--exclude-tools",
+        excluded.as_str(),
+        "--allowed-tools",
+        allowed.as_str(),
+        "--allowed-mcp-server-names",
+        "none",
+        "-m",
+        model,
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("--resume".to_string());
+        a.push(t.to_string());
+    }
+    a
+}
+
 /// (kimi) `-p <pointer> --output-format stream-json -m <model> [-S <t>]`.
 pub fn kimi_work_args(model: &str, prompt_file: &str, resume_thread: Option<&str>) -> Vec<String> {
     let resume = resume_thread.is_some_and(|t| !t.trim().is_empty());
@@ -641,6 +684,14 @@ pub fn resume_args(
             set_or_replace_flag(&mut out, "-s", session_id);
             Some(out)
         }
+        WorkerEngine::Qwen => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = argv.to_vec();
+            set_or_replace_flag(&mut out, "--resume", session_id);
+            Some(out)
+        }
         WorkerEngine::Kimi => {
             if session_id.trim().is_empty() {
                 return None;
@@ -787,6 +838,24 @@ pub fn summarize(engine: WorkerEngine, events_text: &str) -> WorkSummary {
                 usage: ev.usage.map(usage_to_value),
             }
         }
+        WorkerEngine::Qwen => {
+            let ev = read_qwen_worker(events_text, true);
+            let report = [&ev.result_text, &ev.final_text, &ev.text]
+                .into_iter()
+                .find(|t| !t.trim().is_empty())
+                .cloned()
+                .unwrap_or_default();
+            let mut tool_calls = BTreeMap::new();
+            for t in &ev.tools {
+                *tool_calls.entry(t.clone()).or_insert(0) += 1;
+            }
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls,
+                usage: ev.usage.map(usage_to_value),
+            }
+        }
         WorkerEngine::Kimi => {
             let ev = crate::engines::kimi::read_kimi_events(events_text, true);
             let report = if !ev.final_text.trim().is_empty() {
@@ -845,6 +914,12 @@ pub fn summarize(engine: WorkerEngine, events_text: &str) -> WorkSummary {
             }
         }
     }
+}
+
+/// A qwen worker's stream. The reader's init guard is a reviewer's (four read tools, plan mode): its
+/// verdict says nothing about a worker and is not looked at.
+fn read_qwen_worker(events_text: &str, cut_allowed: bool) -> crate::engines::qwen::QwenEvents {
+    crate::engines::qwen::read_qwen_events(events_text, "", cut_allowed)
 }
 
 fn summarize_codex(events_text: &str) -> WorkSummary {
@@ -907,11 +982,10 @@ fn summarize_muse(events_text: &str) -> WorkSummary {
     let mut turns: Option<i64> = None;
     let mut usage: Option<Value> = None;
     for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<Value>(t) else {
+        // (F33-5) a record is what the final reader takes for one (a colour code or a BOM in front)
+        let crate::engines::stream::StreamLine::Record(obj) =
+            crate::engines::stream::stream_line(line)
+        else {
             continue;
         };
         let p_type = obj
@@ -1038,6 +1112,17 @@ pub fn quota_evidence(
             let err = ev.error.map(|e| e.message).unwrap_or_default();
             text_quota(&err, &stderr_lines)
         }
+        WorkerEngine::Qwen => {
+            let ev = read_qwen_worker(events_text, true);
+            let (text, reset) = text_quota(&ev.error, &stderr_lines);
+            if text.is_empty() || reset.is_some() {
+                return (text, reset);
+            }
+            // the plan names the reset as a date and a UTC time ("... will reset at 12-26 16:00:00
+            // UTC"), read as a reviewer's failure is
+            let at = c3_core::health::retry_after_ref(&text, Utc::now().fixed_offset());
+            (text, at.map(|t| t.with_timezone(&Utc)))
+        }
         WorkerEngine::Kimi => {
             let ev = crate::engines::kimi::read_kimi_events(events_text, true);
             text_quota(&ev.error, &stderr_lines)
@@ -1095,7 +1180,11 @@ pub enum Terminal {
 
 /// The terminal verdict of `engine`'s event stream (F89-8): success requires the engine's own
 /// successful terminal event, an error terminal is a failure, and an empty stream is `None`.
-pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
+/// `cut_allowed`: whether the last record may be cut - an attempt that was stopped or exited non-zero;
+/// one that exited 0 is read strictly, as the consult path reads it (F33-1 of release-0.2.24). Only
+/// Vibe's verdict rests on it: Vibe writes no end record, so a damaged record anywhere fails the
+/// attempt; the other engines need their own end record, which a damaged line cannot stand in for.
+pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bool) -> Terminal {
     match engine {
         WorkerEngine::Claude => {
             let s = summarize_events(events_text);
@@ -1137,7 +1226,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Muse => {
-            let ev = crate::engines::muse::read_muse_events(events_text, true);
+            let ev = crate::engines::muse::read_muse_events(events_text, cut_allowed);
             if ev.terminal == "completed" {
                 Terminal::Success
             } else if !ev.error.is_empty() || !ev.terminal.is_empty() {
@@ -1147,17 +1236,21 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Vibe => {
-            let ev = crate::engines::vibe::read_vibe_events(events_text, true);
+            let ev = crate::engines::vibe::read_vibe_events(events_text, cut_allowed);
             if !ev.error.is_empty() || !ev.malformed.is_empty() {
                 Terminal::Error
-            } else if ev.records > 0 {
+            } else if !ev.answer().trim().is_empty() {
+                // (F33-1, F35-1) Vibe writes no terminal record: the answer of the turn, as a Vibe
+                // reviewer's turn is read (committed text after the last completed read), is the
+                // evidence; records without it (a lone running effect, a narration before a read
+                // whose result no text follows) are not
                 Terminal::Success
             } else {
                 Terminal::None
             }
         }
         WorkerEngine::Zcode => {
-            let ev = crate::engines::zcode::read_zcode_events(events_text, true);
+            let ev = crate::engines::zcode::read_zcode_events(events_text, cut_allowed);
             if !ev.error.is_empty()
                 || (!ev.turn_result_type.is_empty() && ev.turn_result_type != "success")
             {
@@ -1169,7 +1262,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Mcode => {
-            let ev = crate::engines::mcode::read_mcode_events(events_text, true);
+            let ev = crate::engines::mcode::read_mcode_events(events_text, cut_allowed);
             if !ev.error.is_empty() || (!ev.exec_status.is_empty() && ev.exec_status != "succeeded")
             {
                 Terminal::Error
@@ -1180,7 +1273,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Mimo => {
-            let ev = crate::engines::mimo::read_mimo_events(events_text, true);
+            let ev = crate::engines::mimo::read_mimo_events(events_text, cut_allowed);
             if ev.error.is_some() {
                 Terminal::Error
             } else if ev.completed {
@@ -1189,8 +1282,19 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
                 Terminal::None
             }
         }
+        WorkerEngine::Qwen => {
+            // the last `result` event is the verdict; none (a killed turn) is no completion
+            let ev = read_qwen_worker(events_text, cut_allowed);
+            if !ev.completed {
+                Terminal::None
+            } else if ev.result_is_error || ev.result_subtype != "success" || !ev.error.is_empty() {
+                Terminal::Error
+            } else {
+                Terminal::Success
+            }
+        }
         WorkerEngine::Kimi => {
-            let ev = crate::engines::kimi::read_kimi_events(events_text, true);
+            let ev = crate::engines::kimi::read_kimi_events(events_text, cut_allowed);
             if !ev.error.is_empty() {
                 Terminal::Error
             } else if ev.has_end {
@@ -1200,7 +1304,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Grok => {
-            let ev = crate::engines::grok::read_grok_events(events_text, true);
+            let ev = crate::engines::grok::read_grok_events(events_text, cut_allowed);
             if !ev.error.is_empty() {
                 Terminal::Error
             } else if ev.has_end {
@@ -1210,7 +1314,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Agy => {
-            let ev = crate::engines::agy::read_agy_events(events_text, true);
+            let ev = crate::engines::agy::read_agy_events(events_text, cut_allowed);
             if !ev.has_result {
                 Terminal::None
             } else if ev.status == "success" && ev.error.is_empty() {
@@ -1233,6 +1337,7 @@ pub fn session_from_events(engine: WorkerEngine, events_text: &str) -> String {
         WorkerEngine::Zcode => crate::engines::zcode::read_zcode_events(events_text, true).session,
         WorkerEngine::Mcode => crate::engines::mcode::read_mcode_events(events_text, true).session,
         WorkerEngine::Mimo => crate::engines::mimo::read_mimo_events(events_text, true).session,
+        WorkerEngine::Qwen => read_qwen_worker(events_text, true).session,
         WorkerEngine::Kimi => crate::engines::kimi::read_kimi_events(events_text, true).session,
         WorkerEngine::Grok => crate::engines::grok::read_grok_events(events_text, true).session,
         WorkerEngine::Agy => {
@@ -1344,30 +1449,49 @@ mod tests {
     fn terminal_outcome_reads_the_stream() {
         let ok = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
         assert_eq!(
-            terminal_outcome(WorkerEngine::Claude, ok),
+            terminal_outcome(WorkerEngine::Claude, ok, false),
             Terminal::Success
         );
         let err = r#"{"type":"result","subtype":"error","is_error":true,"result":"boom"}"#;
-        assert_eq!(terminal_outcome(WorkerEngine::Claude, err), Terminal::Error);
+        assert_eq!(
+            terminal_outcome(WorkerEngine::Claude, err, false),
+            Terminal::Error
+        );
         // (F91-4) a result MISSING is_error is not success
         let bare = r#"{"type":"result","result":"done"}"#;
         assert_eq!(
-            terminal_outcome(WorkerEngine::Claude, bare),
+            terminal_outcome(WorkerEngine::Claude, bare, false),
             Terminal::Error
         );
         assert_eq!(
-            terminal_outcome(WorkerEngine::Claude, "{\"type\":\"system\"}"),
+            terminal_outcome(WorkerEngine::Claude, "{\"type\":\"system\"}", false),
             Terminal::None
         );
         // (F91-4) codex: an agent_message item alone is NOT success; turn.completed is
         let msg = r#"{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}"#;
-        assert_eq!(terminal_outcome(WorkerEngine::Codex, msg), Terminal::None);
+        assert_eq!(
+            terminal_outcome(WorkerEngine::Codex, msg, false),
+            Terminal::None
+        );
         let done = r#"{"type":"turn.completed","usage":{}}"#;
         assert_eq!(
-            terminal_outcome(WorkerEngine::Codex, done),
+            terminal_outcome(WorkerEngine::Codex, done, false),
             Terminal::Success
         );
-        assert_eq!(terminal_outcome(WorkerEngine::Codex, ""), Terminal::None);
+        assert_eq!(
+            terminal_outcome(WorkerEngine::Codex, "", false),
+            Terminal::None
+        );
+    }
+
+    // (F33-5) A Muse record with a colour code or a BOM in front counts as the final reader reads it.
+    #[test]
+    fn f33_5_the_muse_summary_reads_a_prefixed_record() {
+        let tool = r#"{"payload_type":"task.lifecycle.proposed","payload":{"event":{"task_kind":"tool.read_file"}}}"#;
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            let s = summarize(WorkerEngine::Muse, &format!("{prefix}{tool}\n"));
+            assert_eq!(s.tool_calls.get("read_file"), Some(&1), "{prefix:?}");
+        }
     }
 
     #[test]
@@ -1383,10 +1507,46 @@ mod tests {
         assert!(reset.is_some());
     }
 
+    /// A qwen worker's stream: the reviewer's init guard has no say, the last `result` is the
+    /// verdict, and the plan's own reset wording gives the time to resume at.
     #[test]
-    fn all_ten_worker_engines_parse_and_build_argv() {
+    fn a_qwen_workers_stream() {
+        let sid = "0b51a2c3-1111-4222-8333-944455566677";
+        let head = format!(
+            "{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{sid}\",\"tools\":[\"write_file\"],\"mcp_servers\":[],\"model\":\"m\",\"permission_mode\":\"default\"}}\n{{\"type\":\"assistant\",\"session_id\":\"{sid}\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"write_file\",\"input\":{{}}}}],\"usage\":{{\"input_tokens\":7,\"output_tokens\":3}}}}}}\n"
+        );
+        let q = WorkerEngine::Qwen;
+        assert_eq!(terminal_outcome(q, &head, true), Terminal::None);
+        assert_eq!(session_from_events(q, &head), sid);
+        let ok = format!(
+            "{head}{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}\n"
+        );
+        assert_eq!(terminal_outcome(q, &ok, false), Terminal::Success);
+        let s = summarize(q, &ok);
+        assert_eq!((s.report.as_str(), s.tool_calls["write_file"]), ("done", 1));
+        assert_eq!(s.usage.unwrap()["input_tokens"], 7);
+        assert!(quota_evidence(q, &ok, "").0.is_empty());
+
+        let at = Utc::now() + chrono::Duration::days(3);
+        let named = at.format("%m-%d %H:%M:00");
+        let bad = format!(
+            "{head}{{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"error\":{{\"message\":\"[API Error: 429 the token-plan quota is exhausted. The quota will reset at {named} UTC.]\"}}}}\n"
+        );
+        assert_eq!(terminal_outcome(q, &bad, false), Terminal::Error);
+        let (text, reset) = quota_evidence(q, &bad, "");
+        assert!(text.contains("quota"), "{text}");
+        let off = (reset.expect("a reset time") - at).num_seconds().abs();
+        assert!(off < 60, "{off}");
+        // a later attempt's success is the verdict of the whole record
+        let after = format!("{bad}{ok}");
+        assert_eq!(terminal_outcome(q, &after, false), Terminal::Success);
+    }
+
+    #[test]
+    fn all_eleven_worker_engines_parse_and_build_argv() {
         for name in [
-            "claude", "codex", "muse", "vibe", "zcode", "mcode", "mimo", "kimi", "grok", "agy",
+            "claude", "codex", "muse", "vibe", "zcode", "mcode", "mimo", "qwen", "kimi", "grok",
+            "agy",
         ] {
             let eng = WorkerEngine::parse(name).unwrap();
             assert_eq!(eng.as_str(), name);
@@ -1424,6 +1584,20 @@ mod tests {
         let mir = resume_args(WorkerEngine::Mimo, &mia, "ses_1", "/p/res.md").unwrap();
         assert!(!mir.contains(&"--variant".to_string()));
         assert!(mir.contains(&"-s".to_string()));
+
+        let qa = qwen_work_args("qwen4-max", None);
+        assert!(!qa.contains(&"--resume".to_string()));
+        let excluded = &qa[qa.iter().position(|a| a == "--exclude-tools").unwrap() + 1];
+        for t in QWEN_WORKER_WRITE_TOOLS {
+            assert!(!excluded.split(',').any(|x| x == t), "{t} must stay usable");
+        }
+        for t in ["web_fetch", "agent", "skill", "save_memory"] {
+            assert!(excluded.split(',').any(|x| x == t), "{t} must be excluded");
+        }
+        assert!(resume_args(WorkerEngine::Qwen, &qa, "", "").is_none());
+        let qr = resume_args(WorkerEngine::Qwen, &qa, "s-1", "").unwrap();
+        assert_eq!(qr[qr.len() - 2..], ["--resume", "s-1"]);
+        assert_eq!(resume_args(WorkerEngine::Qwen, &qr, "s-1", ""), Some(qr));
 
         let ka = kimi_work_args("k3.1-pro", "/p/brief.md", None);
         let kr = resume_args(WorkerEngine::Kimi, &ka, "sess_k", "/p/res.md").unwrap();

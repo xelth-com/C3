@@ -138,8 +138,8 @@ format and removal rule so a later move is a directory change plus that interloc
 deletion's or the newest stored one):
 
 - with a reference: the intake FIRST (`DELETE <intake>/v2/instances/<id>?public_ref=<ref>`, the
-  instance id a pending deletion's when one is recorded, else this salt's); confirmed = a 2xx that
-  is not `{"ok": false}`;
+  instance id a pending deletion's when one is recorded, else this salt's); confirmed = a whole
+  2xx answer that says `"ok": true`, no redirect (0.2.25; the plugin: a 2xx that is not `{"ok": false}`);
 - NOT confirmed (`HTTP 404: unknown public_ref`, a 5xx, unreachable): NOTHING is deleted - the salt,
   the outbox and the references stay; `forget-pending.json` records `{instance_id, public_ref,
   since, attempts, last_error}`; exit 3 and a message that says exactly that. While the record

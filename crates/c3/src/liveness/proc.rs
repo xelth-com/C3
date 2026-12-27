@@ -7,9 +7,9 @@
 //! On Windows the start time is read from the kernel's process creation `FILETIME`
 //! (`OpenProcess` + `GetProcessTimes`), formatted as .NET's round-trip `o` string in UTC —
 //! the same value `Process.StartTime.ToUniversalTime().ToString('o')` produces, so a record
-//! written by the PowerShell bridge and one written by C3 compare equal. Elsewhere liveness
-//! is a best-effort existence check (`/proc` on Linux) and the start time is left blank,
-//! matching the plugin's sub-second tolerance for non-Windows.
+//! written by the PowerShell bridge and one written by C3 compare equal. On Linux it is
+//! computed from `/proc/<pid>/stat` and the boot time. Without `/proc` (macOS) liveness is a
+//! best-effort existence check and the start time is left blank.
 
 /// The process's start time as .NET's `o` string in UTC, `Some("")` when the process exists
 /// but its start time is not available, `None` when there is no such process. Mirrors
@@ -30,6 +30,20 @@ pub fn process_start_iso(pid: u32) -> Option<String> {
         return Some(String::new());
     }
     Some(live)
+}
+
+/// The start time a process table may give for a process it listed, when that time was read by pid only
+/// after the list was (F02-2 of release-0.2.23): the one listed may have ended in between and its pid
+/// may be another's, whose start would then stand beside the first one's parent. So only a time well
+/// before the list was read is the listed process's own; a younger one is `None` - unreadable, as far
+/// as a stop is concerned: such a process is never terminated, and a later look can tell.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn start_of_listed(
+    created: Option<chrono::DateTime<chrono::Utc>>,
+    list_read_after: chrono::DateTime<chrono::Utc>,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    // the kernel may stamp a start with the time of its last clock tick (about 16 ms)
+    created.filter(|c| *c < list_read_after - chrono::Duration::milliseconds(50))
 }
 
 /// The pids of `CODEX_CONSULT_TEST_START_UNREADABLE` (test mode only; empty otherwise).
@@ -66,7 +80,12 @@ pub fn pid_identity(pid: u32, start_time: &str) -> PidIdentity {
     if pid == 0 {
         return PidIdentity::Gone;
     }
-    let Some(live) = process_start_iso(pid) else {
+    identity_in(process_start_iso(pid), start_time)
+}
+
+/// [`pid_identity`] from what [`process_start_iso`] answered (pure).
+pub(crate) fn identity_in(live: Option<String>, start_time: &str) -> PidIdentity {
+    let Some(live) = live else {
         return PidIdentity::Gone;
     };
     if start_time.is_empty() || live.is_empty() {
@@ -136,12 +155,46 @@ pub fn process_info(pid: u32) -> Option<ProcessInfo> {
 }
 
 /// Terminate one process by its pid (best effort). Callers check its identity first
-/// ([`pid_identity`]): a pid is never killed on a guess.
+/// ([`pid_identity`]) or hold the process, so that its pid cannot be another's: a pid is never killed
+/// on a guess.
 pub fn terminate_pid(pid: u32) {
     if pid == 0 || pid == std::process::id() {
         return;
     }
     imp::terminate_pid(pid)
+}
+
+/// Terminate the process that runs as `pid` since `created` (a start time the process table or
+/// [`process_start_iso`] gave), and no other: on Windows the start time is read again through the very
+/// handle that terminates it, so a pid given out again in between is never hit; elsewhere it is read
+/// again right before the signal. Never this process. Best effort. Returns, where the system has such
+/// a thing (Windows), what keeps the pid from being given out again until it is dropped.
+pub(crate) fn terminate_started(
+    pid: u32,
+    created: chrono::DateTime<chrono::Utc>,
+) -> Option<imp::HeldProcess> {
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    imp::terminate_started(pid, created)
+}
+
+/// The start time of the child that the caller HOLDS as `pid`, also when it has ended (Windows: its
+/// open handle keeps the process; elsewhere an ended one has none). `None` when it cannot be read.
+pub(crate) fn started_held(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+    if pid == 0 || start_unreadable_hook().contains(&pid) {
+        return None;
+    }
+    imp::started_held(pid)
+}
+
+/// The start time of the process that runs as `pid` now, `None` when there is none or it cannot be
+/// read.
+pub fn process_started(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+    let iso = process_start_iso(pid)?;
+    chrono::DateTime::parse_from_rfc3339(&iso)
+        .ok()
+        .map(|d| d.with_timezone(&chrono::Utc))
 }
 
 /// `Test-PidAlive`: a pid is alive when a process with that id exists and — if a start time
@@ -959,29 +1012,70 @@ pub fn process_group(pid: u32) -> Option<u32> {
     imp::process_group(pid)
 }
 
-/// The live descendants of `pid` (children first, then their children, ...), from one read of the
-/// process table. Used by the non-Windows tree kill, where no `taskkill /T` exists: a reviewer
-/// launcher's own children would otherwise outlive the kill as orphans.
+/// The live descendants of the process that runs as `pid` now, from one read of the process table
+/// ([`descendants_in`]).
 pub fn descendants_of(pid: u32) -> Vec<u32> {
     descendants_in(&enumerate_processes(), pid)
 }
 
-/// [`descendants_of`] over a given process table (pure): every row is visited at most once, so
-/// the walk is bounded by the table itself and never truncates (F09-4).
+/// [`descendants_of`] over a given process table: by lineage AND start time
+/// ([`descendants_since`]). A `pid` the table does not list has none - nothing says when the
+/// process that had the pid started.
 pub fn descendants_in(procs: &[ScanProc], pid: u32) -> Vec<u32> {
-    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    seen.insert(pid);
-    let mut out = Vec::new();
-    let mut frontier = vec![pid];
-    while let Some(parent) = frontier.pop() {
-        for p in procs.iter().filter(|p| p.ppid == parent) {
-            if seen.insert(p.pid) {
-                out.push(p.pid);
-                frontier.push(p.pid);
-            }
+    let listed = procs.iter().find(|p| p.pid == pid).and_then(|p| p.created);
+    let root = listed.map(|start| crate::bounded::StartedChild {
+        pid,
+        start: Some(start),
+        spawned_at: start,
+        reaped_at: None,
+    });
+    root.map(|r| descendants_since(procs, &r))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(d, _)| d)
+        .collect()
+}
+
+/// The live descendants of `pid` in `procs`, each with its start time: a process is a child only
+/// when its parent pid is the parent's AND it started at or after the parent did. Windows never
+/// clears a dead parent's pid from its children, so when a pid is given out again - to a launcher
+/// of ours, say - an orphan of its earlier owner names it as its parent too, and with it a whole
+/// foreign subtree (seen in CI on 2026-12-16: every process of the machine below a `gh` just
+/// started). What is known of the start of `pid` itself comes with `root`. This process and its
+/// ancestors are never part of the answer. Every row is visited at most once (F09-4).
+pub(crate) fn descendants_since(
+    procs: &[ScanProc],
+    root: &crate::bounded::StartedChild,
+) -> Vec<(u32, chrono::DateTime<chrono::Utc>)> {
+    lineage(procs, std::process::id(), root)
+}
+
+/// [`descendants_since`] for the process `me` (pure).
+fn lineage(
+    procs: &[ScanProc],
+    me: u32,
+    root: &crate::bounded::StartedChild,
+) -> Vec<(u32, chrono::DateTime<chrono::Utc>)> {
+    let ties = crate::bounded::TIES_IN_DOUBT;
+    crate::bounded::tree_to_reap(procs, &[*root], &own_line(procs, me), ties, |_| None)
+}
+
+/// `me` and its ancestors (by lineage and start time) in `procs`: never on a kill list, whatever
+/// the clock did. A parent whose start time is unknown counts as one. Empty when the table does not
+/// list `me`.
+pub(crate) fn own_line(procs: &[ScanProc], me: u32) -> std::collections::HashSet<u32> {
+    let mut line = std::collections::HashSet::new();
+    let mut at = procs.iter().find(|p| p.pid == me);
+    while let Some(p) = at {
+        if !line.insert(p.pid) {
+            break;
         }
+        at = procs.iter().find(|q| {
+            let later = matches!((q.created, p.created), (Some(a), Some(b)) if a > b);
+            q.pid == p.ppid && q.pid != p.pid && !later
+        });
     }
-    out
+    line
 }
 
 #[cfg(windows)]
@@ -1000,7 +1094,8 @@ mod imp {
 
     const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
     const PROCESS_TERMINATE: DWORD = 0x0001;
-    const ERROR_ACCESS_DENIED: DWORD = 5;
+    const ERROR_NO_MORE_FILES: DWORD = 18;
+    const ERROR_INVALID_PARAMETER: DWORD = 87;
     const SYNCHRONIZE: DWORD = 0x0010_0000;
     const INFINITE: DWORD = 0xFFFF_FFFF;
     const TH32CS_SNAPPROCESS: DWORD = 0x0000_0002;
@@ -1169,9 +1264,11 @@ mod imp {
         }
     }
 
-    /// The process table from a Toolhelp snapshot, each start time through `GetProcessTimes`.
+    /// The process table from a Toolhelp snapshot, each start time through `GetProcessTimes` - read
+    /// after the snapshot, so only one that [`super::start_of_listed`] accepts is taken.
     fn toolhelp_table() -> Result<Vec<super::ScanProc>, String> {
         let mut out = Vec::new();
+        let before = chrono::Utc::now();
         // SAFETY: the snapshot handle is checked and closed; the PROCESSENTRY32W is owned and its
         // dw_size is set as the API requires.
         unsafe {
@@ -1209,10 +1306,17 @@ mod imp {
                         pid,
                         ppid,
                         name,
-                        created,
+                        created: super::start_of_listed(created, before),
                         command_line: String::new(),
                     });
                     if Process32NextW(snap, &mut entry) == 0 {
+                        let end = GetLastError();
+                        if end != ERROR_NO_MORE_FILES {
+                            CloseHandle(snap);
+                            return Err(format!(
+                                "the process table could not be read to its end (error {end})"
+                            ));
+                        }
                         break;
                     }
                 }
@@ -1261,6 +1365,49 @@ mod imp {
     /// Windows has no process groups.
     pub fn process_group(_pid: u32) -> Option<u32> {
         None
+    }
+
+    /// An open process handle: the pid stays this process's, also after its end, until the drop.
+    pub struct HeldProcess(HANDLE);
+
+    impl Drop for HeldProcess {
+        fn drop(&mut self) {
+            // SAFETY: the handle was opened by `terminate_started` and is closed only here.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// `TerminateProcess` on `pid` through a handle whose creation time is `created`; the handle.
+    pub fn terminate_started(
+        pid: u32,
+        created: chrono::DateTime<chrono::Utc>,
+    ) -> Option<HeldProcess> {
+        // SAFETY: OpenProcess returns 0 on failure; GetProcessTimes writes into stack FILETIMEs we
+        // own; the handle is closed by its owner's drop.
+        unsafe {
+            let h = OpenProcess(
+                PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                pid,
+            );
+            if h == 0 {
+                return None;
+            }
+            let held = HeldProcess(h);
+            let mut creation = FILETIME::default();
+            let mut exit = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            let ok = GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user);
+            let started = ((creation.high as u64) << 32) | (creation.low as u64);
+            if ok == 0 || filetime_to_utc(started) != Some(created) {
+                return None;
+            }
+            TerminateProcess(h, 1);
+            Some(held)
+        }
     }
 
     /// `TerminateProcess` on `pid` (best effort).
@@ -1386,9 +1533,9 @@ mod imp {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h == 0 {
-                // (wave 28e, E19) a process that exists but denies the query: its start time
-                // cannot be read (`Get-ProcessStartIso`'s ''); any other failure (no such pid): gone
-                return (GetLastError() == ERROR_ACCESS_DENIED).then(String::new);
+                // "no such pid" is the one failure that says gone; any other (access denied, no
+                // resources) leaves the start time unread (`Get-ProcessStartIso`'s '')
+                return (GetLastError() != ERROR_INVALID_PARAMETER).then(String::new);
             }
             let mut creation = FILETIME::default();
             let mut exit = FILETIME::default();
@@ -1408,6 +1555,27 @@ mod imp {
             }
             let ft = ((creation.high as u64) << 32) | (creation.low as u64);
             Some(filetime_to_iso(ft))
+        }
+    }
+
+    /// The creation time of the process `pid` names, whether it has ended or not.
+    pub fn started_held(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+        // SAFETY: OpenProcess returns 0 on failure; the handle is closed by its owner's drop;
+        // GetProcessTimes writes into stack FILETIMEs we own.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h == 0 {
+                return None;
+            }
+            let _held = HeldProcess(h);
+            let mut creation = FILETIME::default();
+            let mut exit = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            if GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user) == 0 {
+                return None;
+            }
+            filetime_to_utc(((creation.high as u64) << 32) | (creation.low as u64))
         }
     }
 
@@ -1461,44 +1629,79 @@ mod imp {
     /// run on Windows).
     pub fn enumerate_processes() -> Result<Vec<super::ScanProc>, String> {
         let mut out = Vec::new();
+        let btime = boot_time_secs();
         let rd = match std::fs::read_dir("/proc") {
             Ok(r) => r,
             Err(e) => return Err(format!("the process table could not be read (/proc: {e})")),
         };
-        for ent in rd.flatten() {
+        for ent in rd {
+            // a table that lacks rows would say that their processes have ended
+            let ent = ent.map_err(|e| {
+                format!("the process table could not be read to its end (/proc: {e})")
+            })?;
             let name = ent.file_name();
             let pid: u32 = match name.to_string_lossy().parse() {
                 Ok(p) => p,
                 Err(_) => continue,
             };
-            let ppid = super::imp::parent_pid(pid).unwrap_or(0);
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm"))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default();
-            let created = process_start_iso(pid).and_then(|s| {
-                if s.is_empty() {
-                    None
-                } else {
-                    chrono::DateTime::parse_from_rfc3339(&s)
-                        .ok()
-                        .map(|d| d.with_timezone(&chrono::Utc))
-                }
-            });
-            out.push(super::ScanProc {
-                pid,
-                ppid,
-                name: comm,
-                created,
-                command_line: String::new(),
+            out.push(match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                // one failed read of the boot time must not leave the whole table without start times
+                Ok(stat) => row_from_stat(pid, &stat, btime.or_else(boot_time_secs)),
+                Err(_) => super::ScanProc {
+                    pid,
+                    ppid: 0,
+                    name: std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default(),
+                    created: None,
+                    command_line: String::new(),
+                },
             });
         }
         Ok(out)
+    }
+
+    /// One row of the table from ONE `/proc/<pid>/stat` line: the parent and the start time are the
+    /// same process's. Read one after the other, the pid could be another's by the second read (F11-2
+    /// of release-0.2.23).
+    fn row_from_stat(pid: u32, stat: &str, btime: Option<i64>) -> super::ScanProc {
+        let (head, rest) = stat.rsplit_once(')').unwrap_or(("", stat));
+        super::ScanProc {
+            pid,
+            ppid: rest
+                .split_whitespace()
+                .nth(1)
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(0),
+            name: head
+                .split_once('(')
+                .map(|(_, n)| n.trim().to_string())
+                .unwrap_or_default(),
+            created: start_iso_from_stat(stat, btime)
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok())
+                .map(|d| d.with_timezone(&chrono::Utc)),
+            command_line: String::new(),
+        }
     }
 
     /// The name (`/proc/<pid>/comm`) and the parent pid of `pid`, `None` when it does not exist.
     pub fn name_and_parent(pid: u32) -> Option<(String, u32)> {
         let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
         Some((comm.trim().to_string(), parent_pid(pid).unwrap_or(0)))
+    }
+
+    /// Nothing holds a pid here (an orphan names its new parent, never a dead one's pid).
+    pub enum HeldProcess {}
+
+    /// `kill -9 <pid>` while its start time reads `created`.
+    pub fn terminate_started(
+        pid: u32,
+        created: chrono::DateTime<chrono::Utc>,
+    ) -> Option<HeldProcess> {
+        if super::process_started(pid) == Some(created) {
+            terminate_pid(pid);
+        }
+        None
     }
 
     /// `kill -9 <pid>` (best effort).
@@ -1552,6 +1755,10 @@ mod imp {
     pub fn process_group(pid: u32) -> Option<u32> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         group_from_stat(&stat)
+    }
+
+    pub fn started_held(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+        super::process_started(pid)
     }
 
     /// Field 5 (the process group) of one `/proc/<pid>/stat` line (pure).
@@ -1697,6 +1904,27 @@ mod imp {
             assert_eq!(super::group_from_stat("7 (a b) S 1 99 7"), Some(99));
             assert!(super::stat_is_zombie(&zombie));
             assert!(!super::stat_is_zombie(stat));
+            // (F11-2 of release-0.2.23) a table row is made of one line: name, parent and start
+            let row = super::row_from_stat(4242, stat, Some(1_700_000_000));
+            assert_eq!((row.ppid, row.name.as_str()), (1, "my (odd) comm"));
+            assert_eq!(
+                row.created.unwrap().to_rfc3339(),
+                "2023-11-14T22:15:23.450+00:00"
+            );
+            assert!(super::row_from_stat(4242, &zombie, Some(1))
+                .created
+                .is_none());
+        }
+
+        // The table of this machine lists this very process as it is asked for alone.
+        #[test]
+        fn the_table_lists_this_process() {
+            let me = std::process::id();
+            let table = super::enumerate_processes().unwrap();
+            let row = table.iter().find(|p| p.pid == me).unwrap();
+            assert_eq!(Some(row.ppid), super::parent_pid(me));
+            assert_eq!(row.created, crate::liveness::proc::process_started(me));
+            assert!(row.created.is_some() && !row.name.is_empty());
         }
 
         // (0.2.5, F12-1) A `/proc/<pid>` that exists but cannot be read is "cannot tell", never
@@ -1936,6 +2164,8 @@ mod tests {
         // (wave 3e, F30-1) the scan's table: NtQuerySystemInformation, one read, every start time
         // (as Win32_Process.CreationDate); the Toolhelp + GetProcessTimes table it replaces cannot
         // read a protected or another user's process's start time
+        // run alone this process is younger than `start_of_listed` accepts: let it get older
+        std::thread::sleep(std::time::Duration::from_millis(100));
         let (nt, toolhelp) = imp::tables_for_test();
         let nt = nt.expect("NtQuerySystemInformation reads the table");
         let toolhelp = toolhelp.expect("the Toolhelp snapshot reads the table");
@@ -2096,10 +2326,167 @@ mod tests {
         procs.push(p(9000, 5100, "grandchild", 2, ""));
         procs.push(p(9001, 9000, "great", 3, ""));
         procs.push(p(9001, 9001, "self-parented twin", 3, ""));
-        let d = descendants_in(&procs, 100);
+        let d = pids(&procs, 100, None);
         assert_eq!(d.len(), 5002, "{}", d.len());
         assert!(d.contains(&9001) && d.contains(&9000) && !d.contains(&100));
-        assert!(descendants_in(&procs, 9001).is_empty());
+        assert!(pids(&procs, 9001, None).is_empty());
+    }
+
+    /// The process `pid` as a root: its start is the table's, or `held`.
+    fn root_of(
+        procs: &[ScanProc],
+        pid: u32,
+        held: Option<chrono::DateTime<chrono::Utc>>,
+        spawned_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> crate::bounded::StartedChild {
+        let listed = procs.iter().find(|p| p.pid == pid).and_then(|p| p.created);
+        crate::bounded::StartedChild {
+            pid,
+            start: listed.or(held),
+            spawned_at: spawned_at.or(listed).unwrap_or_else(chrono::Utc::now),
+            reaped_at: None,
+        }
+    }
+
+    /// The pids of [`lineage`], sorted; asked by a process the table does not list.
+    fn pids(
+        procs: &[ScanProc],
+        pid: u32,
+        spawned_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Vec<u32> {
+        let root = root_of(procs, pid, None, spawned_at);
+        let mut d: Vec<u32> = lineage(procs, u32::MAX, &root)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        d.sort_unstable();
+        d
+    }
+
+    /// (F02-2 of release-0.2.23) Windows' fallback table reads each start time by pid after the list:
+    /// a pid given out again in between would stand beside the first owner's parent.
+    #[test]
+    fn a_start_read_after_the_list_counts_only_when_it_is_older_than_the_list() {
+        let listed = chrono::Utc::now();
+        let at = |ms: i64| Some(listed + chrono::Duration::milliseconds(ms));
+        assert_eq!(start_of_listed(at(-5000), listed), at(-5000));
+        for young in [-20, 0, 3] {
+            assert_eq!(start_of_listed(at(young), listed), None, "{young} ms");
+        }
+        assert_eq!(start_of_listed(None, listed), None);
+    }
+
+    /// A pid given out again (the Windows CI run of 2026-12-16): the orphans of its earlier owner
+    /// still name it as their parent, with everything below them. They started before it, so they
+    /// are no children of it - and the whole foreign subtree stays out.
+    #[test]
+    fn a_recycled_parent_pid_makes_no_descendants() {
+        let procs = [
+            p(700, 600, "winlogon.exe", 10, ""), // 600 was the session manager, long gone
+            p(710, 700, "explorer.exe", 20, ""),
+            p(720, 710, "cargo.exe", 30, ""),
+            p(600, 720, "gh.cmd", 500, ""), // 600 again: ours
+            p(610, 600, "ping.exe", 501, ""),
+            p(611, 610, "conhost.exe", 502, ""),
+            // (F22-1 of release-0.2.23) as old as the pid's holder now: on Windows perhaps a child of the
+            // one before
+            p(612, 610, "tied.exe", 501, ""),
+            p(613, 612, "below.exe", 503, ""),
+        ];
+        let ours: &[u32] = if cfg!(windows) {
+            &[610, 611]
+        } else {
+            &[610, 611, 612, 613]
+        };
+        assert_eq!(pids(&procs, 600, None), ours, "only what started after it");
+        // the root exited already: its spawn time stands in for its start, on Windows nothing does
+        let gone: Vec<ScanProc> = procs.iter().filter(|r| r.pid != 600).cloned().collect();
+        assert!(descendants_in(&gone, 600).is_empty());
+        let swept: &[u32] = if cfg!(windows) { &[] } else { ours };
+        assert_eq!(pids(&gone, 600, at(500)), swept);
+        // or what the handle of the one that exited says: 610 is older than 502
+        let by_handle = |s| lineage(&gone, u32::MAX, &root_of(&gone, 600, at(s), at(500)));
+        assert_eq!(by_handle(500).len(), ours.len());
+        assert!(by_handle(502).is_empty());
+    }
+
+    /// The start of a child the caller holds can be read when it has ended (Windows), so what the
+    /// pid's owner before had started is told apart to the tick.
+    #[test]
+    fn a_held_child_tells_its_start_after_its_end() {
+        let mut cmd = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" });
+        if cfg!(windows) {
+            cmd.args(["/c", "exit 0"]);
+        }
+        let before = chrono::Utc::now();
+        let mut child = cmd.spawn().unwrap();
+        let _ = child.wait();
+        assert_eq!(process_started(child.id()), None, "it has ended");
+        let start = started_held(child.id());
+        assert_eq!(start.is_some(), cfg!(windows));
+        let near = chrono::Duration::milliseconds(100);
+        assert!(start.is_none_or(|s| s > before - near && s < chrono::Utc::now() + near));
+    }
+
+    /// A process is terminated only as the one that was seen: with another start time - its pid given
+    /// out again - the call does nothing.
+    #[test]
+    fn only_the_process_that_was_seen_is_terminated() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("ping");
+            c.args(["-n", "60", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("60");
+            c
+        };
+        let mut child = cmd
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("a sleeper");
+        let created = enumerate_processes()
+            .iter()
+            .find(|p| p.pid == child.id())
+            .and_then(|p| p.created)
+            .expect("its start time");
+        let none = terminate_started(child.id(), created - chrono::Duration::seconds(1));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let spared = none.is_none() && child.try_wait().unwrap().is_none();
+        let held = terminate_started(child.id(), created);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while child.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let gone = child.try_wait().unwrap().is_some();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(spared, "another start time: another process");
+        assert!(gone, "its own start time");
+        assert_eq!(held.is_some(), cfg!(windows), "its pid stays held there");
+    }
+
+    /// This process and its ancestors are never taken, even where the start times would allow it
+    /// (the clock was set back between two starts).
+    #[test]
+    fn the_own_line_is_never_a_descendant() {
+        let procs = [
+            p(1, 0, "init", 0, ""),
+            p(20, 1, "shell", 5, ""),
+            p(30, 20, "c3", 6, ""),
+            p(40, 30, "child", 7, ""),
+            p(50, 20, "sibling", 8, ""),
+        ];
+        let line = own_line(&procs, 30);
+        assert_eq!(line, std::collections::HashSet::from([1, 20, 30]));
+        assert!(own_line(&procs, 99).is_empty());
+        assert!(
+            lineage(&procs, 30, &root_of(&procs, 1, None, None)).is_empty(),
+            "20 is an ancestor"
+        );
+        let shell = root_of(&procs, 20, None, None);
+        assert_eq!(lineage(&procs, 30, &shell), [(50, at(8).unwrap())]);
+        assert_eq!(pids(&procs, 20, None), [30, 40, 50], "another process asks");
     }
 
     #[test]

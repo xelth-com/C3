@@ -1,0 +1,5331 @@
+{
+  "c6": [
+    {
+      "id": "c6-none-b-run-t-n",
+      "state": "none",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-none-b-run-t-1",
+      "state": "none",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-none-b-run-t-2",
+      "state": "none",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "make"
+    },
+    {
+      "id": "c6-none-b-run-nt-n",
+      "state": "none",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-none-b-run-nt-1",
+      "state": "none",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-none-b-run-nt-2",
+      "state": "none",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-none-b-child-t-n",
+      "state": "none",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-none-b-child-t-1",
+      "state": "none",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-none-b-child-t-2",
+      "state": "none",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-none-b-child-nt-n",
+      "state": "none",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-none-b-child-nt-1",
+      "state": "none",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-none-b-child-nt-2",
+      "state": "none",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-none-b-reviewer_worktree-t-n",
+      "state": "none",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-none-b-reviewer_worktree-t-1",
+      "state": "none",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-none-b-reviewer_worktree-t-2",
+      "state": "none",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-none-b-reviewer_worktree-nt-n",
+      "state": "none",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-none-b-reviewer_worktree-nt-1",
+      "state": "none",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-none-b-reviewer_worktree-nt-2",
+      "state": "none",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-none-b-plugin-t-n",
+      "state": "none",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-none-b-plugin-t-1",
+      "state": "none",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-none-b-plugin-t-2",
+      "state": "none",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-none-b-plugin-nt-n",
+      "state": "none",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-none-b-plugin-nt-1",
+      "state": "none",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-none-b-plugin-nt-2",
+      "state": "none",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-none-nb-run-t-n",
+      "state": "none",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-run-t-1",
+      "state": "none",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-run-t-2",
+      "state": "none",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-run-nt-n",
+      "state": "none",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-run-nt-1",
+      "state": "none",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-run-nt-2",
+      "state": "none",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-child-t-n",
+      "state": "none",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-child-t-1",
+      "state": "none",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-child-t-2",
+      "state": "none",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-child-nt-n",
+      "state": "none",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-child-nt-1",
+      "state": "none",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-child-nt-2",
+      "state": "none",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-reviewer_worktree-t-n",
+      "state": "none",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-reviewer_worktree-t-1",
+      "state": "none",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-reviewer_worktree-t-2",
+      "state": "none",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-reviewer_worktree-nt-n",
+      "state": "none",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-reviewer_worktree-nt-1",
+      "state": "none",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-reviewer_worktree-nt-2",
+      "state": "none",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-plugin-t-n",
+      "state": "none",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-plugin-t-1",
+      "state": "none",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-plugin-t-2",
+      "state": "none",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-plugin-nt-n",
+      "state": "none",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-plugin-nt-1",
+      "state": "none",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-none-nb-plugin-nt-2",
+      "state": "none",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-b-run-t-n",
+      "state": "active",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-active-b-run-t-1",
+      "state": "active",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-active-b-run-t-2",
+      "state": "active",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "go"
+    },
+    {
+      "id": "c6-active-b-run-nt-n",
+      "state": "active",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-active-b-run-nt-1",
+      "state": "active",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-active-b-run-nt-2",
+      "state": "active",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-active-b-child-t-n",
+      "state": "active",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active-b-child-t-1",
+      "state": "active",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active-b-child-t-2",
+      "state": "active",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active-b-child-nt-n",
+      "state": "active",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active-b-child-nt-1",
+      "state": "active",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active-b-child-nt-2",
+      "state": "active",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active-b-reviewer_worktree-t-n",
+      "state": "active",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active-b-reviewer_worktree-t-1",
+      "state": "active",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active-b-reviewer_worktree-t-2",
+      "state": "active",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active-b-reviewer_worktree-nt-n",
+      "state": "active",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active-b-reviewer_worktree-nt-1",
+      "state": "active",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active-b-reviewer_worktree-nt-2",
+      "state": "active",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active-b-plugin-t-n",
+      "state": "active",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active-b-plugin-t-1",
+      "state": "active",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active-b-plugin-t-2",
+      "state": "active",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active-b-plugin-nt-n",
+      "state": "active",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active-b-plugin-nt-1",
+      "state": "active",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active-b-plugin-nt-2",
+      "state": "active",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active-nb-run-t-n",
+      "state": "active",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-run-t-1",
+      "state": "active",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-run-t-2",
+      "state": "active",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-run-nt-n",
+      "state": "active",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-run-nt-1",
+      "state": "active",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-run-nt-2",
+      "state": "active",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-child-t-n",
+      "state": "active",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-child-t-1",
+      "state": "active",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-child-t-2",
+      "state": "active",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-child-nt-n",
+      "state": "active",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-child-nt-1",
+      "state": "active",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-child-nt-2",
+      "state": "active",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-reviewer_worktree-t-n",
+      "state": "active",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-reviewer_worktree-t-1",
+      "state": "active",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-reviewer_worktree-t-2",
+      "state": "active",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-reviewer_worktree-nt-n",
+      "state": "active",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-reviewer_worktree-nt-1",
+      "state": "active",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-reviewer_worktree-nt-2",
+      "state": "active",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-plugin-t-n",
+      "state": "active",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-plugin-t-1",
+      "state": "active",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-plugin-t-2",
+      "state": "active",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-plugin-nt-n",
+      "state": "active",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-plugin-nt-1",
+      "state": "active",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active-nb-plugin-nt-2",
+      "state": "active",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-b-run-t-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-active_other_intake-b-run-t-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-active_other_intake-b-run-t-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:other_intake"
+    },
+    {
+      "id": "c6-active_other_intake-b-run-nt-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-active_other_intake-b-run-nt-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-active_other_intake-b-run-nt-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-active_other_intake-b-child-t-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active_other_intake-b-child-t-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active_other_intake-b-child-t-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active_other_intake-b-child-nt-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active_other_intake-b-child-nt-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active_other_intake-b-child-nt-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-active_other_intake-b-reviewer_worktree-t-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active_other_intake-b-reviewer_worktree-t-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active_other_intake-b-reviewer_worktree-t-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active_other_intake-b-reviewer_worktree-nt-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active_other_intake-b-reviewer_worktree-nt-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active_other_intake-b-reviewer_worktree-nt-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-active_other_intake-b-plugin-t-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active_other_intake-b-plugin-t-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active_other_intake-b-plugin-t-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active_other_intake-b-plugin-nt-n",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active_other_intake-b-plugin-nt-1",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active_other_intake-b-plugin-nt-2",
+      "state": "active_other_intake",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-active_other_intake-nb-run-t-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-run-t-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-run-t-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-run-nt-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-run-nt-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-run-nt-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-child-t-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-child-t-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-child-t-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-child-nt-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-child-nt-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-child-nt-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-reviewer_worktree-t-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-reviewer_worktree-t-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-reviewer_worktree-t-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-reviewer_worktree-nt-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-reviewer_worktree-nt-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-reviewer_worktree-nt-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-plugin-t-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-plugin-t-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-plugin-t-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-plugin-nt-n",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-plugin-nt-1",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-active_other_intake-nb-plugin-nt-2",
+      "state": "active_other_intake",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-retiring-b-run-t-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-run-t-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-run-t-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-run-nt-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-run-nt-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-run-nt-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-child-t-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-child-t-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-child-t-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-child-nt-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-child-nt-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-child-nt-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-reviewer_worktree-t-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-reviewer_worktree-t-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-reviewer_worktree-t-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-reviewer_worktree-nt-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-reviewer_worktree-nt-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-reviewer_worktree-nt-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-plugin-t-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-plugin-t-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-plugin-t-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-plugin-nt-n",
+      "state": "retiring",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-plugin-nt-1",
+      "state": "retiring",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-b-plugin-nt-2",
+      "state": "retiring",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-run-t-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-run-t-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-run-t-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-run-nt-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-run-nt-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-run-nt-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-child-t-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-child-t-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-child-t-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-child-nt-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-child-nt-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-child-nt-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-reviewer_worktree-t-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-reviewer_worktree-t-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-reviewer_worktree-t-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-reviewer_worktree-nt-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-reviewer_worktree-nt-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-reviewer_worktree-nt-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-plugin-t-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-plugin-t-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-plugin-t-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-plugin-nt-n",
+      "state": "retiring",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-plugin-nt-1",
+      "state": "retiring",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-retiring-nb-plugin-nt-2",
+      "state": "retiring",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:retiring"
+    },
+    {
+      "id": "c6-key_unusable-b-run-t-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-key_unusable-b-run-t-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:no_notice"
+    },
+    {
+      "id": "c6-key_unusable-b-run-t-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:key_unusable"
+    },
+    {
+      "id": "c6-key_unusable-b-run-nt-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-key_unusable-b-run-nt-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-key_unusable-b-run-nt-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:telemetry_off"
+    },
+    {
+      "id": "c6-key_unusable-b-child-t-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-key_unusable-b-child-t-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-key_unusable-b-child-t-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-key_unusable-b-child-nt-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-key_unusable-b-child-nt-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-key_unusable-b-child-nt-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:child"
+    },
+    {
+      "id": "c6-key_unusable-b-reviewer_worktree-t-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-key_unusable-b-reviewer_worktree-t-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-key_unusable-b-reviewer_worktree-t-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-key_unusable-b-reviewer_worktree-nt-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-key_unusable-b-reviewer_worktree-nt-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-key_unusable-b-reviewer_worktree-nt-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:reviewer_worktree"
+    },
+    {
+      "id": "c6-key_unusable-b-plugin-t-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-key_unusable-b-plugin-t-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-key_unusable-b-plugin-t-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-key_unusable-b-plugin-nt-n",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-key_unusable-b-plugin-nt-1",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-key_unusable-b-plugin-nt-2",
+      "state": "key_unusable",
+      "build_on": true,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:plugin"
+    },
+    {
+      "id": "c6-key_unusable-nb-run-t-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-run-t-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-run-t-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-run-nt-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-run-nt-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-run-nt-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "run",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-child-t-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-child-t-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-child-t-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-child-nt-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-child-nt-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-child-nt-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "child",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-reviewer_worktree-t-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-reviewer_worktree-t-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-reviewer_worktree-t-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-reviewer_worktree-nt-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-reviewer_worktree-nt-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-reviewer_worktree-nt-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "reviewer_worktree",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-plugin-t-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-plugin-t-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-plugin-t-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": true,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-plugin-nt-n",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": null,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-plugin-nt-1",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 1,
+      "expect": "refused:build_off"
+    },
+    {
+      "id": "c6-key_unusable-nb-plugin-nt-2",
+      "state": "key_unusable",
+      "build_on": false,
+      "context": "plugin",
+      "telemetry_on": false,
+      "notice_level": 2,
+      "expect": "refused:build_off"
+    }
+  ],
+  "after": [
+    {
+      "id": "after-link-confirmed",
+      "request": "link",
+      "answer": "confirmed",
+      "expect": "turns"
+    },
+    {
+      "id": "after-link-410",
+      "request": "link",
+      "answer": "410",
+      "expect": "retire"
+    },
+    {
+      "id": "after-link-400",
+      "request": "link",
+      "answer": "400",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link-401",
+      "request": "link",
+      "answer": "401",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link-403",
+      "request": "link",
+      "answer": "403",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link-413",
+      "request": "link",
+      "answer": "413",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link-409",
+      "request": "link",
+      "answer": "409",
+      "expect": "end:0:already_confirmed"
+    },
+    {
+      "id": "after-link-404",
+      "request": "link",
+      "answer": "404",
+      "expect": "end:1:not_offered"
+    },
+    {
+      "id": "after-link-429",
+      "request": "link",
+      "answer": "429",
+      "expect": "end:1:try_later"
+    },
+    {
+      "id": "after-link-else",
+      "request": "link",
+      "answer": "else",
+      "expect": "end:1:not_confirmed"
+    },
+    {
+      "id": "after-link_status-confirmed:pending",
+      "request": "link_status",
+      "answer": "confirmed:pending",
+      "expect": "again"
+    },
+    {
+      "id": "after-link_status-confirmed:confirmed",
+      "request": "link_status",
+      "answer": "confirmed:confirmed",
+      "expect": "end:0:confirmed"
+    },
+    {
+      "id": "after-link_status-confirmed:gone",
+      "request": "link_status",
+      "answer": "confirmed:gone",
+      "expect": "end:1:gone"
+    },
+    {
+      "id": "after-link_status-410",
+      "request": "link_status",
+      "answer": "410",
+      "expect": "retire"
+    },
+    {
+      "id": "after-link_status-400",
+      "request": "link_status",
+      "answer": "400",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link_status-401",
+      "request": "link_status",
+      "answer": "401",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link_status-403",
+      "request": "link_status",
+      "answer": "403",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link_status-413",
+      "request": "link_status",
+      "answer": "413",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-link_status-409",
+      "request": "link_status",
+      "answer": "409",
+      "expect": "again"
+    },
+    {
+      "id": "after-link_status-404",
+      "request": "link_status",
+      "answer": "404",
+      "expect": "again"
+    },
+    {
+      "id": "after-link_status-429",
+      "request": "link_status",
+      "answer": "429",
+      "expect": "again"
+    },
+    {
+      "id": "after-link_status-else",
+      "request": "link_status",
+      "answer": "else",
+      "expect": "again"
+    },
+    {
+      "id": "after-unlink-confirmed",
+      "request": "unlink",
+      "answer": "confirmed",
+      "expect": "end:0:unlinked"
+    },
+    {
+      "id": "after-unlink-410",
+      "request": "unlink",
+      "answer": "410",
+      "expect": "retire"
+    },
+    {
+      "id": "after-unlink-400",
+      "request": "unlink",
+      "answer": "400",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-unlink-401",
+      "request": "unlink",
+      "answer": "401",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-unlink-403",
+      "request": "unlink",
+      "answer": "403",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-unlink-413",
+      "request": "unlink",
+      "answer": "413",
+      "expect": "end:1:refused_for_good"
+    },
+    {
+      "id": "after-unlink-409",
+      "request": "unlink",
+      "answer": "409",
+      "expect": "end:1:not_confirmed"
+    },
+    {
+      "id": "after-unlink-404",
+      "request": "unlink",
+      "answer": "404",
+      "expect": "end:1:not_confirmed"
+    },
+    {
+      "id": "after-unlink-429",
+      "request": "unlink",
+      "answer": "429",
+      "expect": "end:1:try_later"
+    },
+    {
+      "id": "after-unlink-else",
+      "request": "unlink",
+      "answer": "else",
+      "expect": "end:1:not_confirmed"
+    }
+  ],
+  "turns": [
+    {
+      "id": "turns-confirmed-first",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 1,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-pending-then-confirmed",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 4,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-pending-then-gone",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:gone"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 3,
+        "end": "1:gone"
+      }
+    },
+    {
+      "id": "turns-gone-first",
+      "answers": [
+        {
+          "latency": 0,
+          "answer": "confirmed:gone"
+        }
+      ],
+      "expect": {
+        "asked": 1,
+        "end": "1:gone"
+      }
+    },
+    {
+      "id": "turns-timeout-latency-0",
+      "answers": [
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 119,
+        "end": "1:timeout"
+      }
+    },
+    {
+      "id": "turns-timeout-latency-8",
+      "answers": [
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 8,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 46,
+        "end": "1:timeout"
+      }
+    },
+    {
+      "id": "turns-late-answer-asked-at-595",
+      "answers": [
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 30,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 119,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-late-gone-asked-at-595",
+      "answers": [
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 30,
+          "answer": "confirmed:gone"
+        }
+      ],
+      "expect": {
+        "asked": 119,
+        "end": "1:gone"
+      }
+    },
+    {
+      "id": "turns-late-pending-asked-at-595",
+      "answers": [
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 30,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 119,
+        "end": "1:timeout"
+      }
+    },
+    {
+      "id": "turns-first-answer-after-600",
+      "answers": [
+        {
+          "latency": 700,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 1,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-429-and-else-between",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "429"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "else"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 5,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-409-and-404-between",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "409"
+        },
+        {
+          "latency": 1,
+          "answer": "404"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 4,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-410-in-the-middle",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "410"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 3,
+        "end": "retire"
+      }
+    },
+    {
+      "id": "turns-400-in-the-middle",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "400"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 2,
+        "end": "1:refused_for_good"
+      }
+    },
+    {
+      "id": "turns-401-in-the-middle",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "401"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 2,
+        "end": "1:refused_for_good"
+      }
+    },
+    {
+      "id": "turns-403-in-the-middle",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "403"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 2,
+        "end": "1:refused_for_good"
+      }
+    },
+    {
+      "id": "turns-413-in-the-middle",
+      "answers": [
+        {
+          "latency": 1,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 1,
+          "answer": "413"
+        },
+        {
+          "latency": 1,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 2,
+        "end": "1:refused_for_good"
+      }
+    },
+    {
+      "id": "turns-only-429-latency-0",
+      "answers": [
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "429"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 119,
+        "end": "1:timeout"
+      }
+    },
+    {
+      "id": "turns-border-second-question-at-595",
+      "answers": [
+        {
+          "latency": 585,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 2,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-border-second-question-at-599",
+      "answers": [
+        {
+          "latency": 589,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 2,
+        "end": "0:confirmed"
+      }
+    },
+    {
+      "id": "turns-border-second-question-at-600",
+      "answers": [
+        {
+          "latency": 590,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 1,
+        "end": "1:timeout"
+      }
+    },
+    {
+      "id": "turns-border-second-question-at-601",
+      "answers": [
+        {
+          "latency": 591,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 1,
+        "end": "1:timeout"
+      }
+    },
+    {
+      "id": "turns-border-answer-at-599",
+      "answers": [
+        {
+          "latency": 594,
+          "answer": "confirmed:pending"
+        },
+        {
+          "latency": 0,
+          "answer": "confirmed:confirmed"
+        }
+      ],
+      "expect": {
+        "asked": 1,
+        "end": "1:timeout"
+      }
+    }
+  ]
+}

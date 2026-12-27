@@ -45,6 +45,17 @@
 //!   four filled the unset key variable and its value reached A. B received no request in any
 //!   case. NOT measured: safe mode off; the login mode with planted project files (the user's
 //!   settings are the lowest layer there; the same trust gate applies by the code read).
+//!   RE-MEASURED on qwen 0.31.0 (2026-12-27, Linux arm64, the same setup with an answering stand-in
+//!   endpoint, so the request bodies were read too): the four places again, in the login mode as
+//!   well, and with them a hostile `.qwen` folder of the repository, of its parent, of the private
+//!   home and of the user's own profile (hooks, MCP servers, extensions, skills, agents, commands,
+//!   rules, output styles, mods, instruction files, `.mcp.json`): no request left C3's endpoint, no
+//!   planted command ran, no planted text reached the model, the user's file stayed as it was (at
+//!   `$version` 4; at 3 or without one it is still rewritten). Safe mode off with trust on: the
+//!   project's places stayed out too, but an instruction file and a rule in the home reached the
+//!   model. What the user's OWN file still does in the login mode: its proxy setting, the
+//!   `generationConfig` of its provider entry (part of the sign-in), and any variable of its `env`
+//!   that C3 does not set ([`QWEN_FIXED_ENV`]).
 //!   The init guard cannot see the endpoint a request goes to: these measurements, not the guard,
 //!   are what keeps a project-level endpoint out;
 //! * the private home never adopted ([`crate::state_dir::private_or_created`]), and the names the CLI
@@ -71,8 +82,9 @@
 //! The stream (`-o stream-json`, one JSON object per line): `system`/`init` (tools, mcp_servers,
 //! model, permission_mode, qwen_code_version, session_id), `stream_event` (`goal_state`),
 //! `assistant` (`message.content[]`: `text`, `tool_use {id, name, input}`), `user` (`tool_result
-//! {tool_use_id, content, is_error}`), `system`/`retry` (a provider retry: a 429 is retried up to 10
-//! times, 60 s apart - measured) and `result` (`subtype` `success` | `error_during_execution`,
+//! {tool_use_id, content, is_error}`), `system`/`retry` (a provider retry: a rate-limit 429 and a
+//! 5xx are tried up to 7 times with growing pauses on 0.31.0, about 80 s for a 500; 0.29.5 waited ten
+//! times 60 s after a 429 - measured) and `result` (`subtype` `success` | `error_during_execution`,
 //! `is_error`, `result`, `error.message`, `usage`, `permission_denials`). Exit code 1 for an in-run
 //! failure (`[API Error: 401 ...]`, a missing key variable); a missing key or a missing session
 //! leave no init event.
@@ -92,6 +104,7 @@ use serde_json::Value;
 
 use super::codex::TurnFiles;
 use super::kimi::is_throwaway_worktree;
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, run_turn_guarded, SpawnRequest};
 
 /// The runtime `qwen` engine: the resolved launcher, the throwaway working directory, the per-turn
@@ -112,7 +125,7 @@ pub struct QwenEngine {
     /// The operator's kick file for the PRIMARY turn (`None` = no kick watch).
     pub kick_path: Option<PathBuf>,
     /// Called once per turn, right after the child spawns and before it is waited on.
-    pub on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    pub on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     /// Told around every tree kill of a turn (`SpawnRequest::on_kill`).
     pub on_kill: Option<super::subprocess::KillHook>,
     /// The sentence a resume refused for another directory adds (`""` = none).
@@ -167,8 +180,11 @@ pub const QWEN_PROTOCOL: &str = "openai";
 /// The fixed values every qwen child gets (after the host-marker scrub; the `QWEN_CODE_*` names are
 /// listed in [`super::subprocess::ENGINE_OWN_MARKER_VARS`]): safe mode, no update check, no
 /// models.dev refresh, no cron, no usage statistics or telemetry, English messages (MEASURED: the CLI
-/// follows the system language - its errors came in German on the measuring machine).
-pub const QWEN_FIXED_ENV: [(&str, &str); 7] = [
+/// follows the system language - its errors came in German on the measuring machine). The last four
+/// are values the CLI reads as "off" (MEASURED on 0.31.0): the user's settings `env` fills a variable
+/// that is unset or EMPTY, and in login mode the first two would replace the reviewer's system
+/// prompt with a file, the third would write a file, the fourth would cut the answer short.
+pub const QWEN_FIXED_ENV: [(&str, &str); 11] = [
     ("QWEN_CODE_SAFE_MODE", "true"),
     ("QWEN_CODE_SKIP_UPDATE_CHECK_ONCE", "true"),
     ("QWEN_CODE_MODELS_DEV_REFRESH", "off"),
@@ -176,6 +192,10 @@ pub const QWEN_FIXED_ENV: [(&str, &str); 7] = [
     ("QWEN_CODE_LANG", "en"),
     ("QWEN_USAGE_STATISTICS_ENABLED", "false"),
     ("QWEN_TELEMETRY_ENABLED", "false"),
+    ("QWEN_SYSTEM_MD", "0"),
+    ("QWEN_SYSTEM_IDENTITY_MD", "0"),
+    ("QWEN_WRITE_SYSTEM_MD", "0"),
+    ("QWEN_CODE_MAX_OUTPUT_TOKENS", "0"),
 ];
 
 /// The prefixes of qwen's (and the OpenAI SDK's) own settings: never inherited by a reviewer child.
@@ -246,7 +266,18 @@ pub fn qwen_child_env(key_env: &str) -> Vec<(String, String)> {
 /// (`endpoint` = base URL and key variable NAME): ONE provider entry under `openai` for `model`
 /// whose `envKey` names the variable - never the key -, selected as the auth type and the model.
 /// Login: no provider, no auth type, no model of C3's own (the user's layer decides).
-pub fn qwen_settings_json(endpoint: Option<(&str, &str)>, model: &str) -> String {
+///
+/// `effort` (not blank) is `model.reasoningEffort`. MEASURED on 0.31.0 (a stand-in endpoint, the
+/// request body read): it goes out as the model's own field (`reasoning_effort` for qwen4-max), on a
+/// resumed turn too, wins over the user's `model.reasoningEffort` and over the `generationConfig`
+/// of the user's provider entry, and a level the model does not have becomes the nearest one it has.
+/// The request logs of the user's `model.enableOpenAILogging` are off (they would write the reviewed
+/// code into the user's folder).
+pub fn qwen_settings_json(
+    endpoint: Option<(&str, &str)>,
+    model: &str,
+    effort: Option<&str>,
+) -> String {
     let mut s = serde_json::json!({
         "$version": c3_core::qwen::SETTINGS_VERSION,
         "security": { "folderTrust": { "enabled": true } },
@@ -254,8 +285,11 @@ pub fn qwen_settings_json(endpoint: Option<(&str, &str)>, model: &str) -> String
         "memory": { "enableManagedAutoMemory": false, "enableManagedAutoDream": false },
         "privacy": { "usageStatisticsEnabled": false },
         "general": { "enableAutoUpdate": false, "language": "en" },
-        "model": { "catalogRefresh": false },
+        "model": { "catalogRefresh": false, "enableOpenAILogging": false },
     });
+    if let Some(e) = effort.map(str::trim).filter(|e| !e.is_empty()) {
+        s["model"]["reasoningEffort"] = Value::String(e.to_string());
+    }
     if let Some((base_url, key_env)) = endpoint {
         s["modelProviders"] = serde_json::json!({
             QWEN_PROTOCOL: [{
@@ -750,7 +784,7 @@ pub fn qwen_version(launcher: &str) -> Result<String, String> {
 fn qwen_version_in(launcher: &str, home: &Path) -> Result<String, String> {
     let home = home.to_path_buf();
     qwen_home_ready(&home)?;
-    write_home_files(&home, &qwen_settings_json(None, ""))?;
+    write_home_files(&home, &qwen_settings_json(None, "", None))?;
     let tag = uuid::Uuid::new_v4().simple().to_string();
     let out = home.join(format!("c3-local-{tag}.out"));
     let err = home.join(format!("c3-local-{tag}.err"));
@@ -1124,6 +1158,10 @@ pub struct QwenInit {
 pub struct QwenEvents {
     pub records: usize,
     pub malformed: String,
+    /// The lines that are not the engine's records (a log line the CLI or its runtime printed),
+    /// skipped; the first one's number (1-based), 0 for none.
+    pub skipped: usize,
+    pub first_skipped: usize,
     pub session: String,
     pub init: Option<QwenInit>,
     /// The init guard's refusal over the whole stream (`None` = it passed or saw no model output).
@@ -1149,6 +1187,18 @@ pub struct QwenEvents {
     pub result_text: String,
     pub error: String,
     pub usage: Option<Usage>,
+}
+
+/// Add the usage `more` of one request to `sum`.
+fn add_usage(sum: &mut Option<Usage>, more: Usage) {
+    let Some(s) = sum else {
+        *sum = Some(more);
+        return;
+    };
+    s.input_tokens += more.input_tokens;
+    s.cached_input_tokens += more.cached_input_tokens;
+    s.output_tokens += more.output_tokens;
+    s.total_tokens = Some(s.total_tokens.unwrap_or(0) + more.total_tokens.unwrap_or(0));
 }
 
 fn usage_of(u: &Value) -> Option<Usage> {
@@ -1179,8 +1229,9 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
     let mut r = QwenEvents::default();
     let mut guard = InitGuard::new(model);
     let mut names: HashMap<String, String> = HashMap::new();
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
-    let last_idx = lines.iter().rposition(|l| !l.trim().is_empty());
+    let mut requests: Option<Usage> = None;
+    let lines = stream_lines(events_text);
+    let last_idx = last_record_line(&lines);
     for (i, raw) in lines.iter().enumerate() {
         let t = raw.trim();
         if t.is_empty() {
@@ -1193,9 +1244,16 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
         {
             r.guard = guard.line(t);
         }
-        let obj: Value = match serde_json::from_str::<Value>(t) {
-            Ok(v) if v.is_object() => v,
-            _ => {
+        let obj: Value = match stream_line(t) {
+            StreamLine::Record(v) => v,
+            StreamLine::Foreign => {
+                r.skipped += 1;
+                if r.first_skipped == 0 {
+                    r.first_skipped = i + 1;
+                }
+                continue;
+            }
+            StreamLine::Damaged => {
                 if (!is_last || !allow_partial_last) && r.malformed.is_empty() {
                     r.malformed = format!("line {} is not a JSON object", i + 1);
                 }
@@ -1249,6 +1307,15 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
             }
             ("system", "retry") => r.retries += 1,
             ("assistant", _) => {
+                // one event per part of an answer; the last one of a request carries its usage, the
+                // others zeros
+                if let Some(u) = obj
+                    .get("message")
+                    .and_then(|m| m.get("usage"))
+                    .and_then(usage_of)
+                {
+                    add_usage(&mut requests, u);
+                }
                 let content = obj
                     .get("message")
                     .and_then(|m| m.get("content"))
@@ -1336,6 +1403,12 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
             _ => {}
         }
     }
+    // MEASURED on 0.31.0 (0.29.5 the same): the `result` event of a RESUMED turn adds up the whole
+    // session, the turns before it included; the requests of this turn are what its assistant events
+    // say. The result's figure stays for a stream whose assistant events carry none.
+    if let Some(u) = requests.filter(|u| u.input_tokens + u.output_tokens > 0) {
+        r.usage = Some(u);
+    }
     r
 }
 
@@ -1359,9 +1432,10 @@ pub fn qwen_error_status(message: &str) -> String {
 
 /// The failure class of a qwen error text: by the status it names ([`qwen_error_status`]) - auth
 /// (401 / 403), quota (402 / 429), transport (5xx), capability (404 of a model: MEASURED live, `Model
-/// not exist`) -; a plan's exhausted quota (`insufficient_quota`, MEASURED live) is quota; a missing
-/// key variable or auth type is auth; a connection error is transport; a missing session is
-/// unknown; `""` = decide from the text ([`provider_failure_class`]).
+/// not exist`) -; a plan's exhausted quota (`insufficient_quota`, MEASURED live) is quota; a
+/// context-window refusal is capability; a missing key variable or auth type is auth; a connection
+/// error is transport; a missing session is unknown; `""` = decide from the text
+/// ([`provider_failure_class`]).
 pub fn qwen_failure_class(message: &str) -> &'static str {
     let m = message.to_ascii_lowercase();
     let status = qwen_error_status(message);
@@ -1376,6 +1450,12 @@ pub fn qwen_failure_class(message: &str) -> &'static str {
     }
     if m.contains("insufficient_quota") || m.contains("quota exhausted") {
         return "quota";
+    }
+    // DashScope's context-window refusal ("Range of input length should be [1, N]", a 400), a
+    // wording the shared context-overflow test does not name: chunk-FAC46STU.js,
+    // CONTEXT_LENGTH_PATTERNS (isContextLengthExceededError).
+    if m.contains("range of input length") {
+        return "capability";
     }
     if m.contains("missing api key") || m.contains("no auth type") {
         return "auth";
@@ -1490,6 +1570,10 @@ pub fn qwen_turn_outcome(
         tool_calls: events.tool_calls,
         ..Default::default()
     };
+    // a vendor CLI's own log lines in the stream: skipped, counted, named (never their text)
+    if let Some(w) = skipped_warning("qwen", events.skipped, events.first_skipped) {
+        o.warnings.push(w);
+    }
     let session = events.session.trim().to_string();
     let has_session = is_qwen_session(&session);
     if has_session {
@@ -1642,6 +1726,132 @@ pub struct QwenRun {
 /// The hint a login-mode auth failure gets.
 pub const QWEN_LOGIN_HINT: &str = "(the qwen CLI's own sign-in: run `qwen` and check /auth - the key must be in the CLI's settings `env`, or use the endpoint mode)";
 
+/// Why no qwen process may start for `model` on this route (`(class, why)`, `None` = it may): the
+/// model's shape, then auth endpoint: the endpoint and its billing guard; auth login (`endpoint`
+/// `None`): the user's settings through the visitor and the login guard. One rule for a reviewer and
+/// a worker.
+pub fn route_problem(
+    endpoint: Option<&ClaudeEndpoint>,
+    model: &str,
+    api_billing_accepted: bool,
+    from_roster: bool,
+) -> Option<(String, String)> {
+    let why = c3_core::qwen::model_problem(model);
+    if !why.is_empty() {
+        return Some(("capability".into(), format!("the qwen model {why}")));
+    }
+    let Some(ep) = endpoint else {
+        let Some(path) = qwen_user_settings_path() else {
+            return Some((
+                "auth".into(),
+                "no home folder for the qwen settings file".into(),
+            ));
+        };
+        let s = match read_user_sign_in(&path) {
+            Ok(s) => s,
+            Err(why) => return Some(("auth".into(), why)),
+        };
+        let why = c3_core::qwen::login_problem(&s, model, api_billing_accepted, from_roster);
+        if !why.is_empty() {
+            return Some(("capability".into(), why));
+        }
+        return None;
+    };
+    let why = c3_core::claude::endpoint_problem(Some(ep));
+    if !why.is_empty() {
+        return Some((
+            "capability".into(),
+            format!("the qwen endpoint is not usable: {why}"),
+        ));
+    }
+    if ep.base_url.contains('$') {
+        // the CLI expands environment variables in settings values
+        return Some((
+            "capability".into(),
+            "the qwen endpoint's base URL holds a `$` (the qwen CLI would expand it as an environment variable); refusing to launch".into(),
+        ));
+    }
+    let why = c3_core::qwen::billing_problem(&ep.host_name, api_billing_accepted, from_roster);
+    if !why.is_empty() {
+        return Some(("capability".into(), why));
+    }
+    None
+}
+
+/// What a `c3 work` launch on qwen gets ([`worker_runtime`]).
+#[derive(Debug, Default)]
+pub struct QwenWorker {
+    /// The forced variables ([`qwen_forced_env`]) plus the build tools' homes.
+    pub env: Vec<(String, String)>,
+    /// Auth endpoint: takes the key's value out of the worker's files (its shell can print it).
+    pub scrub: Option<KeyScrub>,
+}
+
+/// Prepare the private `home` of one worker run: the same route guard, version guard, settings
+/// layers, trusted-folders file and planted-layer check as a reviewer's turn - only the tools of the
+/// command line differ. The home belongs to the run, so its sessions survive a resume and no lock is
+/// taken. In login mode the user's settings file is the lowest layer here too, but a worker has a
+/// shell: C3 does not hold the file or compare it (docs/work-mode.md).
+///
+/// `HOME` is the private home, so the build tools would look for their own homes in it: `CARGO_HOME`
+/// and `RUSTUP_HOME` are set to the user's when they exist and the parent names no others.
+pub fn worker_runtime(
+    home: &Path,
+    launcher: &str,
+    endpoint: Option<&ClaudeEndpoint>,
+    api_billing_accepted: bool,
+    model: &str,
+    effort: Option<&str>,
+) -> Result<QwenWorker, String> {
+    if let Some((_, why)) = route_problem(endpoint, model, api_billing_accepted, true) {
+        return Err(why);
+    }
+    let why = c3_core::qwen::effort_problem(effort.unwrap_or(""));
+    if !why.is_empty() {
+        return Err(why);
+    }
+    qwen_home_ready(home)?;
+    let (settings, defaults, scrub) = match endpoint {
+        Some(ep) => (
+            qwen_settings_json(Some((&ep.base_url, &ep.env_key)), model, effort),
+            home.join(QWEN_SYSTEM_DEFAULTS_FILE),
+            KeyScrub::from_env(&ep.env_key),
+        ),
+        None => {
+            let why = match qwen_version_in(launcher, home) {
+                Ok(v) => c3_core::qwen::login_version_problem(&v),
+                Err(e) => format!(
+                    "{} (`qwen --version` did not run: {e})",
+                    c3_core::qwen::login_version_problem("")
+                ),
+            };
+            if !why.is_empty() {
+                return Err(why);
+            }
+            let user = qwen_user_settings_path()
+                .ok_or_else(|| "no home folder for the qwen settings file".to_string())?;
+            (qwen_settings_json(None, model, effort), user, None)
+        }
+    };
+    write_home_files(home, &settings)?;
+    let mut env = qwen_forced_env(home, &defaults);
+    let real_home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    for (name, folder) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        if std::env::var_os(name).is_some() {
+            continue;
+        }
+        if let Some(p) = real_home
+            .as_ref()
+            .ok()
+            .map(|h| Path::new(h).join(folder))
+            .filter(|p| p.is_dir())
+        {
+            env.push((name.to_string(), p.to_string_lossy().into_owned()));
+        }
+    }
+    Ok(QwenWorker { env, scrub })
+}
+
 impl QwenEngine {
     fn inner(&self) -> SubprocessEngine {
         SubprocessEngine::new(EngineKind::Qwen)
@@ -1696,55 +1906,12 @@ impl QwenEngine {
                 ),
             ));
         }
-        let why = c3_core::qwen::model_problem(model);
-        if !why.is_empty() {
-            return Some(("capability".into(), format!("the qwen model {why}")));
-        }
-        let Some(ep) = &self.endpoint else {
-            let Some(path) = qwen_user_settings_path() else {
-                return Some((
-                    "auth".into(),
-                    "no home folder for the qwen settings file".into(),
-                ));
-            };
-            let s = match read_user_sign_in(&path) {
-                Ok(s) => s,
-                Err(why) => return Some(("auth".into(), why)),
-            };
-            let why = c3_core::qwen::login_problem(
-                &s,
-                model,
-                self.api_billing_accepted,
-                self.endpoint_from_roster,
-            );
-            if !why.is_empty() {
-                return Some(("capability".into(), why));
-            }
-            return None;
-        };
-        let why = c3_core::claude::endpoint_problem(Some(ep));
-        if !why.is_empty() {
-            return Some((
-                "capability".into(),
-                format!("the qwen endpoint is not usable: {why}"),
-            ));
-        }
-        if ep.base_url.contains('$') {
-            // the CLI expands environment variables in settings values
-            return Some((
-                "capability".into(),
-                "the qwen endpoint's base URL holds a `$` (the qwen CLI would expand it as an environment variable); refusing to launch".into(),
-            ));
-        }
-        let why = c3_core::qwen::billing_problem(
-            &ep.host_name,
+        route_problem(
+            self.endpoint.as_ref(),
+            model,
             self.api_billing_accepted,
             self.endpoint_from_roster,
-        );
-        if !why.is_empty() {
-            return Some(("capability".into(), why));
-        }
-        None
+        )
     }
 
     /// Run one turn and return the outcome plus the parsed detail.
@@ -1753,6 +1920,10 @@ impl QwenEngine {
         let model = turn.request.model.clone();
         if let Some((class, why)) = self.launch_problem(&model) {
             return Ok(Self::refuse(&class, why));
+        }
+        let why = c3_core::qwen::effort_problem(turn.request.effort.as_deref().unwrap_or(""));
+        if !why.is_empty() {
+            return Ok(Self::refuse("capability", why));
         }
         let home = match qwen_home() {
             Ok(h) => h,
@@ -1787,14 +1958,15 @@ impl QwenEngine {
                 ));
             }
         }
+        let effort = turn.request.effort.as_deref();
         let (settings, key_env, defaults) = match &self.endpoint {
             Some(ep) => (
-                qwen_settings_json(Some((&ep.base_url, &ep.env_key)), &model),
+                qwen_settings_json(Some((&ep.base_url, &ep.env_key)), &model, effort),
                 ep.env_key.clone(),
                 home.join(QWEN_SYSTEM_DEFAULTS_FILE),
             ),
             None => match qwen_user_settings_path() {
-                Some(p) => (qwen_settings_json(None, &model), String::new(), p),
+                Some(p) => (qwen_settings_json(None, &model, effort), String::new(), p),
                 None => {
                     return Ok(Self::refuse(
                         "auth",
@@ -1856,7 +2028,7 @@ impl QwenEngine {
             on_running: self
                 .on_running
                 .as_ref()
-                .map(|a| a.as_ref() as &dyn Fn(u32, String)),
+                .map(|a| a.as_ref() as &dyn Fn(u32, String, chrono::DateTime<chrono::Utc>)),
             on_kill: self.on_kill.as_ref().map(|a| {
                 a.as_ref()
                     as &dyn Fn(super::subprocess::KillEvent<'_>) -> super::subprocess::KillRecord
@@ -1996,7 +2168,7 @@ impl QwenEngine {
             let mut warnings = Vec::new();
             if events.retries > 0 {
                 warnings.push(format!(
-                    "the qwen CLI was retrying the provider when the turn was stopped ({} retry event(s); a 429 is retried up to 10 times, 60 s apart)",
+                    "the qwen CLI was retrying the provider when the turn was stopped ({} retry event(s); it asks again after a rate limit or a server error, several times with growing pauses)",
                     events.retries
                 ));
             }
@@ -2624,6 +2796,10 @@ mod tests {
             ("[API Error: 429 You exceeded your current quota.]", "quota"),
             ("[API Error: 503 Service Unavailable]", "transport"),
             (
+                "[API Error: 400 Range of input length should be [1, 129024]]",
+                "capability",
+            ),
+            (
                 "[API Error: Connection error. (cause: fetch failed)]",
                 "transport",
             ),
@@ -2683,6 +2859,49 @@ mod tests {
         let t = qwen_turn_outcome(&e, 0, "", S1);
         assert!(t.ok, "{}", t.outcome);
         assert_eq!(t.thread, S1);
+        // the `result` event says 200 (the session's sum); this turn's own request was 100
+        let u = e.usage.unwrap();
+        assert_eq!(
+            (u.input_tokens, u.output_tokens, u.total_tokens),
+            (100, 5, Some(105))
+        );
+    }
+
+    /// The CLI's own log lines after the init event are skipped, counted and named in a warning; a
+    /// damaged record of the engine still fails the stream, and a line that is no record BEFORE the
+    /// init event is still the guard's refusal.
+    #[test]
+    fn log_lines_in_the_stream_are_skipped_not_fatal() {
+        use super::super::stream::tests::{
+            log_line, with_cut_last_record_then_logs, with_damaged_record, with_log_lines,
+        };
+        let clean = read_qwen_events(OK, "qwen4-max", false);
+        let (dirty, n, first) = with_log_lines(OK);
+        let e = read_qwen_events(&dirty, "qwen4-max", false);
+        assert!(e.malformed.is_empty() && e.guard.is_none(), "{e:?}");
+        assert_eq!((clean.skipped, e.skipped, e.first_skipped), (0, n, first));
+        let t = qwen_turn_outcome(&e, 0, "", S1);
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.reply, qwen_turn_outcome(&clean, 0, "", S1).reply);
+        let want = format!(
+            "{n} line(s) of the qwen event stream are not the engine's records (first: line {first}) and were skipped"
+        );
+        assert!(t.warnings.contains(&want), "{:?}", t.warnings);
+        assert!(!t.warnings.iter().any(|w| w.contains("eval-capture")));
+        let (bad, line) = with_damaged_record(OK);
+        let b = read_qwen_events(&bad, "qwen4-max", false);
+        assert_eq!(b.malformed, format!("line {line} is not a JSON object"));
+        let cut = with_cut_last_record_then_logs(OK);
+        assert!(read_qwen_events(&cut, "qwen4-max", true)
+            .malformed
+            .is_empty());
+        assert!(!read_qwen_events(&cut, "qwen4-max", false)
+            .malformed
+            .is_empty());
+        let before = format!("{}\n{OK}", log_line());
+        assert!(read_qwen_events(&before, "qwen4-max", false)
+            .guard
+            .is_some());
     }
 
     #[test]
@@ -2763,6 +2982,7 @@ mod tests {
                 "C3_QWEN_UNIT_SECRET_VAR",
             )),
             "qwen4-max",
+            Some("max"),
         );
         std::env::remove_var("C3_QWEN_UNIT_SECRET_VAR");
         assert!(!s.contains("SECRET\""), "{s}");
@@ -2778,7 +2998,11 @@ mod tests {
         assert_eq!(v["security"]["folderTrust"]["enabled"], true);
         assert_eq!(v["tools"]["listDirectory"]["enabled"], true);
         assert_eq!(v["model"]["name"], "qwen4-max");
-        let login: Value = serde_json::from_str(&qwen_settings_json(None, "qwen4-max")).unwrap();
+        assert_eq!(v["model"]["reasoningEffort"], "max");
+        assert_eq!(v["model"]["enableOpenAILogging"], false);
+        let login: Value =
+            serde_json::from_str(&qwen_settings_json(None, "qwen4-max", Some(" "))).unwrap();
+        assert!(login["model"].get("reasoningEffort").is_none());
         assert!(login.get("modelProviders").is_none());
         assert!(login["security"].get("auth").is_none());
         assert!(login["model"].get("name").is_none());
@@ -2799,6 +3023,10 @@ mod tests {
             "C:\\u\\settings.json"
         );
         assert_eq!(get("QWEN_CODE_SAFE_MODE"), "true");
+        // never empty: the user's settings `env` fills an empty variable too
+        assert!(env.iter().all(|(_, v)| !v.is_empty()));
+        assert_eq!(get("QWEN_SYSTEM_MD"), "0");
+        assert_eq!(get("QWEN_SYSTEM_IDENTITY_MD"), "0");
         for (k, _) in &env {
             assert!(
                 super::super::subprocess::extra_env_allowed(k),
@@ -2836,7 +3064,7 @@ mod tests {
         let home = root.join("qwen-home");
         crate::state_dir::private_or_created(&home).unwrap();
         assert_eq!(qwen_home_ready(&home), Ok(()));
-        write_home_files(&home, &qwen_settings_json(None, "m")).unwrap();
+        write_home_files(&home, &qwen_settings_json(None, "m", None)).unwrap();
         // C3's own files are no planted layer
         assert_eq!(qwen_home_ready(&home), Ok(()));
         assert_eq!(

@@ -88,6 +88,19 @@ impl Fixture {
         }
     }
 
+    /// Claude Code's config dir of every run.
+    fn claude_dir(&self) -> PathBuf {
+        self.base.join("claude-config")
+    }
+
+    /// Make that folder with a settings file that lacks the idle-compaction key, and return the file.
+    fn claude_settings(&self) -> PathBuf {
+        std::fs::create_dir_all(self.claude_dir()).unwrap();
+        let p = self.claude_dir().join("settings.json");
+        std::fs::write(&p, "{}").unwrap();
+        p
+    }
+
     /// `c3 <args>` in `cwd` with the child mark, the host markers and the test-mode switches
     /// cleared, then `envs` set. Returns (exit code, stdout, stderr).
     fn c3(&self, cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
@@ -125,7 +138,10 @@ impl Fixture {
             .env("C3_UPDATE_CHECK", "off")
             .env("C3_MAINTAIN", "off")
             .env("HOME", &self.user)
-            .env("USERPROFILE", &self.user);
+            .env("USERPROFILE", &self.user)
+            // (idle-compact) absent, so nothing is written, unless a test makes the folder
+            .env("CLAUDE_CONFIG_DIR", self.claude_dir())
+            .env_remove("C3_IDLE_COMPACT_MIN_TOKENS");
         for (k, v) in envs {
             cmd.env(k, v);
         }
@@ -179,6 +195,9 @@ const WRITING_FORMS: &[&[&str]] = &[
     &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
     &["complain", "x"],
     &["forget-me"],
+    &["arena", "--forget"],
+    &["arena", "--confirm-github"],
+    &["arena", "--forget-github"],
     &["telemetry", "--backfill-ratings"],
     &["telemetry", "--backfill-ratings", "--dry-run"],
     &["telemetry", "--flush"],
@@ -281,6 +300,7 @@ const READING_FORMS: &[&[&str]] = &[
     &["maintain"],
     &["budget", "show"],
     &["branches"],
+    &["arena"],
     &["doctor"],
 ];
 
@@ -589,6 +609,7 @@ fn pin_agent(dir: &Path) -> PathBuf {
 #[test]
 fn hands_off_in_a_throwaway_worktree_with_the_mark_unset() {
     let f = Fixture::new("handsoff");
+    let settings = f.claude_settings();
     git(&f.repo, &["branch", "feature"]);
     let throwaway = add_worktree(&f, "c3-kimi-wt-fedcba9876543210fedcba9876543210");
     let by_hand = add_worktree(&f, "x");
@@ -648,6 +669,8 @@ fn hands_off_in_a_throwaway_worktree_with_the_mark_unset() {
             s.contains("\"reported\":false"),
             "the report was taken: {s}"
         );
+        // (idle-compact) neither the hook nor `doctor --fix` wrote the person's Claude Code settings
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}");
     }
 
     // the operator's own worktree: the same commands do their work
@@ -691,7 +714,8 @@ fn only_the_full_worktree_name_counts_in_any_case() {
 
 // (0.2.16, F02-7) `c3 consult --status` inside a child runs no priors refresh (telemetry left on,
 // a scratch codex home; the priors source is an address that fails at once, so a refresh would only
-// record its attempt). A consultation outside a child does refresh - the control.
+// record its attempt). A consultation outside a child does refresh - the control. (0.2.23) Both in
+// the plugin-compat run, the only one whose draw weighs ratings; C3's own run fetches none at all.
 #[test]
 fn a_status_query_in_a_child_refreshes_no_priors() {
     let f = Fixture::new("priors");
@@ -708,7 +732,15 @@ fn a_status_query_in_a_child_refreshes_no_priors() {
         ("HOME", user_home.as_str()),
         ("USERPROFILE", user_home.as_str()),
     ];
-    let mut child = telemetry_on.to_vec();
+    let one = ["consult", "--task", "t", "--prompt", "x"];
+    let (_code, out, err) = f.c3(&f.repo, &one, &telemetry_on);
+    assert!(
+        !priors.exists(),
+        "a run whose draw weighs no ratings fetched them: {out}\n{err}"
+    );
+    let mut compat = telemetry_on.to_vec();
+    compat.push(("C3_PLUGIN_COMPAT", "1"));
+    let mut child = compat.clone();
     child.push(("C3_CHILD", "1"));
     let (_code, out, err) = f.c3(&f.repo, &["consult", "--task", "t", "--status"], &child);
     assert!(!err.contains(GUARD), "{out}\n{err}");
@@ -718,11 +750,7 @@ fn a_status_query_in_a_child_refreshes_no_priors() {
     );
     // the control: a consultation outside a child starts the refresh (its launcher is missing, so
     // the run itself ends at once)
-    let (_code, out, err) = f.c3(
-        &f.repo,
-        &["consult", "--task", "t", "--prompt", "x"],
-        &telemetry_on,
-    );
+    let (_code, out, err) = f.c3(&f.repo, &one, &compat);
     assert!(
         priors.join("priors.meta.json").is_file(),
         "the control run refreshed nothing - the check above proves nothing: {out}\n{err}"
@@ -834,6 +862,7 @@ fn budget_set_in_a_child_writes_no_snapshot() {
 #[test]
 fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
     let f = Fixture::new("hookcwd");
+    let settings = f.claude_settings();
     let throwaway = add_worktree(&f, "c3-kimi-wt-00112233445566778899aabbccddeeff");
     let by_hand = add_worktree(&f, "y");
     let cache = f.home.join("c3").join("update-check.json");
@@ -870,6 +899,7 @@ fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
             assert_eq!(code, 0, "{host}: {err}");
             assert_eq!(out.trim(), silent, "{host} printed for {}", dir.display());
             assert!(!cache.exists(), "{host} wrote the update cache");
+            assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}", "{host}");
         }
     }
     let (code, out, err) = f.c3_stdin(
@@ -884,6 +914,7 @@ fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
         cache.is_file(),
         "the control hook wrote no update cache - the checks above prove nothing: {out}"
     );
+    assert_ne!(std::fs::read_to_string(&settings).unwrap(), "{}", "{out}");
 }
 
 /// (0.2.16, F06-1) A loopback stand-in for the z.ai quota host (`CODEX_CONSULT_TEST_BUDGET_BASE`,

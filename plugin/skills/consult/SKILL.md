@@ -14,7 +14,7 @@ default and **you keep the final word**. Every consultation leaves two files you
 groups one conversation: reuse the id and the thread continues.
 
 The full flag surface, the panel, and detach/status/
-wait/kick mechanics are in **`reference.md` next to this file**; the per-engine contracts (codex / agy / muse / grok / kimi / vibe / mcode / zcode / mimo / http)
+wait/kick mechanics are in **`reference.md` next to this file**; the per-engine contracts (codex / agy / muse / grok / kimi / vibe / mcode / zcode / mimo / qwen / http)
 are in **`engines.md`** beside it — read them
 before running a panel, a background run, or a non-codex engine. `c3 consult --help` is always
 the authoritative current list. Coordinator-wide rules (workers, waves, the live-member rule)
@@ -108,11 +108,11 @@ set; do not guess your own.
   is available the first available entry stands in and the run says "not an acceptor": its ACCEPT is
   recorded, a release tag waits for an acceptor. A panel on these purposes seats acceptors first, one
   per lab. A roster without the mark behaves as before: the first available entry answers. A reserve
-  is never held back on these purposes. A reviewer of the coordinator's lab is not seated by itself:
-  see the lab rule below.
+  is never held back on these purposes. A reviewer of the coordinator's lab is not seated by itself
+  (a senior model of it may be): see the lab rule below.
 - **every other purpose** (diff-review, checkpoint, framing, decision, stuck, chore, none) - the
   router picks ONE reviewer by the same seeded weighted draw a panel uses, among the entries a panel
-  of that purpose would seat (usefulness score x remaining-budget multiplier). So repeated bare
+  of that purpose would seat (by the budget left of each plan; the usefulness marks weigh nothing). So repeated bare
   consultations spread instead of draining the first entry, and a drained or held reviewer yields to
   another. The bare run prints the pick, its weight and why the first entry was not it. Pass
   `--provider`/`--model` to name a reviewer yourself, or `--panel-seed` to reproduce a draw.
@@ -123,9 +123,16 @@ when the primary is out (refused or unavailable, e.g. out of quota); naming it (
 a stand-in that is also `ext.on_request` runs only when named.
 
 **The coordinator's lab.** The bare default, the acceptor draw and every panel draw (`--panel-all` included)
-skip reviewers of the coordinator's own lab (from `CODEX_CONSULT_COORDINATOR`, else the detected host) unless
-`--require`, `--provider` or `--model` names one; the run says so in one line. When only that lab is available
-the old choice stands and is said.
+skip reviewers of the coordinator's own lab (from `CODEX_CONSULT_COORDINATOR`, else the model of the session's
+latest turn - Claude Code's session journal, the Antigravity transcript; `C3_HOST_MODEL=off` stops that - else
+the detected host) unless `--require`, `--provider` or `--model` names one; the run says so in one line. On a
+weighty purpose (framing, decision, core-contract, acceptance, stuck) a reviewer whose family stands ABOVE the
+coordinator's model on its lab's ladder may sit: Opus leading may seat Fable, Fable leading seats no one of its
+lab. Ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash < helium <
+carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder. The same family
+(another version, effort, provider or engine) is not above; an unknown model or family, or a lab without a
+ladder, keeps the whole lab out; the ladder never lifts `on_request` or a reserve hold. When only that lab is
+available the old choice stands and is said.
 
 You can still name a reviewer explicitly (`--provider <label>`) whenever you want a particular second
 opinion. The budget weighting aims to **drain every plan's allowance by the end of its window, not
@@ -142,8 +149,8 @@ nothing. Two protections back this up:
   panel draw or `--panel-all`. Run it only when the operator's own prompt asks for it, and then name
   it (`--provider`/`--model`, or `--require` it into a panel).
 
-Do not let one reviewer take every consultation: the track record that seats panels is built from
-marks, and a reviewer that is never asked never earns a seat. So:
+Do not let one reviewer take every consultation: the arena compares models that read the same change,
+and a reviewer that is never asked is never compared. So:
 
 - A **cheap, near-free reviewer** may be asked on almost every consultation, as the constant second
   opinion.
@@ -163,7 +170,7 @@ Before choosing, glance at `c3 scoreboard` (per-reviewer counts of this reposito
 `c3 providers` (the quota windows the bridge can read; where it shows none, a limit is known only from
 a `failed: quota` outcome).
 
-A panel (same brief to several roster reviewers, sized by purpose, seated by track record):
+A panel (same brief to several roster reviewers, sized by purpose, seated by a draw that weighs the budget left):
 
 ```
 c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --reply-name <slug> [--detach]
@@ -190,6 +197,19 @@ reviewer calling a finding "fixed" is evidence to cite, not a status change — 
 and `--stats` only read; `--id`/`--status`/`--rate` hold the task lock and are refused while a
 consultation runs.
 
+Then, for the arena (`c3 arena`): when two reviewers name the same problem, link the later one
+with `--same-as <canonical id>`; then judge the severity of the canonical finding by a check:
+
+```
+c3 findings --task <task> --id F04-1 --severity blocker|major|minor|note --evidence "<what you ran>"
+```
+
+Alone or together with `--status`. Only a judged blocker or major is a proven problem; settle it
+lower when the check says so. One problem has one verdict, at its canonical finding: linking a
+judged finding moves its judgment there. A rejected blocker/major claim counts with `--evidence` on
+the rejection of the canonical finding. A rejection takes the judged severity off; to judge a
+rejected finding, reopen it first. `--severity none --note "<why>"` takes a judgment back.
+
 ## 4. Rate the consultation
 
 ```
@@ -198,7 +218,7 @@ c3 findings --task <task> --rate <n> --useful yes|partly|no --note "<why, requir
 
 `<n>` is the ledger entry number, not a finding id. Rate **every** consultation, including a
 prose reply that raised no ids. `c3 scoreboard` (add `--task`, `--json`, or `--by topic`) sums
-these marks per reviewer and purpose, and a routed panel seats members by them. Rate a failed
+these marks per reviewer and purpose; they are a note on how useful a reply was and seat nobody. Rate a failed
 consultation `--useful no` only when the failure was the reviewer's (a refusal, an invented
 finding, an unformattable reply); **skip the rating** when a timeout or plan limit killed it —
 resume it instead.
@@ -238,7 +258,15 @@ challenge the other.
    `state.md`, never an implicit "whoever answered ACCEPT wins".
 8. **The bridge never touches a key.** The user sets the environment variable; you only confirm
    it is set through `c3 providers`. **C3 never commits.** A consultation of this repository
-   while files are being edited runs from a clean worktree. Telemetry is on by default, carries
-   classes only, and `CODEX_CONSULT_TELEMETRY=off` switches it off. An explainer pack
+   while files are being edited runs from a clean worktree. Telemetry is on by default; what goes
+   by itself is classes only, and `CODEX_CONSULT_TELEMETRY=off` switches it off. An explainer pack
    (`c3 explain`) leaves the machine only after you confirm it; free and stealth API models may
    log prompts.
+
+## Telling C3's makers something
+
+"Tell C3", "write it down for C3", a fault of C3, a measurement others could use: write the text (English, no names of
+projects or people, no paths), show it to the user, and only after a clear yes send it with
+`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` and without a
+terminal it shows the payload and sends nothing. Do not write it into a checkout of C3 unless this session works on C3,
+nor into this project's own notes.

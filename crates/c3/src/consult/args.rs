@@ -12,6 +12,7 @@
 //! `--max-model-steps`, `--engine-exe` and the reserved detach flags are handled here too,
 //! refused with a clear milestone note (agy/muse land in M2d, panel in M4, detach in R12).
 
+use super::effort::LEVELS;
 use super::prompt::presets;
 
 /// The plain options a `c3 consult` invocation carries (filled from clap in `cli::consult`).
@@ -194,7 +195,6 @@ impl Resolved {
     }
 }
 
-const VALID_EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 const VALID_SANDBOXES: [&str; 2] = ["read-only", "workspace-write"];
 const RANGE_PURPOSES: [&str; 2] = ["diff-review", "acceptance"];
 
@@ -216,10 +216,10 @@ pub fn validate(o: &Options, home_dir: Option<&str>) -> Result<Resolved, String>
         ));
     }
     // Value sets and bounds (plugin order).
-    if !o.effort.is_empty() && !VALID_EFFORTS.contains(&o.effort.as_str()) {
+    if !o.effort.is_empty() && !LEVELS.contains(&o.effort.as_str()) {
         return Err(format!(
             "-Effort must be one of: {} (got '{}').",
-            VALID_EFFORTS.join(", "),
+            LEVELS.join(", "),
             o.effort
         ));
     }
@@ -652,7 +652,7 @@ mod tests {
         let r = validate(&ok_opts(), None).unwrap();
         assert!(!r.raw);
         assert_eq!(r.max_words, 700);
-        assert_eq!(r.timeout_sec, 900); // no purpose → 900
+        assert_eq!(r.timeout_sec, 2400); // no purpose → 2400
         assert_eq!(r.timeout_source, "purpose");
         assert_eq!(r.continue_sec, 900);
         assert!(r.repair_enabled);

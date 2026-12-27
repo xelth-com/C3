@@ -185,8 +185,19 @@ fn patterns() -> &'static [Pat] {
                 accept: None,
             },
             Pat {
+                kind: "anthropic-key",
+                re: Regex::new(r"\bsk-ant-[a-zA-Z0-9_-]{20,}").unwrap(),
+                group: None,
+                accept: None,
+            },
+            // The old form, and the ones with a word in front (`sk-proj-...`), whose random part holds
+            // `-` and `_` too.
+            Pat {
                 kind: "openai-key",
-                re: Regex::new(r"sk-[a-zA-Z0-9]{32,}").unwrap(),
+                re: Regex::new(
+                    r"\bsk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{32,}",
+                )
+                .unwrap(),
                 group: None,
                 accept: None,
             },
@@ -329,6 +340,18 @@ mod tests {
             "openai-key",
             "sk-abcdefghij",
         );
+        // built here, so that this file holds no line shaped like a key
+        let random = "aB3-dE6_".repeat(6);
+        for (prefix, kind) in [
+            ("sk-proj-", "openai-key"),
+            ("sk-svcacct-", "openai-key"),
+            ("sk-admin-", "openai-key"),
+            ("sk-ant-api03-", "anthropic-key"),
+        ] {
+            assert_redacted(&format!("it failed with {prefix}{random}"), kind, &random);
+        }
+        // words that only begin like a key stay
+        assert_eq!(redact("sk-projection-is-a-word sk-ant-hill a-task-project-with-a-rather-long-name the-task-proj-with-a-rather-long-name").1, 0);
     }
 
     #[test]

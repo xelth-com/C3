@@ -48,6 +48,8 @@ fn hook_command(cwd: &Path, home: &Path, args: &[&str]) -> Command {
         .env("CODEX_HOME", home)
         .env("HOME", home)
         .env("USERPROFILE", home)
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` may write
+        .env("CLAUDE_CONFIG_DIR", home.join("claude-config"))
         .env("C3_UPDATE_CHECK", "off")
         .env("C3_CI_CHECK", "off")
         .env("C3_MAINTAIN", "off")

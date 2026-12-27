@@ -2,17 +2,33 @@
 //! `codex-telemetry.ps1` forms since wave 2). The argument structs and entry points; the logic
 //! lives in [`crate::telemetry`].
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 
 use clap::{Args, Subcommand};
 
 use crate::telemetry;
+use crate::telemetry::deletion::{Command, Plan, RecordSlot, Request, Salt};
+use crate::telemetry::lines::{Line, Said, READ_JUST_NOW};
+use crate::telemetry::{votes, Deletion};
 
-/// Arguments of `c3 complain "<text>"`.
+/// The name `c3 telemetry` goes by in its lines (the plugin's script).
+const TOOL: &str = "codex-telemetry";
+
+/// Arguments of `c3 complain "<text>"`, also `c3 suggest`.
 #[derive(Args, Debug, Default)]
 pub struct ComplainArgs {
-    /// The complaint text (truncated to 8 KiB).
-    pub text: String,
+    /// The text, at most 8 KiB (a longer one is refused, not cut). Write it in English, without names
+    /// of people or projects and without paths.
+    #[arg(required_unless_present = "file", conflicts_with = "file")]
+    pub text: Option<String>,
+
+    /// Read the text from this file (UTF-8, at most 8 KiB).
+    #[arg(long, value_name = "PATH")]
+    pub file: Option<std::path::PathBuf>,
+
+    /// What it is; sent as a word in brackets before the text, so that it can be sorted.
+    #[arg(long, value_enum)]
+    pub kind: Option<ComplaintKind>,
 
     /// Send without the confirmation prompt.
     #[arg(long)]
@@ -22,6 +38,73 @@ pub struct ComplainArgs {
     /// against the git repo root.
     #[arg(long, default_value = ".collab")]
     pub collab_dir: String,
+}
+
+/// What a text to C3's makers is.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComplaintKind {
+    Idea,
+    Fault,
+    Complaint,
+}
+
+impl ComplaintKind {
+    fn word(self) -> &'static str {
+        match self {
+            ComplaintKind::Idea => "idea",
+            ComplaintKind::Fault => "fault",
+            ComplaintKind::Complaint => "complaint",
+        }
+    }
+}
+
+/// The text `c3 complain` shows and sends: the argument or the file's content, with the kind in
+/// brackets before it. `Err`: why there is none; nothing is cut to fit.
+fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
+    let given = match (&args.text, &args.file) {
+        (Some(text), _) => text.clone(),
+        (None, Some(path)) => read_text_file(path)?,
+        (None, None) => String::new(),
+    };
+    let text = given.trim();
+    if text.is_empty() {
+        return Err("the text is empty".into());
+    }
+    let text = match args.kind {
+        Some(kind) => format!("[{}] {text}", kind.word()),
+        None => text.to_string(),
+    };
+    if crate::pack::redact::redact(&text).1 > 0 {
+        return Err(
+            "the text holds something that looks like a key or a password; nothing was sent - take it out"
+                .into(),
+        );
+    }
+    if text.len() > telemetry::MAX_TEXT {
+        return Err(telemetry::too_long(text.len()));
+    }
+    Ok(text)
+}
+
+/// A text file of a complaint. Never more than one byte over the limit is read.
+fn read_text_file(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let why = |e: io::Error| format!("the file {} cannot be read ({e})", path.display());
+    let file = std::fs::File::open(path).map_err(why)?;
+    let mut bytes = Vec::new();
+    file.take(telemetry::MAX_TEXT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(why)?;
+    if bytes.len() > telemetry::MAX_TEXT {
+        return Err(format!(
+            "the file {} holds more than {} bytes; nothing was sent and nothing was cut - shorten it, or send it in parts",
+            path.display(),
+            telemetry::MAX_TEXT
+        ));
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|_| format!("the file {} is not UTF-8 text", path.display()))?;
+    Ok(text.trim_start_matches('\u{feff}').to_string())
 }
 
 /// Arguments of `c3 forget-me`: ask the intake to erase everything this installation sent (the
@@ -35,10 +118,13 @@ pub struct ForgetMeArgs {
 
     /// The public reference to prove ownership with (default: a pending deletion's, else the
     /// newest one a complaint stored).
-    #[arg(long, default_value = "")]
-    pub public_ref: String,
+    #[arg(long)]
+    pub public_ref: Option<String>,
 
-    /// Without any public reference: remove the LOCAL data only (the intake keeps what was sent).
+    /// Of the events and complaints, without `--public-ref`: ask the intake first when C3 has a
+    /// reference, and remove the local files also when it answers to each that it has no such
+    /// complaint; without a reference remove the local files alone. The arena votes are deleted at
+    /// the hub all the same, with the key here.
     #[arg(long)]
     pub local: bool,
 }
@@ -89,9 +175,9 @@ pub struct TelemetryArgs {
     pub forget: bool,
 
     /// With `--forget`: the public_ref a delivered complaint printed (the intake's proof of
-    /// ownership); empty = a pending deletion's.
-    #[arg(long, default_value = "")]
-    pub public_ref: String,
+    /// ownership); without it a pending deletion's.
+    #[arg(long)]
+    pub public_ref: Option<String>,
 
     /// With `--forget`: remove the local spool, the salt, the references and the counters.
     #[arg(long)]
@@ -112,21 +198,22 @@ pub enum TelemetryAction {
 /// `c3 complain "<text>"`: print the exact payload, ask before sending, print the public
 /// reference to quote on the forum.
 pub fn run_complain(args: ComplainArgs) -> i32 {
-    if args.text.trim().is_empty() {
-        eprintln!("c3 complain: the complaint text is empty");
-        return 2;
-    }
+    let text = match complaint_text(&args) {
+        Ok(text) => text,
+        Err(why) => {
+            eprintln!("c3 complain: {why}");
+            return 2;
+        }
+    };
     let last_run = telemetry::last_run_summary(&args.collab_dir);
     let yes = args.yes;
     let confirm = |payload: &str| -> bool {
         println!("Complaint payload:");
         println!("{payload}");
-        if yes {
-            return true;
-        }
-        prompt_yes_no("Send? [y/N] ")
+        // a yes is typed by a person: an answer from a pipe is none
+        yes || (io::stdin().is_terminal() && prompt_yes_no("Send? [y/N] "))
     };
-    match telemetry::complain(&args.text, last_run.as_deref(), confirm) {
+    match telemetry::complain(&text, last_run.as_deref(), confirm) {
         Ok(Some(reference)) => {
             println!("Sent. Public reference: {reference}");
             println!("Quote it on https://xelth.com/F/p/c3 or in a mail.");
@@ -134,6 +221,9 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
         }
         Ok(None) => {
             println!("Not sent.");
+            if !io::stdin().is_terminal() {
+                println!("Show the text to the user; after a clear yes the same command with --yes sends it.");
+            }
             0
         }
         Err(e) => {
@@ -143,66 +233,87 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
     }
 }
 
-/// `c3 forget-me`: the C3 one-step forget - the intake's DELETE (proved by `--public-ref`, else a
-/// pending deletion's reference, else the newest stored one) and, once the intake CONFIRMED it, the
-/// local files. A DELETE that is not confirmed deletes nothing and records the pending deletion
-/// for the retry (F02-3). Without any reference: `--local` removes the local data only.
-pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
-    let dir = telemetry::telemetry_dir();
-    // (F09-3) a deletion the intake confirmed whose local cleanup did not finish: only that is
-    // left - nothing is asked of the intake, and nothing needs asking here
-    if telemetry::pending_deletion_in(&dir).is_some_and(|p| p.cleanup_due()) {
-        let out = telemetry::forget(
-            &telemetry::ForgetRequest {
-                public_ref: None,
-                local: true,
-                yes: true,
-            },
-            prompt_yes_no,
-        );
-        for l in &out.lines {
-            println!("{l}");
-        }
-        return out.exit;
+/// The request of the two deletions; a typed reference that is no public_ref: that one (F20-11, R41) - a
+/// usage error, before anything is read.
+fn request(command: Command, typed: Option<&str>, local: bool) -> Result<Request, &str> {
+    let typed = typed.map(str::trim);
+    match typed.filter(|r| !telemetry::is_public_ref(r)) {
+        Some(no_ref) => Err(no_ref),
+        None => Ok(Request {
+            command,
+            typed: typed.map(str::to_string),
+            local,
+        }),
     }
-    let explicit = args.public_ref.trim().to_string();
-    let reference = if !explicit.is_empty() {
-        Some(explicit)
-    } else {
-        telemetry::pending_deletion_in(&dir)
-            .map(|p| p.public_ref)
-            .filter(|r| !r.is_empty())
-            .or_else(|| telemetry::newest_ref(&dir))
+}
+
+/// `c3 forget-me` (`.collab/votes-b/deletion.md`, section 4): what the user approves of the events and
+/// complaints is read first and carried across the deletion of the arena votes (whose key proves them),
+/// which comes first and is done whatever the plan is.
+pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
+    let request = match request(Command::ForgetMe, args.public_ref.as_deref(), args.local) {
+        Ok(r) => r,
+        Err(typed) => {
+            println!("c3 forget-me: '{typed}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
+            return 1;
+        }
     };
-    if reference.is_none() && !args.local {
-        println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).");
+    let mut said = Said::aloud();
+    let exit = forget_me(request, args.yes, &mut said);
+    said.end();
+    exit
+}
+
+fn forget_me(request: Request, yes: bool, said: &mut Said) -> i32 {
+    let (hub, dir) = (telemetry::hub(), telemetry::telemetry_dir());
+    let deletion = Deletion::read(&hub, &dir, request);
+    let at_once = deletion.at_once(said);
+    if at_once.is_some() && !votes::key_here(&votes::home()) {
+        said.say(Line::NoKey);
         return 1;
     }
-    if reference.is_some() && !args.yes {
-        let id = telemetry::pending_deletion_in(&dir)
-            .map(|p| p.instance_id)
-            .or_else(telemetry::instance_id_if_exists)
-            .unwrap_or_else(|| "(none)".into());
-        println!(
-            "This asks {} to erase every event and complaint of instance {id}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references under {}.",
-            telemetry::hub().base,
-            dir.display()
-        );
+    if !yes {
+        println!("{}", deletion.question(true));
         if !prompt_yes_no("Delete now? [y/N] ") {
-            println!("Cancelled. Nothing was deleted.");
-            return 0;
+            said.say(Line::AnsweredNo);
+            return at_once.unwrap_or(0);
         }
     }
-    let req = telemetry::ForgetRequest {
-        public_ref: reference,
-        local: true,
-        yes: args.yes,
-    };
-    let out = telemetry::forget(&req, prompt_yes_no);
-    for l in &out.lines {
-        println!("{l}");
+    let done = votes::forget(&votes::home(), &votes::Tools::real(), said);
+    match at_once.unwrap_or_else(|| deletion.act(&telemetry::RealDisk, said)) {
+        0 => i32::from(!done),
+        exit => exit,
     }
-    out.exit
+}
+
+/// `c3 telemetry --forget`: the same without the votes.
+fn run_forget(args: &TelemetryArgs) -> i32 {
+    let request = match request(Command::Forget, args.public_ref.as_deref(), args.local) {
+        Ok(r) => r,
+        Err(typed) => {
+            println!("{TOOL}: -PublicRef '{typed}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked or removed.");
+            return 1;
+        }
+    };
+    let (hub, dir) = (telemetry::hub(), telemetry::telemetry_dir());
+    let deletion = Deletion::read(&hub, &dir, request);
+    if deletion.plan == Plan::Nothing {
+        println!("{TOOL}: -Forget needs -PublicRef <ref> (delete the data of this instance at the intake), -Local (remove the local spool and the salt), or both.");
+        return 1;
+    }
+    let mut said = Said::aloud();
+    let ask = !args.yes && matches!(deletion.plan, Plan::LocalOnly { .. });
+    if ask {
+        println!("{}", deletion.question(false));
+    }
+    let exit = if ask && !prompt_yes_no("Remove it? [y/N] ") {
+        said.say(Line::AnsweredNo);
+        1
+    } else {
+        deletion.act(&telemetry::RealDisk, &mut said)
+    };
+    said.end();
+    exit
 }
 
 impl TelemetryArgs {
@@ -224,7 +335,6 @@ impl TelemetryArgs {
 /// `c3 telemetry`: exactly one form - `--status` / `status` (read-only: it never creates the
 /// telemetry salt), `--flush`, `--forget` or `--backfill-ratings [--dry-run]`.
 pub fn run_telemetry(args: TelemetryArgs) -> i32 {
-    const TOOL: &str = "codex-telemetry";
     // (0.2.16, F04-1) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
     // status runs: a backfill, a flush or a forget is refused before any lock, write or send
     if let Some(code) = args.child_gate().refuse() {
@@ -258,7 +368,7 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
             println!("{TOOL}: -Local goes with -Forget.");
             return 1;
         }
-        if !args.public_ref.trim().is_empty() {
+        if args.public_ref.is_some() {
             println!("{TOOL}: -PublicRef goes with -Forget.");
             return 1;
         }
@@ -331,19 +441,22 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
         };
     }
     if args.forget {
-        let req = telemetry::ForgetRequest {
-            public_ref: Some(args.public_ref.trim().to_string()).filter(|r| !r.is_empty()),
-            local: args.local,
-            yes: args.yes,
-        };
-        let out = telemetry::forget(&req, prompt_yes_no);
-        for l in &out.lines {
-            println!("{l}");
-        }
-        return out.exit;
+        return run_forget(&args);
     }
     print_status();
     0
+}
+
+/// Why a file that is there cannot be read now; `None` for one that can, or that is not there.
+fn unread(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let first = std::fs::File::open(path).and_then(|mut f| f.read(&mut [0u8; 1]));
+    match first {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Some(c3_core::one_line(&e.to_string()))
+        }
+        _ => None,
+    }
 }
 
 /// `c3 telemetry --status`: the switch and its source, the intake, the spool's counts, the events
@@ -354,10 +467,17 @@ fn print_status() {
     let hub = telemetry::hub();
     let dir = telemetry::telemetry_dir();
     println!(
-        "codex-telemetry: telemetry {} ({}) - CODEX_CONSULT_TELEMETRY=off switches it off, --telemetry off for one run; README \"Telemetry\"",
+        "{TOOL}: telemetry {} ({}) - CODEX_CONSULT_TELEMETRY=off switches it off, --telemetry off for one run; README \"Telemetry\"",
         sw.text(),
         sw.source
     );
+    // Give and take: the switch that stops the sending stops the collected ratings too.
+    if sw.on {
+        println!("give & take: on - C3 may use what all installations collect (today the draw of reviewers uses no ratings); with CODEX_CONSULT_TELEMETRY=off it is neither fetched nor used");
+    } else {
+        println!("give & take: off - {}", telemetry::COLLECTED_OFF);
+    }
+    println!("read       : {READ_JUST_NOW}");
     if c3_core::test_hooks::mode_on() {
         println!("test mode  : ON - CODEX_CONSULT_TEST_MODE=1: test hooks are honoured and plain http to a loopback intake is accepted");
     }
@@ -384,15 +504,22 @@ fn print_status() {
             )
         })
         .unwrap_or_default();
-    println!(
-        "spool      : {} - {events} event(s), {other} complaint(s){} in {files} file(s){oldest}",
-        dir.join("spool.ndjson").display(),
-        if bad > 0 {
-            format!(", {bad} unreadable line(s)")
-        } else {
-            String::new()
-        }
-    );
+    if let Some(why) = unread(&dir.join("spool.ndjson")) {
+        println!(
+            "spool      : {} cannot be read now ({why}), so how much it holds is not known",
+            dir.join("spool.ndjson").display()
+        );
+    } else {
+        println!(
+            "spool      : {} - {events} event(s), {other} complaint(s){} in {files} file(s){oldest}",
+            dir.join("spool.ndjson").display(),
+            if bad > 0 {
+                format!(", {bad} unreadable line(s)")
+            } else {
+                String::new()
+            }
+        );
+    }
     // (wave 3b, E2) the events not spooled since the last flush, summed over every producer's file
     // and the legacy files
     let paths = telemetry::local_paths(&dir);
@@ -415,43 +542,52 @@ fn print_status() {
     }
     // (wave 3b, E3) a local deletion that runs, or that died halfway: its marker and its owner
     let fm = telemetry::notspooled::forgetting_owner(&paths.marker);
-    if fm.there {
-        if fm.alive {
-            println!(
-                "forgetting : the marker {} is there - its owner pid {} lives (a -Forget -Local runs now{}): events are dropped until it finishes",
-                paths.marker.display(),
-                fm.pid,
-                if fm.since.is_empty() { String::new() } else { format!(", since {}", fm.since) }
-            );
-        } else {
-            println!(
-                "forgetting : the marker {} is there - its owner {} (a -Forget -Local that did not finish): the next event or sender removes it; run c3 telemetry --forget --local again to finish the deletion",
-                paths.marker.display(),
-                if fm.pid > 0 { format!("pid {} is gone", fm.pid) } else { "is not named".to_string() }
-            );
-        }
+    if fm.there && fm.alive {
+        println!("forgetting : {}", fm.why);
+    } else if fm.there {
+        println!(
+            "forgetting : the marker {} is there - its owner {}",
+            paths.marker.display(),
+            if fm.pid > 0 {
+                format!("pid {} is gone", fm.pid)
+            } else {
+                "is not named".to_string()
+            }
+        );
     }
     // (wave 5; the plugin's wave 28d D3) the sender lock as its owner record says (read only):
     // busy, stuck (30 minutes), or a record its owner left behind
     if let Some(line) = telemetry::sender_status(&dir) {
         println!("sender     : {line}");
     }
-    match telemetry::pending_deletion_in(&dir) {
-        Some(p) if p.cleanup_due() => println!("forgetting : the local deletion of instance {} did not finish (phase {}, since {}) - nothing is spooled or sent until it is; the next flush or c3 forget-me finishes it", p.instance_id, p.phase, p.since),
-        Some(p) => println!("forgetting : a deletion of instance {} is pending at the intake since {} ({} attempt(s), the last: {}) - nothing is spooled or sent until it is confirmed; c3 forget-me retries it", p.instance_id, p.since, p.attempts, p.last_error),
-        None if dir.join("forget-pending.json").exists() => println!("forgetting : the deletion record {} cannot be read - nothing is spooled or sent until it is removed or a forget rewrites it", dir.join("forget-pending.json").display()),
-        None => {}
+    let slot = telemetry::read_record(&dir);
+    if let Some(held) = telemetry::held_words(&dir, &slot) {
+        let when = match &slot {
+            RecordSlot::Is(r) => format!(", since {}, {} attempt(s)", r.since, r.attempts),
+            _ => String::new(),
+        };
+        println!("forgetting : {held}{when} - no event or complaint is queued or sent while that record is there");
     }
-    let last = std::fs::read_to_string(&paths.last)
+    let read = std::fs::read_to_string(&paths.last);
+    let last = read
+        .as_ref()
         .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok());
     let result = last
         .as_ref()
         .and_then(|v| v.get("result"))
         .and_then(|x| x.as_str())
         .unwrap_or("");
-    if result.is_empty() {
-        println!("last flush : never");
+    let record = paths.last.display();
+    if let Err(e) = &read {
+        if e.kind() == io::ErrorKind::NotFound {
+            println!("last flush : never");
+        } else {
+            let why = c3_core::one_line(&e.to_string());
+            println!("last flush : its record {record} cannot be read ({why})");
+        }
+    } else if result.is_empty() {
+        println!("last flush : its record {record} holds no result");
     } else {
         println!(
             "last flush : {} - {result}",
@@ -480,13 +616,27 @@ fn print_status() {
             "instance id: {id} (SHA-256 of the salt {} and the machine name; a new salt makes a new instance)",
             dir.join("salt").display()
         ),
-        None => println!("instance id: (none yet - the first event creates the salt)"),
+        None => match telemetry::read_salt(&dir) {
+            Salt::Unread(why) => println!(
+                "instance id: not known now - the salt {} cannot be read ({why}); no event is made while it cannot",
+                dir.join("salt").display()
+            ),
+            _ => println!("instance id: (none yet - the first event creates the salt)"),
+        },
     }
+    println!(
+        "{}",
+        telemetry::votes::status_line(&telemetry::votes::home(), &telemetry::hub().base)
+    );
     let notice = telemetry::notice_marker();
-    if notice.exists() {
+    if telemetry::votes_notice_shown() {
         println!("notice     : shown ({})", notice.display());
+    } else if std::fs::read_to_string(&notice).is_err() && notice.exists() {
+        println!("notice     : {} is there and cannot be read - while it cannot, no notice is shown and no vote is made", notice.display());
+    } else if notice.exists() {
+        println!("notice     : shown before the arena votes ({}) - the next consultation with telemetry on shows what changed; no vote is made before", notice.display());
     } else {
-        println!("notice     : not shown yet - the next consultation with telemetry on prints it");
+        println!("notice     : not shown yet - the next consultation with telemetry on prints it; no vote is made before");
     }
 }
 
@@ -499,4 +649,83 @@ fn prompt_yes_no(prompt: &str) -> bool {
         return false;
     }
     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(
+        text: Option<&str>,
+        file: Option<&std::path::Path>,
+        kind: Option<ComplaintKind>,
+    ) -> ComplainArgs {
+        ComplainArgs {
+            text: text.map(str::to_string),
+            file: file.map(std::path::Path::to_path_buf),
+            kind,
+            ..Default::default()
+        }
+    }
+
+    /// The kind stands in brackets before the text; a text of the limit goes, one byte more is refused
+    /// and nothing is cut. Bytes are counted, not characters.
+    #[test]
+    fn a_text_is_taken_whole_or_refused() {
+        assert_eq!(
+            complaint_text(&args(Some(" the panel hung \n"), None, None)).unwrap(),
+            "the panel hung"
+        );
+        assert_eq!(
+            complaint_text(&args(Some("a watcher"), None, Some(ComplaintKind::Idea))).unwrap(),
+            "[idea] a watcher"
+        );
+        assert!(complaint_text(&args(Some("  \n"), None, Some(ComplaintKind::Fault))).is_err());
+
+        let full = "x".repeat(telemetry::MAX_TEXT);
+        assert_eq!(
+            complaint_text(&args(Some(&full), None, None)).unwrap(),
+            full
+        );
+        // what looks like a key is not sent, whatever file it stands in
+        let key = format!(
+            "it failed with OPENAI_API_KEY=sk-proj-{}",
+            "a1B2".repeat(12)
+        );
+        let why = complaint_text(&args(Some(&key), None, None)).unwrap_err();
+        assert!(why.contains("looks like a key"), "{why}");
+        // the bracketed word counts
+        let why = complaint_text(&args(Some(&full), None, Some(ComplaintKind::Idea))).unwrap_err();
+        assert!(
+            why.contains("8199 bytes") && why.contains("nothing was cut"),
+            "{why}"
+        );
+        let wide = "\u{44f}".repeat(telemetry::MAX_TEXT / 2 + 1);
+        assert!(complaint_text(&args(Some(&wide), None, None)).is_err());
+    }
+
+    #[test]
+    fn a_file_is_read_whole_or_refused() {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-complain-file-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("text.md");
+
+        std::fs::write(&file, "\u{feff}first line\nsecond line\n").unwrap();
+        assert_eq!(
+            complaint_text(&args(None, Some(&file), Some(ComplaintKind::Fault))).unwrap(),
+            "[fault] first line\nsecond line"
+        );
+        std::fs::write(&file, "x".repeat(telemetry::MAX_TEXT + 1)).unwrap();
+        let why = complaint_text(&args(None, Some(&file), None)).unwrap_err();
+        assert!(why.contains("holds more than 8192 bytes"), "{why}");
+        std::fs::write(&file, [0xff, 0xfe, 0x41]).unwrap();
+        let why = complaint_text(&args(None, Some(&file), None)).unwrap_err();
+        assert!(why.contains("is not UTF-8 text"), "{why}");
+        let why = complaint_text(&args(None, Some(&dir.join("none")), None)).unwrap_err();
+        assert!(why.contains("cannot be read"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

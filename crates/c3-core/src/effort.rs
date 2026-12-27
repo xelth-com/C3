@@ -156,8 +156,7 @@ pub fn caps(key: &str) -> Option<Caps> {
             schema_transport: "native",
         },
         // (0.6.0, wave 29) the claude engine: vocabulary claude (mapping claude-v1) for any model
-        // of the engine's table - low medium high xhigh as is, sent as --effort <v> (max only
-        // through -NativeEffort); the schema TEXT travels natively (--json-schema).
+        // of the engine's table - low medium high xhigh max as is, sent as --effort <v>; the schema TEXT travels natively (--json-schema).
         "engine:claude" => Caps {
             vocabulary: "claude",
             models: Models::Any,
@@ -185,14 +184,14 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
-        // (C3) the vibe engine (`mistral-vibe` CLI): thinking level (`low`/`medium`/`high`) via
+        // (C3) the vibe engine (`mistral-vibe` CLI): thinking level (`low`/`high`, `max` for a model whose catalog entry names it) via
         // `--thinking <v>` on new sessions; schema travels in the prompt (`prompt-only`).
         "engine:vibe" => Caps {
             vocabulary: "vibe",
             models: Models::Any,
             schema_transport: "prompt-only",
         },
-        // (C3) the mcode engine (`@minimax-ai/code` CLI): `--effort <v>` (`low`/`medium`/`high`/`xhigh`);
+        // (C3) the mcode engine (`@minimax-ai/code` CLI): `--effort <v>` (`low`/`medium`/`high`/`xhigh`/`max`);
         // schema travels in the prompt (`prompt-only`) because empirical testing on `mcode 0.8.5`
         // showed `--output-schema` uses raw `JSON.parse` without stripping markdown code fences,
         // failing fenced replies with `STRUCTURED_OUTPUT_INVALID` (exit 4).
@@ -219,11 +218,13 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
-        // (C3) the qwen engine (Alibaba Qwen Code CLI): no effort flag in qwen 0.29.5 (nothing is
-        // sent: `model-tier`, the model's own default), any model the engine takes
+        // (C3) the qwen engine (Alibaba Qwen Code CLI): vocabulary qwen (mapping qwen-v1: low / medium
+        // / high / xhigh / max as is), sent as `model.reasoningEffort` in C3's settings layer (the CLI
+        // has no flag). The CLI itself brings a level the model does not have to the nearest one it
+        // has (measured on 0.31.0: `max` reaches qwen4-max as `xhigh`). Any model the engine takes
         // ([`crate::qwen::model_ok`] is checked before launch); no schema flag (`prompt-only`).
         "engine:qwen" => Caps {
-            vocabulary: "model-tier",
+            vocabulary: "qwen",
             models: Models::Any,
             schema_transport: "prompt-only",
         },

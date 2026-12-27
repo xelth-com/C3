@@ -58,7 +58,16 @@ fn run_c3(repo: &Path, args: &[&str]) -> (i32, String, String) {
 fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
     let mut cmd = Command::new(c3_bin());
     cmd.current_dir(repo)
+        // (coordinator model) never the developer's Claude Code session journal
+        .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(args)
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` and
+        // `c3 doctor --fix` may write
+        .env(
+            "CLAUDE_CONFIG_DIR",
+            std::env::temp_dir().join("c3-test-no-claude-config"),
+        )
+        .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE")
         .env_remove("C3_STATE_MIGRATE")
@@ -1057,7 +1066,16 @@ fn a_failed_rename_leaves_eck_whole_and_the_command_works_on_the_legacy_path() {
 fn spawn_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> std::process::Child {
     let mut cmd = Command::new(c3_bin());
     cmd.current_dir(repo)
+        // (coordinator model) never the developer's Claude Code session journal
+        .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(args)
+        // (idle-compact) never the developer's Claude Code settings, which `c3 hook` and
+        // `c3 doctor --fix` may write
+        .env(
+            "CLAUDE_CONFIG_DIR",
+            std::env::temp_dir().join("c3-test-no-claude-config"),
+        )
+        .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE")
         .env_remove("C3_STATE_MIGRATE")

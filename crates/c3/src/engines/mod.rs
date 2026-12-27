@@ -18,6 +18,7 @@ pub mod mcode;
 pub mod mimo;
 pub mod muse;
 pub mod qwen;
+pub(crate) mod stream;
 pub mod subprocess;
 pub mod tree_check;
 pub mod vibe;

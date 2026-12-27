@@ -1,0 +1,204 @@
+codex-consult: detached run 5cd8de1b (detach id 5cd8de1b-4ab8-4d01-a058-fe3e0b52d1bf) - pid 15876 on LAPTOP-9SGIHQ03, started 2026-12-15T20:59:23+01:00; status file C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\.consult.detached-5cd8de1b.status.json
+Panel d8e7d8e0: 2 of 32 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id d8e7d8e0-f393-4a23-b6a0-03006c5d2ba8)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #2 openai :: gpt-6.3-astra - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #5 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 2
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - member, n=1, handoff 03, required
+  #13 mistral :: mistral-large-4 [vibe] - member, n=2, handoff 04, required
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+Routing: routed by the ratings - size 2 (-PanelSize); seed d9a2fe5fceae (nonce 2026-12-15 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #5 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.891 purpose of 14), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.94 purpose of 27; required), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.125 neutral; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral)
+  picked  : 1. #12 grok :: grok-4.7 [grok] (required), 2. #13 mistral :: mistral-large-4 [vibe] (required)
+  required: grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe]
+Concurrency: at once - endpoint groups: grok x1, mistral x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+Range: efd0e04..036bdf0 - the range changes 156 files, 117673 lines (116594 insertions, 1079 deletions)
+  panel member 1 of 2 finished: grok :: grok-4.7 [grok] - usable reply (808 s)
+  panel member 2 of 2 finished: mistral :: mistral-large-4 [vibe] - usable reply (1213.2 s)
+
+=== panel d8e7d8e0 member 1 of 2: grok :: grok-4.7 [grok] (roster #12) ===
+WARNING: the brief names the git range `efd0e04..036bdf0`, but the grok reviewer has no shell to run git: pass -Diff efd0e04..036bdf0 so the change reaches it as a patch file
+coordinator: anthropic :: claude-opus-5-5 (not in the roster - no reviewer can match it)
+WARNING: the brief names the git range `efd0e04..036bdf0`, but the grok reviewer has no shell to run git: pass -Diff efd0e04..036bdf0 so the change reaches it as a patch file
+codex-consult: usable reply - grok :: grok-4.7 [grok], mode new, thread 01a27b4b-943e-7ce3-8eb6-c1b972f379a6 (source: events), wall 697.7 s
+verdict    : HOLD - The new tamper guidance says an operator discard does not count against the worker, but the line printed when the run ends still says to discard as tampered, and an operator discard still counts as rework.
+findings   : 0 blocker, 2 major, 2 minor, 1 note -> F03-1..F03-5 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\handoffs\03-grok-diff-review-grok.md
+reply json : C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\handoffs\03-grok-diff-review-grok.reply.json
+events file: C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\handoffs\03-grok-diff-review-grok.events.jsonl
+
+## 1
+`resolve_coordinator` reads the transcript only when `CODEX_CONSULT_COORDINATOR` trims empty, the host is `antigravity`, `C3_PLUGIN_COMPAT` is not `1`, and `C3_HOST_MODEL` is not `off` (trimmed, any case). A missing path, an I/O or seek failure, or no valid model returns none and the old inferred host record is used. That path does not fail the command.
+
+## 2
+The conversation id must be 1 to 64 bytes of ASCII letters, digits or hyphen. Dot-dot, a slash, a backslash or a space yields no path. App data must be an absolute directory (`ANTIGRAVITY_APP_DATA_DIR`, else home plus `.gemini/antigravity`). The file is opened read-only, last 1 MiB only. The id cannot leave that directory. Open follows a symlink already at the path.
+
+## 3
+A line counts only as one JSON object. Source USER_EXPLICIT or TOOL is ignored. A missing source is treated as a model turn. Text inside a string is not scanned. A forged line must itself be an object with source MODEL, or with no source, and a model id of 1 to 80 characters from ASCII alphanumerics and `.` `_` `-` `/`. A wrong name changes the skipped lab and the own-model warning. It does not launch a process or write a file. An id the coordinator grammar rejects falls back to the host lab.
+
+## 4
+`Coordinator::named` is true for `explicit` and `host-model`. The lab rule and both own-model warnings use it. The hook compaction line still requires source `explicit`, so a host-model identity is not reprinted there.
+
+## 5
+One active `agy` row with the same model, ignoring case, supplies that row's provider and model. No row, an inactive-only row, or two active rows fall through to the prefix lab, or the provider `antigravity` when the table has no lab, then the normal match. No roster hit is stored with `in_roster` false and the usual warning. A custom id listed twice, or only on an inactive row, drops a declared roster lab and can be treated as google. A `claude-` or `gemini-` id still takes that prefix's lab.
+
+## B
+The tampered worktree stays until `--discard`. Apply and revert remove a worktree only after they succeed. `patch.diff` is written before the tamper flag, then redacted, and a binary blob becomes a Binary-files-differ line. Operator discard clears only the tamper counter. The run still counts as discarded rework, and three of them escalate (threshold 3; the test plants two). The end-of-run line still says to discard as `tampered`, which raises that counter. `docs/work-mode.md` says an operator discard does not count against the worker. A tampered completion that never wrote `arena` (quota finish, or the resume finish while tampered) never stores the operator reason, so `rec.tampered` still counts.
+
+## C
+Lines 1-140 match the code for install, consult flags, and worker needs: `codex` and `claude` have no isolate requirement, `muse` needs `--unrestricted`, and `agy`, `grok`, `kimi`, `vibe`, `mcode`, `zcode` and `mimo` need `--isolate` or `--unrestricted`. `http` is not a worker. Sizes: decision and framing 3, acceptance and core-contract 4, diff-review 2, stuck 0 (every eligible seat, then one per lab). The `agy` row says that engine runs Gemini; this change treats the same CLI as able to run Claude.
+
+## Not read
+No `git diff` (shell disabled). The other files in the 156-file range were not reviewed. Isolation was read only at tamper, patch, discard and arena.
+
+### Findings
+
+- **F03-1** [major] `crates/c3/src/work/mod.rs:2114`, `crates/c3/src/work/isolate.rs:5090`, `crates/c3/src/work/arena.rs:181` - When an isolated run ends tampered, the printed line tells the operator to discard with reason tampered. That reason, together with rec.tampered, increments the arena tamper counter, and a tamper count above zero escalates the worker on the next recommend. The apply refusal and the release docs tell the operator to use reason operator when the edit was theirs. Trigger: An isolated run sets tampered, the operator follows the end-of-run stderr, and c3 work --recommend runs within 30 days. Evidence: read-code: The finish line says to use --discard --discard-reason tampered and does not mention the worktree, patch.diff, or reason operator.; read-code: apply_run refuses and, for the operator's own edit, says to take the work from the worktree or patch.diff and then discard with reason operator.; read-code: is_tampered is true when rec.tampered or the discard reason is tampered, unless the reason is operator. tampered > 0 escalates immediately. Verify: Finish one tampered isolated run, follow the printed discard reason, then run c3 work --recommend for that worker: tampered is 1 and the worker is escalated. Remedy: Make the end-of-run line match apply_run: keep the worktree until discard, point at patch.diff, and say to use --discard-reason operator when the edit was the operator's.
+- **F03-2** [major] `crates/c3/src/work/arena.rs:191`, `docs/work-mode.md:335`, `crates/c3/src/work/mod.rs:4283`, `crates/c3/src/work/arena.rs:1004` - An operator discard does not clear the worker's score. push_kind exempts reason operator from the tamper counter only; a discarded run is still rework, so three done runs discarded as operator reach a rework rate of 1.0 and escalate (minimum evaluated runs is 3). The unit test plants only two runs, so it stays under that minimum. If the run never stored arena (a quota finish skips populate_arena_record, and the resume finish skips it while tampered), discard writes the reason only when arena is Some, and rec.tampered still increments the tamper counter. Trigger: Three false-positive tampers are discarded with --discard-reason operator, or one tampered run whose run.json has no arena object is discarded that way, then --recommend runs. Evidence: read-code: operator_discard suppresses is_tampered only. is_discarded still sets is_rework_run. MIN_EVALUATED_FOR_ESCALATION is 3 and the rework threshold is 0.45.; read-code: The release text says discard with --discard-reason operator, which does not count against the worker.; read-code: The first finish skips arena population when status is quota. The resume finish skips it when tampered. discard_run sets discard_reason only inside if let Some(arena).; read-code: The test that says operator discards do not escalate writes one old tampered run and one operator run, then expects xiaomi still chosen. Two evaluated discards cannot trip a threshold of 3. Verify: Write three done runs for one worker, each with apply_state discarded and arena.discard_reason operator, and run recommend: the worker is escalated for high rework. Repeat with one tampered run that has no arena object and an operator discard: tampered stays 1. Remedy: Exclude an operator discard from rework_runs and from the tamper counter, and persist the discard reason even when arena was missing. Extend the test to three operator discards and to a record with no arena.
+- **F03-3** [minor] `crates/c3-core/src/host.rs:489` - last_model_in_transcript_tail treats a JSON object with no source field as a MODEL turn. The latest such object whose model string passes the id grammar becomes the coordinator model, including a non-model record that simply has a model field. Trigger: The last 1 MiB of transcript.jsonl ends with an object that has a valid model string and no source field, and CODEX_CONSULT_COORDINATOR is unset. Evidence: read-code: source_ok is true when source is absent or the string MODEL. USER_EXPLICIT and TOOL are rejected. The unit test covers those two sources and does not cover a missing source. Verify: Call last_model_in_transcript_tail on a tail whose last object is {"model":"gemini-2.5-pro"} with no source; it returns that id. Remedy: Accept a line only when source is the string MODEL.
+- **F03-4** [minor] `crates/c3-core/src/host.rs:467` - A MODEL id that carries the Claude [1m] suffix is rejected by valid_host_model_id because brackets are not allowed. The explicit coordinator parser strips that suffix. If no earlier plain id is in the tail, host-model fails closed and the session keeps the google host lab. Trigger: The latest MODEL line's model is a claude id ending in [1m], and CODEX_CONSULT_COORDINATOR is unset. Evidence: read-code: The id charset is ASCII alphanumerics plus dot, underscore, hyphen and slash. [ and ] fail the check, so the line is skipped.; read-code: resolve_coordinator_match strips a trailing [1m] from a claude model before identity checks. Verify: Pass a one-line tail whose model is claude-opus-4-6[1m] through last_model_in_transcript_tail; the result is None. Remedy: Strip a trailing [1m] from a claude id before the charset check, matching the explicit coordinator parser.
+- **F03-5** [note] `README.md:129` - The engine table says the agy engine runs Gemini. This release reads an Antigravity transcript so a Claude model in that CLI is the coordinator, and the worker column (needs --isolate) is the part that matches launch_requirement. Trigger: A reader uses README lines 1-140 to decide what an agy roster entry runs. Evidence: read-code: The agy row's Runs cell is Google Antigravity CLI: Gemini, and the worker cell is needs --isolate.; read-code: agy is isolate_or_unrestricted, with claude and codex at none and muse at unrestricted, matching the rest of the table. Verify: Compare the agy row with a roster entry whose engine is agy and whose model id starts with claude-. Remedy: Say the agy CLI runs the roster's model (Gemini or Claude), and keep the worker requirement as --isolate or --unrestricted.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+The new tamper guidance says an operator discard does not count against the worker, but the line printed when the run ends still says to discard as tampered, and an operator discard still counts as rework.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- No real Antigravity transcript.jsonl was available, so whether user or tool text is stored as its own JSONL object is unchecked.
+- The host-model integration tests were not executed (Windows-only suite; shell disabled).
+- A symlink planted at the transcript path was not opened.
+- Files in efd0e04..036bdf0 other than the host-model path, the tamper message, arena accounting, and README lines 1-140 were not read.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel d8e7d8e0 member 2 of 2: mistral :: mistral-large-4 [vibe] (roster #13) ===
+WARNING: the brief names the git range `efd0e04..036bdf0`, but the vibe reviewer has no shell to run git: pass -Diff efd0e04..036bdf0 so the change reaches it as a patch file
+coordinator: anthropic :: claude-opus-5-5 (not in the roster - no reviewer can match it)
+WARNING: the brief names the git range `efd0e04..036bdf0`, but the vibe reviewer has no shell to run git: pass -Diff efd0e04..036bdf0 so the change reaches it as a patch file
+codex-consult: usable reply - mistral :: mistral-large-4 [vibe], mode new, thread 22d223c5-a705-8876-924f-12f6dd5a8ea2 (source: events), wall 1051.3 s
+format repair: succeeded in 47.1 s; drift: 2 note(s)
+  drift: requested checks differ: prose RC2, reply_markdown RC1, RC2
+  drift: 32 of the 40 prose sentences (>= 60 chars) are not in reply_markdown (first: 'readme lines 1-140\n\nchecked against code: the ten hosts ma...')
+verdict    : ACCEPT - All five invariants of the Antigravity host-model change hold in the code at 036bdf0, the help-text and tamper-refusal changes match their brief and their tests, and no statement in README lines 1-140 contradicts the code; the only residual risk is a bounded one (a transcript line with no `source` field is accepted as a MODEL line).
+findings   : 0 blocker, 0 major, 1 minor, 0 note -> F04-1 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\handoffs\04-vibe-diff-review-mistral.md
+reply json : C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\handoffs\04-vibe-diff-review-mistral.reply.json
+events file: C:\Users\Dmytro\C3-hosts\release-0.2.21\.collab\release-0.2.21\handoffs\04-vibe-diff-review-mistral.events.jsonl
+
+Reviewed at revision 036bdf0 (read-only; bash was denied in this consultation, so instead of `git diff` I read the post-change code directly and swept all 246 .rs files for the relevant symbols with a TypeScript file scanner).
+
+## A. Host-model from the Antigravity transcript (invariants 1-5)
+
+Wiring: `resolve_coordinator` in `crates/c3/src/consult/orchestrate/mod.rs:108-158` calls `c3_core::host::antigravity_agent_model()` and overrides `source` to `host-model` (`HOST_MODEL_SOURCE`, `crates/c3-core/src/host.rs:418`).
+
+1. Explicit wins: the transcript branch runs only when `CODEX_CONSULT_COORDINATOR` is empty (mod.rs:113). `C3_HOST_MODEL=off` (any case) and plugin-compat (`C3_PLUGIN_COMPAT=1`, checked via `spelling::plugin()`) switch it off (mod.rs:114-118). Every failure (no id, bad id, unreadable file, no valid line, unparseable matcher) returns `None`/falls through to `resolve_coordinator_identity` with the empty value — never an error. Verified in host.rs:423-526 and mod.rs:121-157; integration test `crates/c3-cli/tests/antigravity_host_model.rs` asserts (a)-(d).
+2. Path confinement: conversation id must be 1-64 bytes of `[A-Za-z0-9-]` (host.rs:429-435), app dir must be absolute (host.rs:437-462); the id cannot contain a separator, so `join` cannot escape; the file is only opened read-only (`File::open`, host.rs:509). Traversal/relative-dir cases are unit-tested (host.rs:2280-2320).
+3. Forged lines: `last_model_in_transcript_tail` (host.rs:474-503) scans the last 1 MiB backwards and accepts a line only if `source` is `"MODEL"` or absent and `model` passes `valid_host_model_id` (alnum plus `. _ - /`, ≤80 bytes, host.rs:455-470). User/tool lines with an explicit other source are skipped (unit test host.rs:2230-2260). A line with NO `source` member but a valid `model` string is accepted — a tool-result echo stored as its own JSONL line could be taken for the model's name. Worst case is bounded: the charset rule blocks matcher-grammar injection into the `"{provider} :: {model} [agy]"` string, the provider is either a roster entry's own label or a fixed lab string from the vendor table (mod.rs:122-146), and the worst outcome is a wrong coordinator lab — reviewers of that lab are skipped as "not independent" with a printed note, and own-model warnings misattribute; the record still says `source host-model`. See finding #1.
+4. `Coordinator::named()` accepts `explicit` OR `host-model` (ledger.rs:487-490), and all lab-skip consumers (`coordinator_lab_in` plan.rs:226, panel/run.rs:441-449, providers.rs:371-374,536-571,798, cli/router.rs:358-362) go through it. The one place that must stay explicit-only — the hook's compaction re-hydration line — does: `hook/mod.rs:928` (`if coord.source != "explicit" { return None; }`). A full-repo sweep found no other `source == "explicit"` judgment on a Coordinator.
+5. Roster edge cases: the lookup requires a UNIQUE non-inactive `agy` entry with that model (mod.rs:123-131); twice → fallback to the lab provider; not in roster → provider = `model_lab(model)` (or `"antigravity"`), and `resolve_coordinator_match` records `in_roster: false` — said, not refused (host.rs tests, D11). Inactive entries are excluded everywhere (`!e.inactive`).
+
+## B. Help text and the tamper refusal
+
+- `crates/c3-cli/src/main.rs`: about line is exactly the required sentence (line 25), module comment names `claude-codex-consult`/`docs/DESIGN.md`/worker sentence and drops the port paragraph (lines 9-12), no "(milestone N)"/"(wave N)" remains in any doc comment, `Panel` doc line is exact (line 43), dispatch prints the required stderr line and exits 2 (lines 182-185), the run guard still refuses `c3 panel` (line 130, test line 303), and the `stub` helper is gone. `crates/c3-cli/tests/help_text.rs` asserts exactly what the brief asked, with `C3_CHILD`/`C3_CHILD_ROLE` removed and a plain temp cwd.
+- The refusal message is `isolate.rs:5087-5096` (`apply_run`): worktree "kept until the discard", `patch.diff` "text files only, secret-shaped values replaced", discard with `--discard-reason operator`. Verified against code: `patch.diff` is written for every finished run incl. tampered ones (`refresh_artifacts_for_run` → `write_contained_file(rec_root, "patch.diff", sanitize(...))`, mod.rs:3048, called at mod.rs:1803 before the tamper branch at 2111), binary files emit only "Binary files ... differ" (record.rs:1248-1249, isolate.rs:4505-4506), redaction is `sanitize = pack::redact::redact` (mod.rs:3074-3077), the worktree is removed only on discard/apply success (isolate.rs:4050, callers 4093/5741) and shielded by the `c3-work-keep` marker, and `--discard-reason operator` does not count as tampering against the worker (`work/arena.rs:178-181`: `is_tampered = raw_tampered && !operator_discard && is_within_tamper_window`, plus the test at arena.rs:1004-1022). README.md:332-336, docs/work-mode.md:335 and plugin/skills/coordinate/SKILL.md:140-144 match the code message.
+
+## C. README lines 1-140
+
+Checked against code: the ten hosts match `HOSTS` (host.rs:263-276); the purposes and panel sizes match `default_size` (panel/plan.rs:65-75); `--diff`, `--rev`, `--panel-size`, `--require`, `--dry-run`, `--same-as`, `--odc`, `--rate/--useful` all exist (cli/consult.rs, cli/findings.rs); the engine table's worker column matches the guards (work/mod.rs:474-482: muse needs `--unrestricted`, other sandbox-less engines need `--isolate` or `--unrestricted`, codex has its sandbox, claude its allow list). No wrong statement found.
+
+## What I did not read
+
+I could not run `git diff` (bash denied), so I reviewed the post-change files at 036bdf0 rather than the hunks, and I did not run the test suite. The 156-file range outside the brief's named paths was covered only by targeted symbol sweeps, not line-by-line reading; the accepted worker code (`crates/c3/src/work/**` beyond the one message) was not re-reviewed, per the brief.
+
+## Requested checks
+RC1: run `cargo test -p c3-cli --test antigravity_host_model --test help_text -j 2` in the repo root (read-only apart from target/) to confirm the two new integration suites pass on Windows; budget ~10 min. RC2: run `git diff 3429f81..036bdf0 --stat -- crates/c3/src/work/isolate.rs` and read only the changed hunk of `apply_run` to confirm the message text is the only change there; read-only; budget 2 min.
+
+### Findings
+
+- **F04-1** [minor] `crates/c3-core/src/host.rs:489`, `crates/c3/src/consult/orchestrate/mod.rs:121` - A transcript line whose JSON has no `source` member but a charset-valid `model` string is accepted as a MODEL turn (`source_ok` is true for `None`), so content echoed into the transcript as its own line (e.g. a tool result) can be taken for the model's name; the worst a wrong name causes is a wrong coordinator lab (reviewers of that lab skipped as the coordinator's own, own-model warnings misattributed), because the model charset blocks matcher-grammar injection and the provider comes from the roster or the fixed vendor table. Trigger: An Antigravity session with `CODEX_CONSULT_COORDINATOR` unset whose transcript tail contains a line like `{"model":"claude-opus-5-5-high"}` without a `source` key. Evidence: read-code: `None => true` accepts lines with absent source; only explicit non-"MODEL" sources are skipped; `valid_host_model_id` restricts charset.; read-code: provider is taken from the unique matching roster entry or from `model_lab` (fixed table) / "antigravity", so a forged model name cannot smuggle a provider.; read-code: the wrong model flows into `coordinator_lab_in` via `named()` and can only suppress one lab's reviewers, with a printed note; source stays `host-model` in the ledger. Verify: Write a transcript whose last line is `{"model":"gemini-4-neon-high"}` with no `source` key, run `c3 consult --dry-run` with Antigravity markers set, and observe the `coordinator :` line naming gemini-4-neon-high with `source host-model` (proves an absent-source line is taken). Remedy: Require `source == "MODEL"` strictly (drop the `None => true` arm) unless a real Antigravity transcript shows MODEL lines without `source`; if kept, note the trust assumption in the doc comment.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All five invariants of the Antigravity host-model change hold in the code at 036bdf0, the help-text and tamper-refusal changes match their brief and their tests, and no statement in README lines 1-140 contradicts the code; the only residual risk is a bounded one (a transcript line with no `source` field is accepted as a MODEL line).
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- I could not execute git diff or the test suites (bash denied in this consultation): the review is of the code as it stands at 036bdf0 plus symbol sweeps, not of the literal hunks or of passing tests.
+- Whether real Antigravity transcripts ever carry MODEL lines without a `source` member was not verified against a live transcript file.
+- Files in the efd0e04..036bdf0 range outside the six brief-named paths (and outside the accepted worker waves) were not read line by line.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel d8e7d8e0: 2 of 32 entries ran (asked 2, started 2, usable 2; wall clock 1213.3 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  openai :: gpt-6.3-astra                        skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  grok :: grok-4.7 [grok]                        HOLD     0 blocker, 2 major, 2 minor, 1 note  prior: none  697.7 s  handoffs/03-grok-diff-review-grok.md
+  mistral :: mistral-large-4 [vibe]              ACCEPT   0 blocker, 0 major, 1 minor          prior: none  1051.3 s  handoffs/04-vibe-diff-review-mistral.md
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): openai :: gpt-6.2-sol, zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], meta :: muse-spark-1.3-contributor [muse], mistral :: deepseek-v4-1-flash-1017 [vibe], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo]

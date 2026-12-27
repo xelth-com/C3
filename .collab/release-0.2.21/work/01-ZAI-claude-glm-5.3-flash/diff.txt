@@ -1,0 +1,9 @@
+git status --short (before the run): (empty)
+
+git status --short (after the run):
+ M crates/c3-cli/src/main.rs
+?? crates/c3-cli/tests/help_text.rs
+
+git diff --stat (after the run):
+ crates/c3-cli/src/main.rs | 57 ++++++++++++++++++++++-------------------------
+ 1 file changed, 27 insertions(+), 30 deletions(-)
