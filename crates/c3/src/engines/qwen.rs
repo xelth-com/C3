@@ -56,6 +56,9 @@
 //!   model. What the user's OWN file still does in the login mode: its proxy setting, the
 //!   `generationConfig` of its provider entry (part of the sign-in), and any variable of its `env`
 //!   that C3 does not set ([`QWEN_FIXED_ENV`]).
+//!   SHOWN LIVE on 0.31.0 the same day (Alibaba Token Plan, `qwen4-max` and `qwen3.8-flash`): both
+//!   modes, a new turn that reads files, its resume, two turns at once (one waits), an unknown model,
+//!   a missing key variable, a worker's run; a request to write and to run a command found no tool.
 //!   The init guard cannot see the endpoint a request goes to: these measurements, not the guard,
 //!   are what keeps a project-level endpoint out;
 //! * the private home never adopted ([`crate::state_dir::private_or_created`]), and the names the CLI
@@ -2434,7 +2437,33 @@ mod tests {
     const LIST_DIR: &str = include_str!("fixtures/qwen_list_directory_on.events.jsonl");
     const LIVE_QUOTA: &str = include_str!("fixtures/qwen_live_quota_exhausted.events.jsonl");
     const LIVE_MODEL: &str = include_str!("fixtures/qwen_live_model_not_exist.events.jsonl");
+    const LIVE_NEW: &str = include_str!("fixtures/qwen_live_031_new.events.jsonl");
+    const LIVE_RESUMED: &str = include_str!("fixtures/qwen_live_031_resumed.events.jsonl");
     const S1: &str = "00000000-0000-4000-8000-000000000001";
+
+    /// Two real turns of one session (qwen 0.31.0, 2026-12-27, the login mode; ids and paths
+    /// replaced, the thinking cut): both pass the init guard and are usable, and the usage of the
+    /// resumed one is its own two requests - its `result` event adds up the whole session (41042).
+    #[test]
+    fn live_turns_of_0_31_a_new_one_and_its_resume() {
+        for (text, tools, usage) in [
+            (LIVE_NEW, 3, (21121, 16917, 1168)),
+            (LIVE_RESUMED, 1, (19921, 13482, 501)),
+        ] {
+            let e = read_qwen_events(text, "qwen3.8-flash", false);
+            assert!(e.guard.is_none() && e.malformed.is_empty(), "{e:?}");
+            assert_eq!(e.init.as_ref().unwrap().version, "0.31.0");
+            assert_eq!(e.tool_calls, tools);
+            let u = e.usage.clone().unwrap();
+            assert_eq!(
+                (u.input_tokens, u.cached_input_tokens, u.output_tokens),
+                usage
+            );
+            let t = qwen_turn_outcome(&e, 0, "", S1);
+            assert!(t.ok, "{}", t.outcome);
+            assert!(t.structured, "{}", t.reply);
+        }
+    }
 
     #[test]
     fn ok_stream_is_a_usable_reply_with_usage() {
