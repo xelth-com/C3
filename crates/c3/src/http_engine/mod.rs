@@ -32,6 +32,7 @@
 //! event carry `auth: proxy`. For every other host the key-to-host binding is unchanged. A
 //! user-supplied `Proxy-Authorization` header stays refused (`roster_ext::header_name_problem`).
 
+use c3_core::run_fs;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -607,13 +608,13 @@ impl HttpEngine {
         let pack_md = self.pack_md_path();
         let pack_json = self.pack_json_path();
         if let Some(parent) = pack_md.parent() {
-            std::fs::create_dir_all(parent)
+            run_fs::create_dir_all(parent)
                 .map_err(|e| format!("create {}: {e}", parent.display()))?;
         }
-        std::fs::write(&pack_md, self.pack.content.as_bytes())
+        run_fs::write(&pack_md, self.pack.content.as_bytes())
             .map_err(|e| format!("write {}: {e}", pack_md.display()))?;
         let sidecar = reviewer::sidecar_with_request(&self.pack.sidecar, request_info)?;
-        std::fs::write(&pack_json, sidecar.as_bytes())
+        run_fs::write(&pack_json, sidecar.as_bytes())
             .map_err(|e| format!("write {}: {e}", pack_json.display()))?;
         Ok((pack_md, pack_json))
     }
@@ -659,7 +660,7 @@ impl HttpEngine {
         // (item 3) The event stream for this attempt.
         let events_path = self.events_path();
         if fresh {
-            let _ = std::fs::write(&events_path, b"");
+            let _ = run_fs::write(&events_path, b"");
         }
 
         // The key: read now, from the environment only, never logged. In the proxy auth mode no
@@ -793,11 +794,7 @@ impl HttpEngine {
     fn append_event(&self, path: &Path, event: &Value) {
         use std::io::Write;
         if let Ok(line) = serde_json::to_string(event) {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-            {
+            if let Ok(mut f) = run_fs::append(path) {
                 let _ = writeln!(f, "{line}");
             }
         }
@@ -1181,7 +1178,7 @@ impl HttpEngine {
                         // is NOT used: the reply stays as the model wrote it, recorded INVALID with
                         // the reason.
                         let original = self.original_json_path();
-                        match std::fs::write(&original, content.as_bytes()) {
+                        match run_fs::write(&original, content.as_bytes()) {
                             Ok(()) => {
                                 let original_name = original
                                     .file_name()

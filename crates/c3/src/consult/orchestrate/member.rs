@@ -8,6 +8,7 @@
 //! and [`build_member_panel`] / [`member_skips`] assemble the panel record for the ledger.
 
 use super::*;
+use c3_core::run_fs;
 
 /// The panel member re-exec (`--panel-spec`): decode the spec, reconstruct the run's options
 /// from `spec.args`, and run it as the panel run's member (never a single-run reservation).
@@ -40,7 +41,19 @@ pub(super) fn run_member(o: Options, home: Option<&str>) -> i32 {
     // kill-after-rewrite window (F07-1/F11-6) is real and a parent that dies during the preflight
     // is caught by the pre-launch check (in `run_live`) with "stopped before starting", not here.
     // A dry-run member has no record.
+    // (0.3.0) The rewrite is this process's first write into the task directory, so the directories
+    // are checked and held before it, until the member has ended.
+    let mut _held = c3_core::run_fs::Held::default();
     if !mo.dry_run {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let repo_root = providers::resolve_repo_root(&cwd);
+        let collab_root = providers::resolve_collab_root(&repo_root, &mo.collab_dir);
+        match crate::state_dir::run_dirs(&repo_root, &collab_root, &mo.task, &["handoffs"]) {
+            Ok(held) => _held = held,
+            Err(why) => {
+                return refuse(&format!("{why}; this panel member was not started."));
+            }
+        }
         if let Err(msg) = member_early_accept(&mo, &spec) {
             return refuse(&msg);
         }
@@ -66,7 +79,7 @@ fn member_early_accept(mo: &Options, m: &crate::panel::member::MemberSpec) -> Re
     let path = store_pending_path(&store, &pending);
     let started = "This panel member was not started.";
     // (wave 7d, F42-1 sweep) only an absent record (or no file) "does not exist"
-    match std::fs::metadata(&path) {
+    match run_fs::metadata(&path) {
         Ok(m) if m.is_file() => {}
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             return Err(format!(
@@ -81,7 +94,7 @@ fn member_early_accept(mo: &Options, m: &crate::panel::member::MemberSpec) -> Re
             ))
         }
     }
-    let bytes = std::fs::read(&path).map_err(|e| {
+    let bytes = run_fs::read(&path).map_err(|e| {
         format!(
             "could not read the recovery record '{}' ({e}). {started}",
             path.display()
@@ -176,7 +189,7 @@ fn member_early_accept(mo: &Options, m: &crate::panel::member::MemberSpec) -> Re
     }
 
     if !crate::liveness::proc::pid_alive(m.parent_pid as u32, &m.parent_start_time) {
-        let withdrawn = std::fs::remove_file(&path).is_ok();
+        let withdrawn = run_fs::remove_file(&path).is_ok();
         return Err(format!(
             "the review panel run that launched this member (pid {}) is gone; this panel member was not started - nothing was started and its recovery record '{}' {}.",
             m.parent_pid,
@@ -352,7 +365,7 @@ pub(super) fn member_accept(
 ) -> Result<PendingRecord, String> {
     let path = store_pending_path(store, pending);
     let started = "This panel member was not started.";
-    let mut rec: PendingRecord = match std::fs::read(&path) {
+    let mut rec: PendingRecord = match run_fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
             format!(
                 "the recovery record '{}' is unusable ({e}). {started}",

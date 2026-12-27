@@ -18,6 +18,7 @@
 //! the peak-window evaluation, the endpoint-health 24h block, the prior-finding lifecycle
 //! ingestion (retained blockers / verdict-vs-blocker), and the agy/muse engines (M2d).
 
+use c3_core::run_fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -301,7 +302,7 @@ pub(crate) fn compaction_count(paths: &[&Path]) -> u64 {
     const ITEM_TYPES: [&str; 3] = ["context_compaction", "contextCompaction", "compaction"];
     let mut n = 0u64;
     for p in paths {
-        let Ok(text) = std::fs::read_to_string(p) else {
+        let Ok(text) = run_fs::read_to_string(p) else {
             continue;
         };
         for line in text.lines() {
@@ -4428,16 +4429,21 @@ fn run_live(mut ctx: Context) -> i32 {
     // (0.2.5, acceptance F57-6) The task directory and its `handoffs/` are made ready there too
     // (inside C3's project folder through handles, a link at either refusing the run before
     // anything is written); a member checks its panel's directories again, without the move lock.
-    let start = if ctx.panel_member.is_some() {
-        if let Err(e) = crate::state_dir::run_dirs(
+    // (0.3.0) Both keep the directories' handles until this run returns: its files are written
+    // through them (`c3_core::run_fs`).
+    let mut start = None;
+    let _member_dirs;
+    if ctx.panel_member.is_some() {
+        _member_dirs = match crate::state_dir::run_dirs(
             &ctx.repo_root,
             &ctx.collab_root,
             ctx.task.as_str(),
             &["handoffs"],
         ) {
-            return refuse(&format!("{e}; nothing was started"));
-        }
-        None
+            Ok(held) => held,
+            Err(e) => return refuse(&format!("{e}; nothing was started")),
+        };
+        crate::contain::race_point("member-started");
     } else {
         match crate::state_dir::begin_run(
             &ctx.repo_root,
@@ -4445,10 +4451,10 @@ fn run_live(mut ctx: Context) -> i32 {
             ctx.task.as_str(),
             &["handoffs"],
         ) {
-            Ok(s) => Some(s),
+            Ok(s) => start = Some(s),
             Err(e) => return refuse(&e),
         }
-    };
+    }
     // The roster decision line prints before the lock on a real run (`codex-consult.ps1:2968`).
     if !ctx.roster_line.is_empty() {
         println!("{}", ctx.roster_line);
@@ -4569,7 +4575,7 @@ fn run_live(mut ctx: Context) -> i32 {
                     .map(|n| n.to_string_lossy().eq_ignore_ascii_case(&own))
                     .unwrap_or(false);
                 if !is_own {
-                    if let Err(e) = std::fs::remove_file(&item.path) {
+                    if let Err(e) = run_fs::remove_file(&item.path) {
                         println!(
                             "{TOOL}: could not remove the consumed recovery record {} ({e})",
                             item.path.display()
@@ -4611,7 +4617,9 @@ fn run_live(mut ctx: Context) -> i32 {
     }
     let _task_lock = task_lock;
     // the run's records exist (a live task lock and recovery record): the move lock goes
-    drop(start);
+    if let Some(s) = &mut start {
+        s.recorded();
+    }
     // (F11-11) every turn transition names its stream in this run's own record
     ctx.pending_ref = Some(pending.clone());
 
@@ -4629,11 +4637,11 @@ fn run_live(mut ctx: Context) -> i32 {
     // (nothing written under its numbers), no ledger entry.
     let launch_peak = c3_core::peak::peak_status_now(&ctx.peak_provider, 1);
     if !launch_peak.error.is_empty() {
-        let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+        let _ = run_fs::remove_file(store_pending_path(&store, &pending));
         return refuse(&launch_peak.error);
     }
     if ctx.o.off_peak_only && launch_peak.peak != Some(false) {
-        let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+        let _ = run_fs::remove_file(store_pending_path(&store, &pending));
         return refuse(&format!(
             "-OffPeakOnly: {} entered its peak window before launch ({}; now {}); nothing was started.",
             ctx.peak_provider, launch_peak.schedule, launch_peak.local
@@ -4653,7 +4661,7 @@ fn run_live(mut ctx: Context) -> i32 {
     // marker (only the `CODEX_CONSULT_TEST_HIDE_FAIL` hook forces this in C3), the engine start is
     // refused before launch — nothing is started, no record is written, no ledger entry.
     if let Some(why) = crate::engines::host_marker_hide_failure() {
-        let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+        let _ = run_fs::remove_file(store_pending_path(&store, &pending));
         return refuse(&format!(
             "the {} run is refused before launch: bridge failure: {why}; nothing was started.",
             ctx.engine
@@ -4678,7 +4686,7 @@ fn run_live(mut ctx: Context) -> i32 {
         Err(super::reviewed::SetupError::Capability(msg)) => Some(msg),
         Err(super::reviewed::SetupError::Refused(msg)) => {
             if !is_member {
-                let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+                let _ = run_fs::remove_file(store_pending_path(&store, &pending));
             }
             return refuse(&msg);
         }
@@ -4708,7 +4716,7 @@ fn run_live(mut ctx: Context) -> i32 {
     let _prompt_guard = secondary::TempPromptFile::guard(ctx.prompt_file.clone());
     if let Some(pf) = &ctx.prompt_file {
         if let Err(e) = c3_core::store::write_text_atomic(pf, ctx.prompt_text.as_bytes()) {
-            let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
             return refuse(&format!("could not write the prompt file: {e}"));
         }
     }
@@ -4719,7 +4727,7 @@ fn run_live(mut ctx: Context) -> i32 {
         let ce =
             crate::engines::claude_auth::child_env(&ctx.engine_auth, ctx.engine_endpoint.as_ref());
         if !ce.problem.is_empty() {
-            let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
             return refuse(&format!(
                 "the claude run is refused before launch: the claude engine's child environment is not usable: {}; nothing was started.",
                 ce.problem
@@ -4731,7 +4739,7 @@ fn run_live(mut ctx: Context) -> i32 {
     if !ctx.is_codex() {
         let hazard = cmd_argv_hazard(&ctx.engine_launcher, &ctx.argv);
         if !hazard.is_empty() {
-            let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
             return refuse(&format!(
                 "the {} run is refused before launch: {hazard}; nothing was started.",
                 ctx.engine
@@ -4748,7 +4756,7 @@ fn run_live(mut ctx: Context) -> i32 {
     if let Some(m) = &ctx.panel_member {
         if let Some(mark) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_MEMBER_LAUNCH_MARK") {
             if !mark.trim().is_empty() {
-                let _ = std::fs::write(mark.trim(), std::process::id().to_string());
+                let _ = run_fs::write(mark.trim(), std::process::id().to_string());
             }
         }
         if let Some(ms) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_MEMBER_LAUNCH_PAUSE_MS") {
@@ -4760,7 +4768,7 @@ fn run_live(mut ctx: Context) -> i32 {
         }
         if !crate::liveness::proc::pid_alive(m.parent_pid as u32, &m.parent_start_time) {
             let path = store_pending_path(&store, &pending);
-            let rm = std::fs::remove_file(&path);
+            let rm = run_fs::remove_file(&path);
             let suffix = match rm {
                 Ok(_) => String::new(),
                 Err(e) => format!(
@@ -4874,8 +4882,8 @@ fn run_live(mut ctx: Context) -> i32 {
 
     // (wave 26c, D1) remove a stale kick file and its acknowledgement of THIS run's number before
     // the primary turn, so a leftover from a prior run of the same handoff never fires.
-    let _ = std::fs::remove_file(&ctx.kick_path);
-    let _ = std::fs::remove_file(crate::engines::subprocess::kick_ack_path(&ctx.kick_path));
+    let _ = run_fs::remove_file(&ctx.kick_path);
+    let _ = run_fs::remove_file(crate::engines::subprocess::kick_ack_path(&ctx.kick_path));
 
     // Run the primary turn through the selected engine adapter. (wave 3e, F30-2) Its kill writes
     // the record that names the tree BEFORE the kill (the site's hook).
@@ -4896,7 +4904,7 @@ fn run_live(mut ctx: Context) -> i32 {
     let (outcome, detail) = match primary {
         Ok(r) => r,
         Err(e) => {
-            let _ = std::fs::remove_file(store_pending_path(&store, &pending));
+            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
             if let Some(hp) = &health_path {
                 let _ = c3_core::health::unregister_machine_running(hp, bridge_pid, &|pid, st| {
                     crate::liveness::proc::pid_alive(pid, st)
@@ -4940,7 +4948,7 @@ pub(super) fn note_turn_stream(ctx: &Context, turn: &str, suffix: &str) {
     if let Some(p) = &ctx.pending_ref {
         let store = FilesStore::new(ctx.collab_root.clone());
         let path = store_pending_path(&store, p);
-        if let Some(mut rec) = std::fs::read(&path)
+        if let Some(mut rec) = run_fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice::<PendingRecord>(&b).ok())
         {
@@ -5113,7 +5121,7 @@ fn run_primary_turn(
             let mut d = agy_detail(&run.turn);
             // The denied tool / action come from the events (the retry prompt names them).
             let ev = crate::engines::agy::read_agy_events(
-                &std::fs::read_to_string(&ctx.events_path).unwrap_or_default(),
+                &run_fs::read_to_string(&ctx.events_path).unwrap_or_default(),
                 true,
             );
             d.tool_name = ev.tool_name;
@@ -5418,7 +5426,7 @@ fn pending_host() -> String {
 pub(crate) fn format_task_lock_refusal(lock_path: &Path, task: &str) -> String {
     let mut who = "a live process".to_string();
     for attempt in 0..8 {
-        if let Ok(bytes) = std::fs::read(lock_path) {
+        if let Ok(bytes) = run_fs::read(lock_path) {
             if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                 let pid = v.get("pid").and_then(|x| x.as_i64()).unwrap_or(0);
                 let start = v.get("start_time").and_then(|x| x.as_str()).unwrap_or("");
@@ -5454,7 +5462,7 @@ pub(crate) fn format_task_lock_refusal(lock_path: &Path, task: &str) -> String {
 pub(crate) fn format_write_lock_refusal(wl_path: &Path, task: &str) -> String {
     let secs = c3_core::store::write_lock_timeout_secs();
     let mut who = "a live process".to_string();
-    if let Ok(bytes) = std::fs::read(wl_path) {
+    if let Ok(bytes) = run_fs::read(wl_path) {
         if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
             let pid = v.get("pid").and_then(|x| x.as_i64()).unwrap_or(0);
             let start = v.get("start_time").and_then(|x| x.as_str()).unwrap_or("");
@@ -5540,11 +5548,11 @@ pub(crate) fn persist_reservation(
 ) -> Result<(), String> {
     let path = store_pending_path(store, pending);
     if let Some(flag) = fail_once_flag {
-        if flag.is_file() && std::fs::remove_file(&flag).is_ok() {
+        if flag.is_file() && run_fs::remove_file(&flag).is_ok() {
             return Err("could not write this run's reservation (test hook)".to_string());
         }
     }
-    if path.exists() {
+    if run_fs::exists(&path) {
         return Err(format!(
             "the reservation file {} already exists (another run holds these numbers)",
             path.display()
@@ -5563,7 +5571,7 @@ pub(crate) fn persist_reservation(
                 && r.get("nn").and_then(|v| v.as_str()) == Some(rec.nn.as_str())
         });
     if !ok {
-        let _ = std::fs::remove_file(&path);
+        let _ = run_fs::remove_file(&path);
         return Err(format!(
             "this run's reservation {} could not be read back as written",
             path.display()
@@ -5592,8 +5600,8 @@ fn aggregate_agy_tool_log(ctx: &Context, detail: &EngineDetail) -> tree::AgyTool
             "repair.events.jsonl",
         ] {
             let p = ctx.hpath(rel);
-            if p.is_file() {
-                let text = std::fs::read_to_string(&p).unwrap_or_default();
+            if run_fs::is_file(&p) {
+                let text = run_fs::read_to_string(&p).unwrap_or_default();
                 let ev = crate::engines::agy::read_agy_events(&text, true);
                 log.names.extend(ev.tool_names);
                 log.writing.extend(ev.writing_tool_names);
@@ -5905,7 +5913,7 @@ fn finish(args: Finish) -> i32 {
                     run_kicked = true;
                     bridge_outcome = "failed: stopped by the operator (-Kick)".to_string();
                     // Consume this run's kick file (the -Kick command waits for it to disappear).
-                    let _ = std::fs::remove_file(&ctx.kick_path);
+                    let _ = run_fs::remove_file(&ctx.kick_path);
                 }
                 c3_core::engine::StopKind::Budget { window } => {
                     // (wave 8 = plugin wave 30, T15) stopped at the quota budget: like the kick - no
@@ -6193,7 +6201,7 @@ fn finish(args: Finish) -> i32 {
             sec.claude_turns.push(cm);
         }
     }
-    let main_events_text = std::fs::read_to_string(&ctx.events_path).unwrap_or_default();
+    let main_events_text = run_fs::read_to_string(&ctx.events_path).unwrap_or_default();
     // (wave 26b, D15) a codex run that failed mid-run still emitted `thread.started`; take that
     // thread so the salvage footer can name it for a resume.
     if !is_engine && thread.is_empty() {
@@ -6203,7 +6211,7 @@ fn finish(args: Finish) -> i32 {
             thread_source = "events".into();
         }
     }
-    let main_stderr = std::fs::read_to_string(&ctx.stderr_path).unwrap_or_default();
+    let main_stderr = run_fs::read_to_string(&ctx.stderr_path).unwrap_or_default();
     let main_event_error = crate::engines::codex::parse_error(&main_events_text);
     // The forced provider_failure class for an engine run: the D12 tree check forces `permission`,
     // outranking a turn's own class; else the turn's class.
@@ -7434,7 +7442,7 @@ fn finish(args: Finish) -> i32 {
         let kept = |rel: &Option<String>| {
             rel.as_ref()
                 .map(|r| ctx.collab_root.join(ctx.task.as_str()).join(r))
-                .filter(|p| p.is_file())
+                .filter(|p| run_fs::is_file(p))
                 .map(|p| p.to_string_lossy().to_string())
         };
         let (turn, events_abs) = match sec.read_insist_dead_events.clone() {
@@ -7575,9 +7583,9 @@ fn finish(args: Finish) -> i32 {
     // temp file cleanup (F04-11: keep the raw last message when a failed `.reply.json` copy names
     // it as the kept original).
     if !keep_last_msg {
-        let _ = std::fs::remove_file(&ctx.last_msg_path);
+        let _ = run_fs::remove_file(&ctx.last_msg_path);
     }
-    let _ = std::fs::remove_file(&ctx.stderr_path);
+    let _ = run_fs::remove_file(&ctx.stderr_path);
 
     if usable {
         0

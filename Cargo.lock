@@ -517,6 +517,8 @@ dependencies = [
 name = "c3-core"
 version = "0.2.28"
 dependencies = [
+ "cap-fs-ext",
+ "cap-std",
  "chrono",
  "chrono-tz",
  "fancy-regex",

@@ -21,6 +21,7 @@ pub mod engines;
 pub mod isolate;
 pub mod record;
 
+use c3_core::run_fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -414,7 +415,7 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
                     author.provider
                 );
             }
-            let patch = std::fs::read_to_string(dir.join("patch.diff")).map_err(|_| {
+            let patch = run_fs::read_to_string(dir.join("patch.diff")).map_err(|_| {
                 format!(
                     "--of {}: the run has no patch.diff (recorded before 0.2.4); rerun it or test the working tree without --of",
                     author.id
@@ -3214,7 +3215,7 @@ fn sanitize(text: &str) -> String {
 fn test_claim_barrier() {
     if let Some(gate) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_WORK_CLAIM_BARRIER") {
         if let Some(entered) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_WORK_CLAIM_ENTERED") {
-            let _ = std::fs::write(entered, b"1");
+            let _ = run_fs::write(entered, b"1");
         }
         let gate = PathBuf::from(gate);
         for _ in 0..600 {
@@ -3348,7 +3349,8 @@ pub fn run(mut o: Options) -> i32 {
     // (0.2.5, acceptance F57-6) The run start makes the task directory and its `work/` ready
     // (inside C3's project folder through handles, a link at either refusing the run before any
     // record exists).
-    let start = match crate::state_dir::begin_run(
+    // (0.3.0) `start` keeps the directories' handles until the run has ended.
+    let mut start = match crate::state_dir::begin_run(
         &pre.repo_root,
         &pre.collab_root,
         o.task.trim(),
@@ -3431,7 +3433,7 @@ pub fn run(mut o: Options) -> i32 {
         ));
     }
     drop(lock);
-    drop(start);
+    start.recorded();
     if o.detach {
         return detach::start_detached(&o, &pre, &id, &rec_dir);
     }
@@ -4779,6 +4781,7 @@ fn resume_or_kick(o: &Options) -> i32 {
         Err(why) => return refuse(&why),
     };
     let task = o.task.trim();
+    let _held = crate::state_dir::hold_task(&collab_root, task, &["work"]);
     if o.kick {
         return do_kick(o, &repo_root, &collab_root, task);
     }

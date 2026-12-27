@@ -339,7 +339,7 @@ fn token_events(text: &str) -> Vec<TokenEvent> {
 /// `Read-RolloutText`: the whole file (at most 64 MiB - its end), or its last `tail_bytes`; a cut
 /// start drops the first, partial line. `""` when unreadable.
 fn read_rollout_text(path: &Path, tail_bytes: u64) -> String {
-    let mut f = match std::fs::File::open(path) {
+    let mut f = match crate::run_fs::open(path) {
         Ok(f) => f,
         Err(_) => return String::new(),
     };
@@ -376,7 +376,7 @@ fn read_rollout_text(path: &Path, tail_bytes: u64) -> String {
 /// (F11-8) The whole rollout (at most 64 MiB), or why it could not be read - the smoke's evidence
 /// reader, which must tell an unreadable rollout from an empty one.
 fn read_rollout_checked(path: &Path) -> Result<String, String> {
-    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let f = crate::run_fs::open(path).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     f.take(ROLLOUT_MAX_BYTES)
         .read_to_end(&mut buf)
@@ -387,7 +387,7 @@ fn read_rollout_checked(path: &Path) -> Result<String, String> {
 /// `Read-RolloutHead`: the first line (its `session_meta`), at most 64 KiB of it. `""` when
 /// unreadable.
 pub fn read_rollout_head(path: &Path) -> String {
-    let f = match std::fs::File::open(path) {
+    let f = match crate::run_fs::open(path) {
         Ok(f) => f,
         Err(_) => return String::new(),
     };
@@ -431,11 +431,11 @@ pub fn rollout_usage(
         path: path.to_path_buf(),
         ..Default::default()
     };
-    if path.as_os_str().is_empty() || !path.is_file() {
+    if path.as_os_str().is_empty() || !crate::run_fs::is_file(path) {
         return r;
     }
     r.found = true;
-    r.bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    r.bytes = crate::run_fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let mut prev_total: Option<Value> = None;
     let mut last_limits: Option<Observation> = None;
     for ev in token_events(&read_rollout_text(path, tail_bytes)) {

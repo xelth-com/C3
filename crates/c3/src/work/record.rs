@@ -2,6 +2,7 @@
 //! directory under `<collab>/<task>/work/`, its `run.json`, the git diff c3 computes around
 //! the child, and the summary parsed from the child's event stream.
 
+use c3_core::run_fs;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io::Write;
@@ -352,7 +353,7 @@ pub fn read_record(dir: &Path) -> Result<Option<RunRecord>, String> {
     // of. Liveness is decided by [`is_live`] at the call site (so a dead pending record never counts
     // as a live run); only the display path persists `died`.
     let p = dir.join("run.json");
-    let bytes = match std::fs::read(&p) {
+    let bytes = match run_fs::read(&p) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{} could not be read ({e})", p.display())),
@@ -501,7 +502,7 @@ fn same_generation(a: &RunRecord, b: &RunRecord) -> bool {
 /// already captured by the time this runs (the caller read the record before calling the barrier).
 fn test_recovery_barrier() {
     if let Some(marker) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_WORK_RECOVERY_ENTERED") {
-        let _ = std::fs::write(&marker, b"1");
+        let _ = run_fs::write(&marker, b"1");
     }
     if let Some(gate) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_WORK_RECOVERY_BARRIER") {
         let gate = PathBuf::from(gate);
@@ -548,7 +549,7 @@ pub fn recover_dead_run(
 /// `created_at`/`at`), `""` when the file or a timestamp cannot be read. Mirrors the consult
 /// reader's `last_event_time`.
 fn last_event_time(path: &Path) -> String {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = run_fs::read_to_string(path).unwrap_or_default();
     let Some(last) = text.lines().rev().find(|l| !l.trim().is_empty()) else {
         return String::new();
     };
@@ -576,9 +577,9 @@ fn build_reader_death(
     now: chrono::DateTime<chrono::Utc>,
 ) -> crate::consult::detached::DeathRecord {
     use crate::consult::detached::{build_death_record, DeathInputs};
-    let log_text = std::fs::read_to_string(dir.join(".log")).unwrap_or_default();
+    let log_text = run_fs::read_to_string(dir.join(".log")).unwrap_or_default();
     let events = dir.join("events.jsonl");
-    let events_mtime = std::fs::metadata(&events)
+    let events_mtime = run_fs::metadata(&events)
         .and_then(|m| m.modified())
         .ok()
         .map(chrono::DateTime::<chrono::Utc>::from);
@@ -657,7 +658,7 @@ pub fn is_live(rec: &RunRecord) -> bool {
 /// reports the inspection error.
 pub fn run_dirs(work_root: &Path) -> Result<Vec<(i64, PathBuf)>, String> {
     let mut out: Vec<(i64, PathBuf)> = Vec::new();
-    let rd = match std::fs::read_dir(work_root) {
+    let rd = match run_fs::read_dir(work_root) {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
         Err(e) => {
@@ -668,13 +669,7 @@ pub fn run_dirs(work_root: &Path) -> Result<Vec<(i64, PathBuf)>, String> {
         }
     };
     for entry in rd {
-        let entry = entry.map_err(|e| {
-            format!(
-                "could not read an entry of the work directory {} ({e})",
-                work_root.display()
-            )
-        })?;
-        let name = entry.file_name().to_string_lossy().to_string();
+        let name = entry.name.to_string_lossy().to_string();
         let first = name.split('-').next().unwrap_or("");
         if first.is_empty() || !first.chars().all(|c| c.is_ascii_digit()) {
             continue;
@@ -683,9 +678,9 @@ pub fn run_dirs(work_root: &Path) -> Result<Vec<(i64, PathBuf)>, String> {
         if seq <= 0 {
             continue;
         }
-        let run_json = entry.path().join("run.json");
-        match run_json.try_exists() {
-            Ok(true) => out.push((seq, entry.path())),
+        let run_json = entry.path.join("run.json");
+        match run_fs::try_exists(&run_json) {
+            Ok(true) => out.push((seq, entry.path)),
             Ok(false) => continue, // a directory with no run.json is not a run
             Err(e) => return Err(format!("could not inspect {} ({e})", run_json.display())),
         }
@@ -898,15 +893,18 @@ pub(crate) fn admission_lock_in(work_root: &crate::contain::Root) -> Result<Admi
 /// (0.2.4, F89-2) Take the task's admission lock (one claim at a time across starts, resumes and
 /// the detached alarm), waiting at most 10 s. The guard releases the lock when dropped.
 pub fn admission_lock(work_root: &Path) -> Result<AdmissionLock, String> {
-    let _ = std::fs::create_dir_all(work_root);
+    let _ = run_fs::create_dir_all(work_root);
     let path = work_root.join(ADMISSION_LOCK);
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(|e| format!("could not open the task admission lock ({e})"))?;
+    let file = run_fs::open_with(
+        &path,
+        run_fs::Open {
+            read: true,
+            write: true,
+            create: true,
+            ..Default::default()
+        },
+    )
+    .map_err(|e| format!("could not open the task admission lock ({e})"))?;
     let started = std::time::Instant::now();
     loop {
         match file.try_lock() {
@@ -963,8 +961,8 @@ pub fn allocate(
     for seq in next..(next + 50) {
         let id = format!("{seq:02}-{}-{}", dir_part(provider), dir_part(model));
         let dir = work_root.join(&id);
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir).map_err(|e| {
+        if !run_fs::exists(&dir) {
+            run_fs::create_dir_all(&dir).map_err(|e| {
                 format!(
                     "could not create the work record directory '{}' ({e})",
                     dir.display()

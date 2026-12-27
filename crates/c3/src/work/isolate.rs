@@ -232,6 +232,9 @@ pub(crate) fn open_contained_work_root(
     if !c3_core::task_slug::is_slug(task) {
         return Err(format!("invalid task slug `{task}`"));
     }
+    if let Some(held) = held_work_root(collab_root, task)? {
+        return Ok(held);
+    }
     let lex_repo = crate::state_dir::lexical(repo_root);
     let lex_collab = crate::state_dir::lexical(collab_root);
     if let Some(rel) = c3_core::paths::repo_relative(&lex_repo, &lex_collab) {
@@ -270,6 +273,15 @@ pub(crate) fn open_contained_work_root(
     }
 }
 
+/// (0.3.0) `<collab>/<task>/work` as the run (or the command) of this process holds it.
+fn held_work_root(collab_root: &Path, task: &str) -> Result<Option<Root>, String> {
+    let work = crate::state_dir::lexical(&collab_root.join(task).join("work"));
+    match Root::of_run(&work) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        held => held.map_err(|e| format!("refusing unsafe work path: {e}")),
+    }
+}
+
 /// Open `<collab>/<task>/work` strictly through non-following handles anchored at `repo_root`
 /// (when `collab_root` is repo-local) or verified external `collab_root`, returning `Ok(None)`
 /// ONLY when `<collab>`, `<task>`, or `work` is absent without any link along the path (`F12-5`).
@@ -280,6 +292,9 @@ pub(crate) fn open_contained_work_root_if_exists(
 ) -> Result<Option<Root>, String> {
     if !c3_core::task_slug::is_slug(task) {
         return Err(format!("invalid task slug `{task}`"));
+    }
+    if let Some(held) = held_work_root(collab_root, task)? {
+        return Ok(Some(held));
     }
     let lex_repo = crate::state_dir::lexical(repo_root);
     let lex_collab = crate::state_dir::lexical(collab_root);
@@ -4159,7 +4174,10 @@ fn safely_cleanup_verified_worktree(
 /// Build a `git` command pinned to the already-validated directory handle `root`:
 /// on Unix via `pre_exec` `fchdir(root_fd)` (no `-C path` re-resolution); on non-Unix by
 /// re-verifying `Root::open(root.path()).id() == root.id()` immediately before spawning (`F19-14`).
-fn build_git_cmd_in_root(root: &Root, args: &[&str]) -> Result<std::process::Command, String> {
+pub(crate) fn build_git_cmd_in_root(
+    root: &Root,
+    args: &[&str],
+) -> Result<std::process::Command, String> {
     let mut cmd = std::process::Command::new("git");
     #[cfg(unix)]
     {

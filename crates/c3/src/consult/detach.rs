@@ -17,6 +17,7 @@
 //! CLIXML): a JSON object of the background's options, from which [`options_from_wire`] rebuilds
 //! the run.
 
+use c3_core::run_fs;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
@@ -65,10 +66,10 @@ fn write_status(path: &Path, rec: &mut DetachedRecord) -> Result<(), String> {
 
 /// Best-effort remove of a file; returns the error text on failure (else empty).
 fn remove_file(path: &Path) -> String {
-    if !path.exists() {
+    if !run_fs::exists(path) {
         return String::new();
     }
-    match std::fs::remove_file(path) {
+    match run_fs::remove_file(path) {
         Ok(_) => String::new(),
         Err(e) => e.to_string(),
     }
@@ -151,14 +152,14 @@ pub fn note_member_stream(task_dir: &Path, note: &NotedStream) {
         note.handoff.trim(),
         uuid::Uuid::new_v4().simple()
     ));
-    if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    if run_fs::write(&tmp, text).is_ok() && run_fs::rename(&tmp, &path).is_err() {
+        let _ = run_fs::remove_file(&tmp);
     }
 }
 
 /// (0.2.5 R8, F10-7) A panel member that ended normally removes its stream note. Best effort.
 pub fn drop_member_stream(task_dir: &Path, handoff: &str) {
-    let _ = std::fs::remove_file(member_stream_path(task_dir, handoff));
+    let _ = run_fs::remove_file(member_stream_path(task_dir, handoff));
 }
 
 /// (0.2.5 R8, F10-7) The stream notes the run's panel members left (members that did not end
@@ -173,14 +174,14 @@ fn member_stream_note(
         bases
             .iter()
             .map(|b| b.join(p))
-            .find(|c| c.is_file())
-            .and_then(|c| std::fs::metadata(c).and_then(|m| m.modified()).ok())
+            .find(|c| run_fs::is_file(c))
+            .and_then(|c| run_fs::metadata(c).and_then(|m| m.modified()).ok())
     };
     members
         .iter()
         .filter(|m| !m.handoff.trim().is_empty())
         .filter_map(|m| {
-            let text = std::fs::read_to_string(member_stream_path(task_dir, &m.handoff)).ok()?;
+            let text = run_fs::read_to_string(member_stream_path(task_dir, &m.handoff)).ok()?;
             serde_json::from_str::<NotedStream>(&text)
                 .ok()
                 .filter(|n| !n.events_file.is_empty())
@@ -573,11 +574,12 @@ pub fn start_detached_run(
     // (0.2.5, acceptance F57-6) the task directory and its `handoffs/` are made ready by the run
     // start (inside C3's project folder through handles, a link at either refusing the run before
     // anything is written)
-    let start = match crate::state_dir::begin_run(&repo_root, &collab_root, &o.task, &["handoffs"])
-    {
-        Ok(s) => s,
-        Err(e) => return refuse(&e),
-    };
+    // (0.3.0) the handles are held until this foreground returns; the background opens its own
+    let mut start =
+        match crate::state_dir::begin_run(&repo_root, &collab_root, &o.task, &["handoffs"]) {
+            Ok(s) => s,
+            Err(e) => return refuse(&e),
+        };
     let collab_abs = collab_root.to_string_lossy().to_string();
     let task_dir = collab_root.join(&o.task);
 
@@ -598,7 +600,7 @@ pub fn start_detached_run(
     let mut chosen: Option<(String, DetachedPaths)> = None;
     for cand in &tries {
         let p = detached_paths(&task_dir, cand);
-        if p.status.exists() || p.log.exists() || p.prompt.exists() {
+        if [&p.status, &p.log, &p.prompt].iter().any(run_fs::exists) {
             continue;
         }
         chosen = Some((cand.clone(), p));
@@ -661,7 +663,7 @@ pub fn start_detached_run(
     };
     if let Err(e) = write_status(&paths.status, &mut rec) {
         if !prompt_file.is_empty() {
-            let _ = std::fs::remove_file(&paths.prompt);
+            let _ = run_fs::remove_file(&paths.prompt);
         }
         return refuse(&format!(
             "could not write the status file '{}' ({e}); nothing was started.",
@@ -669,16 +671,16 @@ pub fn start_detached_run(
         ));
     }
     // the `starting` record is live: the move lock goes
-    drop(start);
+    start.recorded();
 
     // Spawn the background: current_exe() consult --task <t> --collab-dir <abs> --detach-id <id>,
     // stdin null, stdout+stderr to the log, detached so the caller's handles close on exit.
     let exe = match std::env::current_exe() {
         Ok(e) => e,
         Err(e) => {
-            let _ = std::fs::remove_file(&paths.status);
+            let _ = run_fs::remove_file(&paths.status);
             if !prompt_file.is_empty() {
-                let _ = std::fs::remove_file(&paths.prompt);
+                let _ = run_fs::remove_file(&paths.prompt);
             }
             return refuse(&format!(
                 "could not find this executable to start the background ({e}); nothing was started."
@@ -689,9 +691,9 @@ pub fn start_detached_run(
         match spawn_background(&exe, &o.task, &collab_abs, &new_id, &paths.log, &cwd) {
             Ok(denied) => denied,
             Err(e) => {
-                let _ = std::fs::remove_file(&paths.status);
+                let _ = run_fs::remove_file(&paths.status);
                 if !prompt_file.is_empty() {
-                    let _ = std::fs::remove_file(&paths.prompt);
+                    let _ = run_fs::remove_file(&paths.prompt);
                 }
                 return refuse(&format!("{e}; nothing was started."));
             }
@@ -1032,7 +1034,7 @@ fn spawn_background(
     log: &Path,
     cwd: &Path,
 ) -> Result<bool, String> {
-    let log_file = std::fs::File::create(log)
+    let log_file = run_fs::create(log)
         .map_err(|e| format!("could not open the log file '{}' ({e})", log.display()))?;
     let log_err = log_file
         .try_clone()
@@ -1105,6 +1107,22 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
     let repo_root = providers::resolve_repo_root(&cwd);
     let collab_root = providers::resolve_collab_root(&repo_root, &o.collab_dir);
     let task_dir = collab_root.join(&o.task);
+    // (0.3.0) The starter hands over paths, not handles: this process checks the directories itself
+    // and holds them until its last status write. (No task directory: no status file either, which
+    // is refused below - nothing is made for it.)
+    let _held;
+    if task_dir.exists() {
+        _held = match crate::state_dir::run_dirs(
+            &repo_root,
+            &collab_root,
+            o.task.trim(),
+            &["handoffs"],
+        ) {
+            Ok(held) => held,
+            Err(e) => return refuse(&format!("{e}; nothing was started")),
+        };
+    }
+    crate::contain::race_point("background-started");
     let paths = detached_paths(&task_dir, &o.detach_id);
     let (mut rec, err) = match read_detached_status(&paths.status) {
         Ok(Some(r)) => (r, String::new()),
@@ -1243,12 +1261,12 @@ fn decode_and_run(
     if !args.prompt_file().is_empty() {
         let pf = args.prompt_file.clone();
         let pfp = Path::new(&pf);
-        if !pfp.is_file() {
+        if !run_fs::is_file(pfp) {
             return Err(format!("its prompt file '{pf}' is gone"));
         }
-        args.prompt = std::fs::read_to_string(pfp).map_err(|e| e.to_string())?;
+        args.prompt = run_fs::read_to_string(pfp).map_err(|e| e.to_string())?;
         args.prompt_file = String::new();
-        let _ = std::fs::remove_file(pfp);
+        let _ = run_fs::remove_file(pfp);
     }
     let votes = args.arena;
     let o = args.into_options(task);
@@ -1341,7 +1359,7 @@ struct EngineEvidence {
 /// The last non-empty line's timestamp of an event stream (`ts`/`timestamp`/`time`/`created_at`/
 /// `at`), `""` when the file or a timestamp cannot be read.
 fn last_event_time(path: &Path) -> String {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = run_fs::read_to_string(path).unwrap_or_default();
     let last = match text.lines().rev().find(|l| !l.trim().is_empty()) {
         Some(l) => l,
         None => return String::new(),
@@ -1375,12 +1393,12 @@ fn same_handoff(a: &str, b: &str) -> bool {
 /// read-insist re-ask's, a continuation's or the primary's stream - whichever was written last).
 fn newest_run_events(task_dir: &Path, run_handoffs: &[String]) -> String {
     let dir = task_dir.join("handoffs");
-    let Ok(rd) = std::fs::read_dir(&dir) else {
+    let Ok(rd) = run_fs::read_dir(&dir) else {
         return String::new();
     };
     let mut best: Option<(std::time::SystemTime, String)> = None;
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
+    for e in rd {
+        let name = e.name.to_string_lossy().to_string();
         let Some((nn, _)) = name.split_once('-') else {
             continue;
         };
@@ -1389,7 +1407,7 @@ fn newest_run_events(task_dir: &Path, run_handoffs: &[String]) -> String {
         {
             continue;
         }
-        let Ok(m) = e.metadata().and_then(|m| m.modified()) else {
+        let Ok(m) = run_fs::metadata(&e.path).and_then(|m| m.modified()) else {
             continue;
         };
         if best.as_ref().is_none_or(|(t, _)| m > *t) {
@@ -1475,8 +1493,8 @@ fn engine_evidence(
     if !ev.events_file.is_empty() {
         for base in bases {
             let cand = base.join(&ev.events_file);
-            if cand.is_file() {
-                if let Ok(m) = std::fs::metadata(&cand).and_then(|m| m.modified()) {
+            if run_fs::is_file(&cand) {
+                if let Ok(m) = run_fs::metadata(&cand).and_then(|m| m.modified()) {
                     ev.events_mtime = Some(chrono::DateTime::<Utc>::from(m));
                 }
                 ev.last_event = last_event_time(&cand);
@@ -1512,8 +1530,8 @@ fn noted_stream_wins(pending: &str, noted: &str, bases: &[PathBuf]) -> bool {
         bases
             .iter()
             .map(|b| b.join(p))
-            .find(|c| c.is_file())
-            .and_then(|c| std::fs::metadata(c).and_then(|m| m.modified()).ok())
+            .find(|c| run_fs::is_file(c))
+            .and_then(|c| run_fs::metadata(c).and_then(|m| m.modified()).ok())
     };
     match (mtime(pending), mtime(noted)) {
         (Some(p), Some(n)) => n >= p,
@@ -1523,7 +1541,7 @@ fn noted_stream_wins(pending: &str, noted: &str, bases: &[PathBuf]) -> bool {
 
 /// The last `max_lines` lines of a console log (`""` when it cannot be read).
 fn read_log_tail(path: &Path, max_lines: usize) -> String {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = run_fs::read_to_string(path).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.len().saturating_sub(max_lines);
     lines[start..].join("\n")
@@ -1748,17 +1766,17 @@ struct RunEntry {
 /// the file's last-write; then id8 ascending).
 fn read_detached_runs(task_dir: &Path) -> Vec<RunEntry> {
     let mut runs: Vec<RunEntry> = Vec::new();
-    let rd = match std::fs::read_dir(task_dir) {
+    let rd = match run_fs::read_dir(task_dir) {
         Ok(rd) => rd,
         Err(_) => return runs,
     };
-    for entry in rd.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
+    for entry in rd {
+        let name = entry.name.to_string_lossy().to_string();
         let id8 = match parse_status_name(&name) {
             Some(v) => v,
             None => continue,
         };
-        let path = entry.path();
+        let path = entry.path;
         let (record, error) = match read_detached_status(&path) {
             Ok(r) => (r, String::new()),
             Err(e) => (None, e),
@@ -1769,7 +1787,7 @@ fn read_detached_runs(task_dir: &Path) -> Vec<RunEntry> {
             .and_then(parse_when)
             .map(|d| d.with_timezone(&Utc))
             .or_else(|| {
-                std::fs::metadata(&path)
+                run_fs::metadata(&path)
                     .and_then(|m| m.modified())
                     .ok()
                     .map(chrono::DateTime::<Utc>::from)
@@ -1915,6 +1933,7 @@ pub fn query(o: &Options) -> i32 {
         ));
     }
     let task_dir = collab_root.join(&o.task);
+    let _held = crate::state_dir::hold_task(&collab_root, &o.task, &["handoffs"]);
 
     let select = |want: &str| -> Vec<RunEntry> {
         let w8: String = {
@@ -2089,7 +2108,7 @@ fn prune(runs: &[RunEntry]) {
             continue;
         }
         let last: Option<chrono::DateTime<Utc>> = if j.state == "unreadable" {
-            std::fs::metadata(&run.path)
+            run_fs::metadata(&run.path)
                 .and_then(|m| m.modified())
                 .ok()
                 .map(chrono::DateTime::<Utc>::from)
@@ -2111,8 +2130,8 @@ fn prune(runs: &[RunEntry]) {
         };
         // (F07-2) a never-started run stays if its log was written within the window (a late
         // background may have started).
-        if j.state == "never-started" && run.log.is_file() {
-            if let Some(log_last) = std::fs::metadata(&run.log)
+        if j.state == "never-started" && run_fs::is_file(&run.log) {
+            if let Some(log_last) = run_fs::metadata(&run.log)
                 .and_then(|m| m.modified())
                 .ok()
                 .map(chrono::DateTime::<Utc>::from)
@@ -2181,7 +2200,7 @@ fn write_report(runs: &[RunEntry], now: chrono::DateTime<Utc>) {
             Some(r) => r,
             None => {
                 println!("detached {}: {}", run.id8, j.text);
-                let file_age = std::fs::metadata(&run.path)
+                let file_age = run_fs::metadata(&run.path)
                     .and_then(|m| m.modified())
                     .ok()
                     .map(|t| {

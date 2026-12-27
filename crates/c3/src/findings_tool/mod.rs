@@ -13,6 +13,7 @@
 mod revision;
 
 use crate::liveness::{pending, proc};
+use c3_core::run_fs;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -240,7 +241,7 @@ fn read_findings_value(path: &Path, _task: &str) -> Result<Option<Value>, String
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = run_fs::read_to_string(path).unwrap_or_default();
     let restore = "An existing store is never replaced by a new one - restore it (e.g. from git) or move it aside deliberately, then retry.";
     if text.trim().is_empty() {
         return Err(format!(
@@ -283,7 +284,7 @@ fn findings_of(store: &Value) -> Vec<Value> {
 
 /// The ledger's `codex.consults` (nulls dropped).
 fn read_ledger(sessions_path: &Path) -> Vec<Value> {
-    let text = match std::fs::read_to_string(sessions_path) {
+    let text = match run_fs::read_to_string(sessions_path) {
         Ok(t) => t,
         Err(_) => return Vec::new(),
     };
@@ -358,7 +359,7 @@ fn pv_disp(v: &Value, key: &str) -> String {
 // ----------------------------------------------------------------------------- lock refusals
 
 fn read_lock_content(path: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = run_fs::read_to_string(path).ok()?;
     if text.trim().is_empty() {
         return None;
     }
@@ -652,6 +653,7 @@ fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
     let repo_root = resolve_repo_root(&cwd);
     let collab_root = resolve_collab_root(&repo_root, &args.collab_dir);
     let task_dir = collab_root.join(&args.task);
+    let _held = crate::state_dir::hold_task(&collab_root, &args.task, &["handoffs"]);
     let findings_path = task_dir.join("findings.json");
     let sessions_path = task_dir.join("sessions.json");
 

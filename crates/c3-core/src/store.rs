@@ -41,7 +41,7 @@
 //! commit point (sessions.json renamed) is a [`CommitReceipt::cleanup_warning`], not a
 //! commit error (F02-5).
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -54,6 +54,7 @@ use crate::findings::{
 };
 use crate::ledger::{AddEntryError, LedgerBook, LedgerEntry, SessionsFile};
 use crate::ps_json;
+use crate::run_fs;
 use crate::task_slug::{self, TaskSlug};
 
 /// The ownership lock file name.
@@ -592,13 +593,21 @@ impl FilesStore {
 
 /// Atomic replace: write to a temp file in the same directory, flush, rename over `path`.
 /// `std::fs::rename` replaces an existing destination on both Windows and Unix. Mirrors
-/// `Write-TextAtomic`.
+/// `Write-TextAtomic`. (0.3.0) A path of a live run goes through the directory its start checked
+/// ([`crate::run_fs`]).
 pub fn write_text_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("store");
     let tmp = dir.join(format!(".{name}.{}.tmp", uuid_like()));
     {
-        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut f = run_fs::open_with(
+            &tmp,
+            run_fs::Open {
+                write: true,
+                create_new: true,
+                ..Default::default()
+            },
+        )?;
         f.write_all(bytes)?;
         f.flush()?;
         f.sync_all()?;
@@ -610,7 +619,7 @@ pub fn write_text_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // `.<name>.<uuid>.tmp` is left behind.
     let mut last: Option<io::Error> = None;
     for attempt in 1..=WRITE_ATOMIC_ATTEMPTS {
-        match fs::rename(&tmp, path) {
+        match run_fs::rename(&tmp, path) {
             Ok(()) => return Ok(()),
             Err(e) => {
                 last = Some(e);
@@ -620,7 +629,7 @@ pub fn write_text_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
             }
         }
     }
-    let _ = fs::remove_file(&tmp);
+    let _ = run_fs::remove_file(&tmp);
     Err(last.unwrap_or_else(|| io::Error::other("the rename failed")))
 }
 
@@ -642,7 +651,7 @@ fn uuid_like() -> String {
 }
 
 fn read_opt(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match fs::read(path) {
+    match run_fs::read(path) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
@@ -693,46 +702,43 @@ fn pending_parse_err(path: &Path, e: &serde_json::Error) -> io::Error {
 /// Try to open `path` with the plugin's exclusive share mode. `Ok(Some(file))` when the
 /// lock was acquired, `Ok(None)` when another handle already holds it (a sharing/lock
 /// violation), `Err` for any other I/O error.
-#[cfg(windows)]
 fn try_open_exclusive(path: &Path) -> io::Result<Option<File>> {
-    use std::os::windows::fs::OpenOptionsExt;
-    // FILE_SHARE_READ = 0x00000001: other handles may open for read but not write, so a
-    // second ReadWrite open hits a sharing violation - exactly what the plugin relies on.
-    const FILE_SHARE_READ: u32 = 0x0000_0001;
-    match OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)
-    {
-        Ok(f) => Ok(Some(f)),
-        Err(e) => match e.raw_os_error() {
-            // ERROR_SHARING_VIOLATION (32) / ERROR_LOCK_VIOLATION (33): held elsewhere.
-            Some(32) | Some(33) => Ok(None),
-            _ => Err(e),
+    // Windows: FILE_SHARE_READ - other handles may open for read but not write, so a second
+    // ReadWrite open hits a sharing violation - exactly what the plugin relies on.
+    let opened = run_fs::open_with(
+        path,
+        run_fs::Open {
+            read: true,
+            write: true,
+            create: true,
+            share_read_only: true,
+            ..Default::default()
         },
+    );
+    #[cfg(windows)]
+    {
+        match opened {
+            Ok(f) => Ok(Some(f)),
+            Err(e) => match e.raw_os_error() {
+                // ERROR_SHARING_VIOLATION (32) / ERROR_LOCK_VIOLATION (33): held elsewhere.
+                Some(32) | Some(33) => Ok(None),
+                _ => Err(e),
+            },
+        }
     }
-}
-
-#[cfg(unix)]
-fn try_open_exclusive(path: &Path) -> io::Result<Option<File>> {
-    let f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)?;
-    // There is no share mode on Unix; take a non-blocking exclusive advisory lock instead
-    // (std's `File::try_lock`, `flock(LOCK_EX | LOCK_NB)` on Linux). A separate open in the
-    // same or another process gets its own file description, so its try-lock fails while this
-    // one is held - the exclusion the plugin's FileShare.None gives on Windows. The lock goes
-    // with the handle: dropped, closed or killed, it is released.
-    match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    #[cfg(unix)]
+    {
+        let f = opened?;
+        // There is no share mode on Unix; take a non-blocking exclusive advisory lock instead
+        // (std's `File::try_lock`, `flock(LOCK_EX | LOCK_NB)` on Linux). A separate open in the
+        // same or another process gets its own file description, so its try-lock fails while this
+        // one is held - the exclusion the plugin's FileShare.None gives on Windows. The lock goes
+        // with the handle: dropped, closed or killed, it is released.
+        match f.try_lock() {
+            Ok(()) => Ok(Some(f)),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => Err(e),
+        }
     }
 }
 
@@ -752,7 +758,7 @@ fn write_lock_record(file: &mut File, record: &LockRecord) -> io::Result<()> {
 /// `TaskSlug` — so a detached run's terminal status write and a `--status`/`--wait` reader's
 /// death-record write can serialize on it even where neither holds a store handle.
 pub fn take_task_lock_at(task_dir: &Path, record: &LockRecord) -> io::Result<Option<TaskLock>> {
-    fs::create_dir_all(task_dir)?;
+    run_fs::create_dir_all(task_dir)?;
     let path = task_dir.join(OWNERSHIP_LOCK);
     match try_open_exclusive(&path)? {
         Some(mut file) => {
@@ -804,25 +810,24 @@ impl EvidenceStore for FilesStore {
         let dir = self.task_dir(task);
         let mut single: Option<RecoveredPending> = None;
         let mut members: Vec<(String, RecoveredPending)> = Vec::new();
-        let entries = match fs::read_dir(&dir) {
+        let entries = match run_fs::read_dir(&dir) {
             Ok(e) => e,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e),
         };
         for ent in entries {
-            let ent = ent?;
-            let name = ent.file_name().to_string_lossy().to_string();
+            let name = ent.name.to_string_lossy().to_string();
             let is_single = name.eq_ignore_ascii_case(PENDING);
             let is_member = name.starts_with(".consult.pending-") && name.ends_with(".json");
             if !is_single && !is_member {
                 continue;
             }
-            let bytes = fs::read(ent.path())?;
+            let bytes = run_fs::read(&ent.path)?;
             let record: PendingRecord =
-                serde_json::from_slice(&bytes).map_err(|e| pending_parse_err(&ent.path(), &e))?;
+                serde_json::from_slice(&bytes).map_err(|e| pending_parse_err(&ent.path, &e))?;
             let rp = RecoveredPending {
                 record,
-                path: ent.path(),
+                path: ent.path.clone(),
                 nn: if is_single {
                     None
                 } else {
@@ -874,16 +879,16 @@ impl EvidenceStore for FilesStore {
 
         // NN: max(handoff filenames, finding ids F<NN>, leftover nn) + 1.
         let mut max_nn: u32 = 0;
-        if let Ok(entries) = fs::read_dir(dir.join("handoffs")) {
-            for ent in entries.flatten() {
+        if let Ok(entries) = run_fs::read_dir(dir.join("handoffs")) {
+            for ent in entries {
                 // Only FILES count as handoffs (`Get-NextNumbers`: `Get-ChildItem -File`): a
                 // directory that happens to carry a leading number — e.g. a blocked `.reply.json`
                 // path a test created to fail the copy (F04-11) — is not a handoff and must not
                 // bump the numbering.
-                if !ent.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                if !ent.file {
                     continue;
                 }
-                let name = ent.file_name().to_string_lossy().to_string();
+                let name = ent.name.to_string_lossy().to_string();
                 if let Some(nn) = leading_number(&name) {
                     max_nn = max_nn.max(nn);
                 }
@@ -910,7 +915,7 @@ impl EvidenceStore for FilesStore {
 
     fn take_task_lock(&self, task: &TaskSlug, record: &LockRecord) -> io::Result<TaskLock> {
         let dir = self.task_dir(task);
-        fs::create_dir_all(&dir)?;
+        run_fs::create_dir_all(&dir)?;
         let path = dir.join(OWNERSHIP_LOCK);
         match try_open_exclusive(&path)? {
             Some(mut file) => {
@@ -930,7 +935,7 @@ impl EvidenceStore for FilesStore {
 
     fn take_write_lock(&self, task: &TaskSlug) -> io::Result<WriteLock> {
         let dir = self.task_dir(task);
-        fs::create_dir_all(&dir)?;
+        run_fs::create_dir_all(&dir)?;
         let path = dir.join(WRITE_LOCK);
         let timeout = write_lock_timeout();
         let started = Instant::now();
@@ -976,7 +981,7 @@ impl EvidenceStore for FilesStore {
 
     fn write_raw_reply(&self, pending: &PendingRef, bytes: &[u8]) -> io::Result<PathBuf> {
         let dir = self.task_dir(&pending.task);
-        fs::create_dir_all(&dir)?;
+        run_fs::create_dir_all(&dir)?;
         // The raw reply sits beside the recovery record, keyed the same way.
         let name = match pending.nn {
             None => ".consult.reply.json".to_string(),
@@ -989,7 +994,7 @@ impl EvidenceStore for FilesStore {
 
     fn write_pending(&self, pending: &PendingRef, record: &PendingRecord) -> io::Result<()> {
         let dir = self.task_dir(&pending.task);
-        fs::create_dir_all(&dir)?;
+        run_fs::create_dir_all(&dir)?;
         write_text_atomic(
             &self.pending_path(pending),
             &record.to_bytes().map_err(map_err)?,
@@ -1022,7 +1027,7 @@ impl EvidenceStore for FilesStore {
             ));
         }
         let path = self.pending_path(pending);
-        match fs::remove_file(&path) {
+        match run_fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
@@ -1037,7 +1042,7 @@ impl EvidenceStore for FilesStore {
     ) -> Result<(), StoreError> {
         self.assert_lock_task(lock, task)?;
         let dir = self.task_dir(task);
-        fs::create_dir_all(&dir)?;
+        run_fs::create_dir_all(&dir)?;
         let mut findings = self.read_findings(task)?.unwrap_or_else(|| FindingsFile {
             task_id: task.as_str().to_string(),
             ..Default::default()
@@ -1054,7 +1059,7 @@ impl EvidenceStore for FilesStore {
         let task = &req.pending.task;
         self.assert_lock_task(lock, task)?;
         let dir = self.task_dir(task);
-        fs::create_dir_all(&dir)?;
+        run_fs::create_dir_all(&dir)?;
 
         // ReReadStores: start from the fresh on-disk stores, apply this run's delta.
         let mut sessions = self.read_sessions(task)?.unwrap_or_else(|| SessionsFile {
@@ -1084,7 +1089,7 @@ impl EvidenceStore for FilesStore {
         for (rel, bytes) in req.files {
             let path = task_slug::contained_join(&dir, rel).map_err(StoreError::Path)?;
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
+                run_fs::create_dir_all(parent)?;
             }
             write_text_atomic(&path, bytes)?;
         }
@@ -1109,7 +1114,7 @@ impl EvidenceStore for FilesStore {
         let mut cleanup_warning = None;
         if req.disposition == RecoveryDisposition::Remove {
             let path = self.pending_path(req.pending);
-            if let Err(e) = fs::remove_file(&path) {
+            if let Err(e) = run_fs::remove_file(&path) {
                 if e.kind() != io::ErrorKind::NotFound {
                     cleanup_warning = Some(format!(
                         "sessions.json committed, but the recovery record {} could not be removed: {e}",
@@ -1203,6 +1208,8 @@ fn finding_nn(id: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use std::fs::{self, OpenOptions};
 
     // (wave 2b, muse TREE) a reader holding the destination open without FILE_SHARE_DELETE makes
     // the rename fail at first; `write_text_atomic` retries (8 x 250 ms, the plugin's

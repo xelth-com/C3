@@ -478,6 +478,21 @@ impl Root {
         })
     }
 
+    /// (0.3.0) The directory at `path` when this process holds it, or one above it, for a run
+    /// ([`c3_core::run_fs`]): the one its start checked, whatever has the name now. `Ok(None)`: it
+    /// is not held.
+    pub(crate) fn of_run(path: &Path) -> io::Result<Option<Root>> {
+        let Some(dir) = c3_core::run_fs::dir_of(path)? else {
+            return Ok(None);
+        };
+        let id = dir_id(&dir)?;
+        Ok(Some(Root {
+            dir,
+            path: path.to_path_buf(),
+            id,
+        }))
+    }
+
     /// The path the root was opened by (for messages).
     pub(crate) fn path(&self) -> &Path {
         &self.path

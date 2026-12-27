@@ -11,6 +11,7 @@
 //! This module is engine-agnostic: it delivers the prompt and captures the streams; parsing
 //! the events into an [`crate::engines`] outcome is the engine adapter's job ([`super::codex`]).
 
+use c3_core::run_fs;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -393,7 +394,7 @@ pub struct KickAck {
 /// Parse the `id=<request id>` line of a kick file (wave 27c, D1). `None` when the file is absent
 /// or carries no id.
 pub fn read_kick_id(kick_path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(kick_path).ok()?;
+    let text = run_fs::read_to_string(kick_path).ok()?;
     for line in text.lines() {
         if let Some(v) = line.trim().strip_prefix("id=") {
             let v = v.trim();
@@ -416,13 +417,13 @@ pub fn write_kick_atomic(kick_path: &Path, id: &str) -> std::io::Result<()> {
     let mut tmp = kick_path.as_os_str().to_os_string();
     tmp.push(format!(".tmp-{}", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    std::fs::write(&tmp, body.as_bytes())?;
+    run_fs::write(&tmp, body.as_bytes())?;
     // (D1) Publish WITHOUT overwriting: `hard_link` fails with `AlreadyExists` when the kick file
     // already exists, matching .NET's `File.Move` (which never overwrites). A second concurrent
     // -Kick caller therefore does NOT clobber the first's request — it re-reads and JOINS that id
     // (the caller's retry loop). `std::fs::rename` would silently replace on Windows, breaking that.
-    let res = std::fs::hard_link(&tmp, kick_path);
-    let _ = std::fs::remove_file(&tmp);
+    let res = run_fs::hard_link(&tmp, kick_path);
+    let _ = run_fs::remove_file(&tmp);
     res
 }
 
@@ -433,7 +434,7 @@ pub fn write_kick_ack(kick_path: &Path, result: &str, id: &str, left: Option<(u3
     let detail = left
         .map(|(root, why)| format!("root={root}\nreason={}\n", c3_core::one_line(why)))
         .unwrap_or_default();
-    let _ = std::fs::write(
+    let _ = run_fs::write(
         kick_ack_path(kick_path),
         format!(
             "result={result}\n{detail}id={id}\n{} pid {}\n",
@@ -445,7 +446,7 @@ pub fn write_kick_ack(kick_path: &Path, result: &str, id: &str, left: Option<(u3
 
 /// Read `<kick>.ack` (wave 27c, D1). `None` when it is absent or unreadable.
 pub fn read_kick_ack(ack_path: &Path) -> Option<KickAck> {
-    let text = std::fs::read_to_string(ack_path).ok()?;
+    let text = run_fs::read_to_string(ack_path).ok()?;
     let mut ack = KickAck::default();
     for line in text.lines() {
         let l = line.trim();
@@ -467,7 +468,7 @@ pub fn read_kick_ack(ack_path: &Path) -> Option<KickAck> {
 /// Best-effort; never fails.
 pub fn sweep_stale_ack(kick_path: &Path, my_id: Option<&str>, max_age_secs: u64) {
     let ack_path = kick_ack_path(kick_path);
-    let meta = match std::fs::metadata(&ack_path) {
+    let meta = match run_fs::metadata(&ack_path) {
         Ok(m) => m,
         Err(_) => return,
     };
@@ -485,7 +486,7 @@ pub fn sweep_stale_ack(kick_path: &Path, my_id: Option<&str>, max_age_secs: u64)
             return; // never sweep the caller's own acknowledgement
         }
     }
-    let _ = std::fs::remove_file(&ack_path);
+    let _ = run_fs::remove_file(&ack_path);
 }
 
 /// `Confirm-Kick` (wave 26c D1 / 27c D1): the member acknowledges the kick with `<kick>.ack`
@@ -500,7 +501,7 @@ pub(super) fn confirm_kick(kick_path: &Path, result: &str) {
 fn confirm_kick_with(kick_path: &Path, result: &str, left: Option<(u32, &str)>) {
     let id = read_kick_id(kick_path).unwrap_or_default();
     write_kick_ack(kick_path, result, &id, left);
-    let _ = std::fs::remove_file(kick_path);
+    let _ = run_fs::remove_file(kick_path);
 }
 
 /// (Wave 7c, F40-2) The acknowledgement of a kick taken on a live turn, by what its kill did:
@@ -791,13 +792,13 @@ fn run_turn_inner(
     let (stdout_file, stderr_file, cwd_root, before_spawn) = match handles {
         Some(h) => (h.stdout, h.stderr, h.cwd_root, h.before_spawn),
         None => {
-            let stdout_file = match File::create(req.events_path) {
+            let stdout_file = match run_fs::create(req.events_path) {
                 Ok(f) => f,
                 Err(e) => {
                     return TurnResult::not_started(format!("could not open the events file: {e}"))
                 }
             };
-            let stderr_file = match File::create(req.stderr_path) {
+            let stderr_file = match run_fs::create(req.stderr_path) {
                 Ok(f) => f,
                 Err(e) => {
                     return TurnResult::not_started(format!("could not open the stderr file: {e}"))
@@ -971,7 +972,7 @@ fn run_turn_inner(
     };
     // (wave 26c, D1) a kick that arrived before the wait loop, on a live turn, is taken at once.
     if let Some(kp) = req.kick_path {
-        if kp.exists() {
+        if run_fs::exists(kp) {
             match child.try_wait() {
                 Ok(Some(_)) => {} // already exited — handled after the loop as a late kick
                 _ => {
@@ -1015,7 +1016,7 @@ fn run_turn_inner(
                     // (wave 26b, D10 / 26c D1) the operator's kick, checked on every poll; on a live
                     // turn it is taken at once and acknowledged.
                     if let Some(kp) = req.kick_path {
-                        if kp.exists() {
+                        if run_fs::exists(kp) {
                             (survivors, kill_check) = kill_now(&mut child);
                             stop = TurnStop::Kick;
                             acknowledge_taken_kick(kp, kill_check.as_ref());
@@ -1183,7 +1184,7 @@ fn run_turn_inner(
     // live turn to stop — it is taken LATE (the outcome is unchanged), acknowledged as `late`.
     if stop == TurnStop::Exited {
         if let Some(kp) = req.kick_path {
-            if kp.exists() {
+            if run_fs::exists(kp) {
                 kick_late = true;
                 confirm_kick(kp, "late");
             }
@@ -1233,7 +1234,7 @@ fn read_stream_growth(
     discarding: &mut bool,
 ) -> bool {
     use std::io::{Seek, SeekFrom};
-    let mut f = match File::open(path) {
+    let mut f = match run_fs::open(path) {
         Ok(f) => f,
         Err(_) => return false,
     };
@@ -1559,7 +1560,7 @@ fn kill_spared_pids() -> Vec<u32> {
     if file.is_empty() {
         return Vec::new();
     }
-    std::fs::read_to_string(file)
+    run_fs::read_to_string(file)
         .unwrap_or_default()
         .split(|c: char| c.is_whitespace() || c == ',')
         .filter_map(|t| t.trim().parse::<u32>().ok())
@@ -1603,7 +1604,7 @@ fn test_survivor_pids() -> Vec<u32> {
 
 fn read_text(path: &Path) -> String {
     let mut s = Vec::new();
-    if let Ok(mut f) = File::open(path) {
+    if let Ok(mut f) = run_fs::open(path) {
         let _ = f.read_to_end(&mut s);
     }
     String::from_utf8_lossy(&s).to_string()

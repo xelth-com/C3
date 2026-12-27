@@ -974,7 +974,7 @@ pub fn agy_salvage(events_text: &str) -> Option<String> {
 // --------------------------------------------------------------------------- helpers
 
 fn read_text(path: &std::path::Path) -> String {
-    std::fs::read(path)
+    c3_core::run_fs::read(path)
         .map(|b| String::from_utf8_lossy(&b).to_string())
         .unwrap_or_default()
 }
