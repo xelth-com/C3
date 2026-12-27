@@ -1,6 +1,7 @@
 //! The build's own tables as the votes name a player by them (E9, K10): the closed lists of
 //! [`crate::telemetry::classes`] and nothing else - no published or downloaded list of models. They
 //! belong to the rules number ([`c3_votes_client::RULES`], R19): the test below pins them to it.
+//! What the events learnt after rules 1 is taken out here.
 
 use std::sync::OnceLock;
 
@@ -8,21 +9,43 @@ use c3_votes_client::cases::{Tables, VendorRow};
 
 use crate::telemetry::classes::{Vendor, ENGINES, OPENROUTER, OPENROUTER_VENDORS, VENDORS};
 
+/// The engine the events have learnt since rules 1. The votes do not know it: another naming needs
+/// another rules number, and the hub has to accept that one first. Until then a review through it is
+/// `other` in a vote's reading, as an older build reads the same ledger; the events name it.
+const ENGINE_SINCE_RULES_1: &str = "qwen";
+/// The hosts that came with it.
+const HOSTS_SINCE_RULES_1: [&str; 2] = ["qianwenaiapi.com", "qwencloudapi.com"];
+
 fn row(v: &Vendor) -> VendorRow<'static> {
+    static ALIBABA: OnceLock<Vec<&'static str>> = OnceLock::new();
+    let newer = |h: &&str| HOSTS_SINCE_RULES_1.contains(h);
     VendorRow {
         class: v.class,
-        hosts: v.hosts,
-        engine: v.engine,
+        hosts: if v.hosts.iter().any(|h| newer(&h)) {
+            ALIBABA.get_or_init(|| v.hosts.iter().copied().filter(|h| !newer(&h)).collect())
+        } else {
+            v.hosts
+        },
+        engine: if v.engine == ENGINE_SINCE_RULES_1 {
+            ""
+        } else {
+            v.engine
+        },
         builtin: v.builtin,
         models: v.models,
     }
 }
 
-/// The closed lists of this build.
+/// The closed lists of this build as rules 1 has them.
 pub fn tables() -> Tables<'static> {
     static ROWS: OnceLock<Vec<VendorRow<'static>>> = OnceLock::new();
+    static NAMED: OnceLock<Vec<&'static str>> = OnceLock::new();
     Tables {
-        engines: &ENGINES,
+        engines: NAMED.get_or_init(|| {
+            let mut e = ENGINES.to_vec();
+            e.retain(|x| *x != ENGINE_SINCE_RULES_1);
+            e
+        }),
         vendors: ROWS.get_or_init(|| VENDORS.iter().map(row).collect()),
         openrouter: row(&OPENROUTER),
         openrouter_vendors: &OPENROUTER_VENDORS,
@@ -110,6 +133,24 @@ counting changed and only a vector was added, write the new digest here alone.\n
         assert!(changed.is_empty(), "{}{WHAT_TO_DO}", changed.join("\n"));
     }
 
+    // What came after rules 1 has no name in a vote; the same model on the older routes keeps its own.
+    #[test]
+    fn what_came_after_rules_1_is_other_in_a_vote() {
+        let named = |engine: &str, url: &str| {
+            let entry: LedgerEntry = serde_json::from_value(json!({"reviewer": {
+                "engine": engine, "model": "qwen4-max", "provider_config": {"base_url": url}}}))
+            .unwrap();
+            tables().reviewer_token(&entry)
+        };
+        let plan = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/v1";
+        assert_eq!(named("claude", plan), "qwen4-max");
+        assert_eq!(named("qwen", plan), "other");
+        assert_eq!(named("qwen", ""), "other");
+        for host in HOSTS_SINCE_RULES_1 {
+            assert_eq!(named("claude", &format!("https://{host}/v1")), "other");
+        }
+    }
+
     // The tables give the very name the events carry, with nothing published: every engine, every
     // listed model in three spellings, every vendor's host, OpenRouter's slugs, and outsiders.
     #[test]
@@ -144,10 +185,11 @@ counting changed and only a vector was added, write the new digest here alone.\n
             configs.extend(
                 v.hosts
                     .iter()
+                    .filter(|h| !HOSTS_SINCE_RULES_1.contains(*h))
                     .map(|h| json!({"base_url": format!("https://api.{h}/v1")})),
             );
         }
-        let mut engines: Vec<&str> = ENGINES.to_vec();
+        let mut engines: Vec<&str> = t.engines.to_vec();
         engines.extend(["", "nobody"]);
         let mut listed = 0;
         for engine in engines {

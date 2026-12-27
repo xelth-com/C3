@@ -703,7 +703,7 @@ fn read_guard_lines(
 ) -> Vec<(String, bool)> {
     use std::io::{Seek, SeekFrom};
     let mut out = Vec::new();
-    let Ok(mut f) = File::open(path) else {
+    let Ok(mut f) = c3_core::run_fs::open(path) else {
         return out;
     };
     let Ok(len) = f.metadata().map(|m| m.len()) else {
