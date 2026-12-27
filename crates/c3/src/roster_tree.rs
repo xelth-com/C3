@@ -1398,7 +1398,7 @@ mod tests {
         let r = load(
             r#"{"roster_version":1,"reviewers":[
                 {"provider":"alibaba","engine":"claude","model":"qwen4-max","auth":"endpoint",
-                 "endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/x","env_key":"K"}},
+                 "endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/x","env_key":"ALIBABA_API_KEY"}},
                 {"provider":"qwen","engine":"qwen","model":"qwen4-max"}
             ]}"#,
         );
