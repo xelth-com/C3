@@ -115,7 +115,7 @@ API itself for this engine. Full contract: the README, "The `claude` engine".
    model the subscription cannot serve proves that the endpoint was billed. Examples: z.ai
    `https://api.z.ai/api/anthropic` + `glm-5.3`; Xiaomi MiMo
    `https://token-plan-ams.xiaomimimo.com/anthropic` + `mimo-v2.6-pro`; Kimi Code
-   `https://api.kimi.ai/coding/` + `k3`. Entries that share a `plan` share its quota and run
+   `https://api.kimi.ai/coding/` + `k3` (or `k3.2-flash`). Entries that share a `plan` share its quota and run
    as one scheduling group across engines.
 7. **Check:** `c3 providers` shows the claude row `engine claude` with `ok: signed in
    (claude.ai subscription)` (an endpoint row: `ok: env ZAI_API_KEY set` - no `claude auth
@@ -177,7 +177,9 @@ routing Kimi through the `claude` engine against an Anthropic-compatible endpoin
    Kimi Code plan uses). You never handle a login, a token or a credential. There is no per-token
    API-key billing route to guard.
 3. **The model - the USER decides:** required, one of the ids kimi's `config.toml` declares, e.g.
-   `kimi-code/k3` (default), `kimi-code/k3-256k`, `kimi-code/k3.1-pro`, `kimi-code/kimi-for-coding`.
+   `kimi-code/k3` (default), `kimi-code/k3-256k`, `kimi-code/k3.1-pro`, `kimi-code/k3.1-pro-highspeed`,
+   `kimi-code/k3.2-flash` (the newest; 1M context; a natural flash seat), `kimi-code/kimi-for-coding`,
+   `kimi-code/kimi-for-coding-highspeed`. All but the last declare the efforts low, high and max.
    A model the kimi config does not list fails with `... is not configured in config.toml` (marked
    model-unsupported).
 4. **Roster entry:** `{ "provider": "kimi", "engine": "kimi", "model": "kimi-code/k3", "plan":

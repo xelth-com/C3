@@ -59,19 +59,26 @@ const ARK_MODELS: &[&str] = &[
 const KIMI_MODELS: &[&str] = &[
     "k3",
     "k3-256k",
+    "k3.1-pro",
+    "k3.1-pro-highspeed",
+    "k3.2-flash",
     "kimi-for-coding",
     "kimi-for-coding-highspeed",
 ];
 const ALIBABA_MODELS: &[&str] = &[
+    "qwen4-max",
     "qwen3.8-max",
     "qwen3.8-flash",
     "qwen3.7-max",
     "qwen3.7-plus",
     "qwen3.6-flash",
     "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash-1214",
     "deepseek-v4-pro",
     "deepseek-v4-pro-0813",
     "deepseek-v4-flash-0731",
+    "glm-5.4",
     "glm-5.3",
     "glm-5.2",
 ];

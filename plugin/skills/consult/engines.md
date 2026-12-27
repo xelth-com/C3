@@ -62,7 +62,8 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   (5+ tool calls). `raw` grok consultations keep the inline and are exempt on non-review purposes.
 - **`kimi`** — Moonshot's Kimi CLI (`kimi -p <pointer> --output-format stream-json`) on the Kimi
   Code plan (managed oauth). Models `kimi-code/k3` (default), `kimi-code/k3-256k`,
-  `kimi-code/k3.1-pro`, `kimi-code/kimi-for-coding`, … (the ids kimi's `config.toml` declares). The
+  `kimi-code/k3.1-pro`, `kimi-code/k3.1-pro-highspeed`, `kimi-code/k3.2-flash` (the newest, 1M context),
+  `kimi-code/kimi-for-coding`, `kimi-code/kimi-for-coding-highspeed` (the ids kimi's `config.toml` declares). The
   full assembled prompt is written to a temp file; the argv carries only a short POINTER to it
   (`-p "Your brief is the file <abs>. Read it completely first …"`), which keeps a large review
   prompt off the Windows command line (refused over 30000 argv chars, class `capability`). The reply
