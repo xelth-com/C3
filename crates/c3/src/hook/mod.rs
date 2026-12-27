@@ -1025,11 +1025,18 @@ fn pointer_line_with(
     } else {
         explain_command.trim().to_string()
     };
+    let switch = crate::telemetry::switch(None);
     format!(
-        "codex-consult: coordinator rules - skill {skill} (or {cmd}); telemetry: {}",
-        crate::telemetry::switch(None).text()
+        "codex-consult: coordinator rules - skill {skill} (or {cmd}); telemetry: {}{}",
+        switch.text(),
+        if switch.on { SUGGEST_HINT } else { "" }
     )
 }
+
+/// The way in for what a session has to say about C3 itself, in the one line every session sees and
+/// sees again after each compaction. Left out while the telemetry is off.
+pub const SUGGEST_HINT: &str =
+    "; a fault of C3, an idea, a complaint: c3 suggest \"<text>\" (ask the user first)";
 
 /// (zcode host) The default pointer command of the Z Code hook - this binary's `consult --explain
 /// coordinate` as both shells Z Code runs a command in read it: a POSIX shell (Git Bash on Windows)
@@ -1136,10 +1143,8 @@ mod tests {
     fn pointer_line_names_the_command_and_the_switch() {
         let l = pointer_line("powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\s\\codex-consult.ps1\" -Explain coordinate");
         assert!(l.starts_with("codex-consult: coordinator rules - skill codex-consult:coordinate (or powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\s\\codex-consult.ps1\" -Explain coordinate); telemetry: "), "{l}");
-        assert!(
-            l.ends_with("; telemetry: on") || l.ends_with("; telemetry: off"),
-            "{l}"
-        );
+        let on = format!("; telemetry: on{SUGGEST_HINT}");
+        assert!(l.ends_with(&on) || l.ends_with("; telemetry: off"), "{l}");
         let d = pointer_line("");
         assert!(
             d.contains("consult --explain coordinate); telemetry: "),
@@ -1705,7 +1710,7 @@ mod tests {
         );
         assert!(
             z.ends_with(&format!(
-                "{quote} consult --explain coordinate); telemetry: on"
+                "{quote} consult --explain coordinate); telemetry: on{SUGGEST_HINT}"
             )) || z.ends_with(&format!(
                 "{quote} consult --explain coordinate); telemetry: off"
             )),

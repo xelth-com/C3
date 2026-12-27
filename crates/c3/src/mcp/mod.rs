@@ -38,6 +38,8 @@ const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
 /// Per-tool timeouts: a consultation may take an hour, and its repair, retry and continuation turns
 /// half an hour more; everything else is bounded.
 const CONSULT_TIMEOUT: Duration = Duration::from_secs(7200);
+/// The longest wait a tool call may ask for: below [`CONSULT_TIMEOUT`], which ends the call.
+const MAX_WAIT_SEC: i64 = 7000;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Log to stderr only under `C3_DEBUG=1`.
@@ -608,7 +610,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             }
             if wait {
                 let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(300);
-                validate_range(wt, 1, 7000, "wait_timeout_sec")?;
+                validate_range(wt, 1, MAX_WAIT_SEC, "wait_timeout_sec")?;
                 v.push("--wait-timeout-sec".into());
                 v.push(wt.to_string());
             }
@@ -929,13 +931,14 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 "board_read",
                 "board_post",
                 "board_resolve",
+                "record",
                 "arena",
                 "recommend",
             ];
             let action = opt_str(args, "action").unwrap_or_else(|| "run".into());
             validate_enum(&action, ACTIONS, "action")?;
             v.push("work".into());
-            if matches!(action.as_str(), "arena" | "recommend") {
+            if matches!(action.as_str(), "record" | "arena" | "recommend") {
                 if let Some(task) = opt_str(args, "task") {
                     validate_slug(&task, "task")?;
                     v.push("--task".into());
@@ -969,11 +972,12 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                         v.push("--id".into());
                         v.push(id);
                     }
-                    if let Some(t) = opt_i64(args, "wait_timeout_sec") {
-                        validate_range(t, 1, 86400, "wait_timeout_sec")?;
-                        v.push("--wait-timeout-sec".into());
-                        v.push(t.to_string());
-                    }
+                    // below the server's own limit for the call (CONSULT_TIMEOUT), which would
+                    // cut a longer wait as an error
+                    let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(MAX_WAIT_SEC);
+                    validate_range(wt, 1, MAX_WAIT_SEC, "wait_timeout_sec")?;
+                    v.push("--wait-timeout-sec".into());
+                    v.push(wt.to_string());
                     push_collab(&mut v, args)?;
                     Ok((v, CONSULT_TIMEOUT))
                 }
@@ -1110,11 +1114,11 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                     push_collab(&mut v, args)?;
                     Ok((v, DEFAULT_TIMEOUT))
                 }
-                "arena" | "recommend" => {
-                    v.push(if action == "arena" {
-                        "--arena".into()
-                    } else {
+                "record" | "arena" | "recommend" => {
+                    v.push(if action == "recommend" {
                         "--recommend".into()
+                    } else {
+                        "--record".into()
                     });
                     if let Some(tk) = opt_str(args, "task_kind") {
                         v.push("--task-kind".into());
@@ -1728,11 +1732,11 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `record`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | arena | recommend (default run)." },
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | record (each worker's own record; `arena` is its old name) | recommend (default run)." },
                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
                     "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
@@ -1750,7 +1754,7 @@ fn tool_defs() -> Value {
                     "scope": { "type": "array", "items": { "type": "string" }, "description": "Allowed repo-relative globs (`--scope`)." },
                     "check": { "type": "string", "description": "Verification command (`--check`) run before and after the worker." },
                     "max_self_fix": { "type": "integer", "description": "Bounded self-fix retries on check failure (0..=3)." },
-                    "task_kind": { "type": "string", "description": "Optional passive Arena task kind tag." },
+                    "task_kind": { "type": "string", "description": "Optional task kind tag kept with the run's record." },
                     "board_kind": { "type": "string", "description": "For board_post: interface | note | question | answer | blocker | handoff." },
                     "board_to": { "type": "string", "description": "Target recipient for board_post (default all)." },
                     "board_author": { "type": "string", "description": "Author label for board_post / board_resolve." },
@@ -1759,7 +1763,7 @@ fn tool_defs() -> Value {
                     "board_reply_to": { "type": "string", "description": "Optional parent board id for board_post." },
                     "board_max_rounds": { "type": "integer", "description": "Optional round cap (1..=12) for board_post." },
                     "detach": { "type": "boolean", "description": "Start action=run in the background (`--detach`)." },
-                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait." },
+                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait: 1..=7000, default 7000; call again to wait on." },
                     "discard_reason": { "type": "string", "description": "Required when action=discard: operator | superseded | bad_code | tampered | check_failed | out_of_scope." },
                     "json": { "type": "boolean", "description": "Emit compact JSON (default true for status)." },
                     "quota_window_sec": { "type": "integer", "description": "Quota window override for action=resume." },
@@ -2214,6 +2218,40 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("between"), "got: {err}");
+    }
+
+    /// A wait of `c3_work` ends before the server would cut the call: bounded like `c3_status`, and
+    /// never without a limit.
+    #[test]
+    fn work_wait_is_bounded_below_the_servers_own_limit() {
+        assert!(Duration::from_secs(MAX_WAIT_SEC as u64) < CONSULT_TIMEOUT);
+        let (argv, _t) = build_argv("c3_work", &json!({ "action": "wait", "task": "t" })).unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                "work",
+                "--task",
+                "t",
+                "--wait",
+                "--wait-timeout-sec",
+                "7000"
+            ]
+        );
+        let err = build_argv(
+            "c3_work",
+            &json!({ "action": "wait", "task": "t", "wait_timeout_sec": 7001 }),
+        )
+        .unwrap_err();
+        assert!(err.contains("between"), "got: {err}");
+    }
+
+    /// `arena` is the old name of `record`.
+    #[test]
+    fn work_record_answers_to_its_old_name() {
+        for action in ["record", "arena"] {
+            let (argv, _t) = build_argv("c3_work", &json!({ "action": action })).unwrap();
+            assert_eq!(argv, vec!["work", "--record", "--json"], "{action}");
+        }
     }
 
     #[test]

@@ -39,7 +39,8 @@ pub use classes::{
     close_judge, closed_judge, consult_ref_of, mark_judge, rating_actor, resolve_judge, Judge,
 };
 pub use complaint::{
-    complain, complain_to, held_words, read_record, read_view, Deletion, Disk, RealDisk,
+    complain, complain_to, held_words, read_record, read_view, too_long, Deletion, Disk, RealDisk,
+    MAX_TEXT,
 };
 pub(crate) use deletion::is_public_ref;
 use deletion::Salt;

@@ -127,14 +127,15 @@ pub struct WorkArgs {
     /// Emit compact machine-readable JSON for --status/--wait.
     #[arg(long)]
     pub json: bool,
-    /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
+    /// Task category kept with the run's record (e.g. bugfix, feature, refactor, test, docs).
     #[arg(long, default_value = "")]
     pub task_kind: String,
-    /// Aggregate passive worker Arena statistics from existing `run.json` records (no LLM calls).
-    /// The reviewers' arena is `c3 arena`.
-    #[arg(long)]
+    /// Each worker's own record from the existing `run.json` files: applied, reverted, discarded,
+    /// reworked, without an answer. No ranking: every worker had other tasks. (`--arena` is the old
+    /// name; the reviewers' arena is `c3 arena`.)
+    #[arg(long = "record", visible_alias = "arena")]
     pub arena: bool,
-    /// Recommend the cheapest healthy worker tier using passive Arena metrics & health state.
+    /// Recommend the cheapest healthy worker tier from the workers' records and the health state.
     #[arg(long)]
     pub recommend: bool,
     /// Read the task's cross-lab pointer-only collaboration board.
@@ -195,6 +196,14 @@ impl WorkArgs {
         } else {
             super::ChildGate::Refused("c3 work")
         }
+    }
+
+    /// The forms that print the workers' records or the board and change nothing. A child is refused them all the
+    /// same ([`Self::child_gate`]), so that answer does not tell.
+    pub fn only_prints_records(&self) -> bool {
+        self.arena
+            || self.recommend
+            || (self.board_read && !self.board_post && self.board_resolve.trim().is_empty())
     }
 }
 

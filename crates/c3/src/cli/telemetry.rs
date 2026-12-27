@@ -2,7 +2,7 @@
 //! `codex-telemetry.ps1` forms since wave 2). The argument structs and entry points; the logic
 //! lives in [`crate::telemetry`].
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 
 use clap::{Args, Subcommand};
 
@@ -14,11 +14,21 @@ use crate::telemetry::{votes, Deletion};
 /// The name `c3 telemetry` goes by in its lines (the plugin's script).
 const TOOL: &str = "codex-telemetry";
 
-/// Arguments of `c3 complain "<text>"`.
+/// Arguments of `c3 complain "<text>"`, also `c3 suggest`.
 #[derive(Args, Debug, Default)]
 pub struct ComplainArgs {
-    /// The complaint text (truncated to 8 KiB).
-    pub text: String,
+    /// The text, at most 8 KiB (a longer one is refused, not cut). Write it in English, without names
+    /// of people or projects and without paths.
+    #[arg(required_unless_present = "file", conflicts_with = "file")]
+    pub text: Option<String>,
+
+    /// Read the text from this file (UTF-8, at most 8 KiB).
+    #[arg(long, value_name = "PATH")]
+    pub file: Option<std::path::PathBuf>,
+
+    /// What it is; sent as a word in brackets before the text, so that it can be sorted.
+    #[arg(long, value_enum)]
+    pub kind: Option<ComplaintKind>,
 
     /// Send without the confirmation prompt.
     #[arg(long)]
@@ -28,6 +38,67 @@ pub struct ComplainArgs {
     /// against the git repo root.
     #[arg(long, default_value = ".collab")]
     pub collab_dir: String,
+}
+
+/// What a text to C3's makers is.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComplaintKind {
+    Idea,
+    Fault,
+    Complaint,
+}
+
+impl ComplaintKind {
+    fn word(self) -> &'static str {
+        match self {
+            ComplaintKind::Idea => "idea",
+            ComplaintKind::Fault => "fault",
+            ComplaintKind::Complaint => "complaint",
+        }
+    }
+}
+
+/// The text `c3 complain` shows and sends: the argument or the file's content, with the kind in
+/// brackets before it. `Err`: why there is none; nothing is cut to fit.
+fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
+    let given = match (&args.text, &args.file) {
+        (Some(text), _) => text.clone(),
+        (None, Some(path)) => read_text_file(path)?,
+        (None, None) => String::new(),
+    };
+    let text = given.trim();
+    if text.is_empty() {
+        return Err("the text is empty".into());
+    }
+    let text = match args.kind {
+        Some(kind) => format!("[{}] {text}", kind.word()),
+        None => text.to_string(),
+    };
+    if text.len() > telemetry::MAX_TEXT {
+        return Err(telemetry::too_long(text.len()));
+    }
+    Ok(text)
+}
+
+/// A text file of a complaint. Never more than one byte over the limit is read.
+fn read_text_file(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let why = |e: io::Error| format!("the file {} cannot be read ({e})", path.display());
+    let file = std::fs::File::open(path).map_err(why)?;
+    let mut bytes = Vec::new();
+    file.take(telemetry::MAX_TEXT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(why)?;
+    if bytes.len() > telemetry::MAX_TEXT {
+        return Err(format!(
+            "the file {} holds more than {} bytes; nothing was sent and nothing was cut - shorten it, or send it in parts",
+            path.display(),
+            telemetry::MAX_TEXT
+        ));
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|_| format!("the file {} is not UTF-8 text", path.display()))?;
+    Ok(text.trim_start_matches('\u{feff}').to_string())
 }
 
 /// Arguments of `c3 forget-me`: ask the intake to erase everything this installation sent (the
@@ -121,21 +192,22 @@ pub enum TelemetryAction {
 /// `c3 complain "<text>"`: print the exact payload, ask before sending, print the public
 /// reference to quote on the forum.
 pub fn run_complain(args: ComplainArgs) -> i32 {
-    if args.text.trim().is_empty() {
-        eprintln!("c3 complain: the complaint text is empty");
-        return 2;
-    }
+    let text = match complaint_text(&args) {
+        Ok(text) => text,
+        Err(why) => {
+            eprintln!("c3 complain: {why}");
+            return 2;
+        }
+    };
     let last_run = telemetry::last_run_summary(&args.collab_dir);
     let yes = args.yes;
     let confirm = |payload: &str| -> bool {
         println!("Complaint payload:");
         println!("{payload}");
-        if yes {
-            return true;
-        }
-        prompt_yes_no("Send? [y/N] ")
+        // a yes is typed by a person: an answer from a pipe is none
+        yes || (io::stdin().is_terminal() && prompt_yes_no("Send? [y/N] "))
     };
-    match telemetry::complain(&args.text, last_run.as_deref(), confirm) {
+    match telemetry::complain(&text, last_run.as_deref(), confirm) {
         Ok(Some(reference)) => {
             println!("Sent. Public reference: {reference}");
             println!("Quote it on https://xelth.com/F/p/c3 or in a mail.");
@@ -143,6 +215,9 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
         }
         Ok(None) => {
             println!("Not sent.");
+            if !io::stdin().is_terminal() {
+                println!("Show the text to the user; after a clear yes the same command with --yes sends it.");
+            }
             0
         }
         Err(e) => {
@@ -568,4 +643,76 @@ fn prompt_yes_no(prompt: &str) -> bool {
         return false;
     }
     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(
+        text: Option<&str>,
+        file: Option<&std::path::Path>,
+        kind: Option<ComplaintKind>,
+    ) -> ComplainArgs {
+        ComplainArgs {
+            text: text.map(str::to_string),
+            file: file.map(std::path::Path::to_path_buf),
+            kind,
+            ..Default::default()
+        }
+    }
+
+    /// The kind stands in brackets before the text; a text of the limit goes, one byte more is refused
+    /// and nothing is cut. Bytes are counted, not characters.
+    #[test]
+    fn a_text_is_taken_whole_or_refused() {
+        assert_eq!(
+            complaint_text(&args(Some(" the panel hung \n"), None, None)).unwrap(),
+            "the panel hung"
+        );
+        assert_eq!(
+            complaint_text(&args(Some("a watcher"), None, Some(ComplaintKind::Idea))).unwrap(),
+            "[idea] a watcher"
+        );
+        assert!(complaint_text(&args(Some("  \n"), None, Some(ComplaintKind::Fault))).is_err());
+
+        let full = "x".repeat(telemetry::MAX_TEXT);
+        assert_eq!(
+            complaint_text(&args(Some(&full), None, None)).unwrap(),
+            full
+        );
+        // the bracketed word counts
+        let why = complaint_text(&args(Some(&full), None, Some(ComplaintKind::Idea))).unwrap_err();
+        assert!(
+            why.contains("8199 bytes") && why.contains("nothing was cut"),
+            "{why}"
+        );
+        let wide = "\u{44f}".repeat(telemetry::MAX_TEXT / 2 + 1);
+        assert!(complaint_text(&args(Some(&wide), None, None)).is_err());
+    }
+
+    #[test]
+    fn a_file_is_read_whole_or_refused() {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-complain-file-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("text.md");
+
+        std::fs::write(&file, "\u{feff}first line\nsecond line\n").unwrap();
+        assert_eq!(
+            complaint_text(&args(None, Some(&file), Some(ComplaintKind::Fault))).unwrap(),
+            "[fault] first line\nsecond line"
+        );
+        std::fs::write(&file, "x".repeat(telemetry::MAX_TEXT + 1)).unwrap();
+        let why = complaint_text(&args(None, Some(&file), None)).unwrap_err();
+        assert!(why.contains("holds more than 8192 bytes"), "{why}");
+        std::fs::write(&file, [0xff, 0xfe, 0x41]).unwrap();
+        let why = complaint_text(&args(None, Some(&file), None)).unwrap_err();
+        assert!(why.contains("is not UTF-8 text"), "{why}");
+        let why = complaint_text(&args(None, Some(&dir.join("none")), None)).unwrap_err();
+        assert!(why.contains("cannot be read"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

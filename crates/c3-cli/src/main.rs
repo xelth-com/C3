@@ -46,11 +46,13 @@ enum Commands {
     Findings(c3::cli::findings::FindingsArgs),
     /// Per-reviewer usefulness scoreboard.
     Scoreboard(c3::cli::scoreboard::ScoreboardArgs),
-    /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --arena`).
+    /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --record`).
     Arena(c3::cli::arena::ArenaArgs),
     /// The one-line SessionStart availability summary.
     Hook(c3::cli::hook::HookArgs),
-    /// File a complaint to the maintainer's intake, with a public reference.
+    /// Tell C3's makers of an idea, a fault or a complaint. Shows the exact payload and sends it only
+    /// after a yes (or with --yes); prints a public reference.
+    #[command(visible_alias = "suggest", aliases = ["feedback", "report", "idea"])]
     Complain(c3::cli::telemetry::ComplainArgs),
     /// Ask the hub to delete what this installation sent - arena votes with the key here, events and
     /// complaints with a complaint's reference; its nightly backups keep it for up to 14 days.
@@ -159,8 +161,43 @@ fn child_gate(command: &Commands) -> ChildGate {
     }
 }
 
+/// Whether a command only reads: the forms a child may run, and the two listings of the workers' records.
+fn only_reads(command: &Commands) -> bool {
+    matches!(
+        child_gate(command),
+        ChildGate::Mcp(_) | ChildGate::LocalRead
+    ) || matches!(command, Commands::Work(a) if a.only_prints_records())
+}
+
+/// What a panic says. A command that only reads and whose reader closed the pipe (`c3 arena | head`)
+/// ends quietly with 0, like any other tool in a pipe; every other command unwinds as before, so that
+/// it cleans up. After an internal error the last line says how to report it.
+fn set_panic_hook(only_reads: bool) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let text = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        let reader_gone = c3::cli::reader_is_gone(text);
+        if reader_gone && only_reads {
+            std::process::exit(0);
+        }
+        default(info);
+        if !reader_gone {
+            if let Some(line) = c3::cli::fault_hint() {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "{line}");
+            }
+        }
+    }));
+}
+
 fn main() {
     let cli = Cli::parse();
+    set_panic_hook(cli.command.as_ref().is_some_and(only_reads));
     // (0.2.16, F04) deny by default: a writing form inside a reviewer or worker child (or a
     // throwaway reviewer worktree) is refused here, before anything starts; C3's own maintenance
     // role passes, as in every command's own check
@@ -320,6 +357,11 @@ mod child_gate_tests {
             Refused("c3 findings"),
         ),
         (&["complain", "x"], Refused("c3 complain")),
+        (&["complain", "--file", "x.md"], Refused("c3 complain")),
+        (&["suggest", "--kind", "idea", "x"], Refused("c3 complain")),
+        (&["feedback", "x"], Refused("c3 complain")),
+        (&["report", "x"], Refused("c3 complain")),
+        (&["idea", "x"], Refused("c3 complain")),
         (&["forget-me"], Refused("c3 forget-me")),
         (&["arena", "--forget"], Refused("c3 arena")),
         (&["arena", "--confirm-github"], Refused("c3 arena")),
@@ -420,6 +462,7 @@ mod child_gate_tests {
             ],
             Refused("c3 work"),
         ),
+        (&["work", "--record"], Refused("c3 work")),
         (&["work", "--arena"], Refused("c3 work")),
         (&["work", "--recommend"], Refused("c3 work")),
         (

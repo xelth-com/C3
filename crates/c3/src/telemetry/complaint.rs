@@ -37,8 +37,9 @@ use super::spool::{
 };
 use super::{default_hub, instance_to_send, read_salt, telemetry_dir, Error, Hub, Result};
 
-/// Complaint text cap (README: `≤ 8 KiB`).
-const MAX_TEXT: usize = 8 * 1024;
+/// The most a complaint's text may hold, in bytes (README: 8 KiB). A longer one is refused, never cut:
+/// what was left out would be missing without a word to whoever reads it.
+pub const MAX_TEXT: usize = 8 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Build the complaint payload, show it through `confirm`, and — only if confirmed — send
@@ -72,7 +73,9 @@ pub fn complain_to(
     last_run: Option<&str>,
     confirm: impl Fn(&str) -> bool,
 ) -> Result<Option<String>> {
-    let text: String = text.chars().take(MAX_TEXT).collect();
+    if text.len() > MAX_TEXT {
+        return Err(Error::new(too_long(text.len())));
+    }
     let salt = dir.join("salt");
     let instance_id = {
         let Some(_spool) = lock_within(&dir.join(SPOOL_LOCK), Duration::from_secs(5))? else {
@@ -167,6 +170,13 @@ pub fn complain_to(
         })?;
     store_ref(dir, reference)?;
     Ok(Some(reference.to_string()))
+}
+
+/// The refusal of a text over [`MAX_TEXT`].
+pub fn too_long(bytes: usize) -> String {
+    format!(
+        "the text has {bytes} bytes and at most {MAX_TEXT} are sent; nothing was sent and nothing was cut - shorten it, or send it in parts"
+    )
 }
 
 /// (F19-1) A complaint is refused while a deletion record is there, whatever it holds, or while a living

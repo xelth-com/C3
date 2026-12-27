@@ -3180,7 +3180,7 @@ pub fn run(mut o: Options) -> i32 {
     // (`F27-14`) Before ANY mode is dispatched: --status and --wait only read, and would silently
     // drop the mode they are given together with.
     if (o.status || o.wait) && (tx_modes > 0 || o.arena || o.recommend) {
-        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --arena, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
+        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --record, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
     }
     if o.confirm_no_worker && !o.reconcile {
         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
@@ -3201,7 +3201,7 @@ pub fn run(mut o: Options) -> i32 {
     }
     if o.arena || o.recommend {
         if o.arena && o.recommend {
-            return refuse("--arena and --recommend cannot be combined.");
+            return refuse("--record and --recommend cannot be combined.");
         }
         if o.apply
             || o.revert
@@ -3216,7 +3216,7 @@ pub fn run(mut o: Options) -> i32 {
             || o.detach
         {
             return refuse(
-                "--arena/--recommend cannot be combined with run or board mutation flags.",
+                "--record/--recommend cannot be combined with run or board mutation flags.",
             );
         }
         return run_arena_or_recommend(&o);
@@ -5293,7 +5293,7 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
             return 0;
         }
         println!(
-            "{TOOL}: arena across {} ({} run(s)):",
+            "{TOOL}: each worker's own record, no ranking - {} ({} run(s)):",
             rep.scope_task.as_deref().unwrap_or("all tasks"),
             rep.total_runs
         );
@@ -5303,12 +5303,13 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
                 .map(|r| format!("{:.0}%", r * 100.0))
                 .unwrap_or_else(|| "-".into());
             println!(
-                "  {} :: {} [{}] runs={} eval={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
+                "  {} :: {} [{}] runs={} judged={} no-answer={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
                 m.provider,
                 m.model,
                 m.engine,
                 m.total_runs,
                 m.evaluated_runs,
+                m.no_answer,
                 m.applied,
                 m.reverted,
                 m.discarded,

@@ -127,7 +127,13 @@ pub fn render(name: &str, plugin_root: &str) -> Result<String, String> {
     })?;
     let text = String::from_utf8_lossy(&raw);
     let text = text.trim_start_matches('\u{feff}');
-    let body = strip_front_matter(text);
+    let mut body = strip_front_matter(text).trim_end().to_string();
+    // The hosts' own rules (how to wait) stand beside the skill to keep it short. Who reads it through
+    // this command may have no skills at all, so they come with it.
+    if let Ok(hosts) = std::fs::read(path.with_file_name("hosts.md")) {
+        body.push_str("\n\n");
+        body.push_str(String::from_utf8_lossy(&hosts).trim_start_matches('\u{feff}'));
+    }
     let root_shown = root.display().to_string();
     let head = format!(
         "{TOOL} -Explain {key}: the {skill} skill, {} - ${{CLAUDE_PLUGIN_ROOT}} in it is replaced by the plugin directory {root_shown}",
@@ -207,6 +213,14 @@ mod tests {
             "front matter stripped: {t}"
         );
         assert!(t.ends_with('\n'));
+        // the hosts' rules beside the skill come after it
+        assert!(!t.contains("# Hosts"));
+        std::fs::write(dir.join("hosts.md"), "# Hosts\nwait like this\n").unwrap();
+        let t = render("coordinate", &r).unwrap();
+        assert!(
+            t.ends_with("/scripts/x.ps1\n\n# Hosts\nwait like this\n"),
+            "{t}"
+        );
         // consult reads consult-codex, else C3's own `consult`
         let cdir = root.join("skills").join("consult");
         std::fs::create_dir_all(&cdir).unwrap();

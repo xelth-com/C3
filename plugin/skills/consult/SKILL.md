@@ -258,7 +258,14 @@ challenge the other.
    `state.md`, never an implicit "whoever answered ACCEPT wins".
 8. **The bridge never touches a key.** The user sets the environment variable; you only confirm
    it is set through `c3 providers`. **C3 never commits.** A consultation of this repository
-   while files are being edited runs from a clean worktree. Telemetry is on by default, carries
-   classes only, and `CODEX_CONSULT_TELEMETRY=off` switches it off. An explainer pack
+   while files are being edited runs from a clean worktree. Telemetry is on by default; what goes
+   by itself is classes only, and `CODEX_CONSULT_TELEMETRY=off` switches it off. An explainer pack
    (`c3 explain`) leaves the machine only after you confirm it; free and stealth API models may
    log prompts.
+
+## Telling C3's makers something
+
+"Tell C3", "write it down for C3", a fault of C3, a measurement others could use: write the text (English, no names of
+projects or people, no paths), show it to the user, and only after a clear yes send it with
+`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` it shows the payload and sends nothing. Do not
+write it into a checkout of C3 unless this session works on C3, nor into this project's own notes.

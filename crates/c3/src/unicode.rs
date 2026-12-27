@@ -34,9 +34,28 @@ pub(crate) fn is_format_char(c: char) -> bool {
     )
 }
 
+/// Whether `c` garbles a line that shows a name: a control character (a line break among them), a
+/// Unicode line or paragraph separator (U+2028, U+2029 - categories Zl and Zp, so neither of the other
+/// two tests has them) or a format character. The one test for every name C3 shows.
+pub(crate) fn garbles_a_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_format_char(c)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_format_char;
+    use super::{garbles_a_line, is_format_char};
+
+    #[test]
+    fn a_line_is_garbled_by_controls_separators_and_format_characters() {
+        for c in [
+            '\n', '\r', '\t', '\u{85}', '\u{2028}', '\u{2029}', '\u{202e}', '\u{200b}',
+        ] {
+            assert!(garbles_a_line(c), "{c:?}");
+        }
+        for c in ['a', ' ', '\u{a0}', '\u{2027}', '\u{44f}', '`', '/'] {
+            assert!(!garbles_a_line(c), "{c:?}");
+        }
+    }
 
     // Every range of the Cf table is in at both ends, the neighbours around it are out, and so are
     // plain text, white space and control characters (each caller tests those on its own).

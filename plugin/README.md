@@ -169,8 +169,8 @@ Installing `c3` means accepting its telemetry terms — one anonymous event per
 consultation (outcome classes only, never task names, prompts, briefs, paths or keys), off
 with `CODEX_CONSULT_TELEMETRY=off` or `--telemetry off` per run, never blocking a run. See
 the C3 repository's root [README.md](../README.md), section "Telemetry", for exactly what is
-sent, what never is, and how to inspect (`c3 telemetry status`), complain about
-(`c3 complain "<text>"`) or delete (`c3 forget-me`) your data.
+sent, what never is, and how to inspect (`c3 telemetry status`), tell us something
+(`c3 suggest "<text>"`: an idea, a fault, a complaint) or delete (`c3 forget-me`) your data.
 
 ## Updating
 

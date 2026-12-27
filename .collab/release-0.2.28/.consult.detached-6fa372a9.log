@@ -1,0 +1,8 @@
+codex-consult: detached run 6fa372a9 (detach id 6fa372a9-ef1e-4b56-8826-c28e81f33975) - pid 2103114 on RadxaOrionO6N, started 2026-12-27T03:44:04+01:00; status file /home/radxa/C3/.collab/release-0.2.28/.consult.detached-6fa372a9.status.json
+Roster: /home/radxa/.codex/codex-consult-roster.json - entry 12 of 39 for -Provider grok (nothing applied)
+codex-consult: the -Diff patch includes 2 untracked file(s) with their content (--diff-untracked; redacted only where a value looks like a secret): `crates/c3-cli/tests/suggest.rs`, `plugin/skills/coordinate/hosts.md`
+WARNING: the -Diff patch includes 2 untracked file(s) with their content (--diff-untracked; redacted only where a value looks like a secret): `crates/c3-cli/tests/suggest.rs`, `plugin/skills/coordinate/hosts.md`
+codex-consult: failed: grok error - Internal error: { "message": "API error (status 402 Payment Required): Grok Build usage balance exhausted", "http_status": 402 } (wall 0 s)
+reply file : /home/radxa/C3/.collab/release-0.2.28/handoffs/03-grok-diff-review.md
+events file: /home/radxa/C3/.collab/release-0.2.28/handoffs/03-grok-diff-review.events.jsonl
+warning    : the collab directory changed during the run (2 files: .collab/release-0.2.28/handoffs/02-muse-diff-review.events.jsonl, .collab/release-0.2.28/handoffs/02-muse-diff-review.md) - grok ran write-disabled, the change is not the reviewer's

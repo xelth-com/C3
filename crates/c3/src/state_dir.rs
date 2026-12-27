@@ -985,13 +985,13 @@ fn holder_words(path: &Path) -> String {
 
 /// (0.2.5 D5) A lock record in words the operator can find its process by: the owner's pid, its
 /// host when it is another host's lock, what it holds the lock for and since when (the time the
-/// record was written, in UTC to the second). The record's own text is shown with its control and
-/// format characters replaced by `?`.
+/// record was written, in UTC to the second). The record's own text is shown with every character
+/// that garbles a line replaced by `?`.
 fn lock_words(r: &LockRec) -> String {
     let plain = |s: &str| -> String {
         s.chars()
             .map(|c| {
-                if c.is_control() || crate::unicode::is_format_char(c) {
+                if crate::unicode::garbles_a_line(c) {
                     '?'
                 } else {
                     c

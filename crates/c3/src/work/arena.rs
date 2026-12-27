@@ -1,4 +1,8 @@
-//! Passive Arena aggregation and adaptive tiering advisor (`c3 work --arena`, `--recommend`).
+//! Each worker's own record and the adaptive tiering advisor (`c3 work --record`, formerly `--arena`,
+//! and `--recommend`).
+//!
+//! No ranking: an arena rests on equal input, and every worker had other tasks. A run that ended
+//! without a result is no failure of the worker (`push_kind`): whoever gave no answer did not take part.
 //!
 //! Strictly passive: reads ONLY existing `.collab/<task>/work/*/run.json` records and local
 //! health/quota state — zero extra LLM runs, zero network calls, zero subprocess launches.
@@ -66,6 +70,8 @@ pub fn classify_tier(entry: &RosterEntry) -> WorkerTier {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TaskKindStats {
     pub evaluated_runs: usize,
+    #[serde(default)]
+    pub no_answer: usize,
     pub effective_rework_rate: f64,
     pub survival_samples: usize,
     pub mean_survival_ratio: Option<f64>,
@@ -79,6 +85,9 @@ pub struct ArenaModelStats {
     pub engine: String,
     pub total_runs: usize,
     pub evaluated_runs: usize,
+    /// Runs that ended without a result and delivered nothing to judge.
+    #[serde(default)]
+    pub no_answer: usize,
     pub applied: usize,
     pub reverted: usize,
     pub discarded: usize,
@@ -104,6 +113,7 @@ pub struct ArenaReport {
 #[derive(Default)]
 struct KindAccum {
     evaluated_runs: usize,
+    no_answer: usize,
     rework_runs: usize,
     reverted: usize,
     discarded: usize,
@@ -127,6 +137,7 @@ impl KindAccum {
         let mean_surv = self.mean_survival();
         TaskKindStats {
             evaluated_runs: self.evaluated_runs,
+            no_answer: self.no_answer,
             effective_rework_rate: rate,
             survival_samples: self.survival_samples,
             mean_survival_ratio: mean_surv,
@@ -194,23 +205,39 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
         && (rec.check.as_ref().is_some_and(|c| !c.passed)
             || arena.and_then(|a| a.check_passed) == Some(false)
             || rec.status == "check_failed");
-    let own_failure = is_reverted
-        || is_check_failed
-        || matches!(
-            rec.status.as_str(),
-            "died" | "timeout" | "exhausted" | "artifact_error"
-        );
+    // A run that ended without a result - a provider's outage, a lost connection, a time limit, a
+    // record C3 could not write - is no defeat of the worker: it did not take part.
+    let no_result = match rec.status.as_str() {
+        "died" | "timeout" | "exhausted" | "artifact_error" => true,
+        "quota" => is_discarded || rec.quota.as_ref().is_some_and(|q| q.exhausted),
+        _ => false,
+    };
+    // A launch C3 refused, or one the ledger knows no end of: no worker ran, so a discard only tidies up.
+    let never_ran = rec.status == "refused";
+    // What such a run did leave behind still counts once somebody judged it: a check that ran and
+    // failed, a revert, a tampered tree, a discard whose reason is the work itself. "Superseded" is
+    // only how a run that brought nothing is put away.
+    let work_was_judged_bad = is_reverted || is_check_failed || (no_result && is_tampered);
+    let discard_blames_the_work = is_discarded
+        && !operator_discard
+        && (!(no_result || never_ran)
+            || arena.is_some_and(|a| {
+                ["bad_code", "check_failed", "out_of_scope"]
+                    .iter()
+                    .any(|r| a.discard_reason.eq_ignore_ascii_case(r))
+            }));
     // A run the operator discarded for a reason of their own says nothing about the worker, good or
-    // bad, unless it had failed by itself.
-    let is_evaluated =
-        own_failure || (!operator_discard && (rec.status == "done" || is_discarded || is_applied));
-    let is_rework_run = own_failure || (is_discarded && !operator_discard);
+    // bad, unless its work had failed by itself.
+    let is_rework_run = work_was_judged_bad || discard_blames_the_work;
+    let is_evaluated = is_rework_run || (!operator_discard && (rec.status == "done" || is_applied));
 
     if is_evaluated {
         acc.evaluated_runs += 1;
         if is_rework_run {
             acc.rework_runs += 1;
         }
+    } else if no_result {
+        acc.no_answer += 1;
     }
     if is_reverted {
         acc.reverted += 1;
@@ -355,6 +382,7 @@ pub fn aggregate_arena(
                 engine: acc.engine,
                 total_runs: acc.total_runs,
                 evaluated_runs: acc.overall.evaluated_runs,
+                no_answer: acc.overall.no_answer,
                 applied: acc.applied,
                 reverted: acc.overall.reverted,
                 discarded: acc.overall.discarded,
@@ -627,7 +655,13 @@ pub fn recommend_worker(
                 });
                 continue;
             }
-            let why = if evaluated == 0 {
+            let no_answer = stats.map_or(0, |s| s.no_answer);
+            let why = if evaluated == 0 && no_answer > 0 {
+                format!(
+                    "cheapest healthy {} worker (no judged run; {no_answer} ended without an answer)",
+                    tier.as_str()
+                )
+            } else if evaluated == 0 {
                 format!(
                     "cheapest healthy {} worker (no rework history)",
                     tier.as_str()
@@ -970,7 +1004,7 @@ mod tests {
     }
 
     #[test]
-    fn rework_counts_timeouts_filters_roleless_entries_and_decays_old_tamper() {
+    fn a_timeout_is_no_rework_roleless_entries_are_left_out_and_old_tamper_decays() {
         let roleless = RosterEntry {
             provider: "meta".into(),
             engine: "muse".into(),
@@ -1090,13 +1124,12 @@ mod tests {
         assert_eq!(after_operator.chosen.as_ref().unwrap().provider, "xiaomi");
         let report = aggregate_arena(&collab, Some("t3"), None).unwrap();
         assert_eq!(report.models[0].discarded, 8);
-        assert_eq!(
-            report.models[0].evaluated_runs, 2,
-            "the timeout and the red check"
-        );
+        assert_eq!(report.models[0].evaluated_runs, 1, "the red check");
+        assert_eq!(report.models[0].no_answer, 1, "the timeout");
         assert_eq!(report.models[0].tampered, 0);
 
-        // 3 `timeout` runs on a fresh roleless->worker entry trigger 100% rework auto-escalation.
+        // 3 `timeout` runs without a result: the worker did not take part, so it is no rework and the
+        // cheapest worker is still recommended.
         roster.entries.push(entry("zai", "zcode", "glm-5.4"));
         for idx in 1..=3 {
             let id = format!("0{idx}-to");
@@ -1118,17 +1151,93 @@ mod tests {
             };
             crate::work::record::write_record(&dir, &rec).unwrap();
         }
-        let escalated =
+        let after_timeouts =
             recommend_worker(&collab, None, Some("feature"), &roster, &HashSet::new()).unwrap();
-        assert_eq!(escalated.chosen.as_ref().unwrap().provider, "zai");
-        let xiaomi_cand = escalated
-            .candidates
-            .iter()
-            .find(|c| c.provider == "xiaomi")
-            .unwrap();
-        assert_eq!(xiaomi_cand.status, "escalated");
-        assert!((xiaomi_cand.effective_rework_rate - 1.0).abs() < 1e-6);
+        let chosen = after_timeouts.chosen.as_ref().unwrap();
+        assert_eq!(chosen.provider, "xiaomi");
+        let only_these =
+            recommend_worker(&collab, Some("t2"), None, &roster, &HashSet::new()).unwrap();
+        let reason = &only_these.chosen.as_ref().unwrap().reason;
+        assert!(reason.contains("3 ended without an answer"), "{reason}");
+        let report = aggregate_arena(&collab, Some("t2"), None).unwrap();
+        assert_eq!(report.models[0].total_runs, 3);
+        assert_eq!(report.models[0].evaluated_runs, 0);
+        assert_eq!(report.models[0].no_answer, 3);
+        assert_eq!(report.models[0].by_task_kind["feature"].no_answer, 3);
 
         let _ = std::fs::remove_dir_all(&collab);
+    }
+
+    /// One run each: how a run that ended without a result is counted, as (judged, rework, no answer).
+    #[test]
+    fn a_run_without_a_result_counts_only_by_what_it_left_behind() {
+        let red = CheckRecord {
+            exit_code: Some(1),
+            ..Default::default()
+        };
+        let quota = |exhausted| crate::work::record::Quota {
+            exhausted,
+            ..Default::default()
+        };
+        let base = |status: &str, reason: &str| RunRecord {
+            status: status.into(),
+            ended: Some(Utc::now().to_rfc3339()),
+            apply_state: if reason.is_empty() { "" } else { "discarded" }.into(),
+            arena: Some(WorkArenaRecord {
+                discard_reason: reason.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let counts = |rec: &RunRecord| {
+            let mut acc = KindAccum::default();
+            push_kind(&mut acc, rec);
+            (acc.evaluated_runs, acc.rework_runs, acc.no_answer)
+        };
+        for status in ["died", "timeout", "exhausted", "artifact_error"] {
+            assert_eq!(counts(&base(status, "")), (0, 0, 1), "{status}");
+            for reason in ["operator", "superseded"] {
+                assert_eq!(
+                    counts(&base(status, reason)),
+                    (0, 0, 1),
+                    "{status} {reason}"
+                );
+            }
+            for reason in ["bad_code", "check_failed", "out_of_scope"] {
+                assert_eq!(
+                    counts(&base(status, reason)),
+                    (1, 1, 0),
+                    "{status} {reason}"
+                );
+            }
+            let mut checked = base(status, "superseded");
+            checked.check = Some(red.clone());
+            assert_eq!(counts(&checked), (1, 1, 0), "{status}, a red check");
+            let mut reverted = base(status, "");
+            reverted.apply_state = "reverted".into();
+            assert_eq!(counts(&reverted), (1, 1, 0), "{status}, reverted");
+            let mut tampered = base(status, "tampered");
+            tampered.tampered = true;
+            assert_eq!(counts(&tampered), (1, 1, 0), "{status}, tampered");
+            let mut applied = base(status, "");
+            applied.apply_state = "applied".into();
+            assert_eq!(counts(&applied), (1, 0, 0), "{status}, applied");
+        }
+        // parked on a quota: not over yet; past its resumes or put away: no answer
+        let mut parked = base("quota", "");
+        parked.quota = Some(quota(false));
+        assert_eq!(counts(&parked), (0, 0, 0));
+        parked.quota = Some(quota(true));
+        assert_eq!(counts(&parked), (0, 0, 1));
+        assert_eq!(counts(&base("quota", "superseded")), (0, 0, 1));
+        assert_eq!(counts(&base("running", "")), (0, 0, 0));
+        // no worker ran: tidying it up is nothing, a judgment of its work still counts
+        assert_eq!(counts(&base("refused", "")), (0, 0, 0));
+        assert_eq!(counts(&base("refused", "superseded")), (0, 0, 0));
+        assert_eq!(counts(&base("refused", "bad_code")), (1, 1, 0));
+        // a finished run as before
+        assert_eq!(counts(&base("done", "")), (1, 0, 0));
+        assert_eq!(counts(&base("done", "superseded")), (1, 1, 0));
+        assert_eq!(counts(&base("done", "operator")), (0, 0, 0));
     }
 }

@@ -1,0 +1,928 @@
+{
+    "task_id":  "release-0.2.28",
+    "findings":  [
+                     {
+                         "id":  "F05-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  164
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/work.rs",
+                                               "line":  194
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  31
+                                           }
+                                       ],
+                         "claim":  "`c3 work --record` (and `--recommend`) only read run.json records, yet their child_gate is Refused, so set_panic_hook\u0027s only_reads is false for them and `c3 work --record | head` still exits 101 with a broken-pipe panic message; the CHANGELOG states \"a command that only reads ends quietly with 0\", which does not hold for the renamed command users will pipe.",
+                         "trigger":  "Piping a read-only record listing to a short reader: `c3 work --record --task t | head -n 1`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/src/main.rs:129-196 (HEAD) + patch hunk adding set_panic_hook with matches!(child_gate(c), Mcp|LocalRead)",
+                                              "observation":  "only_reads is derived from the child-permission classification, not from actual write behavior."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/work.rs:178-196",
+                                              "observation":  "WorkArgs::child_gate returns LocalRead only when !self.arena \u0026\u0026 !self.recommend; --record/--recommend fall into Refused(\"c3 work\")."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/arena.rs:55-60",
+                                              "observation":  "the reviewers\u0027 `c3 arena` is LocalRead, which is why the tested `c3 arena | head` case works while `work --record` does not."
+                                          }
+                                      ],
+                         "verification":  "RC2: run `c3 work --record --task \u003ct\u003e | head -n 1; echo ${PIPESTATUS[0]}` and observe 101 plus the panic text on stderr.",
+                         "remedy":  "Decide only_reads from what the form actually does (e.g. an explicit reads_only flag on WorkArgs covering --record/--recommend/--status without --wait), or narrow the CHANGELOG/README wording to the commands that are covered.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-diff-review.md",
+                                        "thread":  "c3d8d0d9-fff8-5da3-24b8-3ecf57a97d76",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T03:57:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:18+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "only_reads() in crates/c3-cli/src/main.rs covers work --record/--recommend; test a_reader_that_has_gone_is_no_error runs both",
+                                             "evidence":  "only_reads() in crates/c3-cli/src/main.rs covers work --record/--recommend; test a_reader_that_has_gone_is_no_error runs both",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "de93d44429f93942b37a32cd509891a28edb22e90e14b426fdb0788905aee6cb",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  648
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  220
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "A piped `y`/`yes` on non-terminal stdin is accepted as consent, so `printf \u0027y\\n\u0027 | c3 suggest \"\u003ctext\u003e\"` sends without `--yes` and without a terminal; the new \"Not sent.\" hint and both skills assert that without a terminal nothing is sent, which the prompt does not enforce.",
+                         "trigger":  "`printf \u0027y\\n\u0027 | c3 suggest \"text\"` (stdin a pipe, no --yes): payload is shown, then sent.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs prompt_yes_no (HEAD ~line 640; patch hunk @@ -569,3 +646)",
+                                              "observation":  "reads a line from stdin and matches y/yes with no is_terminal check; the patch adds IsTerminal only for the after-the-fact hint at Ok(None)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs complain_to:104-105",
+                                              "observation":  "confirm(\u0026pretty) true sends the same body that was shown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch: plugin/skills/coordinate/SKILL.md and consult/SKILL.md new sections",
+                                              "observation":  "both skills say: without --yes and without a terminal it prints the payload and sends nothing."
+                                          }
+                                      ],
+                         "verification":  "RC3: pipe `y` into `c3 suggest` against a loopback listener and see whether the POST arrives.",
+                         "remedy":  "Make prompt_yes_no require `io::stdin().is_terminal()` (refuse non-terminal answers), matching the hint and the skill text; or soften the texts to \"a piped yes also sends\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-diff-review.md",
+                                        "thread":  "c3d8d0d9-fff8-5da3-24b8-3ecf57a97d76",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T03:57:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:18+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "run_complain: a yes needs a terminal or --yes; test without_a_yes_the_payload_is_shown_and_nothing_goes pipes a y",
+                                             "evidence":  "run_complain: a yes needs a terminal or --yes; test without_a_yes_the_payload_is_shown_and_nothing_goes pipes a y",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "de93d44429f93942b37a32cd509891a28edb22e90e14b426fdb0788905aee6cb",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-3",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  1028
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/mod.rs",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "The SessionStart coordinator line appends SUGGEST_HINT whenever telemetry is on, with no child-role check, while the panic-time fault_hint suppresses itself inside a child via run_refusal(); a reviewer/worker child session whose host fires SessionStart would see a hint pointing at `c3 suggest`, which child_gate refuses there.",
+                         "trigger":  "A worker/reviewer child session in a worktree of the same repo starts and the host fires its SessionStart hook with telemetry on.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs pointer_line_with (patch ~1025-1040)",
+                                              "observation":  "hint appended iff switch.on; no run_refusal check anywhere in hook/mod.rs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/mod.rs fault_hint (patch ~43-51)",
+                                              "observation":  "returns None when crate::engines::run_refusal().is_some() — the panic path does check, the hook path does not."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "host behavior",
+                                              "observation":  "whether child engine sessions fire the plugin\u0027s SessionStart hook was not verified (no shell, no host here)."
+                                          }
+                                      ],
+                         "verification":  "Start a `c3 work` worker in a repo with the plugin installed and inspect the child session\u0027s hook output for the suggest hint.",
+                         "remedy":  "Add the same run_refusal check to pointer_line_with (suppress SUGGEST_HINT when engines::run_refusal().is_some()).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-diff-review.md",
+                                        "thread":  "c3d8d0d9-fff8-5da3-24b8-3ecf57a97d76",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T03:57:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:18+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "c3 hook prints nothing in a C3 child (crates/c3/src/hook/mod.rs, the C3_CHILD return before any line)",
+                                             "evidence":  "c3 hook prints nothing in a C3 child (crates/c3/src/hook/mod.rs, the C3_CHILD return before any line)",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "de93d44429f93942b37a32cd509891a28edb22e90e14b426fdb0788905aee6cb",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-4",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  18
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/mod.rs",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG says \"After an internal error of C3 (a panic) the last line names the command\" unconditionally, but fault_hint returns None when telemetry is off (and inside a child), so with telemetry off a panic ends without that line.",
+                         "trigger":  "A panic in any command with CODEX_CONSULT_TELEMETRY=off: last line is the panic message only.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/mod.rs fault_hint (patch)",
+                                              "observation":  "condition is run_refusal().is_none() \u0026\u0026 telemetry::switch(None).on."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch: CHANGELOG.md Added bullet",
+                                              "observation":  "states the hint without the telemetry-off exception."
+                                          }
+                                      ],
+                         "verification":  "Run any panicking c3 command with telemetry off and read the last stderr line.",
+                         "remedy":  "Qualify the CHANGELOG sentence (\"while the telemetry is on\") or drop the telemetry gate in fault_hint (run_complain itself does not require telemetry on).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-diff-review.md",
+                                        "thread":  "c3d8d0d9-fff8-5da3-24b8-3ecf57a97d76",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T03:57:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:18+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "CHANGELOG names the condition",
+                                             "evidence":  "CHANGELOG names the condition",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "de93d44429f93942b37a32cd509891a28edb22e90e14b426fdb0788905aee6cb",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-5",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6404
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  208
+                                           }
+                                       ],
+                         "claim":  "An isolated run whose run.json is missing/unfinished gets a synthesized status from the trusted ledger with `_ =\u003e \"refused\"`, so a ledger outcome `quota` (spent or not) becomes `refused`; push_kind treats `refused` as neither no_result nor no_answer, and a `superseded` discard of such a record counts as rework — the non-isolated `quota`+`superseded` path counts no_answer. Pre-existing classification, but the new no-answer promise does not cover it.",
+                         "trigger":  "Discard of an isolated run with a missing/unfinished run.json whose trusted ledger outcome is `quota`, with --discard-reason superseded.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6401-6408",
+                                              "observation":  "synth.status = match trusted.outcome { end @ (done|died|timeout|exhausted|artifact_error|check_failed) =\u003e end, _ =\u003e \"refused\" } — quota/waiting_quota fall into refused."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs push_kind (patch)",
+                                              "observation":  "no_result covers died|timeout|exhausted|artifact_error and quota(spent/discarded) only; refused matches neither branch."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "grep of crates/c3/src for \"exhausted\"",
+                                              "observation":  "no writer ever sets status/outcome to \"exhausted\"; it is read only from old records, so cap-spent isolated runs surface as refused or quota, never exhausted."
+                                          }
+                                      ],
+                         "verification":  "Craft a ledger row with outcome=quota, no run.json, then `c3 work --discard --id \u003cid\u003e --discard-reason superseded` and read the resulting run.json status plus `c3 work --record --json` no_answer/rework counts.",
+                         "remedy":  "Map trusted outcomes `quota`/`waiting_quota` in the synth match to the quota branch of no_result (preserve `quota` instead of collapsing to `refused`), or document that synthesized `refused` records are outside the no-answer rule.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-diff-review.md",
+                                        "thread":  "c3d8d0d9-fff8-5da3-24b8-3ecf57a97d76",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T03:57:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:18+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "push_kind: a discard of a refused run counts only for a reason about the work; tested",
+                                             "evidence":  "push_kind: a discard of a refused run counts only for a reason about the work; tested",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "de93d44429f93942b37a32cd509891a28edb22e90e14b426fdb0788905aee6cb",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-6",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/lines.rs",
+                                               "line":  31
+                                           }
+                                       ],
+                         "claim":  "Heard::answer filters hub error words by is_control only, so a U+2028/U+2029 or Cf character in an intake error could still garble a printed line; this is server text, not a name, so it is outside the CHANGELOG F claim, but \"one test decides everywhere\" is not literal.",
+                         "trigger":  "The hub returns an error string containing U+2028, printed by a deletion/complaint flow.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/lines.rs:30-32",
+                                              "observation":  "let shown = |c: \u0026char| !c.is_control(); applied to hub words."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/unicode.rs (patch)",
+                                              "observation":  "garbles_a_line = is_control || U+2028/U+2029 || is_format_char; lines.rs does not use it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/ci_check.rs:121",
+                                              "observation":  "branch names were already safe via is_whitespace, which covers U+2028/2029."
+                                          }
+                                      ],
+                         "verification":  "Feed a fake hub reply containing U+2028 through `c3 telemetry --forget` against a loopback server and inspect the printed line.",
+                         "remedy":  "Use garbles_a_line for the hub-word filter too, or scope the CHANGELOG wording to names.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/05-vibe-diff-review.md",
+                                        "thread":  "c3d8d0d9-fff8-5da3-24b8-3ecf57a97d76",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T03:57:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:18+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "lines.rs uses garbles_a_line; CHANGELOG reworded",
+                                             "evidence":  "lines.rs uses garbles_a_line; CHANGELOG reworded",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "de93d44429f93942b37a32cd509891a28edb22e90e14b426fdb0788905aee6cb",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  163
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/work.rs",
+                                               "line":  191
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  38
+                                           }
+                                       ],
+                         "claim":  "The panic hook\u0027s `only_reads` is derived from `child_gate`, which classifies the purely-reading forms `c3 work --record`, `--recommend` and `--board-read` as `Refused` (they are refused inside a child), so they still exit 101 with a panic message when their reader is gone. The CHANGELOG\u0027s general claim that \u0027a command that only reads ends quietly with 0 when the reader of its output has gone\u0027 is therefore broader than the code; only the named `c3 arena | head` case is covered.",
+                         "trigger":  "`c3 work --record | head -n 1` (or `--recommend`, `--board-read`) in a repository with work records: the closed stdout pipe makes `println!` panic, `only_reads` is false, the default hook runs and the process exits 101.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/work.rs:178-198",
+                                              "observation":  "`WorkArgs::child_gate` returns `LocalRead` only for `--status` with `!self.arena \u0026\u0026 !self.recommend \u0026\u0026 !self.board_read ...`; every other form, including the read-only `--record`/`--recommend`, returns `Refused(\"c3 work\")`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunks for crates/c3-cli/src/main.rs (set_panic_hook call) and crates/c3/src/work/mod.rs:5288-5293",
+                                              "observation":  "`set_panic_hook` is passed `matches!(child_gate(c), ChildGate::Mcp(_) | ChildGate::LocalRead)`; `run_arena_or_recommend` prints both the table and `--json` with `println!`, so a closed pipe panics with \u0027failed printing to stdout\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md hunk, Fixed section",
+                                              "observation":  "\u0027a command that only reads ends quietly with 0 when the reader of its output has gone\u0027 is stated without restricting it to `c3 arena`."
+                                          }
+                                      ],
+                         "verification":  "In a repository with work records run `c3 work --record | head -n 1; echo ${PIPESTATUS[0]}` and observe 101 plus a panic message on stderr (RC2).",
+                         "remedy":  "Either classify the read-only work forms for the hook independently of the child gate (e.g. a `reads_only()` predicate on WorkArgs covering `--record`/`--recommend`/`--board-read`/`--status`), or narrow the CHANGELOG/README sentence to the commands actually covered.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-claudecode-diff-review.md",
+                                        "thread":  "c7230fe8-7e32-498c-9138-e9ed842eea04",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:04:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:59+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "same as F05-1; --board-read added",
+                                             "evidence":  "same as F05-1; --board-read added",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "4b051f62f9a62179733d667c67dd0af179b8b7e7655ca3a1b7b0de97509ade21",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  361
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  25
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  205
+                                           }
+                                       ],
+                         "claim":  "The docs say a run that ended without a result is counted \u0027neither as judged nor as rework\u0027 unless one of a closed list of judgments (failed check, revert, tampered tree, discard as bad_code/check_failed/out_of_scope). The code also counts an **applied** no-result run as judged (`is_evaluated = is_rework_run || (!operator_discard \u0026\u0026 (status == \"done\" || is_applied))`), and the new test asserts (1,0,0) for it. The exception list omits the applied case, so the text says something narrower than the code does.",
+                         "trigger":  "A run with status `died`/`timeout`/`exhausted`/`artifact_error`/spent `quota` whose work the operator applied: `--record` shows it under judged (evaluated) and not under no-answer, while docs/work-mode.md and the CHANGELOG list no such exception.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for crates/c3/src/work/arena.rs (push_kind) and its new test a_run_without_a_result_counts_only_by_what_it_left_behind",
+                                              "observation":  "`is_evaluated` keeps `is_applied`; the test asserts `counts(\u0026applied) == (1, 0, 0)` for each no-result status, i.e. judged, not rework, not no-answer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for docs/work-mode.md (the new no-answer bullet) and CHANGELOG.md Changed section",
+                                              "observation":  "Both enumerate the exceptions as \u0027a check that ran and failed, a revert, a tampered tree, a discard with the reason bad_code, check_failed or out_of_scope\u0027 and say the run is \u0027neither as judged nor as rework\u0027; neither mentions an applied run."
+                                          }
+                                      ],
+                         "verification":  "Write a run.json with status `timeout` and apply_state `applied`, run `c3 work --record --json` and observe evaluated_runs 1 / no_answer 0 for that model (RC1 covers the unit test that already asserts this).",
+                         "remedy":  "Add \u0027or work the operator applied\u0027 to the exception list in docs/work-mode.md and the CHANGELOG, or state that a no-result run is judged when its outcome was decided either way.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-claudecode-diff-review.md",
+                                        "thread":  "c7230fe8-7e32-498c-9138-e9ed842eea04",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:04:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:59+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "docs/work-mode.md and CHANGELOG name the applied run",
+                                             "evidence":  "docs/work-mode.md and CHANGELOG name the applied run",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "4b051f62f9a62179733d667c67dd0af179b8b7e7655ca3a1b7b0de97509ade21",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/explain.rs",
+                                               "line":  98
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  48
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/hosts.md",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "The per-host waiting rules (which background means wakes the coordinator on each host) moved from SKILL.md to hosts.md, but `c3 consult --explain coordinate` — the fallback the session-start pointer line offers — prints only SKILL.md. A host that reads the skill through that command no longer receives the waiting rules in the text it is given; it is told to open a beside-file before its first long run. The rules are not lost from the repository, but they are no longer delivered on that path.",
+                         "trigger":  "A coordinator on a host without skill loading (Codex CLI via the plugin script, Z Code, a plain shell) follows the pointer line\u0027s `c3 consult --explain coordinate`, reads the printed SKILL.md, and starts a long run without ever opening hosts.md.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/explain.rs:89-140",
+                                              "observation":  "`render` reads only `skills/\u003cdir\u003e/SKILL.md`, strips front matter, substitutes the plugin root and prints `head + body`; no beside-file is appended. The head names the SKILL.md path and the plugin directory, so hosts.md is locatable but not printed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunks for plugin/skills/coordinate/SKILL.md and hosts.md",
+                                              "observation":  "All host waiting bullets and the five Claude Code bullets were removed from SKILL.md and replaced by \u0027On a host other than Claude Code read its paragraph in hosts.md next to this file before the first long run\u0027; hosts.md holds them verbatim."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:137 (committed)",
+                                              "observation":  "The beside-file pattern already exists for workers.md (\u0027Read workers.md next to this file before the first one\u0027), so the mechanism is established — but that file is needed only for live-checkout workers, whereas the waiting rules are needed by every host before its first long run."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 consult --explain coordinate | tail -n 40` and check that no per-host waiting paragraph appears in the output (RC4).",
+                         "remedy":  "Have `--explain coordinate` append hosts.md (or the calling host\u0027s paragraph) after SKILL.md, or keep a one-line-per-host waiting summary in SKILL.md and leave only the long detail in hosts.md.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-claudecode-diff-review.md",
+                                        "thread":  "c7230fe8-7e32-498c-9138-e9ed842eea04",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:04:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:59+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "explain::render appends hosts.md; unit test",
+                                             "evidence":  "explain::render appends hosts.md; unit test",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "4b051f62f9a62179733d667c67dd0af179b8b7e7655ca3a1b7b0de97509ade21",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  630
+                                           }
+                                       ],
+                         "claim":  "`--recommend` gives no sign of no-answer runs: `CandidateScore` has no `no_answer` field and, when `evaluated == 0`, the reason string says \u0027cheapest healthy \u003ctier\u003e worker (no rework history)\u0027. A worker that ran three times and never answered is presented exactly like one that never ran; the coordinator must run `--record` to tell them apart.",
+                         "trigger":  "`c3 work --recommend` after several `timeout`/`died` runs of the cheapest worker: the chosen candidate\u0027s reason reads \u0027no rework history\u0027 although total_runs is 3 and no_answer is 3.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:574-656",
+                                              "observation":  "`effective_stats_for_candidate` returns (evaluated, rework_rate, survival_samples, mean_survival, tampered); `CandidateScore` carries those five and no no_answer; the `evaluated == 0` branch prints \u0027no rework history\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for crates/c3/src/work/arena.rs (the reworked escalation test)",
+                                              "observation":  "After three timeout runs the test asserts the cheapest worker is still chosen and the report shows total_runs 3 / evaluated_runs 0 / no_answer 3 — the no-answer count exists only in the `--record` report."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 work --recommend --json` against a task whose cheapest worker has only no-answer runs and observe that no candidate field reports them (RC1\u0027s suite covers the report side).",
+                         "remedy":  "Carry `no_answer` into `CandidateScore` and mention it in the reason (e.g. \u0027no judged history; 3 runs without an answer\u0027), so the advisor\u0027s output is not silently weaker than the record it reads.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-claudecode-diff-review.md",
+                                        "thread":  "c7230fe8-7e32-498c-9138-e9ed842eea04",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:04:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:59+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "the reason of --recommend names runs without an answer; test",
+                                             "evidence":  "the reason of --recommend names runs without an answer; test",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "4b051f62f9a62179733d667c67dd0af179b8b7e7655ca3a1b7b0de97509ade21",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-5",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/arena.rs",
+                                               "line":  443
+                                           }
+                                       ],
+                         "claim":  "The new pipe test can pass without exercising the panic hook: it drops the stdout read end immediately after spawn and asserts only exit 0 and empty stderr, which is also what a normal successful run produces. If the child writes its whole (small) output into the pipe buffer before the drop, the writes succeed and the hook never fires.",
+                         "trigger":  "A fast machine / small arena table where `c3 arena` finishes writing before the parent\u0027s `drop(child.stdout.take())` closes the read end.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk for crates/c3-cli/tests/arena.rs (a_reader_that_has_gone_is_no_error)",
+                                              "observation":  "The test spawns, drops stdout, waits, and asserts `status.code() == Some(0)` and `err.is_empty()`; nothing distinguishes the hook\u0027s `exit(0)` from a normal exit, and no output volume forces a write after the drop."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/mod.rs:5295-5318 and the arena table size",
+                                              "observation":  "The arena table for an empty/small task is a few hundred bytes, far below the 64 KiB pipe buffer, so a child that wins the race exits 0 without ever hitting EPIPE."
+                                          }
+                                      ],
+                         "verification":  "Run the test against a task with enough models that the table exceeds the pipe buffer (or add a synchronisation point), and confirm the hook path is taken — e.g. temporarily assert that a debug marker printed by the hook appears, or check that the same test fails with the hook removed.",
+                         "remedy":  "Make the test deterministic: produce output larger than the pipe buffer, or wait for the child to be ready before dropping the read end, so the EPIPE path is guaranteed to run.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-claudecode-diff-review.md",
+                                        "thread":  "c7230fe8-7e32-498c-9138-e9ed842eea04",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:04:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:04:59+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "std::io::pipe with the reader closed before the start",
+                                             "evidence":  "std::io::pipe with the reader closed before the start",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "4b051f62f9a62179733d667c67dd0af179b8b7e7655ca3a1b7b0de97509ade21",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-6",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4208
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/workers.md",
+                                               "line":  23
+                                           }
+                                       ],
+                         "claim":  "A worker\u0027s bad work can now escape the record when the run broke off and nobody read what it left: the post-worker check runs only for `final_status == \"done\"`, so a `died`/`timeout`/`quota` attempt is never machine-judged, and the new workers.md guidance tells the operator to put a broken-off run away as `superseded` (or `operator`) — which the new push_kind counts as no-answer, not rework. Under the old code the status alone counted it. This is the intended trade-off, but it means a worker that repeatedly dies leaving bad code no longer escalates in `--recommend`.",
+                         "trigger":  "A worker that times out or dies leaving broken code, repeated three times, each run discarded as `superseded` without reading the worktree: evaluated_runs stays 0, no_answer 3, and the cheapest tier is still recommended.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4208-4285",
+                                              "observation":  "`if final_status == \"done\" \u0026\u0026 !nrec.tampered \u0026\u0026 !renv.check_cmd.trim().is_empty()` guards `run_check_and_self_fix`; a died/timeout/quota attempt gets no check record of its own."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunks for crates/c3/src/work/arena.rs (push_kind) and plugin/skills/coordinate/workers.md",
+                                              "observation":  "For a no-result run only bad_code/check_failed/out_of_scope discards (or revert/red check/tamper) count as rework; workers.md now says \u0027A run that broke off without a result is no fault of the worker: put it away with superseded (or operator)\u0027."
+                                          }
+                                      ],
+                         "verification":  "Create three timeout runs of one worker, discard each as superseded, and run `c3 work --recommend --json`: observe the worker still selected with evaluated_runs 0 (the reworked unit test already asserts this).",
+                         "remedy":  "Keep the behaviour but make the blind spot visible: report no_answer in `--recommend` (finding #4) and soften workers.md to \u0027put it away with superseded once you have looked at what it left; use bad_code for work you read and found bad\u0027, so the judgment step is not skipped by default.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/06-claudecode-diff-review.md",
+                                        "thread":  "c7230fe8-7e32-498c-9138-e9ed842eea04",
+                                        "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                        "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T04:04:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "1f1f77159d5fc49a436c4c0a3c8be331d1a8decec851f578fe42eae3923a270c",
+                                             "by_model":  "claude-opus-5-6"
+                                         },
+                                         {
+                                             "when":  "2026-12-27T04:05:00+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "kept by the operator\u0027s rule; made visible in --recommend, workers.md says look at what it left first",
+                                             "evidence":  "kept by the operator\u0027s rule; made visible in --recommend, workers.md says look at what it left first",
+                                             "base_commit":  "4ed42efb0b289fb004312e973e9639f14294a346",
+                                             "tree_sha256":  "4b051f62f9a62179733d667c67dd0af179b8b7e7655ca3a1b7b0de97509ade21",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  4,
+                        "consult_id":  "942ee0f4-00ae-44eb-b48d-30e8183ab03a",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-27T03:45:09+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-27T04:05:00+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-6",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1798340700
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "b8eb88b1-c263-47bf-be8b-fa79e95219e5",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-27T03:54:55+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-27T04:05:00+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-6",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1798340700
+                    }
+                ]
+}

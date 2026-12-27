@@ -1,0 +1,1666 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2deffd7..bf073dc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,40 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
+ ## [Unreleased]
+ 
++### Added
++
++- **A way in for ideas and faults that a session finds.** The coordinator line of a session start ends, while the
++  telemetry is on, with `a fault of C3, an idea, a complaint: c3 suggest "<text>" (ask the user first)`. Until now the
++  sessions read there only that telemetry is on, and nothing told them that a text can be sent. `c3 suggest` is `c3
++  complain` under a fitting name (`feedback`, `report` and `idea` work too); `--kind idea|fault|complaint` puts that word
++  in brackets before the text; `--file <path>` reads the text from a file. As before the exact payload is shown first
++  and nothing goes without a yes. The skills `consult` and `coordinate` say when to use it and how to ask. After an
++  internal error of C3 (a panic) the last line names the command.
++- `coordinate` skill: do not ask for a go-ahead that was already given; how a worker waits (a subagent's prompt cache
++  lives five minutes, the main session's one hour, so the rule of a look every 30 minutes is the coordinator's only).
++
++### Changed
++
++- **A worker's run that broke off without an answer is no defeat.** `died`, `timeout`, `artifact_error` and a spent
++  `quota` counted as rework, so two outages of a provider in three runs were enough for `c3 work --recommend` to pass over
++  a healthy worker. Such a run is now shown as `no-answer` and counts neither as judged nor as rework, unless what it left
++  behind was judged: a failed check, a revert, a tampered tree, a discard as `bad_code`, `check_failed` or
++  `out_of_scope`.
++- `c3 work --arena` is now `c3 work --record` (the old name still works): each worker's own record, no ranking.
++- A text of `c3 complain` over 8 KiB is refused with its size. It was cut there without a word.
++- The `coordinate` skill is 17,500 characters instead of 23,200; the paragraphs per host and the list of removed host
++  markers moved to `hosts.md` beside it. After a compaction Claude Code is said to put a skill back cut to 20,000
++  characters (not checked by us); the part beyond was the rules for workers. A test holds every `SKILL.md` below that.
++
++### Fixed
++
++- `c3_work` over MCP accepted a wait of up to a day, but the server ends a call after two hours, as an error. A wait
++  is at most 7000 s now, and 7000 s when none is given.
++- `c3 arena | head`: a command that only reads ends quietly with 0 when the reader of its output has gone. It could
++  end with 101 and a panic message.
++- One test decides everywhere whether a character garbles a line that shows a name. Three of the four places let the
++  Unicode line and paragraph separators (U+2028, U+2029) through.
++
+ ## [0.2.27] - 2026-12-23
+ 
+ ### Added
+diff --git a/README.md b/README.md
+index 20f3045..dade6f7 100644
+--- a/README.md
++++ b/README.md
+@@ -325,7 +325,8 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
+   cannot overlap. They leave each other short notes on the task's **board** (`--board-read`,
+   `--board-post`, `--board-resolve`); text from the board is untrusted context for whoever reads it.
+ - **Who should do it.** `c3 work --recommend` names the cheapest worker tier that has not caused
+-  rework, `--arena` prints the numbers behind it. Both only read the records of past runs; no model
++  rework, `--record` prints the numbers behind it: each worker's own record, no ranking. A run that broke off
++  without an answer is shown apart and is no rework. Both only read the records of past runs; no model
+   is ever started to compare models.
+ - **Interrupted launch.** `--reconcile --id <id>` closes a run of which nobody can say whether its
+   worker started.
+@@ -616,8 +617,9 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
+   --forget-github` removes that link and leaves the votes, `c3 arena --forget` removes both. C3 sends these
+   requests only when you type one of the commands, and only with telemetry on. The two GitHub commands are for
+   the person at the keyboard: an AI assistant does not run them and does not ask for the code.
+-* **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
+-  ledger entry's summary - classes only), asks before sending, and prints a public reference
++* **Ideas, faults, complaints:** `c3 suggest "<text>"` (also `c3 complain`; `--kind idea|fault|complaint`, `--file
++  <path>`) prints the exact payload (your text plus the last ledger entry's summary - classes only), asks before
++  sending, and prints a public reference. A text over 8 KiB is refused, not cut. The reference looks
+   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
+ * **Delete my data:** `c3 forget-me` first deletes the arena votes as `c3 arena --forget` does (the key proves
+   them, no reference is needed). Then it (or `c3 telemetry --forget --public-ref <ref> [--local]`, which
+diff --git a/crates/c3-cli/src/main.rs b/crates/c3-cli/src/main.rs
+index 51a929e..022efac 100644
+--- a/crates/c3-cli/src/main.rs
++++ b/crates/c3-cli/src/main.rs
+@@ -46,11 +46,13 @@ enum Commands {
+     Findings(c3::cli::findings::FindingsArgs),
+     /// Per-reviewer usefulness scoreboard.
+     Scoreboard(c3::cli::scoreboard::ScoreboardArgs),
+-    /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --arena`).
++    /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --record`).
+     Arena(c3::cli::arena::ArenaArgs),
+     /// The one-line SessionStart availability summary.
+     Hook(c3::cli::hook::HookArgs),
+-    /// File a complaint to the maintainer's intake, with a public reference.
++    /// Tell C3's makers of an idea, a fault or a complaint. Shows the exact payload and sends it only
++    /// after a yes (or with --yes); prints a public reference.
++    #[command(visible_alias = "suggest", aliases = ["feedback", "report", "idea"])]
+     Complain(c3::cli::telemetry::ComplainArgs),
+     /// Ask the hub to delete what this installation sent - arena votes with the key here, events and
+     /// complaints with a complaint's reference; its nightly backups keep it for up to 14 days.
+@@ -159,8 +161,39 @@ fn child_gate(command: &Commands) -> ChildGate {
+     }
+ }
+ 
++/// What a panic says. A command that only reads and whose reader closed the pipe (`c3 arena | head`)
++/// ends quietly with 0, like any other tool in a pipe; every other command unwinds as before, so that
++/// it cleans up. After an internal error the last line says how to report it.
++fn set_panic_hook(only_reads: bool) {
++    let default = std::panic::take_hook();
++    std::panic::set_hook(Box::new(move |info| {
++        let payload = info.payload();
++        let text = payload
++            .downcast_ref::<String>()
++            .map(String::as_str)
++            .or_else(|| payload.downcast_ref::<&str>().copied())
++            .unwrap_or("");
++        let reader_gone = c3::cli::reader_is_gone(text);
++        if reader_gone && only_reads {
++            std::process::exit(0);
++        }
++        default(info);
++        if !reader_gone {
++            if let Some(line) = c3::cli::fault_hint() {
++                use std::io::Write;
++                let _ = writeln!(std::io::stderr(), "{line}");
++            }
++        }
++    }));
++}
++
+ fn main() {
+     let cli = Cli::parse();
++    set_panic_hook(
++        cli.command
++            .as_ref()
++            .is_some_and(|c| matches!(child_gate(c), ChildGate::Mcp(_) | ChildGate::LocalRead)),
++    );
+     // (0.2.16, F04) deny by default: a writing form inside a reviewer or worker child (or a
+     // throwaway reviewer worktree) is refused here, before anything starts; C3's own maintenance
+     // role passes, as in every command's own check
+@@ -320,6 +353,11 @@ mod child_gate_tests {
+             Refused("c3 findings"),
+         ),
+         (&["complain", "x"], Refused("c3 complain")),
++        (&["complain", "--file", "x.md"], Refused("c3 complain")),
++        (&["suggest", "--kind", "idea", "x"], Refused("c3 complain")),
++        (&["feedback", "x"], Refused("c3 complain")),
++        (&["report", "x"], Refused("c3 complain")),
++        (&["idea", "x"], Refused("c3 complain")),
+         (&["forget-me"], Refused("c3 forget-me")),
+         (&["arena", "--forget"], Refused("c3 arena")),
+         (&["arena", "--confirm-github"], Refused("c3 arena")),
+@@ -420,6 +458,7 @@ mod child_gate_tests {
+             ],
+             Refused("c3 work"),
+         ),
++        (&["work", "--record"], Refused("c3 work")),
+         (&["work", "--arena"], Refused("c3 work")),
+         (&["work", "--recommend"], Refused("c3 work")),
+         (
+diff --git a/crates/c3-cli/tests/arena.rs b/crates/c3-cli/tests/arena.rs
+index 813f376..5d318b5 100644
+--- a/crates/c3-cli/tests/arena.rs
++++ b/crates/c3-cli/tests/arena.rs
+@@ -156,6 +156,10 @@ impl Env {
+     /// `c3 <args>` in the repo with only this test's switches: no inherited bridge or host
+     /// variable, telemetry off, the coordinator named.
+     fn c3(&self, args: &[&str]) -> Output {
++        self.command(args).output().expect("run c3")
++    }
++
++    fn command(&self, args: &[&str]) -> Command {
+         let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
+         for (k, _) in std::env::vars() {
+             if k.starts_with("CODEX_CONSULT_")
+@@ -177,7 +181,7 @@ impl Env {
+             .env("C3_PRIORS", "off")
+             .env("CODEX_CONSULT_COORDINATOR", "anthropic :: claude-fable-5-2")
+             .args(args);
+-        cmd.output().expect("run c3")
++        cmd
+     }
+ 
+     fn findings(&self) -> Value {
+@@ -435,3 +439,21 @@ fn a_judged_severity_is_recorded_and_the_arena_rates_it() {
+ 
+     let _ = std::fs::remove_dir_all(&e.work);
+ }
++
++/// `c3 arena | head`: the reader of the output has gone before the first line. A command that only
++/// reads ends quietly, without a panic message.
++#[test]
++fn a_reader_that_has_gone_is_no_error() {
++    let e = Env::new("pipe");
++    let mut child = e
++        .command(&["arena"])
++        .stdout(std::process::Stdio::piped())
++        .stderr(std::process::Stdio::piped())
++        .spawn()
++        .expect("run c3");
++    drop(child.stdout.take());
++    let o = child.wait_with_output().unwrap();
++    let err = String::from_utf8_lossy(&o.stderr);
++    assert_eq!(o.status.code(), Some(0), "{err}");
++    assert!(err.is_empty(), "{err}");
++}
+diff --git a/crates/c3-cli/tests/hook_codex.rs b/crates/c3-cli/tests/hook_codex.rs
+index 18e09a3..39275d8 100644
+--- a/crates/c3-cli/tests/hook_codex.rs
++++ b/crates/c3-cli/tests/hook_codex.rs
+@@ -95,3 +95,27 @@ fn no_skill_markdown_file_exceeds_the_antigravity_size_limit_counted_with_crlf()
+         "expected the five shared skills, found {skill_dirs}"
+     );
+ }
++
++/// After a compaction Claude Code is said to put a used skill back cut to 20,000 characters (reported by
++/// `obra/superpowers`): what stands beyond is lost to a long session. Every `SKILL.md` stays below; more
++/// belongs in a file beside it.
++#[test]
++fn every_skill_md_survives_a_compaction_whole() {
++    const LIMIT: usize = 20_000;
++    let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills");
++    let mut seen = 0;
++    for entry in std::fs::read_dir(&skills).unwrap() {
++        let file = entry.unwrap().path().join("SKILL.md");
++        let Ok(text) = std::fs::read_to_string(&file) else {
++            continue;
++        };
++        seen += 1;
++        let chars = text.replace("\r\n", "\n").chars().count();
++        assert!(
++            chars < LIMIT,
++            "{} has {chars} characters, the limit is {LIMIT}",
++            file.display()
++        );
++    }
++    assert!(seen >= 5, "expected the five shared skills, found {seen}");
++}
+diff --git a/crates/c3-cli/tests/suggest.rs b/crates/c3-cli/tests/suggest.rs
+new file mode 100644
+index 0000000..f618c7c
+--- /dev/null
++++ b/crates/c3-cli/tests/suggest.rs
+@@ -0,0 +1,153 @@
++//! `c3 suggest` (`c3 complain`) end to end through the real `c3` binary, against an intake of this test on
++//! the loopback address: what is shown, what goes, and that nothing goes without a yes.
++
++use std::io::{Read, Write};
++use std::net::TcpListener;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output, Stdio};
++use std::thread::JoinHandle;
++
++fn scratch(tag: &str) -> PathBuf {
++    let nanos = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_nanos())
++        .unwrap_or(0);
++    let p = std::env::temp_dir().join(format!("c3-suggest-{tag}-{}-{nanos}", std::process::id()));
++    std::fs::create_dir_all(p.join("home")).unwrap();
++    p
++}
++
++/// `c3 <args>` in `work` with a home of its own, standard input empty (no terminal: nobody can say yes).
++fn c3(work: &Path, hub: &str, args: &[&str]) -> Output {
++    let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
++    for (k, _) in std::env::vars() {
++        if k.starts_with("CODEX_CONSULT_")
++            || k.starts_with("C3_")
++            || k.starts_with("CLAUDE")
++            || c3_core::host::is_host_marker(&k)
++        {
++            cmd.env_remove(&k);
++        }
++    }
++    let home = work.join("home");
++    cmd.current_dir(work)
++        .env("HOME", &home)
++        .env("USERPROFILE", &home)
++        .env("CODEX_HOME", &home)
++        .env("XDG_CONFIG_HOME", home.join("config"))
++        .env("APPDATA", home.join("config"))
++        .env("LOCALAPPDATA", home.join("local"))
++        .env("CODEX_CONSULT_ROSTER", "none")
++        .env("C3_TELEMETRY_HUB", hub)
++        .args(args)
++        .stdin(Stdio::null());
++    cmd.output().expect("run c3")
++}
++
++fn out(o: &Output) -> String {
++    String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n")
++}
++
++fn err(o: &Output) -> String {
++    String::from_utf8_lossy(&o.stderr).replace("\r\n", "\n")
++}
++
++/// An intake for one request: answers it like the hub and hands back the request.
++fn intake() -> (String, JoinHandle<String>) {
++    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++    let hub = format!("http://{}", listener.local_addr().unwrap());
++    let thread = std::thread::spawn(move || {
++        let (mut stream, _) = listener.accept().unwrap();
++        let mut got = Vec::new();
++        let mut buf = [0u8; 4096];
++        loop {
++            let n = stream.read(&mut buf).unwrap();
++            got.extend_from_slice(&buf[..n]);
++            let text = String::from_utf8_lossy(&got).to_string();
++            if let Some(at) = text.find("\r\n\r\n") {
++                let length: usize = text[..at]
++                    .lines()
++                    .find_map(|l| {
++                        let (name, value) = l.split_once(':')?;
++                        name.eq_ignore_ascii_case("content-length")
++                            .then(|| value.trim().parse().unwrap())
++                    })
++                    .expect("a content length");
++                if got.len() >= at + 4 + length {
++                    break;
++                }
++            }
++            assert!(n > 0, "the request ended early");
++        }
++        let body = r#"{"ok":true,"public_ref":"T-7KQ4-M2XZ"}"#;
++        write!(
++            stream,
++            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
++            body.len()
++        )
++        .unwrap();
++        String::from_utf8_lossy(&got).to_string()
++    });
++    (hub, thread)
++}
++
++/// Without a terminal nobody can say yes: the payload is shown, nothing goes, and the line says how it
++/// goes after a yes. The intake here refuses every connection, so an attempt would be an error.
++#[test]
++fn without_a_yes_the_payload_is_shown_and_nothing_goes() {
++    let work = scratch("no-yes");
++    let o = c3(
++        &work,
++        "http://127.0.0.1:9",
++        &["suggest", "--kind", "idea", "a watcher for long runs"],
++    );
++    let text = out(&o);
++    assert_eq!(o.status.code(), Some(0), "{text}{}", err(&o));
++    assert!(
++        text.contains(r#""text": "[idea] a watcher for long runs""#),
++        "{text}"
++    );
++    assert!(
++        text.contains("Not sent.") && text.contains("the same command with --yes sends it"),
++        "{text}"
++    );
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++#[test]
++fn with_the_yes_a_file_goes_whole_and_the_reference_is_printed() {
++    let work = scratch("file");
++    std::fs::write(work.join("fault.md"), "first line\nsecond line\n").unwrap();
++    let (hub, thread) = intake();
++    let o = c3(
++        &work,
++        &hub,
++        &["suggest", "--kind", "fault", "--file", "fault.md", "--yes"],
++    );
++    let text = out(&o);
++    assert_eq!(o.status.code(), Some(0), "{text}{}", err(&o));
++    let request = thread.join().unwrap();
++    assert!(request.starts_with("POST /v2/complaints "), "{request}");
++    assert!(
++        request.contains(r#""text":"[fault] first line\nsecond line""#),
++        "{request}"
++    );
++    assert!(text.contains("Public reference: T-7KQ4-M2XZ"), "{text}");
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++#[test]
++fn a_text_that_is_too_long_or_missing_is_refused() {
++    let work = scratch("refused");
++    std::fs::write(work.join("long.md"), "x".repeat(8193)).unwrap();
++    let hub = "http://127.0.0.1:9";
++    let o = c3(&work, hub, &["complain", "--file", "long.md", "--yes"]);
++    assert_eq!(o.status.code(), Some(2), "{}", err(&o));
++    assert!(err(&o).contains("nothing was cut"), "{}", err(&o));
++    assert!(out(&o).is_empty(), "nothing is shown: {}", out(&o));
++    for args in [&["suggest"][..], &["suggest", "x", "--file", "long.md"][..]] {
++        let o = c3(&work, hub, args);
++        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", err(&o));
++    }
++    let _ = std::fs::remove_dir_all(&work);
++}
+diff --git a/crates/c3/src/cli/mod.rs b/crates/c3/src/cli/mod.rs
+index 264c9cf..3f1cd57 100644
+--- a/crates/c3/src/cli/mod.rs
++++ b/crates/c3/src/cli/mod.rs
+@@ -40,6 +40,24 @@ pub fn refuse_in_child(tool: &str) -> Option<i32> {
+     Some(1)
+ }
+ 
++/// The line after an internal error of C3 (a panic): how to tell its makers. `None` where nobody could
++/// or should - inside a child, or while the telemetry is off.
++pub fn fault_hint() -> Option<String> {
++    (crate::engines::run_refusal().is_none() && crate::telemetry::switch(None).on).then(|| {
++        "c3: this is a fault of C3 itself. To tell its makers (ask the user first): c3 suggest --kind fault \"<what you did and what happened>\""
++            .to_string()
++    })
++}
++
++/// Whether a panic's text is `println!` finding its reader gone (`c3 arena | head`): no fault of C3.
++/// The numbers are `EPIPE`, and on Windows `ERROR_BROKEN_PIPE` and `ERROR_NO_DATA`.
++pub fn reader_is_gone(panic_text: &str) -> bool {
++    panic_text.starts_with("failed printing to std")
++        && [32, 109, 232]
++            .iter()
++            .any(|n| panic_text.contains(&format!("(os error {n})")))
++}
++
+ /// (0.2.16, F04) What the run guard does with one parsed `c3` command inside a reviewer or worker
+ /// child, or inside a throwaway reviewer worktree. The rule is deny by default: a child runs only
+ /// the reading forms the MCP server also offers a child ([`crate::mcp::CHILD_READ_ONLY_TOOLS`]) and
+@@ -76,3 +94,26 @@ impl ChildGate {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::reader_is_gone;
++
++    #[test]
++    fn only_a_closed_pipe_of_println_is_a_reader_gone() {
++        for yes in [
++            "failed printing to stdout: Broken pipe (os error 32)",
++            "failed printing to stdout: Die Pipe wird gerade geschlossen. (os error 232)",
++            "failed printing to stderr: Broken pipe (os error 32)",
++        ] {
++            assert!(reader_is_gone(yes), "{yes}");
++        }
++        for no in [
++            "failed printing to stdout: No space left on device (os error 28)",
++            "called `Result::unwrap()` on an `Err` value: Broken pipe (os error 32)",
++            "index out of bounds",
++        ] {
++            assert!(!reader_is_gone(no), "{no}");
++        }
++    }
++}
+diff --git a/crates/c3/src/cli/telemetry.rs b/crates/c3/src/cli/telemetry.rs
+index 768ac8c..03c13b4 100644
+--- a/crates/c3/src/cli/telemetry.rs
++++ b/crates/c3/src/cli/telemetry.rs
+@@ -2,7 +2,7 @@
+ //! `codex-telemetry.ps1` forms since wave 2). The argument structs and entry points; the logic
+ //! lives in [`crate::telemetry`].
+ 
+-use std::io::{self, Write};
++use std::io::{self, IsTerminal, Write};
+ 
+ use clap::{Args, Subcommand};
+ 
+@@ -14,11 +14,21 @@ use crate::telemetry::{votes, Deletion};
+ /// The name `c3 telemetry` goes by in its lines (the plugin's script).
+ const TOOL: &str = "codex-telemetry";
+ 
+-/// Arguments of `c3 complain "<text>"`.
++/// Arguments of `c3 complain "<text>"`, also `c3 suggest`.
+ #[derive(Args, Debug, Default)]
+ pub struct ComplainArgs {
+-    /// The complaint text (truncated to 8 KiB).
+-    pub text: String,
++    /// The text, at most 8 KiB (a longer one is refused, not cut). Write it in English, without names
++    /// of people or projects and without paths.
++    #[arg(required_unless_present = "file", conflicts_with = "file")]
++    pub text: Option<String>,
++
++    /// Read the text from this file (UTF-8, at most 8 KiB).
++    #[arg(long, value_name = "PATH")]
++    pub file: Option<std::path::PathBuf>,
++
++    /// What it is; sent as a word in brackets before the text, so that it can be sorted.
++    #[arg(long, value_enum)]
++    pub kind: Option<ComplaintKind>,
+ 
+     /// Send without the confirmation prompt.
+     #[arg(long)]
+@@ -30,6 +40,67 @@ pub struct ComplainArgs {
+     pub collab_dir: String,
+ }
+ 
++/// What a text to C3's makers is.
++#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
++pub enum ComplaintKind {
++    Idea,
++    Fault,
++    Complaint,
++}
++
++impl ComplaintKind {
++    fn word(self) -> &'static str {
++        match self {
++            ComplaintKind::Idea => "idea",
++            ComplaintKind::Fault => "fault",
++            ComplaintKind::Complaint => "complaint",
++        }
++    }
++}
++
++/// The text `c3 complain` shows and sends: the argument or the file's content, with the kind in
++/// brackets before it. `Err`: why there is none; nothing is cut to fit.
++fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
++    let given = match (&args.text, &args.file) {
++        (Some(text), _) => text.clone(),
++        (None, Some(path)) => read_text_file(path)?,
++        (None, None) => String::new(),
++    };
++    let text = given.trim();
++    if text.is_empty() {
++        return Err("the text is empty".into());
++    }
++    let text = match args.kind {
++        Some(kind) => format!("[{}] {text}", kind.word()),
++        None => text.to_string(),
++    };
++    if text.len() > telemetry::MAX_TEXT {
++        return Err(telemetry::too_long(text.len()));
++    }
++    Ok(text)
++}
++
++/// A text file of a complaint. Never more than one byte over the limit is read.
++fn read_text_file(path: &std::path::Path) -> Result<String, String> {
++    use std::io::Read;
++    let why = |e: io::Error| format!("the file {} cannot be read ({e})", path.display());
++    let file = std::fs::File::open(path).map_err(why)?;
++    let mut bytes = Vec::new();
++    file.take(telemetry::MAX_TEXT as u64 + 1)
++        .read_to_end(&mut bytes)
++        .map_err(why)?;
++    if bytes.len() > telemetry::MAX_TEXT {
++        return Err(format!(
++            "the file {} holds more than {} bytes; nothing was sent and nothing was cut - shorten it, or send it in parts",
++            path.display(),
++            telemetry::MAX_TEXT
++        ));
++    }
++    let text = String::from_utf8(bytes)
++        .map_err(|_| format!("the file {} is not UTF-8 text", path.display()))?;
++    Ok(text.trim_start_matches('\u{feff}').to_string())
++}
++
+ /// Arguments of `c3 forget-me`: ask the intake to erase everything this installation sent (the
+ /// newest stored complaint reference, or a pending deletion's, proves ownership), and remove the
+ /// local telemetry files once the intake CONFIRMED it.
+@@ -121,10 +192,13 @@ pub enum TelemetryAction {
+ /// `c3 complain "<text>"`: print the exact payload, ask before sending, print the public
+ /// reference to quote on the forum.
+ pub fn run_complain(args: ComplainArgs) -> i32 {
+-    if args.text.trim().is_empty() {
+-        eprintln!("c3 complain: the complaint text is empty");
+-        return 2;
+-    }
++    let text = match complaint_text(&args) {
++        Ok(text) => text,
++        Err(why) => {
++            eprintln!("c3 complain: {why}");
++            return 2;
++        }
++    };
+     let last_run = telemetry::last_run_summary(&args.collab_dir);
+     let yes = args.yes;
+     let confirm = |payload: &str| -> bool {
+@@ -135,7 +209,7 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
+         }
+         prompt_yes_no("Send? [y/N] ")
+     };
+-    match telemetry::complain(&args.text, last_run.as_deref(), confirm) {
++    match telemetry::complain(&text, last_run.as_deref(), confirm) {
+         Ok(Some(reference)) => {
+             println!("Sent. Public reference: {reference}");
+             println!("Quote it on https://xelth.com/F/p/c3 or in a mail.");
+@@ -143,6 +217,9 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
+         }
+         Ok(None) => {
+             println!("Not sent.");
++            if !io::stdin().is_terminal() {
++                println!("Show the text to the user; after a clear yes the same command with --yes sends it.");
++            }
+             0
+         }
+         Err(e) => {
+@@ -569,3 +646,75 @@ fn prompt_yes_no(prompt: &str) -> bool {
+     }
+     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn args(
++        text: Option<&str>,
++        file: Option<&std::path::Path>,
++        kind: Option<ComplaintKind>,
++    ) -> ComplainArgs {
++        ComplainArgs {
++            text: text.map(str::to_string),
++            file: file.map(std::path::Path::to_path_buf),
++            kind,
++            ..Default::default()
++        }
++    }
++
++    /// The kind stands in brackets before the text; a text of the limit goes, one byte more is refused
++    /// and nothing is cut. Bytes are counted, not characters.
++    #[test]
++    fn a_text_is_taken_whole_or_refused() {
++        assert_eq!(
++            complaint_text(&args(Some(" the panel hung \n"), None, None)).unwrap(),
++            "the panel hung"
++        );
++        assert_eq!(
++            complaint_text(&args(Some("a watcher"), None, Some(ComplaintKind::Idea))).unwrap(),
++            "[idea] a watcher"
++        );
++        assert!(complaint_text(&args(Some("  \n"), None, Some(ComplaintKind::Fault))).is_err());
++
++        let full = "x".repeat(telemetry::MAX_TEXT);
++        assert_eq!(
++            complaint_text(&args(Some(&full), None, None)).unwrap(),
++            full
++        );
++        // the bracketed word counts
++        let why = complaint_text(&args(Some(&full), None, Some(ComplaintKind::Idea))).unwrap_err();
++        assert!(
++            why.contains("8199 bytes") && why.contains("nothing was cut"),
++            "{why}"
++        );
++        let wide = "\u{44f}".repeat(telemetry::MAX_TEXT / 2 + 1);
++        assert!(complaint_text(&args(Some(&wide), None, None)).is_err());
++    }
++
++    #[test]
++    fn a_file_is_read_whole_or_refused() {
++        let dir = std::env::temp_dir().join(format!(
++            "c3-complain-file-{}",
++            uuid::Uuid::new_v4().simple()
++        ));
++        std::fs::create_dir_all(&dir).unwrap();
++        let file = dir.join("text.md");
++
++        std::fs::write(&file, "\u{feff}first line\nsecond line\n").unwrap();
++        assert_eq!(
++            complaint_text(&args(None, Some(&file), Some(ComplaintKind::Fault))).unwrap(),
++            "[fault] first line\nsecond line"
++        );
++        std::fs::write(&file, "x".repeat(telemetry::MAX_TEXT + 1)).unwrap();
++        let why = complaint_text(&args(None, Some(&file), None)).unwrap_err();
++        assert!(why.contains("holds more than 8192 bytes"), "{why}");
++        std::fs::write(&file, [0xff, 0xfe, 0x41]).unwrap();
++        let why = complaint_text(&args(None, Some(&file), None)).unwrap_err();
++        assert!(why.contains("is not UTF-8 text"), "{why}");
++        let why = complaint_text(&args(None, Some(&dir.join("none")), None)).unwrap_err();
++        assert!(why.contains("cannot be read"), "{why}");
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++}
+diff --git a/crates/c3/src/cli/work.rs b/crates/c3/src/cli/work.rs
+index 7a176a5..0720401 100644
+--- a/crates/c3/src/cli/work.rs
++++ b/crates/c3/src/cli/work.rs
+@@ -127,14 +127,15 @@ pub struct WorkArgs {
+     /// Emit compact machine-readable JSON for --status/--wait.
+     #[arg(long)]
+     pub json: bool,
+-    /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
++    /// Task category kept with the run's record (e.g. bugfix, feature, refactor, test, docs).
+     #[arg(long, default_value = "")]
+     pub task_kind: String,
+-    /// Aggregate passive worker Arena statistics from existing `run.json` records (no LLM calls).
+-    /// The reviewers' arena is `c3 arena`.
+-    #[arg(long)]
++    /// Each worker's own record from the existing `run.json` files: applied, reverted, discarded,
++    /// reworked, without an answer. No ranking: every worker had other tasks. (`--arena` is the old
++    /// name; the reviewers' arena is `c3 arena`.)
++    #[arg(long = "record", visible_alias = "arena")]
+     pub arena: bool,
+-    /// Recommend the cheapest healthy worker tier using passive Arena metrics & health state.
++    /// Recommend the cheapest healthy worker tier from the workers' records and the health state.
+     #[arg(long)]
+     pub recommend: bool,
+     /// Read the task's cross-lab pointer-only collaboration board.
+diff --git a/crates/c3/src/consult/reviewed.rs b/crates/c3/src/consult/reviewed.rs
+index e0b44b2..e344798 100644
+--- a/crates/c3/src/consult/reviewed.rs
++++ b/crates/c3/src/consult/reviewed.rs
+@@ -1737,8 +1737,8 @@ pub const UNREADABLE_REASON: &str = "git could not read it";
+ 
+ /// (0.2.5 D1, F18-4 / F19-2 / F20-6) Untracked file names as the operator notice, the handoff and
+ /// the ledger name them: at most [`UNTRACKED_NAMED`] names, each as data (in backticks; (0.2.5 R8,
+-/// F53-5) a name with a backtick, a control character or a format character - category Cf,
+-/// [`crate::unicode::is_format_char`] - is counted instead), and how many more there are.
++/// F53-5) a name with a backtick or a character that garbles a line -
++/// [`crate::unicode::garbles_a_line`] - is counted instead), and how many more there are.
+ pub fn named_paths(paths: &[String]) -> (Vec<String>, usize) {
+     let mut named: Vec<String> = Vec::new();
+     let mut more = 0usize;
+@@ -1746,7 +1746,7 @@ pub fn named_paths(paths: &[String]) -> (Vec<String>, usize) {
+         if named.len() < UNTRACKED_NAMED
+             && !p
+                 .chars()
+-                .any(|c| c == '`' || c.is_control() || crate::unicode::is_format_char(c))
++                .any(|c| c == '`' || crate::unicode::garbles_a_line(c))
+         {
+             named.push(p.clone());
+         } else {
+diff --git a/crates/c3/src/engines/worktree.rs b/crates/c3/src/engines/worktree.rs
+index 52b874b..ca1e78c 100644
+--- a/crates/c3/src/engines/worktree.rs
++++ b/crates/c3/src/engines/worktree.rs
+@@ -1536,12 +1536,12 @@ pub fn uncommitted_paths_outside(repo: &Path, skip_dir: Option<&str>) -> Uncommi
+ /// (F11-5) A path as prompt DATA: shown between backticks only when it holds no backtick, no
+ /// control character and no line break (such a name could close the code span or start a new
+ /// instruction line) and - (0.2.5 A4, F57-8) - no Unicode format character
+-/// ([`crate::unicode::is_format_char`]: a bidi override or an invisible character could reorder or
++/// ([`crate::unicode::garbles_a_line`]: a bidi override or an invisible character could reorder or
+ /// hide what the name shows); `None` when it must be counted instead.
+ fn prompt_safe_path(p: &str) -> Option<String> {
+     if p.is_empty()
+         || p.chars()
+-            .any(|c| c == '`' || c.is_control() || crate::unicode::is_format_char(c))
++            .any(|c| c == '`' || crate::unicode::garbles_a_line(c))
+     {
+         None
+     } else {
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index 062041c..90b0ea7 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -1025,12 +1025,19 @@ fn pointer_line_with(
+     } else {
+         explain_command.trim().to_string()
+     };
++    let switch = crate::telemetry::switch(None);
+     format!(
+-        "codex-consult: coordinator rules - skill {skill} (or {cmd}); telemetry: {}",
+-        crate::telemetry::switch(None).text()
++        "codex-consult: coordinator rules - skill {skill} (or {cmd}); telemetry: {}{}",
++        switch.text(),
++        if switch.on { SUGGEST_HINT } else { "" }
+     )
+ }
+ 
++/// The way in for what a session has to say about C3 itself, in the one line every session sees and
++/// sees again after each compaction. Left out while the telemetry is off.
++pub const SUGGEST_HINT: &str =
++    "; a fault of C3, an idea, a complaint: c3 suggest \"<text>\" (ask the user first)";
++
+ /// (zcode host) The default pointer command of the Z Code hook - this binary's `consult --explain
+ /// coordinate` as both shells Z Code runs a command in read it: a POSIX shell (Git Bash on Windows)
+ /// and cmd.exe take the double-quoted path, where the PowerShell call operator of
+@@ -1136,10 +1143,8 @@ mod tests {
+     fn pointer_line_names_the_command_and_the_switch() {
+         let l = pointer_line("powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\s\\codex-consult.ps1\" -Explain coordinate");
+         assert!(l.starts_with("codex-consult: coordinator rules - skill codex-consult:coordinate (or powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\s\\codex-consult.ps1\" -Explain coordinate); telemetry: "), "{l}");
+-        assert!(
+-            l.ends_with("; telemetry: on") || l.ends_with("; telemetry: off"),
+-            "{l}"
+-        );
++        let on = format!("; telemetry: on{SUGGEST_HINT}");
++        assert!(l.ends_with(&on) || l.ends_with("; telemetry: off"), "{l}");
+         let d = pointer_line("");
+         assert!(
+             d.contains("consult --explain coordinate); telemetry: "),
+@@ -1705,7 +1710,7 @@ mod tests {
+         );
+         assert!(
+             z.ends_with(&format!(
+-                "{quote} consult --explain coordinate); telemetry: on"
++                "{quote} consult --explain coordinate); telemetry: on{SUGGEST_HINT}"
+             )) || z.ends_with(&format!(
+                 "{quote} consult --explain coordinate); telemetry: off"
+             )),
+diff --git a/crates/c3/src/mcp/mod.rs b/crates/c3/src/mcp/mod.rs
+index 6ec57ad..754b70c 100644
+--- a/crates/c3/src/mcp/mod.rs
++++ b/crates/c3/src/mcp/mod.rs
+@@ -38,6 +38,8 @@ const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
+ /// Per-tool timeouts: a consultation may take an hour, and its repair, retry and continuation turns
+ /// half an hour more; everything else is bounded.
+ const CONSULT_TIMEOUT: Duration = Duration::from_secs(7200);
++/// The longest wait a tool call may ask for: below [`CONSULT_TIMEOUT`], which ends the call.
++const MAX_WAIT_SEC: i64 = 7000;
+ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+ 
+ /// Log to stderr only under `C3_DEBUG=1`.
+@@ -608,7 +610,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
+             }
+             if wait {
+                 let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(300);
+-                validate_range(wt, 1, 7000, "wait_timeout_sec")?;
++                validate_range(wt, 1, MAX_WAIT_SEC, "wait_timeout_sec")?;
+                 v.push("--wait-timeout-sec".into());
+                 v.push(wt.to_string());
+             }
+@@ -929,13 +931,14 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
+                 "board_read",
+                 "board_post",
+                 "board_resolve",
++                "record",
+                 "arena",
+                 "recommend",
+             ];
+             let action = opt_str(args, "action").unwrap_or_else(|| "run".into());
+             validate_enum(&action, ACTIONS, "action")?;
+             v.push("work".into());
+-            if matches!(action.as_str(), "arena" | "recommend") {
++            if matches!(action.as_str(), "record" | "arena" | "recommend") {
+                 if let Some(task) = opt_str(args, "task") {
+                     validate_slug(&task, "task")?;
+                     v.push("--task".into());
+@@ -969,11 +972,12 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
+                         v.push("--id".into());
+                         v.push(id);
+                     }
+-                    if let Some(t) = opt_i64(args, "wait_timeout_sec") {
+-                        validate_range(t, 1, 86400, "wait_timeout_sec")?;
+-                        v.push("--wait-timeout-sec".into());
+-                        v.push(t.to_string());
+-                    }
++                    // below the server's own limit for the call (CONSULT_TIMEOUT), which would
++                    // cut a longer wait as an error
++                    let wt = opt_i64(args, "wait_timeout_sec").unwrap_or(MAX_WAIT_SEC);
++                    validate_range(wt, 1, MAX_WAIT_SEC, "wait_timeout_sec")?;
++                    v.push("--wait-timeout-sec".into());
++                    v.push(wt.to_string());
+                     push_collab(&mut v, args)?;
+                     Ok((v, CONSULT_TIMEOUT))
+                 }
+@@ -1110,11 +1114,11 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
+                     push_collab(&mut v, args)?;
+                     Ok((v, DEFAULT_TIMEOUT))
+                 }
+-                "arena" | "recommend" => {
+-                    v.push(if action == "arena" {
+-                        "--arena".into()
+-                    } else {
++                "record" | "arena" | "recommend" => {
++                    v.push(if action == "recommend" {
+                         "--recommend".into()
++                    } else {
++                        "--record".into()
+                     });
+                     if let Some(tk) = opt_str(args, "task_kind") {
+                         v.push("--task-kind".into());
+@@ -1728,11 +1732,11 @@ fn tool_defs() -> Value {
+         },
+         {
+             "name": "c3_work",
+-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
++            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `record`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+             "inputSchema": {
+                 "type": "object",
+                 "properties": {
+-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | arena | recommend (default run)." },
++                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | record (each worker's own record; `arena` is its old name) | recommend (default run)." },
+                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
+                     "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
+                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
+@@ -1750,7 +1754,7 @@ fn tool_defs() -> Value {
+                     "scope": { "type": "array", "items": { "type": "string" }, "description": "Allowed repo-relative globs (`--scope`)." },
+                     "check": { "type": "string", "description": "Verification command (`--check`) run before and after the worker." },
+                     "max_self_fix": { "type": "integer", "description": "Bounded self-fix retries on check failure (0..=3)." },
+-                    "task_kind": { "type": "string", "description": "Optional passive Arena task kind tag." },
++                    "task_kind": { "type": "string", "description": "Optional task kind tag kept with the run's record." },
+                     "board_kind": { "type": "string", "description": "For board_post: interface | note | question | answer | blocker | handoff." },
+                     "board_to": { "type": "string", "description": "Target recipient for board_post (default all)." },
+                     "board_author": { "type": "string", "description": "Author label for board_post / board_resolve." },
+@@ -1759,7 +1763,7 @@ fn tool_defs() -> Value {
+                     "board_reply_to": { "type": "string", "description": "Optional parent board id for board_post." },
+                     "board_max_rounds": { "type": "integer", "description": "Optional round cap (1..=12) for board_post." },
+                     "detach": { "type": "boolean", "description": "Start action=run in the background (`--detach`)." },
+-                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait." },
++                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait: 1..=7000, default 7000; call again to wait on." },
+                     "discard_reason": { "type": "string", "description": "Required when action=discard: operator | superseded | bad_code | tampered | check_failed | out_of_scope." },
+                     "json": { "type": "boolean", "description": "Emit compact JSON (default true for status)." },
+                     "quota_window_sec": { "type": "integer", "description": "Quota window override for action=resume." },
+@@ -2216,6 +2220,40 @@ mod tests {
+         assert!(err.contains("between"), "got: {err}");
+     }
+ 
++    /// A wait of `c3_work` ends before the server would cut the call: bounded like `c3_status`, and
++    /// never without a limit.
++    #[test]
++    fn work_wait_is_bounded_below_the_servers_own_limit() {
++        assert!(Duration::from_secs(MAX_WAIT_SEC as u64) < CONSULT_TIMEOUT);
++        let (argv, _t) = build_argv("c3_work", &json!({ "action": "wait", "task": "t" })).unwrap();
++        assert_eq!(
++            argv,
++            vec![
++                "work",
++                "--task",
++                "t",
++                "--wait",
++                "--wait-timeout-sec",
++                "7000"
++            ]
++        );
++        let err = build_argv(
++            "c3_work",
++            &json!({ "action": "wait", "task": "t", "wait_timeout_sec": 7001 }),
++        )
++        .unwrap_err();
++        assert!(err.contains("between"), "got: {err}");
++    }
++
++    /// `arena` is the old name of `record`.
++    #[test]
++    fn work_record_answers_to_its_old_name() {
++        for action in ["record", "arena"] {
++            let (argv, _t) = build_argv("c3_work", &json!({ "action": action })).unwrap();
++            assert_eq!(argv, vec!["work", "--record", "--json"], "{action}");
++        }
++    }
++
+     #[test]
+     fn router_explain_builds_expected_argv() {
+         let (argv, _t) = build_argv(
+diff --git a/crates/c3/src/setup/idle_compact.rs b/crates/c3/src/setup/idle_compact.rs
+index f8d93a4..4661a6e 100644
+--- a/crates/c3/src/setup/idle_compact.rs
++++ b/crates/c3/src/setup/idle_compact.rs
+@@ -787,12 +787,15 @@ fn missing_line(get: Env<'_>) -> Option<String> {
+ /// A path, or a name found in the folder, as a line shows it: a line break or another control character
+ /// in it would split or garble the line a person has to read, and so would - in a viewer, not in what C3
+ /// prints - a Unicode line or paragraph separator or a format character (a bidi override, an invisible
+-/// character: [`crate::unicode::is_format_char`], the test the other shown names of C3 pass).
++/// character): [`crate::unicode::garbles_a_line`], the test every name C3 shows passes.
+ fn shown(path: impl std::fmt::Display) -> String {
+-    let garbles = |c: char| {
+-        c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || crate::unicode::is_format_char(c)
++    let clean = |c: char| {
++        if crate::unicode::garbles_a_line(c) {
++            '?'
++        } else {
++            c
++        }
+     };
+-    let clean = |c: char| if garbles(c) { '?' } else { c };
+     path.to_string().chars().map(clean).collect()
+ }
+ 
+diff --git a/crates/c3/src/state_dir.rs b/crates/c3/src/state_dir.rs
+index 55879a5..d95c955 100644
+--- a/crates/c3/src/state_dir.rs
++++ b/crates/c3/src/state_dir.rs
+@@ -985,13 +985,13 @@ fn holder_words(path: &Path) -> String {
+ 
+ /// (0.2.5 D5) A lock record in words the operator can find its process by: the owner's pid, its
+ /// host when it is another host's lock, what it holds the lock for and since when (the time the
+-/// record was written, in UTC to the second). The record's own text is shown with its control and
+-/// format characters replaced by `?`.
++/// record was written, in UTC to the second). The record's own text is shown with every character
++/// that garbles a line replaced by `?`.
+ fn lock_words(r: &LockRec) -> String {
+     let plain = |s: &str| -> String {
+         s.chars()
+             .map(|c| {
+-                if c.is_control() || crate::unicode::is_format_char(c) {
++                if crate::unicode::garbles_a_line(c) {
+                     '?'
+                 } else {
+                     c
+diff --git a/crates/c3/src/telemetry/complaint.rs b/crates/c3/src/telemetry/complaint.rs
+index e9f05be..620d392 100644
+--- a/crates/c3/src/telemetry/complaint.rs
++++ b/crates/c3/src/telemetry/complaint.rs
+@@ -37,8 +37,9 @@ use super::spool::{
+ };
+ use super::{default_hub, instance_to_send, read_salt, telemetry_dir, Error, Hub, Result};
+ 
+-/// Complaint text cap (README: `≤ 8 KiB`).
+-const MAX_TEXT: usize = 8 * 1024;
++/// The most a complaint's text may hold, in bytes (README: 8 KiB). A longer one is refused, never cut:
++/// what was left out would be missing without a word to whoever reads it.
++pub const MAX_TEXT: usize = 8 * 1024;
+ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+ 
+ /// Build the complaint payload, show it through `confirm`, and — only if confirmed — send
+@@ -72,7 +73,9 @@ pub fn complain_to(
+     last_run: Option<&str>,
+     confirm: impl Fn(&str) -> bool,
+ ) -> Result<Option<String>> {
+-    let text: String = text.chars().take(MAX_TEXT).collect();
++    if text.len() > MAX_TEXT {
++        return Err(Error::new(too_long(text.len())));
++    }
+     let salt = dir.join("salt");
+     let instance_id = {
+         let Some(_spool) = lock_within(&dir.join(SPOOL_LOCK), Duration::from_secs(5))? else {
+@@ -169,6 +172,13 @@ pub fn complain_to(
+     Ok(Some(reference.to_string()))
+ }
+ 
++/// The refusal of a text over [`MAX_TEXT`].
++pub fn too_long(bytes: usize) -> String {
++    format!(
++        "the text has {bytes} bytes and at most {MAX_TEXT} are sent; nothing was sent and nothing was cut - shorten it, or send it in parts"
++    )
++}
++
+ /// (F19-1) A complaint is refused while a deletion record is there, whatever it holds, or while a living
+ /// forget holds its forgetting marker. `waited`: the check after the confirmation.
+ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
+diff --git a/crates/c3/src/telemetry/mod.rs b/crates/c3/src/telemetry/mod.rs
+index 2d1d634..955fd18 100644
+--- a/crates/c3/src/telemetry/mod.rs
++++ b/crates/c3/src/telemetry/mod.rs
+@@ -39,7 +39,8 @@ pub use classes::{
+     close_judge, closed_judge, consult_ref_of, mark_judge, rating_actor, resolve_judge, Judge,
+ };
+ pub use complaint::{
+-    complain, complain_to, held_words, read_record, read_view, Deletion, Disk, RealDisk,
++    complain, complain_to, held_words, read_record, read_view, too_long, Deletion, Disk, RealDisk,
++    MAX_TEXT,
+ };
+ pub(crate) use deletion::is_public_ref;
+ use deletion::Salt;
+diff --git a/crates/c3/src/unicode.rs b/crates/c3/src/unicode.rs
+index 801c795..41d4e4a 100644
+--- a/crates/c3/src/unicode.rs
++++ b/crates/c3/src/unicode.rs
+@@ -34,9 +34,28 @@ pub(crate) fn is_format_char(c: char) -> bool {
+     )
+ }
+ 
++/// Whether `c` garbles a line that shows a name: a control character (a line break among them), a
++/// Unicode line or paragraph separator (U+2028, U+2029 - categories Zl and Zp, so neither of the other
++/// two tests has them) or a format character. The one test for every name C3 shows.
++pub(crate) fn garbles_a_line(c: char) -> bool {
++    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_format_char(c)
++}
++
+ #[cfg(test)]
+ mod tests {
+-    use super::is_format_char;
++    use super::{garbles_a_line, is_format_char};
++
++    #[test]
++    fn a_line_is_garbled_by_controls_separators_and_format_characters() {
++        for c in [
++            '\n', '\r', '\t', '\u{85}', '\u{2028}', '\u{2029}', '\u{202e}', '\u{200b}',
++        ] {
++            assert!(garbles_a_line(c), "{c:?}");
++        }
++        for c in ['a', ' ', '\u{a0}', '\u{2027}', '\u{44f}', '`', '/'] {
++            assert!(!garbles_a_line(c), "{c:?}");
++        }
++    }
+ 
+     // Every range of the Cf table is in at both ends, the neighbours around it are out, and so are
+     // plain text, white space and control characters (each caller tests those on its own).
+diff --git a/crates/c3/src/work/arena.rs b/crates/c3/src/work/arena.rs
+index 74d5bff..f9dbd4c 100644
+--- a/crates/c3/src/work/arena.rs
++++ b/crates/c3/src/work/arena.rs
+@@ -1,4 +1,8 @@
+-//! Passive Arena aggregation and adaptive tiering advisor (`c3 work --arena`, `--recommend`).
++//! Each worker's own record and the adaptive tiering advisor (`c3 work --record`, formerly `--arena`,
++//! and `--recommend`).
++//!
++//! No ranking: an arena rests on equal input, and every worker had other tasks. A run that ended
++//! without a result is no failure of the worker (`push_kind`): whoever gave no answer did not take part.
+ //!
+ //! Strictly passive: reads ONLY existing `.collab/<task>/work/*/run.json` records and local
+ //! health/quota state — zero extra LLM runs, zero network calls, zero subprocess launches.
+@@ -66,6 +70,8 @@ pub fn classify_tier(entry: &RosterEntry) -> WorkerTier {
+ #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+ pub struct TaskKindStats {
+     pub evaluated_runs: usize,
++    #[serde(default)]
++    pub no_answer: usize,
+     pub effective_rework_rate: f64,
+     pub survival_samples: usize,
+     pub mean_survival_ratio: Option<f64>,
+@@ -79,6 +85,9 @@ pub struct ArenaModelStats {
+     pub engine: String,
+     pub total_runs: usize,
+     pub evaluated_runs: usize,
++    /// Runs that ended without a result and delivered nothing to judge.
++    #[serde(default)]
++    pub no_answer: usize,
+     pub applied: usize,
+     pub reverted: usize,
+     pub discarded: usize,
+@@ -104,6 +113,7 @@ pub struct ArenaReport {
+ #[derive(Default)]
+ struct KindAccum {
+     evaluated_runs: usize,
++    no_answer: usize,
+     rework_runs: usize,
+     reverted: usize,
+     discarded: usize,
+@@ -127,6 +137,7 @@ impl KindAccum {
+         let mean_surv = self.mean_survival();
+         TaskKindStats {
+             evaluated_runs: self.evaluated_runs,
++            no_answer: self.no_answer,
+             effective_rework_rate: rate,
+             survival_samples: self.survival_samples,
+             mean_survival_ratio: mean_surv,
+@@ -194,23 +205,37 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
+         && (rec.check.as_ref().is_some_and(|c| !c.passed)
+             || arena.and_then(|a| a.check_passed) == Some(false)
+             || rec.status == "check_failed");
+-    let own_failure = is_reverted
+-        || is_check_failed
+-        || matches!(
+-            rec.status.as_str(),
+-            "died" | "timeout" | "exhausted" | "artifact_error"
+-        );
++    // A run that ended without a result - a provider's outage, a lost connection, a time limit, a
++    // record C3 could not write - is no defeat of the worker: it did not take part.
++    let no_result = match rec.status.as_str() {
++        "died" | "timeout" | "exhausted" | "artifact_error" => true,
++        "quota" => is_discarded || rec.quota.as_ref().is_some_and(|q| q.exhausted),
++        _ => false,
++    };
++    // What such a run did leave behind still counts once somebody judged it: a check that ran and
++    // failed, a revert, a tampered tree, a discard whose reason is the work itself. "Superseded" is
++    // only how a run that brought nothing is put away.
++    let work_was_judged_bad = is_reverted || is_check_failed || (no_result && is_tampered);
++    let discard_blames_the_work = is_discarded
++        && !operator_discard
++        && (!no_result
++            || arena.is_some_and(|a| {
++                ["bad_code", "check_failed", "out_of_scope"]
++                    .iter()
++                    .any(|r| a.discard_reason.eq_ignore_ascii_case(r))
++            }));
+     // A run the operator discarded for a reason of their own says nothing about the worker, good or
+-    // bad, unless it had failed by itself.
+-    let is_evaluated =
+-        own_failure || (!operator_discard && (rec.status == "done" || is_discarded || is_applied));
+-    let is_rework_run = own_failure || (is_discarded && !operator_discard);
++    // bad, unless its work had failed by itself.
++    let is_rework_run = work_was_judged_bad || discard_blames_the_work;
++    let is_evaluated = is_rework_run || (!operator_discard && (rec.status == "done" || is_applied));
+ 
+     if is_evaluated {
+         acc.evaluated_runs += 1;
+         if is_rework_run {
+             acc.rework_runs += 1;
+         }
++    } else if no_result {
++        acc.no_answer += 1;
+     }
+     if is_reverted {
+         acc.reverted += 1;
+@@ -355,6 +380,7 @@ pub fn aggregate_arena(
+                 engine: acc.engine,
+                 total_runs: acc.total_runs,
+                 evaluated_runs: acc.overall.evaluated_runs,
++                no_answer: acc.overall.no_answer,
+                 applied: acc.applied,
+                 reverted: acc.overall.reverted,
+                 discarded: acc.overall.discarded,
+@@ -970,7 +996,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn rework_counts_timeouts_filters_roleless_entries_and_decays_old_tamper() {
++    fn a_timeout_is_no_rework_roleless_entries_are_left_out_and_old_tamper_decays() {
+         let roleless = RosterEntry {
+             provider: "meta".into(),
+             engine: "muse".into(),
+@@ -1090,13 +1116,12 @@ mod tests {
+         assert_eq!(after_operator.chosen.as_ref().unwrap().provider, "xiaomi");
+         let report = aggregate_arena(&collab, Some("t3"), None).unwrap();
+         assert_eq!(report.models[0].discarded, 8);
+-        assert_eq!(
+-            report.models[0].evaluated_runs, 2,
+-            "the timeout and the red check"
+-        );
++        assert_eq!(report.models[0].evaluated_runs, 1, "the red check");
++        assert_eq!(report.models[0].no_answer, 1, "the timeout");
+         assert_eq!(report.models[0].tampered, 0);
+ 
+-        // 3 `timeout` runs on a fresh roleless->worker entry trigger 100% rework auto-escalation.
++        // 3 `timeout` runs without a result: the worker did not take part, so it is no rework and the
++        // cheapest worker is still recommended.
+         roster.entries.push(entry("zai", "zcode", "glm-5.4"));
+         for idx in 1..=3 {
+             let id = format!("0{idx}-to");
+@@ -1118,17 +1143,84 @@ mod tests {
+             };
+             crate::work::record::write_record(&dir, &rec).unwrap();
+         }
+-        let escalated =
++        let after_timeouts =
+             recommend_worker(&collab, None, Some("feature"), &roster, &HashSet::new()).unwrap();
+-        assert_eq!(escalated.chosen.as_ref().unwrap().provider, "zai");
+-        let xiaomi_cand = escalated
+-            .candidates
+-            .iter()
+-            .find(|c| c.provider == "xiaomi")
+-            .unwrap();
+-        assert_eq!(xiaomi_cand.status, "escalated");
+-        assert!((xiaomi_cand.effective_rework_rate - 1.0).abs() < 1e-6);
++        assert_eq!(after_timeouts.chosen.as_ref().unwrap().provider, "xiaomi");
++        let report = aggregate_arena(&collab, Some("t2"), None).unwrap();
++        assert_eq!(report.models[0].total_runs, 3);
++        assert_eq!(report.models[0].evaluated_runs, 0);
++        assert_eq!(report.models[0].no_answer, 3);
++        assert_eq!(report.models[0].by_task_kind["feature"].no_answer, 3);
+ 
+         let _ = std::fs::remove_dir_all(&collab);
+     }
++
++    /// One run each: how a run that ended without a result is counted, as (judged, rework, no answer).
++    #[test]
++    fn a_run_without_a_result_counts_only_by_what_it_left_behind() {
++        let red = CheckRecord {
++            exit_code: Some(1),
++            ..Default::default()
++        };
++        let quota = |exhausted| crate::work::record::Quota {
++            exhausted,
++            ..Default::default()
++        };
++        let base = |status: &str, reason: &str| RunRecord {
++            status: status.into(),
++            ended: Some(Utc::now().to_rfc3339()),
++            apply_state: if reason.is_empty() { "" } else { "discarded" }.into(),
++            arena: Some(WorkArenaRecord {
++                discard_reason: reason.into(),
++                ..Default::default()
++            }),
++            ..Default::default()
++        };
++        let counts = |rec: &RunRecord| {
++            let mut acc = KindAccum::default();
++            push_kind(&mut acc, rec);
++            (acc.evaluated_runs, acc.rework_runs, acc.no_answer)
++        };
++        for status in ["died", "timeout", "exhausted", "artifact_error"] {
++            assert_eq!(counts(&base(status, "")), (0, 0, 1), "{status}");
++            for reason in ["operator", "superseded"] {
++                assert_eq!(
++                    counts(&base(status, reason)),
++                    (0, 0, 1),
++                    "{status} {reason}"
++                );
++            }
++            for reason in ["bad_code", "check_failed", "out_of_scope"] {
++                assert_eq!(
++                    counts(&base(status, reason)),
++                    (1, 1, 0),
++                    "{status} {reason}"
++                );
++            }
++            let mut checked = base(status, "superseded");
++            checked.check = Some(red.clone());
++            assert_eq!(counts(&checked), (1, 1, 0), "{status}, a red check");
++            let mut reverted = base(status, "");
++            reverted.apply_state = "reverted".into();
++            assert_eq!(counts(&reverted), (1, 1, 0), "{status}, reverted");
++            let mut tampered = base(status, "tampered");
++            tampered.tampered = true;
++            assert_eq!(counts(&tampered), (1, 1, 0), "{status}, tampered");
++            let mut applied = base(status, "");
++            applied.apply_state = "applied".into();
++            assert_eq!(counts(&applied), (1, 0, 0), "{status}, applied");
++        }
++        // parked on a quota: not over yet; past its resumes or put away: no answer
++        let mut parked = base("quota", "");
++        parked.quota = Some(quota(false));
++        assert_eq!(counts(&parked), (0, 0, 0));
++        parked.quota = Some(quota(true));
++        assert_eq!(counts(&parked), (0, 0, 1));
++        assert_eq!(counts(&base("quota", "superseded")), (0, 0, 1));
++        assert_eq!(counts(&base("running", "")), (0, 0, 0));
++        // a finished run as before
++        assert_eq!(counts(&base("done", "")), (1, 0, 0));
++        assert_eq!(counts(&base("done", "superseded")), (1, 1, 0));
++        assert_eq!(counts(&base("done", "operator")), (0, 0, 0));
++    }
+ }
+diff --git a/crates/c3/src/work/mod.rs b/crates/c3/src/work/mod.rs
+index 456806c..35cc281 100644
+--- a/crates/c3/src/work/mod.rs
++++ b/crates/c3/src/work/mod.rs
+@@ -3180,7 +3180,7 @@ pub fn run(mut o: Options) -> i32 {
+     // (`F27-14`) Before ANY mode is dispatched: --status and --wait only read, and would silently
+     // drop the mode they are given together with.
+     if (o.status || o.wait) && (tx_modes > 0 || o.arena || o.recommend) {
+-        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --arena, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
++        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --record, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
+     }
+     if o.confirm_no_worker && !o.reconcile {
+         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
+@@ -3201,7 +3201,7 @@ pub fn run(mut o: Options) -> i32 {
+     }
+     if o.arena || o.recommend {
+         if o.arena && o.recommend {
+-            return refuse("--arena and --recommend cannot be combined.");
++            return refuse("--record and --recommend cannot be combined.");
+         }
+         if o.apply
+             || o.revert
+@@ -3216,7 +3216,7 @@ pub fn run(mut o: Options) -> i32 {
+             || o.detach
+         {
+             return refuse(
+-                "--arena/--recommend cannot be combined with run or board mutation flags.",
++                "--record/--recommend cannot be combined with run or board mutation flags.",
+             );
+         }
+         return run_arena_or_recommend(&o);
+@@ -5293,7 +5293,7 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
+             return 0;
+         }
+         println!(
+-            "{TOOL}: arena across {} ({} run(s)):",
++            "{TOOL}: each worker's own record, no ranking - {} ({} run(s)):",
+             rep.scope_task.as_deref().unwrap_or("all tasks"),
+             rep.total_runs
+         );
+@@ -5303,12 +5303,13 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
+                 .map(|r| format!("{:.0}%", r * 100.0))
+                 .unwrap_or_else(|| "-".into());
+             println!(
+-                "  {} :: {} [{}] runs={} eval={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
++                "  {} :: {} [{}] runs={} judged={} no-answer={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
+                 m.provider,
+                 m.model,
+                 m.engine,
+                 m.total_runs,
+                 m.evaluated_runs,
++                m.no_answer,
+                 m.applied,
+                 m.reverted,
+                 m.discarded,
+diff --git a/docs/work-mode.md b/docs/work-mode.md
+index 20f372e..9a54af1 100644
+--- a/docs/work-mode.md
++++ b/docs/work-mode.md
+@@ -337,7 +337,7 @@ now carries a second byteplus worker entry with it).
+    - `--apply [--id]`, `--revert [--id]`, and `--discard --discard-reason <operator|superseded|bad_code|tampered|check_failed|out_of_scope>` manage transactional landing and backup journals.
+    - `--reconcile --id <id>` closes a run whose worker launch was interrupted: the ledger says `launching`, or `running` without a worker it can name, and nobody can say from the record whether a worker started. It looks for the recorded processes, their children, and processes whose command line names the run's worktree, private storage or session (on Linux also processes that work in them); when none is left, the run becomes `died` and its worktree stays for a look. Until then `--resume` and `--discard` refuse and name this command. When the ledger was closed but `run.json` could not be written, the same command finishes that.
+    - Finding no worker is not always proof that there is none. When the ledger names the worker of the last launch, that one is looked at, on every system. Otherwise only Windows has a trace a worker cannot lose: the pid of the coordinator that started it, or a command line that names the run; an engine like `agy` or `mimo` names nothing of the run there, and a row an earlier version wrote may have no coordinator either. On Linux and macOS a process may change its working directory and its command line and gets another parent when its own dies: what C3 sees there finds a worker, but not seeing one proves nothing. Such a run is left as it is, with the reason, and `--reconcile --id <id> --confirm-no-worker` closes it after you have looked yourself (on Linux every C3 worker has `C3_CHILD_ROLE=worker` in `/proc/<pid>/environ`). The flag replaces only that missing proof: a process that is found, a live recorded worker and a live coordinator still refuse. It is not offered through MCP.
+-   - `--status` and `--wait` start, stop and remove nothing. One thing they do write: a run whose coordinator died is recorded as such when they come across it. Given together with `--apply`, `--revert`, `--discard`, `--reconcile`, `--resume`, `--kick`, `--arena`, `--recommend` or a `--board-*` mode they are refused.
++   - `--status` and `--wait` start, stop and remove nothing. One thing they do write: a run whose coordinator died is recorded as such when they come across it. Given together with `--apply`, `--revert`, `--discard`, `--reconcile`, `--resume`, `--kick`, `--record`, `--recommend` or a `--board-*` mode they are refused.
+    - `--discard --id <id>` also removes a run of which only the ledger is left (no `run.json`, or no run directory): it writes a closing `run.json` with `apply_state: discarded`. The id is matched against the records AND the ledger, whatever the state of the runs; a prefix that fits two is refused. Whether a coordinator still works on the run, or waits for its usage limit, is read from the ledger before anything else, not from `run.json`.
+    - Runs in parallel admission, and the runs that forbid a change of the live checkout, are read from the ledger too: a live worker whose public record is gone or says otherwise still counts.
+    - An engine's private home, the prompt files of file-reading engines and the output files of the workers live in `<codex home>/c3/work-ledger/run-rt/<repository>-<generation>/`, outside the worktree and `.collab/`. C3 records the identity of each directory it makes there, uses and removes only those, and checks right before each start of a worker that they still are the ones the launch was prepared with. A removal stays owed (tried again by the repository's next worker run, and by `--discard` or `--reconcile` of that run) when it fails, when another directory has taken the place, and when there is a directory C3 has no record of - an empty one too: an allocation that was interrupted before its record leaves one, and nothing tells it from somebody else's. The message names it; look at it and move it away.
+@@ -357,8 +357,9 @@ now carries a second byteplus worker entry with it).
+    - Multiple `--isolate` runs on one task run concurrently when every live run and incoming run declare non-empty `--scope` globs that are provably disjoint (`scopes_disjoint`).
+    - `<collab>/<task>/board/board.json` stores capped (<=280 chars), redacted, pointer-only messages (`--board-read`, `--board-post`, `--board-resolve`), injected inside `<UNTRUSTED_BOARD_CONTEXT>` tags and harvested from `BOARD_NOTE:`, `INPUT_REQUIRED:`, and `POINTER:` lines.
+ 
+-4. **Findings Tags & Passive Arena Advisor (Wave 3):**
++4. **Findings Tags & the Workers' Record (Wave 3):**
+    - `c3 findings --same-as <id> --odc <tag>` deduplicates and tags findings with closed ODC categories without changing status formats.
+-   - `c3 work --arena [--task <t>] [--task-kind <k>] [--json]` passively aggregates `run.json` metrics (apply/revert/discard rates, check outcomes, `c3 finish` survival ratios) with zero extra LLM runs.
++   - `c3 work --record [--task <t>] [--task-kind <k>] [--json]` adds up what the `run.json` files say of each worker (applied, reverted, discarded, checks, `c3 finish` survival ratios) with zero extra LLM runs. It is each worker's own record and no ranking: every worker had other tasks. `--arena` is its old name and still works.
++   - A run that ended without a result (`died`, `timeout`, `artifact_error`, or `quota` past its resumes or discarded) is no defeat: the worker did not take part. It is counted as `no-answer` (`no_answer` in the JSON), neither as judged nor as rework. What it left behind still counts once somebody judged it: a check that ran and failed, a revert, a tampered tree, a discard with the reason `bad_code`, `check_failed` or `out_of_scope`.
+    - `c3 work --recommend [--task-kind <k>] [--json]` recommends the cheapest healthy worker tier (`NearFree` -> `Economy` -> `Frontier`), filters out `OUT` providers on quota/auth cooldown, and auto-escalates past tampered runs, high rework (`>= 45%` over `>= 3` runs), or low survival (`< 50%` over `>= 3` runs).
+ 
+diff --git a/plugin/README.md b/plugin/README.md
+index b12afda..76832f4 100644
+--- a/plugin/README.md
++++ b/plugin/README.md
+@@ -169,8 +169,8 @@ Installing `c3` means accepting its telemetry terms — one anonymous event per
+ consultation (outcome classes only, never task names, prompts, briefs, paths or keys), off
+ with `CODEX_CONSULT_TELEMETRY=off` or `--telemetry off` per run, never blocking a run. See
+ the C3 repository's root [README.md](../README.md), section "Telemetry", for exactly what is
+-sent, what never is, and how to inspect (`c3 telemetry status`), complain about
+-(`c3 complain "<text>"`) or delete (`c3 forget-me`) your data.
++sent, what never is, and how to inspect (`c3 telemetry status`), tell us something
++(`c3 suggest "<text>"`: an idea, a fault, a complaint) or delete (`c3 forget-me`) your data.
+ 
+ ## Updating
+ 
+diff --git a/plugin/skills/consult/SKILL.md b/plugin/skills/consult/SKILL.md
+index 27dc38e..b05a49e 100644
+--- a/plugin/skills/consult/SKILL.md
++++ b/plugin/skills/consult/SKILL.md
+@@ -258,7 +258,14 @@ challenge the other.
+    `state.md`, never an implicit "whoever answered ACCEPT wins".
+ 8. **The bridge never touches a key.** The user sets the environment variable; you only confirm
+    it is set through `c3 providers`. **C3 never commits.** A consultation of this repository
+-   while files are being edited runs from a clean worktree. Telemetry is on by default, carries
+-   classes only, and `CODEX_CONSULT_TELEMETRY=off` switches it off. An explainer pack
++   while files are being edited runs from a clean worktree. Telemetry is on by default; what goes
++   by itself is classes only, and `CODEX_CONSULT_TELEMETRY=off` switches it off. An explainer pack
+    (`c3 explain`) leaves the machine only after you confirm it; free and stealth API models may
+    log prompts.
++
++## Telling C3's makers something
++
++"Tell C3", "write it down for C3", a fault of C3, a measurement others could use: write the text (English, no names of
++projects or people, no paths), show it to the user, and only after a clear yes send it with
++`c3 suggest --kind idea|fault|complaint --yes "<text>"`. Without `--yes` it shows the payload and sends nothing. Do not
++write it into a checkout of C3 unless this session works on C3, nor into this project's own notes.
+diff --git a/plugin/skills/consult/reference.md b/plugin/skills/consult/reference.md
+index 1a98e85..d384cce 100644
+--- a/plugin/skills/consult/reference.md
++++ b/plugin/skills/consult/reference.md
+@@ -101,7 +101,7 @@ shows rating, range (90 % of 200 seeded resamples of the cases), cases, found al
+ shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
+ per case. A case counts only when one of its findings was created with `by_model` in its first
+ history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
+-wait for the judge. Workers have their own statistics: `c3 work --arena`.
++wait for the judge. Workers have a record of their own: `c3 work --record`.
+ 
+ With telemetry on, a decided case also goes to the hub as a signed message - model names, numbers and
+ fingerprints of the records, no text - due within a day, at the end of a `c3 consult`, a `c3 findings` with a
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index b308d3e..14c788a 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: coordinate
+-description: How the coordinator drives the c3 reviewer bridge from a coordinator session - the invariants, the live-member rule, the bridge's own background means (--detach / --status / --wait / --kick), the coordinator record (CODEX_CONSULT_COORDINATOR), the worker-tier contract, and the supporting c3 commands (pack, explain, snapshot, index, router). Read it when running c3 as a coordinator session, not as a one-off consultation.
++description: How the coordinator drives the c3 reviewer bridge from a coordinator session - the invariants, the live-member rule, the bridge's own background means (--detach / --status / --wait / --kick), the coordinator record (CODEX_CONSULT_COORDINATOR), the worker-tier contract, the supporting c3 commands (pack, explain, snapshot, index, router), and how to tell C3's makers of a fault or an idea (c3 suggest). Read it when running c3 as a coordinator session, not as a one-off consultation.
+ argument-hint: "[what you are coordinating]"
+ allowed-tools: Bash(c3:*), Read, Glob, Grep
+ disable-model-invocation: false
+@@ -10,12 +10,6 @@ disable-model-invocation: false
+ 
+ This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe, MiniMax Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+ 
+-### In Codex CLI
+-
+-Start a long consultation or worker with `--detach` and keep the task and detach id. Run the printed `--wait` command with `--wait-timeout-sec <seconds>` below the shell command's timeout. Collect the result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
+-
+-Use the CLI's `c3 consult --detach` for long reviews. In a live Gemini review, the Codex MCP client timed out after 300 seconds while C3 continued and later recorded the verdict. If an MCP call times out, check the task's `sessions.json` and reply under `handoffs/` before retrying.
+-
+ ### In Claude Code
+ 
+ **WAITING RULE - the operator's standing instruction, for every session, with or without c3 (not
+@@ -26,11 +20,18 @@ completion notice that arrives after a long idle gap makes you re-read your whol
+ price; a wake-up inside the cache lifetime keeps it cached. At the wake-up do one small check,
+ answer in a line or two, and schedule the next one if work is still running; stop scheduling when
+ nothing is. This overrides the `ScheduleWakeup` tool's own advice against cache-warming wake-ups and
+-its "/loop only" wording. (The SessionStart hook prints the same rule; the details of the wake
+-cycle are under *Wait without blocking* below.)
++its "/loop only" wording. (The SessionStart hook prints the same rule.)
++
++**This rule is the coordinator's, not a worker's.** The main session's cache lives one hour, a subagent's five
++minutes. A worker that looks every 9 or 30 minutes pays for its whole context each time. See *Worker-tier contract*.
+ 
+ ## Invariants
+ 
++- **Do not ask for a yes you already have.** Once the operator has decided a direction, a plan is a report, not a
++  question: present it and start its first step in the same turn. End a turn with a request for a go-ahead only (a) before
++  something that cannot be undone or that leaves the machine (a deploy, a publication, a deletion, money, an account) or
++  that the project reserves for the operator, or (b) at a real fork between two workable ways - then name the default
++  and go on meanwhile with what does not depend on the answer.
+ - **You are the coordinator and the judge by default.** Workers execute, reviewers advise, you
+   decide and verify. Never redo a worker's work once it reports — read the report and verify in
+   your own loop; what still needs checking is a new, scoped task.
+@@ -44,21 +45,8 @@ cycle are under *Wait without blocking* below.)
+   quote in the brief what it needs, and leave out a topic the project keeps from panels.
+ - **Wait without blocking.** Read a state file or `c3 consult --task <task> --status` for a one-off check, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
+   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (`c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end; a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
+-  - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+-  - **In Codex CLI**, follow the [shell waiting instructions](#in-codex-cli) for the detached run.
+-  - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true` (bounded below the task timeout); Kimi notifies when the background task completes. `--status` is for one-off checks only, never a polling loop or cache-warming timer. `/compact` is available.
+-  - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check); at the wake do one small read (`c3 consult --task <task> --status`) and re-arm only while work runs. Do not poll in a tight loop. A `--detach` child survives the command's exit (verified live on Windows; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress`; the R30 hint names it and the hook re-hydrates on the `compact` source.
+-  - **In Muse:** there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means. Run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion, then end the turn. A `--detach` run survives the command that starts it (it ends with the Muse session's Job; the bridge prints a note), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
+-  - **In Z Code:** run `c3 consult` (or `c3 work`) with the Bash tool's `run_in_background` and end the turn; Z Code calls you back when the command exits. A detached run is collected the same way: `c3 consult --task <task> --wait --id <id>` as a background command, or `--status` for a one-off look. A `--detach` child outlives its command and ends with the Z Code app. No `ScheduleWakeup`, no timer, no polling loop. Compaction is `/compact`, and the SessionStart hook fires on its `compact` source too.
+-  - **In Grok CLI:** background command (`block_until_ms` 0), not `--detach`; no polling
+-  - **In Vibe:** background shell command (`background = true`), not `--detach`; a `--detach` child outlives its command but is not delivered - `--status` or `--wait` as a background command; no polling
+-  - **In MiniMax Code:** background shell task (`run_in_background`), not `--detach`; a `--detach` child outlives its command but wakes nobody - `--status` or `--wait` as a background task; no polling
+-  - **In Claude Code:**
+-    - *Long suites and the memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`.
+-    - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; `ScheduleWakeup` is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
+-    - *Idle:* idle wake 1 - one line in the state file ("idle since <time>"); idle wake 2 - write the handover on disk, stop the wakeups, and tell the operator in one line the cheap ways back: a fresh session from the state file; `/compact` is the operator's to run.
+-    - *Compaction* only at a wave boundary (the report is read, the state is on disk) and only while the cache is warm. The agent has no means to compact itself: while work runs, keep the context warm however long the wait; when idle, hand over as above.
+-    - *(R30) The bridge marks the boundary and re-hydrates where the host supports it.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. In Claude Code the next SessionStart hook fires on the `compact` source and prints the recovered coordinator identity and detached runs. Z Code does the same through its own SessionStart context. Kimi Code prints the hint but has no `compact` source: after compaction, re-read this skill and resume with the recorded status command.
++  - **On a host other than Claude Code** read its paragraph in **`hosts.md` next to this file** before the first long run: which background means wakes you there, and which does not.
++  - **In Claude Code:** a `Monitor` or a background wait is the primary signal, `ScheduleWakeup` (1800 s) the heartbeat, armed at the first delegation or wait and kept while work goes on. Compact only at a wave boundary - the report is read, the state is on disk. Memory pressure can kill a background shell, so a log that just ends is not a failed test. Details: `hosts.md`, *Claude Code*.
+ - **Rate every consultation** once its reply is read (`c3 findings --task <task> --rate <n>
+   --useful yes|partly|no`). They are a note on the reply; a panel's seats are drawn without them.
+ - **Ask the operator before going on without a required reviewer** — when one the topic needs is
+@@ -74,33 +62,14 @@ done, then write what you queued. (The `http` engine never touches the machine 
+ 
+ ## The coordinator record
+ 
+-- The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
+-  markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
+-  `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
+-  `CLAUDE_PROJECT_DIR`, `CLAUDE_SESSION_ID` (Z Code's Claude Code spellings), every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE`
+-  flag, every `QWEN_CODE_*`, the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
+-  `MUSE_TOOL_USE_ID`, `GROK_SESSION_ID` / `GROK_AGENT`, the Vibe names `VIBE_SESSION` /
+-  `VIBE_APP_SERVER_BIN` / `VIBE_INVOCATION_BIN`, and the MiniMax Code names
+-  `__MAVIS_MCODE_TOOLS_*` / `__MAVIS_RUNTIME_MANAGED` / `MCODE_AUTH_*` / `MCODE_CONFIG_DIR` /
+-  `MCODE_REGION` / `MCODE_EXTRA_HEADERS`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
+-  the removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings,
+-  `AGY_ACCOUNT`, the plugin roots and provider keys (`ALIBABA_API_KEY`,
+-  `ZAI_API_KEY`, ...) are kept - for Z Code the rest of the Z.ai
+-  configuration too (`ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`); Kimi's and Muse's
+-  scrubs are exact-name only (`KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`,
+-  `KIMI_VERSION`, and `MUSE_RELEASE_INFO` survive).
+-- The coordinator's identity is recorded once per run in the ledger `coordinator`
+-  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
+-  `codex`, `qwen-code`, `muse`, `zcode`, `grok`, `vibe`, `mcode`, or `unknown` (override with
+-  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|mcode|unknown`). A live Z Code
+-  session is recognised first, whatever other markers it inherited. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+-  (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
+-  coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
+-  refusal), an unparseable value is refused. The value also decides your lab: the draws skip reviewers of
+-  that lab unless `--require`, `--provider` or `--model` names one (unset: in
+-  Claude Code and Antigravity the lab of the model the session's journal or transcript names, else the host's
+-  own lab; on a weighty purpose a senior family of that lab may sit). Keep the operator's value
+-  when it is set — do not guess your own.
++- C3 removes the coordinator's host markers from every child it starts and records their NAMES, never a value. Which
++  names, and which settings stay: `hosts.md`.
++- The coordinator is recorded once per run in the ledger, `coordinator` `{provider, model, engine, host, source}`.
++  `C3_HOST` overrides the host. `CODEX_CONSULT_COORDINATOR` = `<provider> :: <model>` (optionally ` [<engine>]`), a
++  roster position `#<n>` or a provider label names your own model: a reviewer that IS your model gets a warning (never a
++  refusal), an unparseable value is refused, and the draws skip your lab unless `--require`, `--provider` or `--model`
++  names one of it (on a weighty purpose a senior family of that lab may sit). Keep the operator's value when it is
++  set; do not guess your own.
+ 
+ ## The bridge's own background means
+ 
+@@ -177,10 +146,21 @@ partial kept, and turns the reviewer's sub-agents off.
+ - `c3 router simulate|replay|priors|explain` — routing insight: `explain` prints the score table
+   the next panel draw would use, one line per roster lineage; `replay` confirms a routed panel's
+   seats from the ledger.
+-- `c3 telemetry status` (the on/off status and instance id), `c3 complain "<text>"` and
+-  `c3 forget-me` (the maintainer intake; both confirm before sending). Telemetry is on by
+-  default, carries outcome classes only — never task names, prompts, briefs, paths or keys — and
+-  `CODEX_CONSULT_TELEMETRY=off` switches it off.
++- `c3 telemetry status` (the on/off status and instance id) and `c3 forget-me` (delete what was sent; it asks first).
++  Telemetry is on by default; what goes **by itself** is outcome classes only — never task names, prompts, briefs, paths
++  or keys — and `CODEX_CONSULT_TELEMETRY=off` switches it off.
++
++## Telling C3's makers something
++
++When the user says "tell C3", "write it down for C3", or you met a fault of C3 or measured something others could use:
++
++1. Write the text: English, no names of projects or people, no paths, what happened and what you propose.
++2. Show it to the user and ask. A question about the telemetry, or a wish to note something down, is not yet a yes.
++3. After a clear yes: `c3 suggest --kind idea|fault|complaint --yes "<text>"` (or `--file <path>`; at most 8 KiB). Without
++   `--yes` and without a terminal it prints the exact payload and sends nothing. Give the user the reference it prints.
++
++Do not write it into a checkout of C3 unless this session works on C3, nor into this project's own notes: nobody at C3
++reads them.
+ 
+ ## Branches and worktrees
+ 
+@@ -211,19 +191,7 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
+ 
+ ## Worker-tier contract
+ 
+-In Codex CLI, use `c3 work` or the host's available subagents. For a detached `c3 work` run, follow the [Codex CLI waiting instructions](#in-codex-cli).
+-
+-In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+-
+-In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
+-
+-In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+-
+-In Muse: workers are `c3 work` or the host's own subagents; no Claude Code tiers there.
+-
+-In Z Code: `AGENTS.md` (the only instruction file Z Code reads) and the SessionStart context give the waiting means; workers are `c3 work` or subagents (Agent tool tiers, if defined).
+-
+-In Vibe: the session-start line gives the waiting means; workers are `c3 work` or subagents.
++On every host workers are `c3 work` or the host's own subagents; what wakes you when they end: `hosts.md`.
+ 
+ ### In Claude Code
+ 
+@@ -239,3 +207,12 @@ Pick the tier by what the task needs; the names stay, the models behind them cha
+ Delegate a chunk that is self-contained, heavy/noisy, or one of several independent pieces (fan
+ those out in one turn). A worker never starts or finishes the overall task and never commits
+ unless its brief says so.
++
++**How a worker waits.** Say it in the brief, because the worker does not see these rules:
++
++- A script that ends when the job ends watches for free and wakes YOU. Nobody watches with a model what a script can
++  watch.
++- A wait of minutes: one waiting command after the other, each under 4 minutes, two lines of output. That keeps the
++  five-minute cache warm. Pauses of 5 to 60 minutes are the expensive ones.
++- A longer wait, or a queue: the worker writes a state file and ends. The next stage gets a fresh worker from that file.
++- So a worker that writes code lives for one stage, not for a whole package.
+diff --git a/plugin/skills/coordinate/hosts.md b/plugin/skills/coordinate/hosts.md
+new file mode 100644
+index 0000000..101c981
+--- /dev/null
++++ b/plugin/skills/coordinate/hosts.md
+@@ -0,0 +1,61 @@
++# Hosts: waiting, compaction, and what C3 removes from a child
++
++The details behind `SKILL.md`, one paragraph per host. Read your own.
++
++## Codex CLI
++
++Start a long consultation or worker with `--detach` and keep the task and detach id. Run the printed `--wait` command with `--wait-timeout-sec <seconds>` below the shell command's timeout. Collect the result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
++
++Use the CLI's `c3 consult --detach` for long reviews. In a live Gemini review, the Codex MCP client timed out after 300 seconds while C3 continued and later recorded the verdict. If an MCP call times out, check the task's `sessions.json` and reply under `handoffs/` before retrying.
++
++## Other hosts
++
++- **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++- **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true` (bounded below the task timeout); Kimi notifies when the background task completes. `--status` is for one-off checks only, never a polling loop or cache-warming timer. `/compact` is available.
++- **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check); at the wake do one small read (`c3 consult --task <task> --status`) and re-arm only while work runs. Do not poll in a tight loop. A `--detach` child survives the command's exit (verified live on Windows; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress`; the R30 hint names it and the hook re-hydrates on the `compact` source.
++- **In Muse:** there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means. Run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion, then end the turn. A `--detach` run survives the command that starts it (it ends with the Muse session's Job; the bridge prints a note), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
++- **In Z Code:** run `c3 consult` (or `c3 work`) with the Bash tool's `run_in_background` and end the turn; Z Code calls you back when the command exits. A detached run is collected the same way: `c3 consult --task <task> --wait --id <id>` as a background command, or `--status` for a one-off look. A `--detach` child outlives its command and ends with the Z Code app. No `ScheduleWakeup`, no timer, no polling loop. Compaction is `/compact`, and the SessionStart hook fires on its `compact` source too.
++- **In Grok CLI:** background command (`block_until_ms` 0), not `--detach`; no polling
++- **In Vibe:** background shell command (`background = true`), not `--detach`; a `--detach` child outlives its command but is not delivered - `--status` or `--wait` as a background command; no polling
++- **In MiniMax Code:** background shell task (`run_in_background`), not `--detach`; a `--detach` child outlives its command but wakes nobody - `--status` or `--wait` as a background task; no polling
++- **In Antigravity, Kimi Code (`.kimi-plugin/KIMI.md`), Qwen Code (`QWEN.md`), Z Code (`AGENTS.md`, the only instruction file it reads)
++  and Vibe** the session-start line gives the waiting means too. Workers are `c3 work` or the host's own subagents
++  everywhere; the tiers of `SKILL.md` exist in Claude Code (in Z Code when they are defined for its Agent tool).
++
++## Claude Code
++
++- *Long suites and the memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`.
++- *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; `ScheduleWakeup` is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
++- *Idle:* idle wake 1 - one line in the state file ("idle since <time>"); idle wake 2 - write the handover on disk, stop the wakeups, and tell the operator in one line the cheap ways back: a fresh session from the state file; `/compact` is the operator's to run.
++- *Compaction* only at a wave boundary (the report is read, the state is on disk) and only while the cache is warm. The agent has no means to compact itself: while work runs, keep the context warm however long the wait; when idle, hand over as above.
++- *(R30) The bridge marks the boundary and re-hydrates where the host supports it.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. In Claude Code the next SessionStart hook fires on the `compact` source and prints the recovered coordinator identity and detached runs. Z Code does the same through its own SessionStart context. Kimi Code prints the hint but has no `compact` source: after compaction, re-read this skill and resume with the recorded status command.
++
++## What C3 removes from a child, and the coordinator record
++
++- The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
++  markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
++  `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
++  `CLAUDE_PROJECT_DIR`, `CLAUDE_SESSION_ID` (Z Code's Claude Code spellings), every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE`
++  flag, every `QWEN_CODE_*`, the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
++  `MUSE_TOOL_USE_ID`, `GROK_SESSION_ID` / `GROK_AGENT`, the Vibe names `VIBE_SESSION` /
++  `VIBE_APP_SERVER_BIN` / `VIBE_INVOCATION_BIN`, and the MiniMax Code names
++  `__MAVIS_MCODE_TOOLS_*` / `__MAVIS_RUNTIME_MANAGED` / `MCODE_AUTH_*` / `MCODE_CONFIG_DIR` /
++  `MCODE_REGION` / `MCODE_EXTRA_HEADERS`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
++  the removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings,
++  `AGY_ACCOUNT`, the plugin roots and provider keys (`ALIBABA_API_KEY`,
++  `ZAI_API_KEY`, ...) are kept - for Z Code the rest of the Z.ai
++  configuration too (`ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`); Kimi's and Muse's
++  scrubs are exact-name only (`KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`,
++  `KIMI_VERSION`, and `MUSE_RELEASE_INFO` survive).
++- The coordinator's identity is recorded once per run in the ledger `coordinator`
++  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
++  `codex`, `qwen-code`, `muse`, `zcode`, `grok`, `vibe`, `mcode`, or `unknown` (override with
++  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|mcode|unknown`). A live Z Code
++  session is recognised first, whatever other markers it inherited. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
++  (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
++  coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
++  refusal), an unparseable value is refused. The value also decides your lab: the draws skip reviewers of
++  that lab unless `--require`, `--provider` or `--model` names one (unset: in
++  Claude Code and Antigravity the lab of the model the session's journal or transcript names, else the host's
++  own lab; on a weighty purpose a senior family of that lab may sit). Keep the operator's value
++  when it is set — do not guess your own.
+diff --git a/plugin/skills/coordinate/workers.md b/plugin/skills/coordinate/workers.md
+index 405d680..e57e579 100644
+--- a/plugin/skills/coordinate/workers.md
++++ b/plugin/skills/coordinate/workers.md
+@@ -20,7 +20,8 @@ branch in any worktree of the repository: C3 takes that for a worker that broke
+ **Finish.** When `--status` says done, read `report.md` and `patch.diff`, then either
+ `c3 work --task <task> --apply --id <id>` (`--revert` takes it back) or `--discard --id <id>
+ --discard-reason bad_code|superseded|...`. Never leave a run neither applied nor discarded: the reason
+-is what `--arena` and `--recommend` learn from.
++is what `--record` and `--recommend` learn from. A run that broke off without a result is no fault of the
++worker: put it away with `superseded` (or `operator`), and keep `bad_code` for work you read and found bad.
+ 
+ **If the change during the run was yours,** take the work over by hand - from the run's worktree
+ (`--status` names it; `patch.diff` is a redacted copy for reading, and `git apply` refuses it when the

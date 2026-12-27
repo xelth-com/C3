@@ -28,7 +28,7 @@ impl Heard {
             .ok()
             .and_then(|v| Some(c3_core::one_line(v.get("error")?.as_str()?)))
             .unwrap_or_default();
-        let shown = |c: &char| !c.is_control();
+        let shown = |c: &char| !crate::unicode::garbles_a_line(*c);
         Heard::Status(status, words.chars().filter(shown).take(200).collect())
     }
 }

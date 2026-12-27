@@ -1536,12 +1536,12 @@ pub fn uncommitted_paths_outside(repo: &Path, skip_dir: Option<&str>) -> Uncommi
 /// (F11-5) A path as prompt DATA: shown between backticks only when it holds no backtick, no
 /// control character and no line break (such a name could close the code span or start a new
 /// instruction line) and - (0.2.5 A4, F57-8) - no Unicode format character
-/// ([`crate::unicode::is_format_char`]: a bidi override or an invisible character could reorder or
+/// ([`crate::unicode::garbles_a_line`]: a bidi override or an invisible character could reorder or
 /// hide what the name shows); `None` when it must be counted instead.
 fn prompt_safe_path(p: &str) -> Option<String> {
     if p.is_empty()
         || p.chars()
-            .any(|c| c == '`' || c.is_control() || crate::unicode::is_format_char(c))
+            .any(|c| c == '`' || crate::unicode::garbles_a_line(c))
     {
         None
     } else {

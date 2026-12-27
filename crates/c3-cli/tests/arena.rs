@@ -156,6 +156,10 @@ impl Env {
     /// `c3 <args>` in the repo with only this test's switches: no inherited bridge or host
     /// variable, telemetry off, the coordinator named.
     fn c3(&self, args: &[&str]) -> Output {
+        self.command(args).output().expect("run c3")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
         for (k, _) in std::env::vars() {
             if k.starts_with("CODEX_CONSULT_")
@@ -177,7 +181,7 @@ impl Env {
             .env("C3_PRIORS", "off")
             .env("CODEX_CONSULT_COORDINATOR", "anthropic :: claude-fable-5-2")
             .args(args);
-        cmd.output().expect("run c3")
+        cmd
     }
 
     fn findings(&self) -> Value {
@@ -434,4 +438,20 @@ fn a_judged_severity_is_recorded_and_the_arena_rates_it() {
     assert!(finding_of(&e.findings(), "F03-1").get("judged").is_none());
 
     let _ = std::fs::remove_dir_all(&e.work);
+}
+
+/// `c3 arena | head`: the reader of the output has gone before the first line. A command that only
+/// reads ends quietly, without a panic message.
+#[test]
+fn a_reader_that_has_gone_is_no_error() {
+    let e = Env::new("pipe");
+    for args in [&["arena"][..], &["work", "--record"][..]] {
+        // the reading end is closed before the start, so the first line already finds nobody
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let o = e.command(args).stdout(writer).output().expect("run c3");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
+        assert!(err.is_empty(), "{args:?}: {err}");
+    }
 }

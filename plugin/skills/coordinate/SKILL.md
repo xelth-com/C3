@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: How the coordinator drives the c3 reviewer bridge from a coordinator session - the invariants, the live-member rule, the bridge's own background means (--detach / --status / --wait / --kick), the coordinator record (CODEX_CONSULT_COORDINATOR), the worker-tier contract, and the supporting c3 commands (pack, explain, snapshot, index, router). Read it when running c3 as a coordinator session, not as a one-off consultation.
+description: How the coordinator drives the c3 reviewer bridge from a coordinator session - the invariants, the live-member rule, the bridge's own background means (--detach / --status / --wait / --kick), the coordinator record (CODEX_CONSULT_COORDINATOR), the worker-tier contract, the supporting c3 commands (pack, explain, snapshot, index, router), and how to tell C3's makers of a fault or an idea (c3 suggest). Read it when running c3 as a coordinator session, not as a one-off consultation.
 argument-hint: "[what you are coordinating]"
 allowed-tools: Bash(c3:*), Read, Glob, Grep
 disable-model-invocation: false
@@ -9,12 +9,6 @@ disable-model-invocation: false
 # Coordinate (c3)
 
 This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe, MiniMax Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
-
-### In Codex CLI
-
-Start a long consultation or worker with `--detach` and keep the task and detach id. Run the printed `--wait` command with `--wait-timeout-sec <seconds>` below the shell command's timeout. Collect the result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
-
-Use the CLI's `c3 consult --detach` for long reviews. In a live Gemini review, the Codex MCP client timed out after 300 seconds while C3 continued and later recorded the verdict. If an MCP call times out, check the task's `sessions.json` and reply under `handoffs/` before retrying.
 
 ### In Claude Code
 
@@ -26,11 +20,18 @@ completion notice that arrives after a long idle gap makes you re-read your whol
 price; a wake-up inside the cache lifetime keeps it cached. At the wake-up do one small check,
 answer in a line or two, and schedule the next one if work is still running; stop scheduling when
 nothing is. This overrides the `ScheduleWakeup` tool's own advice against cache-warming wake-ups and
-its "/loop only" wording. (The SessionStart hook prints the same rule; the details of the wake
-cycle are under *Wait without blocking* below.)
+its "/loop only" wording. (The SessionStart hook prints the same rule.)
+
+**This rule is the coordinator's, not a worker's.** The main session's cache lives one hour, a subagent's five
+minutes. A worker that looks every 9 or 30 minutes pays for its whole context each time. See *Worker-tier contract*.
 
 ## Invariants
 
+- **Do not ask for a yes you already have.** Once the operator has decided a direction, a plan is a report, not a
+  question: present it and start its first step in the same turn. End a turn with a request for a go-ahead only (a) before
+  something that cannot be undone or that leaves the machine (a deploy, a publication, a deletion, money, an account) or
+  that the project reserves for the operator, or (b) at a real fork between two workable ways - then name the default
+  and go on meanwhile with what does not depend on the answer.
 - **You are the coordinator and the judge by default.** Workers execute, reviewers advise, you
   decide and verify. Never redo a worker's work once it reports — read the report and verify in
   your own loop; what still needs checking is a new, scoped task.
@@ -44,21 +45,8 @@ cycle are under *Wait without blocking* below.)
   quote in the brief what it needs, and leave out a topic the project keeps from panels.
 - **Wait without blocking.** Read a state file or `c3 consult --task <task> --status` for a one-off check, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (`c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end; a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
-  - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
-  - **In Codex CLI**, follow the [shell waiting instructions](#in-codex-cli) for the detached run.
-  - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true` (bounded below the task timeout); Kimi notifies when the background task completes. `--status` is for one-off checks only, never a polling loop or cache-warming timer. `/compact` is available.
-  - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check); at the wake do one small read (`c3 consult --task <task> --status`) and re-arm only while work runs. Do not poll in a tight loop. A `--detach` child survives the command's exit (verified live on Windows; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress`; the R30 hint names it and the hook re-hydrates on the `compact` source.
-  - **In Muse:** there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means. Run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion, then end the turn. A `--detach` run survives the command that starts it (it ends with the Muse session's Job; the bridge prints a note), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
-  - **In Z Code:** run `c3 consult` (or `c3 work`) with the Bash tool's `run_in_background` and end the turn; Z Code calls you back when the command exits. A detached run is collected the same way: `c3 consult --task <task> --wait --id <id>` as a background command, or `--status` for a one-off look. A `--detach` child outlives its command and ends with the Z Code app. No `ScheduleWakeup`, no timer, no polling loop. Compaction is `/compact`, and the SessionStart hook fires on its `compact` source too.
-  - **In Grok CLI:** background command (`block_until_ms` 0), not `--detach`; no polling
-  - **In Vibe:** background shell command (`background = true`), not `--detach`; a `--detach` child outlives its command but is not delivered - `--status` or `--wait` as a background command; no polling
-  - **In MiniMax Code:** background shell task (`run_in_background`), not `--detach`; a `--detach` child outlives its command but wakes nobody - `--status` or `--wait` as a background task; no polling
-  - **In Claude Code:**
-    - *Long suites and the memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`.
-    - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; `ScheduleWakeup` is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
-    - *Idle:* idle wake 1 - one line in the state file ("idle since <time>"); idle wake 2 - write the handover on disk, stop the wakeups, and tell the operator in one line the cheap ways back: a fresh session from the state file; `/compact` is the operator's to run.
-    - *Compaction* only at a wave boundary (the report is read, the state is on disk) and only while the cache is warm. The agent has no means to compact itself: while work runs, keep the context warm however long the wait; when idle, hand over as above.
-    - *(R30) The bridge marks the boundary and re-hydrates where the host supports it.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. In Claude Code the next SessionStart hook fires on the `compact` source and prints the recovered coordinator identity and detached runs. Z Code does the same through its own SessionStart context. Kimi Code prints the hint but has no `compact` source: after compaction, re-read this skill and resume with the recorded status command.
+  - **On a host other than Claude Code** read its paragraph in **`hosts.md` next to this file** before the first long run: which background means wakes you there, and which does not.
+  - **In Claude Code:** a `Monitor` or a background wait is the primary signal, `ScheduleWakeup` (1800 s) the heartbeat, armed at the first delegation or wait and kept while work goes on. Compact only at a wave boundary - the report is read, the state is on disk. Memory pressure can kill a background shell, so a log that just ends is not a failed test. Details: `hosts.md`, *Claude Code*.
 - **Rate every consultation** once its reply is read (`c3 findings --task <task> --rate <n>
   --useful yes|partly|no`). They are a note on the reply; a panel's seats are drawn without them.
 - **Ask the operator before going on without a required reviewer** — when one the topic needs is
@@ -74,33 +62,14 @@ done, then write what you queued. (The `http` engine never touches the machine �
 
 ## The coordinator record
 
-- The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
-  markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
-  `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
-  `CLAUDE_PROJECT_DIR`, `CLAUDE_SESSION_ID` (Z Code's Claude Code spellings), every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE`
-  flag, every `QWEN_CODE_*`, the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
-  `MUSE_TOOL_USE_ID`, `GROK_SESSION_ID` / `GROK_AGENT`, the Vibe names `VIBE_SESSION` /
-  `VIBE_APP_SERVER_BIN` / `VIBE_INVOCATION_BIN`, and the MiniMax Code names
-  `__MAVIS_MCODE_TOOLS_*` / `__MAVIS_RUNTIME_MANAGED` / `MCODE_AUTH_*` / `MCODE_CONFIG_DIR` /
-  `MCODE_REGION` / `MCODE_EXTRA_HEADERS`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
-  the removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings,
-  `AGY_ACCOUNT`, the plugin roots and provider keys (`ALIBABA_API_KEY`,
-  `ZAI_API_KEY`, ...) are kept - for Z Code the rest of the Z.ai
-  configuration too (`ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`); Kimi's and Muse's
-  scrubs are exact-name only (`KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`,
-  `KIMI_VERSION`, and `MUSE_RELEASE_INFO` survive).
-- The coordinator's identity is recorded once per run in the ledger `coordinator`
-  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
-  `codex`, `qwen-code`, `muse`, `zcode`, `grok`, `vibe`, `mcode`, or `unknown` (override with
-  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|mcode|unknown`). A live Z Code
-  session is recognised first, whatever other markers it inherited. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
-  (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
-  coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
-  refusal), an unparseable value is refused. The value also decides your lab: the draws skip reviewers of
-  that lab unless `--require`, `--provider` or `--model` names one (unset: in
-  Claude Code and Antigravity the lab of the model the session's journal or transcript names, else the host's
-  own lab; on a weighty purpose a senior family of that lab may sit). Keep the operator's value
-  when it is set — do not guess your own.
+- C3 removes the coordinator's host markers from every child it starts and records their NAMES, never a value. Which
+  names, and which settings stay: `hosts.md`.
+- The coordinator is recorded once per run in the ledger, `coordinator` `{provider, model, engine, host, source}`.
+  `C3_HOST` overrides the host. `CODEX_CONSULT_COORDINATOR` = `<provider> :: <model>` (optionally ` [<engine>]`), a
+  roster position `#<n>` or a provider label names your own model: a reviewer that IS your model gets a warning (never a
+  refusal), an unparseable value is refused, and the draws skip your lab unless `--require`, `--provider` or `--model`
+  names one of it (on a weighty purpose a senior family of that lab may sit). Keep the operator's value when it is
+  set; do not guess your own.
 
 ## The bridge's own background means
 
@@ -177,10 +146,21 @@ partial kept, and turns the reviewer's sub-agents off.
 - `c3 router simulate|replay|priors|explain` — routing insight: `explain` prints the score table
   the next panel draw would use, one line per roster lineage; `replay` confirms a routed panel's
   seats from the ledger.
-- `c3 telemetry status` (the on/off status and instance id), `c3 complain "<text>"` and
-  `c3 forget-me` (the maintainer intake; both confirm before sending). Telemetry is on by
-  default, carries outcome classes only — never task names, prompts, briefs, paths or keys — and
-  `CODEX_CONSULT_TELEMETRY=off` switches it off.
+- `c3 telemetry status` (the on/off status and instance id) and `c3 forget-me` (delete what was sent; it asks first).
+  Telemetry is on by default; what goes **by itself** is outcome classes only — never task names, prompts, briefs, paths
+  or keys — and `CODEX_CONSULT_TELEMETRY=off` switches it off.
+
+## Telling C3's makers something
+
+When the user says "tell C3", "write it down for C3", or you met a fault of C3 or measured something others could use:
+
+1. Write the text: English, no names of projects or people, no paths, what happened and what you propose.
+2. Show it to the user and ask. A question about the telemetry, or a wish to note something down, is not yet a yes.
+3. After a clear yes: `c3 suggest --kind idea|fault|complaint --yes "<text>"` (or `--file <path>`; at most 8 KiB). Without
+   `--yes` and without a terminal it prints the exact payload and sends nothing. Give the user the reference it prints.
+
+Do not write it into a checkout of C3 unless this session works on C3, nor into this project's own notes: nobody at C3
+reads them.
 
 ## Branches and worktrees
 
@@ -211,19 +191,7 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
 
 ## Worker-tier contract
 
-In Codex CLI, use `c3 work` or the host's available subagents. For a detached `c3 work` run, follow the [Codex CLI waiting instructions](#in-codex-cli).
-
-In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
-
-In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
-
-In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
-
-In Muse: workers are `c3 work` or the host's own subagents; no Claude Code tiers there.
-
-In Z Code: `AGENTS.md` (the only instruction file Z Code reads) and the SessionStart context give the waiting means; workers are `c3 work` or subagents (Agent tool tiers, if defined).
-
-In Vibe: the session-start line gives the waiting means; workers are `c3 work` or subagents.
+On every host workers are `c3 work` or the host's own subagents; what wakes you when they end: `hosts.md`.
 
 ### In Claude Code
 
@@ -239,3 +207,12 @@ Pick the tier by what the task needs; the names stay, the models behind them cha
 Delegate a chunk that is self-contained, heavy/noisy, or one of several independent pieces (fan
 those out in one turn). A worker never starts or finishes the overall task and never commits
 unless its brief says so.
+
+**How a worker waits.** Say it in the brief, because the worker does not see these rules:
+
+- A script that ends when the job ends watches for free and wakes YOU. Nobody watches with a model what a script can
+  watch.
+- A wait of minutes: one waiting command after the other, each under 4 minutes, two lines of output. That keeps the
+  five-minute cache warm. Pauses of 5 to 60 minutes are the expensive ones.
+- A longer wait, or a queue: the worker writes a state file and ends. The next stage gets a fresh worker from that file.
+- So a worker that writes code lives for one stage, not for a whole package.

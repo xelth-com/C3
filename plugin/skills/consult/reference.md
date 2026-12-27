@@ -101,7 +101,7 @@ shows rating, range (90 % of 200 seeded resamples of the cases), cases, found al
 shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
 per case. A case counts only when one of its findings was created with `by_model` in its first
 history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
-wait for the judge. Workers have their own statistics: `c3 work --arena`.
+wait for the judge. Workers have a record of their own: `c3 work --record`.
 
 With telemetry on, a decided case also goes to the hub as a signed message - model names, numbers and
 fingerprints of the records, no text - due within a day, at the end of a `c3 consult`, a `c3 findings` with a

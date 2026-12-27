@@ -325,7 +325,8 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
   cannot overlap. They leave each other short notes on the task's **board** (`--board-read`,
   `--board-post`, `--board-resolve`); text from the board is untrusted context for whoever reads it.
 - **Who should do it.** `c3 work --recommend` names the cheapest worker tier that has not caused
-  rework, `--arena` prints the numbers behind it. Both only read the records of past runs; no model
+  rework, `--record` prints the numbers behind it: each worker's own record, no ranking. A run that broke off
+  without an answer is shown apart and is no rework. Both only read the records of past runs; no model
   is ever started to compare models.
 - **Interrupted launch.** `--reconcile --id <id>` closes a run of which nobody can say whether its
   worker started.
@@ -616,8 +617,9 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   --forget-github` removes that link and leaves the votes, `c3 arena --forget` removes both. C3 sends these
   requests only when you type one of the commands, and only with telemetry on. The two GitHub commands are for
   the person at the keyboard: an AI assistant does not run them and does not ask for the code.
-* **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
-  ledger entry's summary - classes only), asks before sending, and prints a public reference
+* **Ideas, faults, complaints:** `c3 suggest "<text>"` (also `c3 complain`; `--kind idea|fault|complaint`, `--file
+  <path>`) prints the exact payload (your text plus the last ledger entry's summary - classes only), asks before
+  sending, and prints a public reference. A text over 8 KiB is refused, not cut. The reference looks
   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
 * **Delete my data:** `c3 forget-me` first deletes the arena votes as `c3 arena --forget` does (the key proves
   them, no reference is needed). Then it (or `c3 telemetry --forget --public-ref <ref> [--local]`, which

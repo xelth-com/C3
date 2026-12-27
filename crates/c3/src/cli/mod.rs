@@ -40,6 +40,24 @@ pub fn refuse_in_child(tool: &str) -> Option<i32> {
     Some(1)
 }
 
+/// The line after an internal error of C3 (a panic): how to tell its makers. `None` where nobody could
+/// or should - inside a child, or while the telemetry is off.
+pub fn fault_hint() -> Option<String> {
+    (crate::engines::run_refusal().is_none() && crate::telemetry::switch(None).on).then(|| {
+        "c3: this is a fault of C3 itself. To tell its makers (ask the user first): c3 suggest --kind fault \"<what you did and what happened>\""
+            .to_string()
+    })
+}
+
+/// Whether a panic's text is `println!` finding its reader gone (`c3 arena | head`): no fault of C3.
+/// The numbers are `EPIPE`, and on Windows `ERROR_BROKEN_PIPE` and `ERROR_NO_DATA`.
+pub fn reader_is_gone(panic_text: &str) -> bool {
+    panic_text.starts_with("failed printing to std")
+        && [32, 109, 232]
+            .iter()
+            .any(|n| panic_text.contains(&format!("(os error {n})")))
+}
+
 /// (0.2.16, F04) What the run guard does with one parsed `c3` command inside a reviewer or worker
 /// child, or inside a throwaway reviewer worktree. The rule is deny by default: a child runs only
 /// the reading forms the MCP server also offers a child ([`crate::mcp::CHILD_READ_ONLY_TOOLS`]) and
@@ -73,6 +91,29 @@ impl ChildGate {
         match self {
             ChildGate::Refused(tool) => refuse_in_child(tool),
             ChildGate::Mcp(_) | ChildGate::LocalRead | ChildGate::SelfHandled => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reader_is_gone;
+
+    #[test]
+    fn only_a_closed_pipe_of_println_is_a_reader_gone() {
+        for yes in [
+            "failed printing to stdout: Broken pipe (os error 32)",
+            "failed printing to stdout: Die Pipe wird gerade geschlossen. (os error 232)",
+            "failed printing to stderr: Broken pipe (os error 32)",
+        ] {
+            assert!(reader_is_gone(yes), "{yes}");
+        }
+        for no in [
+            "failed printing to stdout: No space left on device (os error 28)",
+            "called `Result::unwrap()` on an `Err` value: Broken pipe (os error 32)",
+            "index out of bounds",
+        ] {
+            assert!(!reader_is_gone(no), "{no}");
         }
     }
 }

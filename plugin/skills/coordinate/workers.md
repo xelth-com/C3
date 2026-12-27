@@ -20,7 +20,9 @@ branch in any worktree of the repository: C3 takes that for a worker that broke 
 **Finish.** When `--status` says done, read `report.md` and `patch.diff`, then either
 `c3 work --task <task> --apply --id <id>` (`--revert` takes it back) or `--discard --id <id>
 --discard-reason bad_code|superseded|...`. Never leave a run neither applied nor discarded: the reason
-is what `--arena` and `--recommend` learn from.
+is what `--record` and `--recommend` learn from. A run that broke off without a result is no fault of the
+worker: look at what it left (no check has run on it), then put it away with `superseded` (or `operator`) -
+or with `bad_code`, when you read work and found it bad.
 
 **If the change during the run was yours,** take the work over by hand - from the run's worktree
 (`--status` names it; `patch.diff` is a redacted copy for reading, and `git apply` refuses it when the

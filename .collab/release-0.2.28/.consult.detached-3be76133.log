@@ -1,0 +1,8 @@
+codex-consult: detached run 3be76133 (detach id 3be76133-bad1-4ba2-8d3d-cc11c08d48a0) - pid 2105875 on RadxaOrionO6N, started 2026-12-27T03:44:45+01:00; status file /home/radxa/C3/.collab/release-0.2.28/.consult.detached-3be76133.status.json
+Roster: /home/radxa/.codex/codex-consult-roster.json - entry 8 of 39 for -Provider kimi (nothing applied)
+codex-consult: the -Diff patch includes 2 untracked file(s) with their content (--diff-untracked; redacted only where a value looks like a secret): `crates/c3-cli/tests/suggest.rs`, `plugin/skills/coordinate/hosts.md`
+WARNING: the -Diff patch includes 2 untracked file(s) with their content (--diff-untracked; redacted only where a value looks like a secret): `crates/c3-cli/tests/suggest.rs`, `plugin/skills/coordinate/hosts.md`
+codex-consult: failed: kimi failed - failed to run prompt: provider.auth_error: Your current subscription does not have access to Kimi Code right now. Upgrade your plan to keep coding with Kimi Code: https://www.kimi.com/code/#pricing (wall 0 s)
+reply file : /home/radxa/C3/.collab/release-0.2.28/handoffs/04-kimi-diff-review.md
+events file: /home/radxa/C3/.collab/release-0.2.28/handoffs/04-kimi-diff-review.events.jsonl
+warning    : the live collab directory changed during the run (1 file: .collab/release-0.2.28/handoffs/05-vibe-diff-review.events.jsonl) - the reviewer ran in a throwaway worktree, the change is not the reviewer's

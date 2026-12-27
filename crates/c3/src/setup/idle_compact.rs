@@ -787,12 +787,15 @@ fn missing_line(get: Env<'_>) -> Option<String> {
 /// A path, or a name found in the folder, as a line shows it: a line break or another control character
 /// in it would split or garble the line a person has to read, and so would - in a viewer, not in what C3
 /// prints - a Unicode line or paragraph separator or a format character (a bidi override, an invisible
-/// character: [`crate::unicode::is_format_char`], the test the other shown names of C3 pass).
+/// character): [`crate::unicode::garbles_a_line`], the test every name C3 shows passes.
 fn shown(path: impl std::fmt::Display) -> String {
-    let garbles = |c: char| {
-        c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || crate::unicode::is_format_char(c)
+    let clean = |c: char| {
+        if crate::unicode::garbles_a_line(c) {
+            '?'
+        } else {
+            c
+        }
     };
-    let clean = |c: char| if garbles(c) { '?' } else { c };
     path.to_string().chars().map(clean).collect()
 }
 

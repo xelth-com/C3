@@ -95,3 +95,27 @@ fn no_skill_markdown_file_exceeds_the_antigravity_size_limit_counted_with_crlf()
         "expected the five shared skills, found {skill_dirs}"
     );
 }
+
+/// After a compaction Claude Code is said to put a used skill back cut to 20,000 characters (reported by
+/// `obra/superpowers`): what stands beyond is lost to a long session. Every `SKILL.md` stays below; more
+/// belongs in a file beside it.
+#[test]
+fn every_skill_md_survives_a_compaction_whole() {
+    const LIMIT: usize = 20_000;
+    let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&skills).unwrap() {
+        let file = entry.unwrap().path().join("SKILL.md");
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        seen += 1;
+        let chars = text.replace("\r\n", "\n").chars().count();
+        assert!(
+            chars < LIMIT,
+            "{} has {chars} characters, the limit is {LIMIT}",
+            file.display()
+        );
+    }
+    assert!(seen >= 5, "expected the five shared skills, found {seen}");
+}
