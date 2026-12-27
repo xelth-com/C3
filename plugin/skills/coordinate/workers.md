@@ -6,7 +6,9 @@ repository.
 **Start.** Give the worker `--scope "<glob>"` (what it may change) and `--check "<test command>"`
 (with `--max-self-fix 1` it may repair a red check once). All engines but `http` can work; `kimi`,
 `grok`, `agy`, `vibe`, `zcode`, `mcode` and `mimo` need `--isolate`, `muse` needs `--unrestricted`.
-`c3 work --recommend` names the cheapest tier that has not caused rework.
+`c3 work --recommend` names the cheapest tier that has not caused rework; within a tier it takes the
+plan whose allowance would expire soonest. When `c3 providers` or the session start says `unspent:`, a
+worker of that plan is a good use of it.
 
 **What isolation is.** A separate folder and a check afterwards, not a barrier. A worker that writes
 straight into the checkout is noticed after it has written; `--discard` and `--revert` do not bring back
@@ -23,6 +25,10 @@ branch in any worktree of the repository: C3 takes that for a worker that broke 
 is what `--record` and `--recommend` learn from. A run that broke off without a result is no fault of the
 worker: look at what it left (no check has run on it), then put it away with `superseded` (or `operator`) -
 or with `bad_code`, when you read work and found it bad.
+
+**Say how it went.** After a run with a result: `c3 work --task <task> --mark as_asked|corrected|redone
+--reason "<one line>" --id <id>` - taken as it came, you had to correct it, you did it yourself. It
+stands beside the facts and decides nothing.
 
 **If the change during the run was yours,** take the work over by hand - from the run's worktree
 (`--status` names it; `patch.diff` is a redacted copy for reading, and `git apply` refuses it when the

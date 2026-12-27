@@ -30,6 +30,31 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   passes.
 - Models: Kimi's `k3.1-pro`, `k3.1-pro-highspeed` and `k3.2-flash`, and `qwen4-max`, `glm-5.4`, `deepseek-v4.1-flash-1017`
   and `deepseek-v4.1-flash-1214` on Alibaba's Token Plan are in the lists of declared models. The default is unchanged.
+- `c3 providers` says which allowance is about to be lost: `unspent: <provider> :: wk 3 % used, resets Mon 19:00`,
+  for a weekly or monthly window that was read, resets within 24 hours and is less than half used; at most
+  three plans, the most left first. The session start adds it to its first line while that stays at 400
+  characters or less. `c3 providers --short --json` has it as `unspent`.
+- `c3 work --recommend` breaks a tie within a tier: the worker goes first whose weekly or monthly window
+  resets first with more than half left, and the output says why. It reads the last recorded windows and asks no
+  vendor. Tier, health and rework rules decide first, and nothing changes in who reviews or accepts.
+  `docs/work-mode.md` says how to give an entry like `anthropic-agy` the worker role.
+- The coordinator's word on a finished worker run: `c3 work --task <t> --mark as_asked|corrected|redone --reason
+  "<one line>" --id <run>`, also as `action: "mark"` of the MCP tool `c3_work`. It stands beside the facts in the
+  trusted ledger and in `run.json`; `--status` shows it, `--record` counts the marks per step, `--recommend` does not
+  read them. One mark per run: another one replaces it and keeps the time of the first. A run without a result gets
+  none, and a C3 child is refused.
+
+### Changed
+
+- `c3 arena` reads how a consultation ended: a failed run takes no part even if its entry carries a verdict. Until
+  now that held only because failed entries carry none.
+
+### Fixed
+
+- The Claude windows of the Antigravity plan are read. `agy usage` 1.6.4 prints an empty reset for a window that has not
+  started, and C3 dropped such a line, so QUOTA showed `-` for `anthropic-agy` as long as nobody had used it. It
+  shows `5h 0%; wk 0%` now, and the budget column of `c3 router explain` shows `5h 0%/0%` instead of `-`. Such a window
+  has no reset: its week starts with the first use.
 
 ## [0.2.28] - 2026-12-27
 

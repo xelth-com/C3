@@ -8343,6 +8343,7 @@ fn r11_status_and_wait_refuse_a_mode_beside_them() {
             ("--revert", &[][..]),
             ("--resume", &[][..]),
             ("--kick", &[][..]),
+            ("--mark", &["redone", "--reason", "x"][..]),
             ("--arena", &[][..]),
             ("--recommend", &[][..]),
         ] {
@@ -9635,4 +9636,86 @@ fn own_changes_an_edit_in_the_workers_file_stays_a_conflict() {
         );
     }
     assert_eq!(live_text(&e, "app.txt"), "mine\n");
+}
+
+/// `--mark` from the command line: kept in `run.json`, shown by `--status` and `--record`, and
+/// refused without a run, without a reason, for a run without a result and in a C3 child.
+#[test]
+fn the_coordinators_mark_is_kept_and_shown() {
+    let e = IsoEnv::new("mark");
+    for (id, status) in [("01-zai", "done"), ("02-zai", "died")] {
+        let dir = e.repo.join(".collab").join("tm").join("work").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("run.json"),
+            serde_json::json!({
+                "id": id, "task": "tm", "seq": 1, "provider": "zai", "model": "glm-5.4",
+                "engine": "zcode", "argv": [], "child_env_scrubbed": [],
+                "started": "2026-12-13T10:00:00+00:00", "status": status
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let mark = |more: &[&str], env: &[(&str, &str)]| {
+        let mut args = vec!["work", "--task", "tm", "--mark", "corrected"];
+        args.extend(more);
+        e.run_c3(&args, env)
+    };
+    let why = ["--reason", "a test was missing"];
+    let with_id = |id: &'static str| [why[0], why[1], "--id", id];
+    for (out, says) in [
+        (mark(&why, &[]), "requires --id"),
+        (mark(&["--id", "01"], &[]), "needs --reason"),
+        (mark(&with_id("02"), &[]), "has no result"),
+        (mark(&with_id("01"), &[("C3_CHILD", "1")]), "refused"),
+        (
+            e.run_c3(&["work", "--task", "tm", "--reason", "x"], &[]),
+            "belongs to --mark",
+        ),
+    ] {
+        assert!(!out.status.success(), "{says}");
+        assert!(
+            stderr_of(&out).contains(says),
+            "{says}: {}",
+            stderr_of(&out)
+        );
+    }
+    let out = mark(&with_id("01"), &[]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+
+    let status = e.run_c3(&["work", "--task", "tm", "--status", "--json"], &[]);
+    let v: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(v["runs"][0]["coordinator_mark"]["mark"], "corrected", "{v}");
+    assert_eq!(v["runs"][0]["coordinator_mark"]["reason"], why[1]);
+    assert!(v["runs"][1]["coordinator_mark"].is_null(), "{v}");
+    let text = e.run_c3(&["work", "--task", "tm", "--status", "--id", "01"], &[]);
+    assert!(String::from_utf8_lossy(&text.stdout)
+        .contains("marked by the coordinator: corrected - a test was missing ("));
+    let record = e.run_c3(&["work", "--record"], &[]);
+    let record = String::from_utf8_lossy(&record.stdout).into_owned();
+    assert!(
+        record.contains("marked=0 as asked, 1 corrected, 0 redone"),
+        "{record}"
+    );
+
+    // a run.json that names another run: that one is not marked in its place
+    let work = e.repo.join(".collab").join("tm").join("work");
+    let forged = work.join("03-zai");
+    std::fs::create_dir_all(&forged).unwrap();
+    std::fs::copy(
+        work.join("01-zai").join("run.json"),
+        forged.join("run.json"),
+    )
+    .unwrap();
+    let read = |id: &str| std::fs::read_to_string(work.join(id).join("run.json")).unwrap();
+    let before = (read("01-zai"), read("03-zai"));
+    let out = mark(&["--reason", "another", "--id", "03"], &[]);
+    assert!(!out.status.success());
+    assert!(
+        stderr_of(&out).contains("claims identity"),
+        "{}",
+        stderr_of(&out)
+    );
+    assert_eq!((read("01-zai"), read("03-zai")), before);
 }

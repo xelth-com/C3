@@ -347,6 +347,8 @@ pub fn background(o: &Options) -> i32 {
 /// One work run as the query sees it.
 struct WorkRun {
     id: String,
+    /// The name of its directory.
+    dir: String,
     record: Option<RunRecord>,
     error: String,
 }
@@ -363,13 +365,20 @@ fn read_runs(work_root: &Path) -> Vec<WorkRun> {
                 Ok(r) => (r, String::new()),
                 Err(e) => (None, e),
             };
-            let id = record.as_ref().map(|r| r.id.clone()).unwrap_or_else(|| {
-                dir.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string()
-            });
-            WorkRun { id, record, error }
+            let dir = dir
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let id = record
+                .as_ref()
+                .map_or_else(|| dir.clone(), |r| r.id.clone());
+            WorkRun {
+                id,
+                dir,
+                record,
+                error,
+            }
         })
         .collect()
 }
@@ -410,11 +419,10 @@ fn exit_of(runs: &[WorkRun]) -> i32 {
 /// `--status` / `--wait`: read the task's work records only (no roster, no launcher, no
 /// lock), print one block per run and return the exit code.
 pub fn query(o: &Options) -> i32 {
-    let (repo_root, _collab_root, task_dir) = match super::prepare_paths(o) {
+    let (repo_root, collab_root, task_dir) = match super::prepare_paths(o) {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
-    let _ = repo_root;
     let want = o.id.trim().to_lowercase();
     let work_root = task_dir.join("work");
     let select = |want: &str| -> Vec<WorkRun> {
@@ -480,6 +488,13 @@ pub fn query(o: &Options) -> i32 {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    }
+    // a mark that has not reached run.json is read from the ledger
+    let marks = super::isolate::LedgerMarks::read(&repo_root, &collab_root);
+    for r in &mut runs {
+        if let Some(rec) = r.record.as_mut() {
+            marks.fill(o.task.trim(), &r.dir, rec);
         }
     }
     if o.json {
@@ -594,6 +609,17 @@ pub fn query(o: &Options) -> i32 {
                 own.confirmed_at, own.code
             );
         }
+        if let Some(m) = &rec.coordinator_mark {
+            let changed = if m.changed_at.is_empty() {
+                String::new()
+            } else {
+                format!(", changed {}", m.changed_at)
+            };
+            println!(
+                "  marked by the coordinator: {} - {} ({}{changed})",
+                m.mark, m.reason, m.marked_at
+            );
+        }
         if let Some(chk) = &rec.check {
             let stop = if chk.stop_reason.is_empty() {
                 String::new()
@@ -690,6 +716,7 @@ fn print_status_json(o: &Options, _collab_root: &Path, work_root: &Path, runs: &
                     "tampered": rec.tampered,
                     "tampered_paths": rec.tampered_paths,
                     "own_changes": rec.own_changes,
+                    "coordinator_mark": rec.coordinator_mark,
                     "files_changed": rec.files_changed,
                     "scope_violations": rec.scope_violations,
                     "check": rec.check,
@@ -765,6 +792,7 @@ mod tests {
     fn run(id: &str, status: &str) -> WorkRun {
         WorkRun {
             id: id.into(),
+            dir: String::new(),
             record: Some(RunRecord {
                 id: id.into(),
                 status: status.into(),
@@ -785,6 +813,7 @@ mod tests {
         assert_eq!(
             exit_of(&[WorkRun {
                 id: "x".into(),
+                dir: String::new(),
                 record: None,
                 error: "bad".into()
             }]),

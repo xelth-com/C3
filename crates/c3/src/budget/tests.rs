@@ -1733,3 +1733,134 @@ fn a_test_base_replaces_the_vendor_host_and_keeps_the_path() {
         "http://[::1]:9/api/monitor/usage/quota/limit"
     );
 }
+
+/// `agy usage` of 1.6.4 as printed on 2026-12-27: an unstarted window has an EMPTY reset, and the
+/// 5-hour window of a group whose weekly limit is hit is `disabled`.
+#[test]
+fn agy_1_6_4_prints_an_empty_reset_for_an_unstarted_window() {
+    let now = utc("2026-12-27T16:29:00Z");
+    let body = "Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-27T18:00:55Z\n\
+                Gemini Models\tFive Hour Limit Remaining\tdisabled\t\n\
+                Claude and GPT models\tWeekly Limit Remaining\t100%\t\n\
+                Claude and GPT models\tFive Hour Limit Remaining\t100%\t\n";
+    let gemini = parse_agy(body, "", "Gemini Models", now, now);
+    assert_eq!(gemini.len(), 1, "{gemini:?}");
+    assert_eq!(
+        (gemini[0].name.as_str(), gemini[0].used_ratio),
+        ("week", 1.0)
+    );
+    assert!(live_window_block(&gemini, now).is_some());
+    let claude = parse_agy(body, "", "Claude and GPT models", now, now);
+    assert_eq!(providers_quota_cell(&claude, now), "5h 0%; wk 0%");
+    let (mult, governing) = budget_multiplier(&claude);
+    assert_eq!(mult, 1.0);
+    assert_eq!(explain_budget_cell(&claude, &governing), "5h 0%/0%");
+    // nothing of a window that has not started expires
+    assert!(unspent_window(&claude, now).is_none());
+    assert!(expiring_window(&claude, now).is_none());
+    // after the first use both have a reset
+    let used = "Claude and GPT models\tWeekly Limit Remaining\t100%\t2027-01-03T16:29:46Z\n\
+                Claude and GPT models\tFive Hour Limit Remaining\t99%\t2026-12-27T21:29:46Z\n";
+    let claude = parse_agy(used, "", "Claude and GPT models", now, now);
+    assert_eq!(claude.len(), 2);
+    assert!(claude.iter().all(|w| w.resets_at > now));
+    assert!(unspent_window(&claude, now).is_none(), "a week ahead");
+    assert_eq!(expiring_window(&claude, now).unwrap().name, "week");
+}
+
+/// A weekly window read from a vendor, `used` of it, its reset `hours` ahead.
+fn weekly(used: f64, hours: i64, now: DateTime<Utc>) -> BudgetWindow {
+    BudgetWindow {
+        plan: String::new(),
+        name: "week".into(),
+        used_ratio: used,
+        elapsed_ratio: 0.9,
+        period_secs: 7.0 * 86_400.0,
+        resets_at: now + chrono::Duration::hours(hours),
+        source: "agy-usage".into(),
+        observed_at: now,
+        stale: false,
+        fresh: true,
+        fetch_failure: String::new(),
+    }
+}
+
+#[test]
+fn a_window_is_unspent_when_it_resets_within_a_day_with_more_than_half_left() {
+    let now = utc("2026-12-27T16:00:00Z");
+    let is = |w: BudgetWindow| unspent_window(&[w], now).is_some();
+    assert!(is(weekly(0.0, 24, now)));
+    assert!(is(weekly(0.49, 1, now)));
+    assert!(!is(weekly(0.5, 1, now)), "half is used");
+    assert!(!is(weekly(0.0, 25, now)), "not within a day");
+    assert!(!is(weekly(0.0, -1, now)), "reset already");
+    // only a long window that was read and is not stale
+    let edit = |f: &dyn Fn(&mut BudgetWindow)| {
+        let mut w = weekly(0.0, 3, now);
+        f(&mut w);
+        w
+    };
+    assert!(!is(edit(&|w| w.period_secs = 5.0 * 3600.0)));
+    let daily = edit(&|w| {
+        w.name = "24h".into();
+        w.period_secs = 86_400.0;
+    });
+    assert!(expiring_window(std::slice::from_ref(&daily), now).is_none());
+    assert!(!is(daily), "a daily window is neither weekly nor monthly");
+    assert!(!is(edit(&|w| w.source = "snapshot".into())));
+    assert!(!is(edit(&|w| w.stale = true)));
+    // another window of the plan is used up until then or longer: nothing can be spent
+    let mut month = weekly(1.0, 200, now);
+    month.name = "month".into();
+    assert!(unspent_window(&[weekly(0.0, 3, now), month], now).is_none());
+    // a 5-hour window that is used up for an hour more leaves time to spend, but not right now
+    let mut five = weekly(1.0, 1, now);
+    five.name = "5h".into();
+    five.period_secs = 5.0 * 3600.0;
+    let both = [five, weekly(0.0, 3, now)];
+    assert_eq!(unspent_window(&both, now).unwrap().name, "week");
+    assert!(expiring_window(&both, now).is_none());
+}
+
+#[test]
+fn unspent_plans_names_the_three_with_the_most_left() {
+    let now = utc("2026-12-27T16:00:00Z");
+    let plan = |label: &str, w: BudgetWindow| (vec![label.to_string()], vec![w]);
+    let mut old = weekly(0.2, 3, now);
+    old.fresh = false;
+    old.observed_at = now - chrono::Duration::hours(5);
+    let got = unspent_plans(
+        &[
+            plan("d", weekly(0.4, 3, now)),
+            plan("full", weekly(0.9, 3, now)),
+            plan("c", old),
+            plan("b", weekly(0.034, 3, now)),
+            (
+                vec!["a".into(), "a-claude".into()],
+                vec![weekly(0.0, 3, now)],
+            ),
+        ],
+        now,
+    );
+    assert_eq!(got.len(), UNSPENT_MAX);
+    assert!(
+        got[0].starts_with("a+a-claude :: wk 0 % used, resets "),
+        "{got:?}"
+    );
+    assert!(got[1].starts_with("b :: wk 3.4 % used, resets "), "{got:?}");
+    assert!(
+        got[2].starts_with("c :: wk 20 % used (seen 5h ago), resets "),
+        "{got:?}"
+    );
+    assert!(unspent_plans(&[], now).is_empty());
+}
+
+/// 2026-12-27 is a Sunday: a week ahead is one, too.
+#[test]
+fn a_reset_a_week_ahead_is_named_by_its_date() {
+    let now = utc("2026-12-27T12:00:00Z");
+    let week = spare_window_text(&weekly(0.0, 7 * 24, now), now);
+    assert!(week.contains("resets Jan 3 "), "{week}");
+    let near = spare_window_text(&weekly(0.0, 5 * 24, now), now);
+    assert!(near.contains("resets Fri "), "{near}");
+}

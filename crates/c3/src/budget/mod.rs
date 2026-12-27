@@ -19,6 +19,9 @@
 //! ([`live_window_block`]); at 80 % or more its verdict says `low quota` ([`live_window_low`]). A
 //! failed read keeps the last good reading (marked) instead of dropping it, is remembered for
 //! [`FAILURE_CACHE_SECS`], and is named in the QUOTA column ([`providers_quota_text`]).
+//!
+//! A long window that resets within a day and is mostly unused is named by `c3 providers` and the
+//! session start ([`unspent_plans`]); `c3 work --recommend` breaks ties by [`expiring_window`].
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -272,6 +275,110 @@ pub fn live_window_low(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&
                 .partial_cmp(&used_percent(b))
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
+}
+
+// --------------------------------------------------------------------------- unspent allowances
+
+/// A window counts as unspent when it resets within this many hours ...
+const UNSPENT_WITHIN_HOURS: i64 = 24;
+/// ... and less than this share of it is used.
+const UNSPENT_BELOW: f64 = 0.5;
+/// At most this many plans are named, the ones with the most left first.
+pub const UNSPENT_MAX: usize = 3;
+
+/// A window at least this long is a weekly or a monthly one. Below a week by a day, because a period
+/// may be computed from two rounded instants; a daily window is well under it.
+const WEEKLY_SECS: f64 = 6.0 * 86_400.0;
+
+/// The weekly and monthly windows that were READ - not written by hand with `c3 budget set` -,
+/// are not stale, have a known reset ahead, and are less than half used. A window that has not
+/// started has no reset, so nothing of it expires.
+fn spare_windows(
+    windows: &[BudgetWindow],
+    now: DateTime<Utc>,
+) -> impl Iterator<Item = &BudgetWindow> {
+    windows.iter().filter(move |w| {
+        w.period_secs >= WEEKLY_SECS
+            && w.source != "snapshot"
+            && !w.stale
+            && w.resets_at > now
+            && w.used_ratio < UNSPENT_BELOW
+    })
+}
+
+/// Whether `w` is used up at `now`, to the share that stops a reviewer.
+fn spent(w: &BudgetWindow, now: DateTime<Utc>) -> bool {
+    !w.stale && w.resets_at > now && used_percent(w) >= c3_core::quota::QUOTA_BLOCK_PERCENT
+}
+
+/// The window of a plan that resets within a day with more than half of it left: the one with the
+/// most left. `None` when there is none, or when another window of the plan is used up until that
+/// reset or longer, so that nothing can be spent before it.
+pub fn unspent_window(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&BudgetWindow> {
+    spare_windows(windows, now)
+        .filter(|w| w.resets_at - now <= chrono::Duration::hours(UNSPENT_WITHIN_HOURS))
+        .filter(|w| {
+            !windows
+                .iter()
+                .any(|b| spent(b, now) && b.resets_at >= w.resets_at)
+        })
+        .min_by(|a, b| a.used_ratio.total_cmp(&b.used_ratio))
+}
+
+/// The window of a plan by which `c3 work --recommend` breaks a tie within a tier: of the weekly and
+/// monthly windows with more than half left the one that resets first. `None` when any window of the plan
+/// is used up right now.
+pub fn expiring_window(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&BudgetWindow> {
+    if windows.iter().any(|b| spent(b, now)) {
+        return None;
+    }
+    spare_windows(windows, now).min_by_key(|w| w.resets_at)
+}
+
+/// `wk 3 % used, resets Mon 19:00` (local time; `resets Jan 3 17:29` when that is over six days
+/// ahead, where a weekday alone would read as today's); a reading over an hour old says its age, because
+/// more may have been used since: `wk 3 % used (seen 5h ago), resets Mon 19:00`.
+pub fn spare_window_text(w: &BudgetWindow, now: DateTime<Utc>) -> String {
+    let seen = if w.fresh {
+        String::new()
+    } else {
+        format!(" (seen {} ago)", short_age(now - w.observed_at))
+    };
+    let day = if w.resets_at - now > chrono::Duration::days(6) {
+        "%b %-d %H:%M"
+    } else {
+        "%a %H:%M"
+    };
+    format!(
+        "{} {} % used{seen}, resets {}",
+        short_label(&w.name),
+        c3_core::quota::format_percent(used_percent(w)),
+        c3_core::quota::to_local(w.resets_at.fixed_offset()).format(day)
+    )
+}
+
+/// The unspent plans of a roster, the most left first, at most [`UNSPENT_MAX`]: each as
+/// `<provider labels> :: <window>`. `plans` holds each budget group once: its provider labels and
+/// its windows.
+pub fn unspent_plans(
+    plans: &[(Vec<String>, Vec<BudgetWindow>)],
+    now: DateTime<Utc>,
+) -> Vec<String> {
+    let mut found: Vec<(&BudgetWindow, String)> = plans
+        .iter()
+        .filter_map(|(labels, windows)| {
+            let w = unspent_window(windows, now)?;
+            let text = format!("{} :: {}", labels.join("+"), spare_window_text(w, now));
+            Some((w, text))
+        })
+        .collect();
+    found.sort_by(|(a, _), (b, _)| {
+        a.used_ratio
+            .total_cmp(&b.used_ratio)
+            .then(a.resets_at.cmp(&b.resets_at))
+    });
+    found.truncate(UNSPENT_MAX);
+    found.into_iter().map(|(_, text)| text).collect()
 }
 
 /// The long name of a window as the codex quota texts write it: `5-hour window`, `weekly window`,
@@ -1481,8 +1588,10 @@ fn agy_run(launcher: String) -> Result<String, String> {
 }
 
 /// Parse `agy usage` tab-separated lines (`group \t label \t remaining% \t reset_rfc3339`) for
-/// `group`. Epoch 0 (`1970-01-01T00:00:00Z`) means the reset is UNKNOWN (an unstarted window):
-/// (0.2.16, W2b-6) the reported percentage is kept (`used = 100 - remaining`) and only the elapsed
+/// `group`. An EMPTY reset (agy 1.6.4) or epoch 0 (`1970-01-01T00:00:00Z`, earlier versions) means
+/// that there is none: the window has not started, its clock runs from the first use. A window that
+/// agy reports as `disabled` instead of a percentage (the 5-hour one, once the weekly limit is hit)
+/// says nothing and is left out. (0.2.16, W2b-6) the reported percentage is kept (`used = 100 - remaining`) and only the elapsed
 /// share is 0; such a window never blocks (no reset ahead) and is never held.
 fn parse_agy(
     body: &str,
@@ -1518,10 +1627,13 @@ fn parse_agy(
         if !remaining.is_finite() || !(0.0..=100.0).contains(&remaining) {
             continue;
         }
-        let Ok(resets_fixed) = DateTime::parse_from_rfc3339(parts[3].trim()) else {
-            continue;
+        let resets_at = match parts[3].trim() {
+            "" => DateTime::<Utc>::UNIX_EPOCH,
+            raw => match DateTime::parse_from_rfc3339(raw) {
+                Ok(t) => t.with_timezone(&Utc),
+                Err(_) => continue,
+            },
         };
-        let resets_at = resets_fixed.with_timezone(&Utc);
         let used_ratio = ((100.0 - remaining) / 100.0).clamp(0.0, 1.0);
         // (W2b-6) epoch 0 is an unknown reset, not a reset already passed: the percentage stands.
         let elapsed_ratio = if resets_at == DateTime::<Utc>::UNIX_EPOCH {

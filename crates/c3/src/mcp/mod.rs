@@ -926,6 +926,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 "revert",
                 "discard",
                 "reconcile",
+                "mark",
                 "resume",
                 "kick",
                 "board_read",
@@ -1018,6 +1019,18 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 }
                 "reconcile" => {
                     v.push("--reconcile".into());
+                    v.push("--id".into());
+                    v.push(req_str(args, "id")?);
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "mark" => {
+                    let mark = req_str(args, "mark")?;
+                    validate_enum(&mark, crate::work::isolate::MARKS, "mark")?;
+                    v.push("--mark".into());
+                    v.push(mark);
+                    v.push("--reason".into());
+                    v.push(req_str(args, "reason")?);
                     v.push("--id".into());
                     v.push(req_str(args, "id")?);
                     push_collab(&mut v, args)?;
@@ -1732,11 +1745,11 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `record`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `mark` (requires `id`, `mark`, `reason`: your word on a finished run), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `record`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | record (each worker's own record; `arena` is its old name) | recommend (default run)." },
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | mark | resume | kick | board_read | board_post | board_resolve | record (each worker's own record; `arena` is its old name) | recommend (default run)." },
                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
                     "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
@@ -1765,6 +1778,8 @@ fn tool_defs() -> Value {
                     "detach": { "type": "boolean", "description": "Start action=run in the background (`--detach`)." },
                     "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait: 1..=7000, default 7000; call again to wait on." },
                     "discard_reason": { "type": "string", "description": "Required when action=discard: operator | superseded | bad_code | tampered | check_failed | out_of_scope." },
+                    "mark": { "type": "string", "description": "Required when action=mark: as_asked | corrected | redone." },
+                    "reason": { "type": "string", "description": "Required when action=mark: why, in one line (<=280 chars)." },
                     "json": { "type": "boolean", "description": "Emit compact JSON (default true for status)." },
                     "quota_window_sec": { "type": "integer", "description": "Quota window override for action=resume." },
                     "max_resumes": { "type": "integer", "description": "Max resumes override for action=resume." },
@@ -2653,6 +2668,18 @@ mod tests {
             &json!({ "task": "w1", "action": "discard", "discard_reason": "invalid" })
         )
         .is_err());
+        let mark = json!({ "task": "w1", "action": "mark", "id": "01", "mark": "corrected", "reason": "a test was missing" });
+        let (m_argv, _) = build_argv("c3_work", &mark).unwrap();
+        assert!(m_argv.windows(2).any(|w| w == ["--mark", "corrected"]));
+        assert!(m_argv
+            .windows(2)
+            .any(|w| w == ["--reason", "a test was missing"]));
+        assert!(m_argv.windows(2).any(|w| w == ["--id", "01"]));
+        for (key, value) in [("mark", "great"), ("reason", ""), ("id", "")] {
+            let mut bad = mark.clone();
+            bad[key] = value.into();
+            assert!(build_argv("c3_work", &bad).is_err(), "{key}");
+        }
         assert!(build_argv(
             "c3_work",
             &json!({ "task": "w1", "action": "run", "brief": "../escape.md", "provider": "p" })

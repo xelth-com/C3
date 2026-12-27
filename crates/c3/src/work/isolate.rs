@@ -32,10 +32,13 @@ use super::record::{
 
 mod backup;
 pub(crate) mod events;
+mod mark;
 mod own_changes;
 mod reconcile;
 mod runtime;
 
+pub use mark::MARKS;
+pub(crate) use mark::{mark_run, LedgerMarks};
 pub(crate) use own_changes::tamper_blocks;
 
 pub(crate) use reconcile::{
@@ -662,6 +665,9 @@ pub struct TrustedRunRecord {
     /// only while its code is the code of the list as it is now ([`tamper_blocks`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_changes: Option<super::record::OwnChanges>,
+    /// The coordinator's word on the finished run (`--mark`). Beside the facts: it decides nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator_mark: Option<super::record::CoordinatorMark>,
     #[serde(default)]
     pub scope_violations: Vec<String>,
     #[serde(default)]
@@ -752,6 +758,15 @@ struct WorkLedger {
 /// outside worker `.collab/` write access, used for repo-wide mutation locks and coordinator
 /// trusted run/apply state.
 fn repo_ledger_paths(repo_root: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let paths = locate_ledger(repo_root)?;
+    if let Some(base) = paths.1.parent() {
+        crate::state_dir::ensure_private_dir(base)?;
+    }
+    Ok(paths)
+}
+
+/// [`repo_ledger_paths`] for a reader: the directory is not made.
+fn locate_ledger(repo_root: &Path) -> Result<(PathBuf, PathBuf), String> {
     let base = {
         #[cfg(test)]
         let test_override = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_CODEX_HOME");
@@ -773,7 +788,6 @@ fn repo_ledger_paths(repo_root: &Path) -> Result<(PathBuf, PathBuf), String> {
             }
         }
     };
-    crate::state_dir::ensure_private_dir(&base)?;
     let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     let key = &c3_core::sha256_hex(canon.to_string_lossy().as_bytes())[..16];
     Ok((
@@ -6412,6 +6426,9 @@ fn discard_trusted_only(
         synth.tampered_paths = trusted.tampered_paths.clone();
     }
     synth.own_changes = trusted.own_changes.clone();
+    if trusted.coordinator_mark.is_some() {
+        synth.coordinator_mark = trusted.coordinator_mark.clone();
+    }
     if synth.error.is_empty() {
         synth.error = "discarded from the coordinator's trusted ledger entry: its run.json was missing or unfinished".to_string();
     }

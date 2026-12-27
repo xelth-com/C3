@@ -326,8 +326,12 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
   `--board-post`, `--board-resolve`); text from the board is untrusted context for whoever reads it.
 - **Who should do it.** `c3 work --recommend` names the cheapest worker tier that has not caused
   rework, `--record` prints the numbers behind it: each worker's own record, no ranking. A run that broke off
-  without an answer is shown apart and is no rework. Both only read the records of past runs; no model
+  without an answer is shown apart and is no rework. Within a tier the worker whose weekly or monthly
+  allowance resets first, with more than half left, goes first; the output says so. Both only read the records of past runs; no model
   is ever started to compare models.
+- **Your word on it.** `c3 work --task <task> --mark as_asked|corrected|redone --reason "<one line>" --id
+  <id>` keeps what you had to do with a result beside the facts. `--status` and `--record` show it;
+  nothing is decided by it. A run without a result gets no mark.
 - **Interrupted launch.** `--reconcile --id <id>` closes a run of which nobody can say whether its
   worker started.
 - **Never.** A worker never commits, never runs git and never calls `c3 finish`; `--allow` refuses a
@@ -410,7 +414,14 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   verdict says `available (low quota: 5-hour window 84 % until 18:32)`. `c3 providers` has a QUOTA
   column (`5h 96% until 18:32; wk 15% until Oct 20`) and `--json` rows a `quota` object. A vendor
   read that fails keeps the last reading (`seen 10m ago, refresh failed: auth`), is not retried for
-  120 s and is named in the column (`fetch failed: timeout`).
+  120 s and is named in the column (`fetch failed: timeout`). The Antigravity plan has separate windows
+  for Gemini and for Claude: each roster label shows the one of its models. A window without `until`
+  has not started; its clock runs from the first use.
+- **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
+  than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon
+  19:00`), at most three plans, the most left first. The session start adds them to its first line while
+  that stays at 400 characters or less. How to spend one on a worker: `docs/work-mode.md`, "An allowance that
+  would expire".
 - **Plan caps (`ext.c3.plan_caps`, `ext.c3.reset_hint`)**: a roster entry whose plan has a monthly /
   weekly / daily cap may say so under its own `ext` (`"ext": {"c3": {"plan_caps": ["monthly"],
   "reset_hint": "monthly:27T00:00+08:00"}}`). Two instant 429s with no
