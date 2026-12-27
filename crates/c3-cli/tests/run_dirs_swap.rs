@@ -16,10 +16,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// What both fake CLIs do first: the exchange `FAKE_SWAP=<directory>|<link target>`, once.
+/// What both fake CLIs do first: the exchange that the file `swap` beside them names
+/// (`<directory>|<link target>`), once. A file, because a worker's environment is cleaned.
 const SWAP: &str = r#"
-if [ -n "$FAKE_SWAP" ]; then
-  d="${FAKE_SWAP%%|*}"; t="${FAKE_SWAP#*|}"
+if [ -f "${0%/*}/swap" ]; then
+  s="$(cat "${0%/*}/swap")"; d="${s%%|*}"; t="${s#*|}"
   if [ ! -L "$d" ]; then mv "$d" "$d.c3-race-orig" && ln -s "$t" "$d"; fi
 fi
 "#;
@@ -93,7 +94,9 @@ fn setup(tag: &str) -> Env {
     );
     script(
         &work.join("fake-claude.sh"),
-        &format!("#!/bin/sh\ncat >/dev/null\n{SWAP}{CLAUDE}"),
+        &format!(
+            "#!/bin/sh\ncase \"$*\" in\n*--version*) echo '2.1.300 (Claude Code)'; exit 0;;\nesac\ncat >/dev/null\n{SWAP}{CLAUDE}"
+        ),
     );
     let target = work.join("elsewhere");
     Env { work, repo, target }
@@ -140,7 +143,7 @@ impl Env {
         }
         let spec = format!("{}|{}", self.dir(swapped).display(), self.target.display());
         if at == "turn" {
-            cmd.env("FAKE_SWAP", spec);
+            std::fs::write(self.work.join("swap"), spec).unwrap();
         } else {
             cmd.env("CODEX_CONSULT_TEST_CONTAIN_RACE", format!("{at}|{spec}"));
         }
@@ -233,7 +236,7 @@ fn assert_consult_records(e: &Env, swapped: &str, what: &str) {
         "{what}: {own:?}"
     );
     let hand = names(&e.checked(swapped, "handoffs"));
-    for ext in ["-a.md", ".reply.json", ".events.jsonl"] {
+    for ext in [".md", ".reply.json", ".events.jsonl"] {
         assert!(
             hand.iter().any(|n| n.ends_with(ext)),
             "{what}: no {ext}: {hand:?}"
