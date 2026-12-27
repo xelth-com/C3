@@ -59,11 +59,10 @@ impl LedgerMarks {
         )
     }
 
-    /// Give `rec`, read from the directory `run_id` of `task`, the ledger's mark when it has none.
+    /// Give `rec`, read from the directory `run_id` of `task`, the ledger's mark of the same run: the ledger
+    /// is written first, so a mark that differs in `run.json` is the older one. A run the ledger does not
+    /// know (its row was pruned) keeps its own.
     pub(crate) fn fill(&self, task: &str, run_id: &str, rec: &mut RunRecord) {
-        if rec.coordinator_mark.is_some() {
-            return;
-        }
         if let Some((generation, mark)) = self.0.get(&(task.to_string(), run_id.to_string())) {
             if rec.generation.is_empty() || rec.generation == *generation {
                 rec.coordinator_mark = Some(mark.clone());
@@ -259,7 +258,16 @@ mod tests {
             ..Default::default()
         };
         let has_own = filled("01-r", &|r| r.coordinator_mark = Some(own.clone()));
-        assert_eq!(has_own, Some(own.clone()), "run.json's own mark stands");
+        assert_eq!(has_own, kept, "a replacement stopped before run.json");
+        let pruned = LedgerMarks::default();
+        let mut rec = public(&fx, "01-r");
+        rec.coordinator_mark = Some(own.clone());
+        pruned.fill(TASK, "01-r", &mut rec);
+        assert_eq!(
+            rec.coordinator_mark,
+            Some(own),
+            "a run the ledger does not know"
+        );
 
         // `--record` counts it
         let count = |marks: &LedgerMarks| {

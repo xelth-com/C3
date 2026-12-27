@@ -295,6 +295,10 @@ fn command_with_code(args: &ComplainArgs, code: &str) -> String {
         command.push_str(&format!(" --kind {}", kind.word()));
     }
     command.push_str(&format!(" --yes {code}"));
+    // it chooses the last run in the payload, and so the code
+    if args.collab_dir != ".collab" {
+        command.push_str(&format!(" --collab-dir \"{}\"", args.collab_dir));
+    }
     match &args.file {
         Some(path) => command.push_str(&format!(" --file \"{}\"", path.display())),
         None => command.push_str(" \"<the same text>\""),
@@ -735,6 +739,22 @@ mod tests {
             kind,
             ..Default::default()
         }
+    }
+
+    /// The folder of the consultations chooses the last run in the payload, and with it the code.
+    #[test]
+    fn the_printed_command_names_a_collab_dir_of_its_own() {
+        let mut a = args(Some("x"), None, None);
+        a.collab_dir = ".collab".into();
+        assert_eq!(
+            command_with_code(&a, "0a1b"),
+            "c3 suggest --yes 0a1b \"<the same text>\""
+        );
+        a.collab_dir = "other dir".into();
+        assert_eq!(
+            command_with_code(&a, "0a1b"),
+            "c3 suggest --yes 0a1b --collab-dir \"other dir\" \"<the same text>\""
+        );
     }
 
     /// Without a terminal only the code of the shown payload is a yes; at a terminal a wrong one asks.
