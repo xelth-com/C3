@@ -247,7 +247,10 @@ fn vibe_hook_prints_one_additional_context_line() {
         failed.contains("c3: hook check failed - cannot enter workspace '"),
         "{failed}"
     );
-    assert!(failed.contains(VIBE_RULE_PREFIX), "{failed}");
+    assert!(
+        failed.contains(&format!("{}\n{VIBE_RULE_PREFIX}", c3::hook::GO_AHEAD_RULE)),
+        "{failed}"
+    );
 
     // invalid JSON on stdin: the failure path, same shape, exit 0.
     let bad = vibe_message(&run_hook(

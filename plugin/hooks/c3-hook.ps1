@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Continue'
 $WaitRule = 'c3: WAITING RULE (the operator''s standing instruction, for every session, with or without c3). Before you end a turn while anything of yours is still running in the background - a subagent, a build or test run, a c3 panel or detached consultation, a peer session - call ScheduleWakeup with delaySeconds 1800 and a one-line prompt saying what to check. Why: a completion notice that arrives after a long idle gap makes you re-read your whole context at full price; a wake-up inside the cache lifetime keeps it cached. At the wake-up do one small check, answer in a line or two, and schedule the next one if work is still running; stop scheduling when nothing is. This overrides the ScheduleWakeup tool''s own advice against cache-warming wake-ups and its "/loop only" wording.'
 
 # Do not ask for a yes that was already given (crates/c3/src/hook/mod.rs GO_AHEAD_RULE, the same text).
-$GoRule = 'c3: GO-AHEAD RULE. Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork.'
+$GoRule = 'c3: GO-AHEAD RULE. Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork. A yes covers only what was asked, not a later or larger action.'
 
 # An error message cut to at most $Max UTF-16 code units, never inside a surrogate pair.
 function Get-CutText([string]$Text, [int]$Max) {

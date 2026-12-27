@@ -20,7 +20,7 @@ pub const WAITING_NOTICE: &str = "waiting rule (every session, with or without c
 /// The coordinator's rule "do not ask for a yes that was already given" (the `coordinate` skill has it
 /// in full), printed right before the waiting rule at every session start: here for the hosts with a
 /// `c3 hook --host` of their own, in `plugin/hooks/c3-hook.sh` and `c3-hook.ps1` for Claude Code.
-pub const GO_AHEAD_RULE: &str = "c3: GO-AHEAD RULE. Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork.";
+pub const GO_AHEAD_RULE: &str = "c3: GO-AHEAD RULE. Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork. A yes covers only what was asked, not a later or larger action.";
 
 /// The Antigravity SessionStart waiting rule appended after the computed hook lines when
 /// `c3 hook --host antigravity` runs.
@@ -745,7 +745,7 @@ fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<
             return 0;
         }
         Err(HookStop::Failed(reason)) => format!(
-            "c3: hook check failed - {}\n{GROK_WAITING_RULE}",
+            "c3: hook check failed - {}\n{GO_AHEAD_RULE}\n{GROK_WAITING_RULE}",
             one_line(&reason)
         ),
     };
@@ -807,7 +807,7 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<
             return 0;
         }
         Err(HookStop::Failed(reason)) => format!(
-            "c3: hook check failed - {}\n{VIBE_WAITING_RULE}",
+            "c3: hook check failed - {}\n{GO_AHEAD_RULE}\n{VIBE_WAITING_RULE}",
             one_line(&reason)
         ),
     };
@@ -849,6 +849,7 @@ fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env<
         Err(HookStop::HandsOff) => {}
         Err(HookStop::Failed(reason)) => {
             println!("c3: hook check failed - {}", one_line(&reason));
+            println!("{GO_AHEAD_RULE}");
             println!("{QWEN_WAITING_RULE}");
         }
     }
@@ -893,6 +894,7 @@ fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str, env: Env
         Err(HookStop::HandsOff) => {}
         Err(HookStop::Failed(reason)) => {
             println!("c3: hook check failed - {}", one_line(&reason));
+            println!("{GO_AHEAD_RULE}");
             println!("{MCODE_WAITING_RULE}");
         }
     }

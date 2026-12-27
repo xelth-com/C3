@@ -88,11 +88,19 @@ if ($PSBoundParameters.ContainsKey('Complain')) {
     $c3Args.Add('complain')
     $c3Args.Add($Complain)
     if ($PSBoundParameters.ContainsKey('CollabDir')) { $c3Args.Add('--collab-dir'); $c3Args.Add($CollabDir) }
-    # without a terminal C3 takes a yes only with the code of the payload: read it from a run without --yes
+    # C3 takes a yes without a question only with the code of the payload: read it from a run without
+    # --yes whose stdin is a pipe (such a run asks nobody and sends nothing). No code: say why, and stop.
     if ($Yes) {
-        $code = @(& $c3 @c3Args 2>$null | ForEach-Object { if ("$_" -match '^Code of this payload: ([0-9a-f]{12})$') { $Matches[1] } })[0]
+        # Windows PowerShell 5.1 makes an error of a native program's redirected stderr
+        $ErrorActionPreference = 'Continue'
+        $code = @('' | & $c3 @c3Args 2>$null | ForEach-Object { if ("$_" -match '^Code of this payload: ([0-9a-f]{12})$') { $Matches[1] } })[0]
+        if (-not $code) {
+            '' | & $c3 @c3Args
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            exit 1
+        }
         $c3Args.Add('--yes')
-        if ($code) { $c3Args.Add($code) }
+        $c3Args.Add($code)
     }
 } else {
     $c3Args.Add('telemetry')

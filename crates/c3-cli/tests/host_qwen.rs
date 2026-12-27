@@ -193,7 +193,10 @@ fn qwen_hook_prints_plain_lines_with_the_waiting_rule_and_enters_cwd() {
         "unexpected error shape: {err_stdout}"
     );
     assert!(
-        err_stdout.contains("c3: WAITING RULE (Qwen Code host)."),
+        err_stdout.contains(&format!(
+            "{}\nc3: WAITING RULE (Qwen Code host).",
+            c3::hook::GO_AHEAD_RULE
+        )),
         "the waiting rule is printed on the error path too: {err_stdout}"
     );
 

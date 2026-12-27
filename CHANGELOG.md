@@ -16,10 +16,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   the same command with `--yes <code>` sends; a bare `--yes` or the code of another payload sends nothing and shows the
   payload with its code. At a terminal nothing changes: the question stays, and a bare `--yes` skips it. In Claude Code
   the plugin adds a PreToolUse hook that makes Claude Code ask the person before such a command runs
-  (`hooks/claude-confirm.json`; its answer is tested, the question in a live session is not). The other hosts have only
-  the code.
+  (`hooks/claude-confirm.json`). Tried live on Claude Code 2.1.357: it runs beside the SessionStart hook and does not start for
+  other commands, and in `claude -p`, where nobody can answer, the command is refused, with
+  `--dangerously-skip-permissions` too. Not shown yet: a person answering in an interactive session, and the PowerShell
+  form on Windows. The other hosts have only the code.
 - The session start of every host with a C3 hook says the coordinator's rule "do not ask for a yes that was already
-  given" in one line before the waiting rule, and `c3 init` writes it into `.claude/rules/01-c3-protocol.md`. A project
+  given" (and that a yes covers only what was asked) in one line before the waiting rule, and `c3 init` writes it into `.claude/rules/01-c3-protocol.md`. A project
   that has that file already keeps it as it is.
 - The redactor knows the keys of Alibaba Model Studio (`sk-sp-`, `sk-ws-`, and any `sk-<short word>-` followed by a random
   part) and of xAI (`xai-`). A key without a form of its own is known by the name before it: a random-looking value of 20 or more

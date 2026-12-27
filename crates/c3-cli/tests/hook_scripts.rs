@@ -282,6 +282,12 @@ fn the_ps1_catch_path_prints_the_waiting_rule() {
     );
 }
 
+// `c3 hook` cuts its own lines at that length; the scripts' line keeps to it as well.
+#[test]
+fn the_go_ahead_rule_fits_a_hook_line() {
+    assert!(c3::hook::GO_AHEAD_RULE.chars().count() <= c3::hook::MAX_LINE_CHARS);
+}
+
 /// The commands of Claude Code's PreToolUse hook (`plugin/hooks/claude-confirm.json`): (tool, command).
 fn confirm_hooks() -> Vec<(String, String)> {
     let read = |p: PathBuf| -> serde_json::Value {

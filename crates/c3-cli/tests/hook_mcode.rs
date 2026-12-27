@@ -262,7 +262,10 @@ fn mcode_hook_prints_plain_context_lines() {
         failed.contains("c3: hook check failed - cannot enter workspace '"),
         "{failed}"
     );
-    assert!(failed.contains(MCODE_RULE_PREFIX), "{failed}");
+    assert!(
+        failed.contains(&format!("{}\n{MCODE_RULE_PREFIX}", c3::hook::GO_AHEAD_RULE)),
+        "{failed}"
+    );
 
     // invalid JSON on stdin: the failure path, exit 0.
     let bad = mcode_stdout(&run_hook(

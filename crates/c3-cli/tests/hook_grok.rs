@@ -226,7 +226,10 @@ fn grok_hook_prints_one_system_message() {
         failed.contains("c3: hook check failed - cannot enter workspace '"),
         "{failed}"
     );
-    assert!(failed.contains(GROK_RULE_PREFIX), "{failed}");
+    assert!(
+        failed.contains(&format!("{}\n{GROK_RULE_PREFIX}", c3::hook::GO_AHEAD_RULE)),
+        "{failed}"
+    );
 
     let child = run_hook(
         &elsewhere,

@@ -25,7 +25,9 @@
 //! known by the name before the value only: the *named value* rule ([`named_value_is_random`]) takes an
 //! unquoted or JSON-quoted value of 20 or more characters after a name that ends in `api_key`, `token`,
 //! `secret` or `access_key` (`export X_API_KEY=...`, `"apiKey": "..."`, `x-api-key: ...`), when the value
-//! looks random. A bare hash, a uuid, a variable reference, a placeholder, a path and code stay.
+//! looks random. A bare hash, a uuid, a variable reference, a placeholder, an absolute path and a call
+//! stay. Accepted: a hex digest, a relative path or an identifier with such a run right after `token:` or
+//! `secret:` is redacted too - nothing tells it from a key, and hiding too much is the safe side.
 //!
 //! Limits (documented on purpose): this is a lexical scanner, not a vault. It cannot
 //! find a secret that is split across lines, base64-of-a-secret, or a low-entropy
@@ -680,6 +682,19 @@ mod tests {
             "XAI_API_KEY=00000000000000000000000000000a",
         ] {
             assert_eq!(redact(clean), (clean.to_string(), 0));
+        }
+    }
+
+    /// The accepted price of the named value rule: hiding too much is the safe side.
+    #[test]
+    fn a_digest_or_a_relative_path_right_after_a_key_name_is_redacted() {
+        for value in [
+            random(HEX, 64),
+            "assets/shot-20260228-abcd1234.png".to_string(),
+            "buildToken2026010112".to_string(),
+        ] {
+            assert_redacted(&format!("token: {value}"), "named-value", &value);
+            assert_redacted(&format!("secret: {value};"), "named-value", &value);
         }
     }
 
