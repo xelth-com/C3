@@ -676,6 +676,32 @@ mod tests {
         assert_eq!(s.foreign(), 1, "not a run's file any more");
     }
 
+    /// Windows: the held handle refuses the exchange itself, of the directory and of the one it
+    /// holds below it; the files inside are written, replaced and removed as ever, and once the
+    /// guard is gone the directory can be renamed.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_directory_refuses_the_exchange() {
+        let s = Scratch::new("refuse");
+        let mut held = s.hold("task");
+        held.join(s.hold("task/handoffs"));
+        let task = s.0.join("task");
+        let orig = s.0.join("task.orig");
+        assert!(std::fs::rename(&task, &orig).is_err());
+        assert!(std::fs::rename(task.join("handoffs"), task.join("h.orig")).is_err());
+
+        write(task.join("handoffs/b"), b"b").unwrap();
+        crate::store::write_text_atomic(&task.join("sessions.json"), b"{}").unwrap();
+        crate::store::write_text_atomic(&task.join("sessions.json"), b"[]").unwrap();
+        remove_file(task.join("handoffs/b")).unwrap();
+        assert_eq!(std::fs::read(task.join("sessions.json")).unwrap(), b"[]");
+        assert_eq!(s.foreign(), 0);
+
+        drop(held);
+        std::fs::rename(&task, &orig).unwrap();
+        assert!(orig.join("sessions.json").is_file());
+    }
+
     /// A directory below the held one that is a link, and a file that is one, refuse in one line
     /// that names the path.
     #[cfg(unix)]
