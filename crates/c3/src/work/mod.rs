@@ -2080,7 +2080,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     }
     if rec.status != "quota" {
         if !rec.tampered {
-            let _ = board::harvest_worker_directives(
+            (_, rec.board_unposted) = board::harvest_worker_directives(
                 &pre.repo_root,
                 &pre.collab_root,
                 &rec.task,
@@ -2217,6 +2217,9 @@ fn print_run_line(rec: &RunRecord) {
     );
     if !rec.scope_violations.is_empty() {
         println!("{TOOL}: OUT OF SCOPE: {}", rec.scope_violations.join(", "));
+    }
+    for q in &rec.board_unposted {
+        println!("{TOOL}: QUESTION NOT ON THE BOARD: {q}");
     }
 }
 
@@ -4357,7 +4360,7 @@ fn resume_once(
     }
     if final_status != "quota" && final_status != "artifact_error" {
         if !nrec.tampered {
-            let _ = board::harvest_worker_directives(
+            let (_, unposted) = board::harvest_worker_directives(
                 &renv.repo_root,
                 &renv.collab_root,
                 &nrec.task,
@@ -4366,6 +4369,7 @@ fn resume_once(
                 &nrec.engine,
                 &report_of(renv.engine, &events_text),
             );
+            nrec.board_unposted.extend(unposted);
         }
         let fake_opts = Options {
             task_kind: renv.task_kind.clone(),

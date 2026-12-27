@@ -19,6 +19,7 @@ pub mod maintain;
 pub mod manifest;
 pub mod mcp;
 pub mod pack;
+pub mod roster;
 pub mod router;
 pub mod scoreboard;
 pub mod scout;

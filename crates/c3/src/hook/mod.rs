@@ -395,6 +395,11 @@ fn collect_lines_with_pointer(
     let mut out = Printed::default();
     let mut lines = Vec::new();
     lines.extend(out.lines(&line(collab_dir)));
+    // what is switched off in the roster: the first line counts active entries only, so a session
+    // that starts anew would not know that anything else was there
+    if let Some(l) = crate::roster_tree::hook_line() {
+        lines.extend(out.lines(&l));
+    }
     lines.extend(out.lines(pointer));
     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
     // memory of who it is coordinating; restore it from the record it would itself write

@@ -9,6 +9,42 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **The roster as a tree, and a switch.** `c3 roster` (MCP: `c3_roster`) shows per lab the native route, the other
+  routes and the fallbacks, and in one line what is off; `c3 roster <lab>` shows every entry, with since when and why.
+  `c3 roster off --plan <p> | --label <l> --why "<text>"` and `c3 roster on ...` switch a plan or a label without
+  editing the file by hand: only `ext.c3.inactive` (still an array of strings) and its new sibling
+  `ext.c3.inactive_meta` change, positions stay, a backup is kept, and of two writes that read the same roster one
+  is refused. Inside a C3 child only the view runs.
+- `c3 roster` also names what the roster lacks: engines installed and signed in without an entry, models of a plan's
+  list without an entry (as `c3 maintain` last read it), and plans whose newest recorded failure says in words that
+  there is no access or no balance: those words with their date, and the command that would switch the plan off. A
+  status code or a timeout alone is not reported, and whether a plan is over stays yours to say. Per native route the
+  view says "signed in", "not signed in", "installed, sign-in unknown", "not installed" or "unknown". It changes
+  nothing, starts no engine and asks no network; a source it cannot read is called unknown.
+- A worker's `INPUT_REQUIRED:` question that the full task board did not take is named in the run's record and its
+  closing lines (`board_unposted`). It was dropped silently.
+- The session start says in one line what is switched off in the roster.
+- `c3 doctor` warns when a codex or claude entry reaches another lab's model under that lab's bare name. C3 renames
+  nothing.
+- `c3 mcp` sends short instructions with its `initialize` answer.
+
+### Fixed
+
+- An entry that stands in for a switched-off one (`ext.c3.stands_in_for`) is now seated in its place. It stayed out, so
+  switching the native route off left its fallback unused. A primary held back by its reserve or by
+  `on_request` still does not release its stand-in.
+- What is switched off in the roster is off for every launcher. The engine smoke of `c3 maintain` could still use the
+  plan through a provider of the Codex config or `C3_MAINTAIN_SMOKE_<ENGINE>`; `c3 consult --thread` could continue a
+  thread of a reviewer that is off; a panel could start a member switched off while it ran; `--provider` took a
+  provider that only the Codex config knows and that reaches the endpoint of a plan that is off. The last is now
+  refused until an active entry names it, because C3 cannot tell which plan pays there. With a roster that does not
+  load, `c3 maintain` smokes nothing.
+- `c3 mcp` answered every protocol revision a client named as if it spoke it. It answers one of the three it speaks
+  (2024-11-05, 2025-03-26 and its batches, 2025-06-18), and the newest of them to every other.
+- Two C3 processes that write the roster at the same moment take turns (`<roster>.lock`).
+
 ## [0.2.28] - 2026-12-27
 
 ### Added

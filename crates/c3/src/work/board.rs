@@ -819,7 +819,8 @@ pub fn render_untrusted_board_block(board: &BoardFile) -> Option<String> {
 
 /// Harvest opt-in directives (`BOARD_NOTE:`, `INPUT_REQUIRED:`, `POINTER:`) from a finished
 /// worker's report and append them cleanly onto the task board. Harvesting is best-effort:
-/// invalid pointers or reached round caps are ignored without failing the worker run.
+/// invalid pointers are ignored and nothing fails the worker run. Returns what was posted, and every
+/// question that was not (the board is at its round cap) with the reason, for the run's status.
 pub fn harvest_worker_directives(
     repo_root: &Path,
     collab_root: &Path,
@@ -828,7 +829,7 @@ pub fn harvest_worker_directives(
     provider: &str,
     engine: &str,
     report: &str,
-) -> Vec<BoardMessage> {
+) -> (Vec<BoardMessage>, Vec<String>) {
     let mut pointers: Vec<String> = Vec::new();
     let mut pending: Vec<(&'static str, String)> = Vec::new();
     for raw_line in report.lines() {
@@ -855,7 +856,9 @@ pub fn harvest_worker_directives(
         }
     }
     let mut posted = Vec::new();
+    let mut unposted = Vec::new();
     for (kind, summary) in pending {
+        let question = (kind == "question").then(|| sanitize_bounded_text(&summary, 200));
         let req = PostRequest {
             author: author.to_string(),
             provider: provider.to_string(),
@@ -869,10 +872,10 @@ pub fn harvest_worker_directives(
         };
         match post_message(repo_root, collab_root, task, req) {
             Ok(msg) => posted.push(msg),
-            Err(_) => break,
+            Err(why) => unposted.extend(question.map(|q| format!("{q} ({why})"))),
         }
     }
-    posted
+    (posted, unposted)
 }
 
 #[cfg(test)]
@@ -994,8 +997,11 @@ POINTER: ../evil.rs
 BOARD_NOTE: Exported FooResponse struct
 INPUT_REQUIRED: Should Bar return Result or Option?
 ";
-        let harvested =
-            harvest_worker_directives(&repo, &collab, "t3", "01-vibe", "mistral", "vibe", report);
+        let harvest = || {
+            harvest_worker_directives(&repo, &collab, "t3", "01-vibe", "mistral", "vibe", report)
+        };
+        let (harvested, unposted) = harvest();
+        assert!(unposted.is_empty());
         assert_eq!(harvested.len(), 2);
         assert_eq!(harvested[0].kind, "note");
         assert_eq!(harvested[0].pointers, vec!["src/api.rs#L1".to_string()]);
@@ -1015,6 +1021,20 @@ INPUT_REQUIRED: Should Bar return Result or Option?
         assert!(resolved.resolved);
         let d2 = digest(&read_board(&collab, "t3").unwrap(), 5);
         assert_eq!(d2.open_questions, 0);
+
+        // at the cap a question is not lost silently: it is returned for the run's status
+        let mut last = harvest();
+        for _ in 0..HARD_MAX_ROUNDS {
+            last = harvest();
+        }
+        assert!(last.0.is_empty());
+        assert_eq!(last.1.len(), 1, "{:?}", last.1);
+        assert!(
+            last.1[0].starts_with("Should Bar return Result or Option? (")
+                && last.1[0].contains("round cap"),
+            "{:?}",
+            last.1
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

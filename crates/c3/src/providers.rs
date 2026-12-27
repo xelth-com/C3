@@ -209,7 +209,12 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     }
     // (ext.c3.inactive) hide the codex-config provider rows named by an inactive item (a plan slug
     // or label the operator listed); the roster-entry rows are already gone via `active_entries`.
-    names.retain(|n| !roster.is_item_inactive(n));
+    // (a name that is off only as a plan stays, as long as an active entry carries it as its label),
+    // and those that reach an endpoint whose plan is off
+    names.retain(|n| {
+        roster.active_entries().any(|e| e.provider == *n)
+            || off_in_roster(&roster, &config, n, "codex").is_none()
+    });
 
     if !opts.provider.is_empty() {
         let mut known: Vec<String> = names.clone();
@@ -843,9 +848,11 @@ impl Ctx {
 
     /// (0.2.19) Whether the primary at roster position `position` is OUT - the "refused or
     /// unavailable" judgement of `Select-PanelMembers`: a refused launch, or (unless
-    /// `skip_preflight`) a preflight with its plan quota that is not available. `Some(reason)` when
-    /// out (its stand-in may run); `None` when it would run or a policy keeps it out (inactive, or a
-    /// gate the panel applies after this judgement), which never releases its stand-in.
+    /// `skip_preflight`) a preflight with its plan quota that is not available. An INACTIVE primary
+    /// (switched off, or of an engine this build does not know) is out too: nothing would seat it.
+    /// `Some(reason)` when out (its stand-in may run); `None` when it would run or a policy keeps it
+    /// out (the reserve, on request, the coordinator's lab - gates applied after this judgement),
+    /// which never releases its stand-in.
     pub(crate) fn primary_outage(&self, position: usize, skip_preflight: bool) -> Option<String> {
         let e = self
             .roster
@@ -853,7 +860,14 @@ impl Ctx {
             .iter()
             .find(|e| e.position == position)?;
         if e.inactive {
-            return None;
+            return Some(
+                if e.unknown_engine {
+                    "its engine is unknown to this c3"
+                } else {
+                    "switched off in the roster"
+                }
+                .to_string(),
+            );
         }
         let engine = if e.engine.is_empty() {
             "codex"
@@ -1389,6 +1403,17 @@ impl Ctx {
             auth,
             endpoint: e.endpoint.as_ref(),
         })
+    }
+
+    /// [`Ctx::entry_identity`] with the launcher looked up (files only, nothing is started).
+    pub(crate) fn identity_of(&self, e: &RosterEntry) -> ReviewerIdentity {
+        let engine = if e.engine.is_empty() {
+            "codex"
+        } else {
+            &e.engine
+        };
+        let launcher = self.engine_launcher(engine);
+        self.entry_identity(e, engine, &launcher)
     }
 
     /// [`Ctx::engine_launch_block`] for one roster entry: (C3) a mimo entry's billing guard, model
@@ -3639,14 +3664,20 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
         return Err(roster_refusal(&path, "it is not a file"));
     }
     let text = std::fs::read_to_string(&path).unwrap_or_default();
+    roster_from_text(&path, &text)
+}
+
+/// The roster as `text` gives it, by every rule a run applies - what [`read_reviewer_roster`] loads
+/// and what an edit must still pass before it is written.
+pub(crate) fn roster_from_text(path: &str, text: &str) -> Result<Roster, String> {
     if text.trim().is_empty() {
-        return Err(roster_refusal(&path, "it is empty or could not be read"));
+        return Err(roster_refusal(path, "it is empty or could not be read"));
     }
     let home = std::env::var("HOME")
         .ok()
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var("USERPROFILE").ok());
-    let mut validated = validate_roster(&path, &text, home.as_deref());
+    let mut validated = validate_roster(path, text, home.as_deref());
     if !validated.error.is_empty() {
         return Err(validated.error);
     }
@@ -3655,7 +3686,7 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
     // and never among the plugin-visible entries. C3 validates them and appends them AFTER the
     // plugin's entries (positions continue the numbering), so the panel and `c3 providers` — which
     // iterate `roster.entries` — see them exactly as they see the plugin's own entries.
-    if let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) {
+    if let Ok(data) = serde_json::from_str::<serde_json::Value>(text) {
         match c3_core::roster_ext::parse_ext_reviewers(&data, validated.entries.len()) {
             Ok(http_reviewers) => {
                 for hr in &http_reviewers {
@@ -3663,13 +3694,13 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
                 }
                 validated.http_reviewers = http_reviewers;
             }
-            Err(why) => return Err(roster_refusal(&path, &why)),
+            Err(why) => return Err(roster_refusal(path, &why)),
         }
     }
     // (0.2.19) every stands_in_for again, now over the whole roster: an http reviewer may stand in
     // for a plugin entry (or a plugin entry for an http reviewer).
     if let Err(why) = c3_core::roster::resolve_stand_ins(&mut validated.entries) {
-        return Err(roster_refusal(&path, &why));
+        return Err(roster_refusal(path, &why));
     }
     // (ext.c3.inactive) Re-mark every entry now that the http reviewers are appended, so an
     // inactive plan/label that names an http route carries the flag too.
@@ -3828,6 +3859,75 @@ fn resolve_engine_exe_binding(roster: &Roster, provider: &str) -> Result<String,
             others.join("|")
         ))
     }
+}
+
+/// Why the provider `provider` of `engine` is off for every launcher, or `None`. An active entry of
+/// this label and engine answers it. Without one it is off when its entries are, when its name is on
+/// the inactive list, and - for a provider that only the Codex config knows - when it reaches the
+/// endpoint of an entry that is off: which plan pays there cannot be told, so it is not used until
+/// an active entry names it.
+pub(crate) fn off_in_roster(
+    roster: &Roster,
+    config: &CodexConfig,
+    provider: &str,
+    engine: &str,
+) -> Option<String> {
+    let engine_of = |e: &RosterEntry| {
+        if e.engine.is_empty() {
+            "codex".to_string()
+        } else {
+            e.engine.clone()
+        }
+    };
+    let mut listed = roster.is_item_inactive(provider);
+    for e in &roster.entries {
+        if e.provider == provider && engine_of(e) == engine {
+            if !e.inactive {
+                return None;
+            }
+            listed = true;
+        }
+    }
+    if listed {
+        return Some(format!(
+            "'{provider}' is switched off in the roster (ext.c3.inactive)"
+        ));
+    }
+    let host = if engine == "codex" {
+        codex_provider_host(config, provider)
+    } else {
+        String::new()
+    };
+    if host.is_empty() {
+        return None;
+    }
+    let lab = c3_core::claude::lab_of_host(&host);
+    let off = roster.entries.iter().filter(|e| e.inactive).find(|e| {
+        let entry_host = match (engine_of(e).as_str(), &e.endpoint) {
+            ("codex", _) => codex_provider_host(config, &e.provider),
+            (_, Some(endpoint)) => endpoint.host_name.clone(),
+            // a lab's own CLI reaches that lab's endpoint
+            (own, None) => {
+                return !lab.is_empty() && crate::roster_tree::engine_lab(own) == lab;
+            }
+        };
+        entry_host.eq_ignore_ascii_case(&host)
+    })?;
+    Some(format!(
+        "'{provider}' reaches {host}, the endpoint of roster entry #{}, which is switched off, and no active entry names it",
+        off.position
+    ))
+}
+
+/// The endpoint host of a provider table of the Codex config; `""` when it has none C3 can read (the
+/// built-in `openai` among them).
+fn codex_provider_host(config: &CodexConfig, provider: &str) -> String {
+    let table = c3_core::config::provider_table(config, provider);
+    let Some(key) = table.table_key.filter(|_| table.ok) else {
+        return String::new();
+    };
+    let name = format!("[model_providers.{provider}]");
+    c3_core::config::provider_endpoint(config, &key, &name, "config.toml").host
 }
 
 pub(crate) fn find_roster_entry<'a>(
@@ -4203,7 +4303,7 @@ pub(crate) fn get_muse_launch_block() -> String {
 /// A local engine's sign-in check, dispatched by engine (both deterministic file reads): grok
 /// reads `~/.grok/auth.json`, kimi/vibe/mcode/zcode/muse their own files; any other engine has
 /// none (unknown).
-fn local_engine_sign_in(engine: &str) -> CredentialResult {
+pub(crate) fn local_engine_sign_in(engine: &str) -> CredentialResult {
     if engine == "grok" {
         get_grok_sign_in()
     } else if engine == "kimi" {
@@ -5899,6 +5999,36 @@ wire_api = \"responses\"
         assert_eq!(
             sel.members[0].reason,
             "stands in for #2 (usage limit until later)"
+        );
+    }
+
+    // A primary that was switched off is out: walk, "would select" and panel seat its stand-in. (The
+    // test above holds the other half: a policy that keeps an active primary out releases nobody.)
+    #[test]
+    fn an_inactive_primary_releases_its_stand_in() {
+        let ctx = standin_ctx(false, |_, p| p.inactive = true);
+        let w = ctx.walk_full("", "", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+        let s = ctx.select_roster_reviewer();
+        assert_eq!(s.entry.as_ref().map(|e| e.position), Some(1));
+        let sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);
+        assert_eq!(sel.members.len(), 1, "the inactive primary has no row");
+        assert_eq!(sel.members[0].state, "run");
+        assert_eq!(
+            sel.members[0].reason,
+            "stands in for #2 (switched off in the roster)"
+        );
+        // off AND on request: off decides
+        let ctx = standin_ctx(false, |_, p| {
+            p.inactive = true;
+            p.on_request = true;
+        });
+        assert_eq!(
+            ctx.walk_full("", "", true)
+                .entry
+                .as_ref()
+                .map(|e| e.position),
+            Some(1)
         );
     }
 

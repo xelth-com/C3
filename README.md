@@ -432,7 +432,24 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   provider row an item names (with a footer `inactive (hidden): byteplus - see ext.c3.inactive in
   <roster path>`). A direct request for one (`#7`, `byteplus-claude`, `byteplus-claude :: ...` in
   `--require`, a matcher, `--provider`) fails with `reviewer '<x>' is inactive (ext.c3.inactive in
-  the roster)`. A `parallel` key that names an inactive plan/label stays valid.
+  the roster)`. A `parallel` key that names an inactive plan/label stays valid. An entry that stands in
+  for an inactive one (`ext.c3.stands_in_for`) is seated in its place; a primary that is only held back
+  (its reserve, on request, the coordinator's lab) does not release its stand-in.
+- **The roster as a tree (`c3 roster`, the MCP tool `c3_roster`)**: one line per lab - its native route (the
+  lab's own CLI), other routes, fallbacks (entries with `ext.c3.stands_in_for`) - and one line of what is
+  off; `c3 roster <lab>` shows every entry, with since when and why it is off; `--json` shows all. The flat
+  roster file stays the only store and no position changes. `c3 roster off --plan <p> | --label <l> --why
+  "<text>"` and `c3 roster on ...` switch a plan or a label; a bare name is enough when it is not both, a
+  name no entry has is refused. They edit `ext.c3.inactive`, which stays an array of strings, and its
+  sibling `ext.c3.inactive_meta` (date and reason; it also says which is meant when a name is a plan and a
+  label - an older C3 hides both then). The day's first version is kept as `<roster>.bak-roster-<date>`,
+  and a roster that changed meanwhile is not written. The view also names signed-in engines without an
+  entry, models of a plan's list (as `c3 maintain` last read it) without an entry, and plans whose newest
+  recorded failure says in words that there is no access or no balance - those words and their date; whether
+  the plan is over is yours to say. What is off is off for every launcher, `c3 maintain`'s smoke included,
+  and so is a provider of the Codex config without an active entry that reaches the same endpoint. It reads files
+  only and changes nothing; what it cannot read it calls unknown. The session start says in one line what
+  is off, and `c3 doctor` warns of a codex or claude route that carries the bare name of another lab.
 - **Protected and on-request reviewers (`ext.reserve_percent`, `ext.on_request`)**: two settings
   under a roster entry's own `ext`. `"reserve_percent": N` (1..50) protects a scarce reviewer: on a
   long budget window (24 h or more, reset still ahead) the entry is HELD when

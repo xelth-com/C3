@@ -214,6 +214,10 @@ pub struct RunRecord {
     /// Persisted `--task-kind` category hint across detached/resumed runs.
     #[serde(default)]
     pub task_kind: String,
+    /// The worker's `INPUT_REQUIRED:` questions that the task board did not take (its round cap),
+    /// each with the reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board_unposted: Vec<String>,
 }
 
 /// The coordinator's statement that the live-tree changes seen while an isolated run worked are its

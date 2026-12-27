@@ -206,6 +206,9 @@ pub fn run(args: DoctorArgs) -> i32 {
     // (0.2.16, Muse F02-5) the bridge's test mode changes what C3 does (quota from the cache only,
     // loopback http endpoints allowed): named, never a finding
     let test_mode = c3_core::test_hooks::mode_on();
+    // a route to another lab under that lab's bare name: a warning, never a finding - the name is
+    // the operator's choice
+    let bare_labels = crate::roster_tree::bare_labels();
     // a repair that could not be made is a finding of its own (an AGENTS.md one has no scan line)
     let clean = report.is_clean()
         && repair.problems.iter().all(|p| p.old == NOT_READ)
@@ -317,6 +320,11 @@ pub fn run(args: DoctorArgs) -> i32 {
                 "override_ignored": host.override_ignored,
             },
             "test_mode": test_mode,
+            "bare_route_labels": bare_labels.iter().map(|(position, label, engine)| serde_json::json!({
+                "position": position,
+                "label": label,
+                "engine": engine,
+            })).collect::<Vec<_>>(),
             // Claude Code's idle-compaction threshold (the user's settings file)
             "idle_compact": idle.json(),
             "idle_compact_fixed": idle_fix.as_ref().and_then(|f| f.as_ref().ok()).map(|w| serde_json::json!({
@@ -357,6 +365,11 @@ pub fn run(args: DoctorArgs) -> i32 {
                 "[warn] markers of {} are all set; C3 reads the first ({}) - set C3_HOST if that is not this session's host",
                 host.markers_seen.join(", "),
                 host.host
+            );
+        }
+        for (position, label, engine) in &bare_labels {
+            println!(
+                "[warn] roster entry #{position} '{label}' reaches that lab's model through {engine}, not through the lab's own CLI - a label that names the route ('{label}-{engine}') tells the two apart; C3 renames nothing"
             );
         }
         for m in &state_moves {
