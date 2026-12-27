@@ -3981,30 +3981,69 @@ pub(crate) fn off_in_roster(
             "'{provider}' is switched off in the roster (ext.c3.inactive)"
         ));
     }
-    let host = if engine == "codex" {
-        codex_provider_host(config, provider)
+    if engine == "codex" {
+        off_endpoint(
+            roster,
+            config,
+            provider,
+            &codex_provider_host(config, provider),
+        )
     } else {
-        String::new()
-    };
+        None
+    }
+}
+
+/// Why a run of `provider` that reaches the endpoint `host` (its effective one, however it was
+/// named) is off: a switched-off entry reaches it, and no active entry of this label does. `None` for
+/// an unreadable host (`""`).
+pub(crate) fn off_endpoint(
+    roster: &Roster,
+    config: &CodexConfig,
+    provider: &str,
+    host: &str,
+) -> Option<String> {
     if host.is_empty() {
         return None;
     }
-    let lab = c3_core::claude::lab_of_host(&host);
-    let off = roster.entries.iter().filter(|e| e.inactive).find(|e| {
-        let entry_host = match (engine_of(e).as_str(), &e.endpoint) {
-            ("codex", _) => codex_provider_host(config, &e.provider),
+    let lab = c3_core::claude::lab_of_host(host);
+    let reaches = |e: &&RosterEntry| {
+        let entry_host = match (e.engine.as_str(), &e.endpoint) {
+            ("" | "codex", _) => codex_provider_host(config, &e.provider),
             (_, Some(endpoint)) => endpoint.host_name.clone(),
+            // the CLI's own sign-in names the host per model
+            ("qwen", None) => qwen_login_host(&e.model),
             // a lab's own CLI reaches that lab's endpoint
             (own, None) => {
                 return !lab.is_empty() && crate::roster_tree::engine_lab(own) == lab;
             }
         };
-        entry_host.eq_ignore_ascii_case(&host)
-    })?;
+        entry_host.eq_ignore_ascii_case(host)
+    };
+    let mut on = roster.active_entries().filter(|e| e.provider == provider);
+    if on.any(|e| reaches(&e)) {
+        return None;
+    }
+    let off = roster.entries.iter().filter(|e| e.inactive).find(reaches)?;
     Some(format!(
         "'{provider}' reaches {host}, the endpoint of roster entry #{}, which is switched off, and no active entry names it",
         off.position
     ))
+}
+
+/// The host the qwen CLI's own settings name for `model`; `""` when they cannot be read or do not say
+/// it plainly (and in a reading child, which never reads them).
+pub(crate) fn qwen_login_host(model: &str) -> String {
+    if crate::budget::in_reading_child() {
+        return String::new();
+    }
+    crate::engines::qwen::qwen_user_settings_path()
+        .and_then(|p| crate::engines::qwen::read_user_sign_in(&p))
+        .ok()
+        .and_then(|s| {
+            let entry = c3_core::qwen::login_entry(&s, model).ok()?;
+            (!entry.expands).then(|| entry.host.clone())
+        })
+        .unwrap_or_default()
 }
 
 /// The endpoint host of a provider table of the Codex config; `""` when it has none C3 can read (the

@@ -2324,6 +2324,23 @@ fn build_context(
         } else {
             (engine_auth, engine_endpoint, false, false)
         };
+    // (0.3.0) The effective endpoint, flags and the qwen sign-in included, against what is off -
+    // before anything is probed or started.
+    if roster.exists && !is_codex {
+        let host = match &engine_endpoint {
+            Some(ep) => ep.host_name.clone(),
+            None if engine_name == "qwen" => providers::qwen_login_host(&identity_model),
+            None => String::new(),
+        };
+        let label = if identity_provider.is_empty() {
+            &engine_name
+        } else {
+            &identity_provider
+        };
+        if let Some(why) = providers::off_endpoint(&roster, &config, label, &host) {
+            return Err((why, 1));
+        }
+    }
     // (0.2.17, F08-1) a reading child starts no `--version` probe - neither the engine's harness
     // nor `codex --version` below: its harness is version-unknown
     let reading_child = crate::budget::in_reading_child();

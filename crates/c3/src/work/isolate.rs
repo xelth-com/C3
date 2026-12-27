@@ -619,6 +619,10 @@ pub struct TrustedRunRecord {
     pub engine: String,
     #[serde(default)]
     pub provider: String,
+    /// The plan slug of the roster entry the run was launched through (`""` = none, or a run of an
+    /// older c3): a resume is refused while it is switched off.
+    #[serde(default)]
+    pub plan: String,
     #[serde(default)]
     pub model: String,
     #[serde(default)]
@@ -1038,8 +1042,8 @@ pub fn register_trusted_run(repo_root: &Path, mut rec: TrustedRunRecord) -> Resu
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
-/// Bind immutable launch parameters (`engine`, `provider`, `model`, `session_id`, `launch_argv`,
-/// `task_kind`, `timeout_sec`, `quota_window_sec`, `effort`, `baseline_red`) in the coordinator
+/// Bind immutable launch parameters (`engine`, `provider`, `plan`, `model`, `session_id`,
+/// `launch_argv`, `task_kind`, `timeout_sec`, `quota_window_sec`, `effort`, `baseline_red`) in the coordinator
 /// ledger before the initial child spawns (`F14-2`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn set_trusted_run_launch_meta(
@@ -1050,6 +1054,7 @@ pub(crate) fn set_trusted_run_launch_meta(
     generation: &str,
     engine: &str,
     provider: &str,
+    plan: &str,
     model: &str,
     session_id: &str,
     launch_argv: &[String],
@@ -1078,6 +1083,7 @@ pub(crate) fn set_trusted_run_launch_meta(
         })?;
     row.engine = engine.to_string();
     row.provider = provider.to_string();
+    row.plan = plan.to_string();
     row.model = model.to_string();
     row.session_id = session_id.to_string();
     row.launch_argv = launch_argv.to_vec();

@@ -292,10 +292,32 @@ fn worker_list(roster: &Roster) -> String {
 }
 
 /// The `--provider` lookup: a worker entry by label, with the design's refusals (a
-/// non-worker label, a non-worker engine, an unknown label — each naming the workers).
-fn select_worker(roster: &Roster, label: &str) -> Result<RosterEntry, String> {
+/// non-worker label, a non-worker engine, an unknown label — each naming the workers). Of the
+/// label's entries the one that names `model` comes first, then one of `plan` (`""` = none asked
+/// for); any other model runs through the first entry that is on. A model that only switched-off
+/// entries of the label name is refused.
+fn select_worker(
+    roster: &Roster,
+    label: &str,
+    model: &str,
+    plan: &str,
+) -> Result<RosterEntry, String> {
+    let named = |e: &RosterEntry| e.provider == label && !model.is_empty() && e.model == model;
+    if roster.entries.iter().any(|e| named(e) && e.inactive)
+        && !roster.entries.iter().any(|e| named(e) && !e.inactive)
+    {
+        return Err(format!(
+            "reviewer '{label} :: {model}' is inactive (ext.c3.inactive in the roster)"
+        ));
+    }
     let workers = worker_entries(roster);
-    if let Some(e) = workers.iter().find(|e| e.provider == label) {
+    let on_plan = |e: &RosterEntry| plan.is_empty() || e.plan == plan;
+    if let Some(e) = workers
+        .iter()
+        .filter(|e| e.provider == label)
+        // the first of the smallest
+        .min_by_key(|e| (!named(e), !on_plan(e)))
+    {
         return Ok((*e).clone());
     }
     // (ext.c3.inactive) a direct request for an inactive worker label fails clearly.
@@ -326,6 +348,29 @@ fn select_worker(roster: &Roster, label: &str) -> Result<RosterEntry, String> {
         "no roster entry '{label}'. {}",
         worker_list(roster)
     ))
+}
+
+/// The entry a resumed or self-fixing run goes on with: the trusted route, judged again by the roster
+/// as it is now. A plan switched off since the launch refuses, and so does another engine under the
+/// label.
+fn resume_worker(
+    roster: &Roster,
+    trusted: &isolate::TrustedRunRecord,
+) -> Result<RosterEntry, String> {
+    if roster.off_as(&trusted.plan).0 {
+        return Err(format!(
+            "the run's plan '{}' is inactive now (ext.c3.inactive in the roster); refusing resume",
+            trusted.plan
+        ));
+    }
+    let entry = select_worker(roster, &trusted.provider, &trusted.model, &trusted.plan)?;
+    if WorkerEngine::parse(&entry.engine) != WorkerEngine::parse(&trusted.engine) {
+        return Err(format!(
+            "the roster entry '{}' runs on the engine {} now, the run on {}; refusing resume",
+            trusted.provider, entry.engine, trusted.engine
+        ));
+    }
+    Ok(entry)
 }
 
 /// Every guard a run needs, in one place (the foreground and the detached background
@@ -462,7 +507,7 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
 
     // The roster entry.
     let roster = providers::read_reviewer_roster()?;
-    let entry = select_worker(&roster, o.provider.trim())?;
+    let entry = select_worker(&roster, o.provider.trim(), o.model.trim(), "")?;
     let engine = WorkerEngine::parse(&entry.engine).ok_or_else(|| {
         format!(
             "the roster entry '{}' runs on the '{}' engine; workers run on the engines {}",
@@ -1631,6 +1676,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         &generation,
         pre.engine.as_str(),
         &pre.provider,
+        &pre.entry.plan,
         &pre.model,
         &session_id,
         &clean_raw_argv,
@@ -3782,7 +3828,7 @@ fn resume_env_with_prompt(
     let overlay_hashes = trusted.overlay_hashes.clone();
     let overlay_fingerprints = trusted.overlay_fingerprints.clone();
     let roster = providers::read_reviewer_roster()?;
-    let entry = select_worker(&roster, &trusted.provider)?;
+    let entry = resume_worker(&roster, &trusted)?;
     let (env, _scrubbed) = worker_child_env(engine, &entry, &trusted.model)?;
     let launcher = resolve_worker_launcher(engine)?;
     let session_id = if !trusted.session_id.trim().is_empty() {
@@ -6372,8 +6418,46 @@ mod tests {
             entry("ZAI-claude", "glm-5.3", "claude", &["reviewer"]),
             entry("ZAI-claude", "glm-5.3-flash", "claude", &["worker"]),
         ]);
-        let e = select_worker(&r, "ZAI-claude").unwrap();
+        let e = select_worker(&r, "ZAI-claude", "", "").unwrap();
         assert_eq!(e.model, "glm-5.3-flash");
+    }
+
+    #[test]
+    fn the_entry_that_names_the_model_comes_first_and_one_that_is_off_refuses() {
+        let mut one = entry("two", "m1", "claude", &["worker"]);
+        one.plan = "p1".into();
+        let mut other = entry("two", "m2", "claude", &["worker"]);
+        other.plan = "p2".into();
+        let mut r = roster(vec![one, other]);
+        let plan = |r: &Roster, m: &str, p: &str| select_worker(r, "two", m, p).map(|e| e.plan);
+        assert_eq!(plan(&r, "", "").unwrap(), "p1");
+        assert_eq!(plan(&r, "m2", "").unwrap(), "p2");
+        assert_eq!(plan(&r, "m9", "").unwrap(), "p1", "an override");
+        assert_eq!(plan(&r, "m9", "p2").unwrap(), "p2", "a resumed override");
+        r.entries[1].inactive = true;
+        r.inactive = vec!["p2".into()];
+        assert!(plan(&r, "m2", "")
+            .unwrap_err()
+            .contains("'two :: m2' is inactive"));
+        assert_eq!(plan(&r, "m9", "").unwrap(), "p1");
+
+        let trusted = |model: &str, plan: &str, engine: &str| isolate::TrustedRunRecord {
+            provider: "two".into(),
+            model: model.into(),
+            plan: plan.into(),
+            engine: engine.into(),
+            ..Default::default()
+        };
+        let resume = |t| resume_worker(&r, &t).map(|e| e.plan);
+        assert_eq!(resume(trusted("m1", "p1", "claude")).unwrap(), "p1");
+        assert!(resume(trusted("m9", "p2", "claude"))
+            .unwrap_err()
+            .contains("plan 'p2' is inactive now"));
+        // a run recorded before the plan was
+        assert!(resume(trusted("m2", "", "claude")).is_err());
+        assert!(resume(trusted("m1", "p1", "qwen"))
+            .unwrap_err()
+            .contains("the run on qwen"));
     }
 
     #[test]
@@ -6384,7 +6468,7 @@ mod tests {
             "claude",
             &["reviewer"],
         )]);
-        let err = select_worker(&r, "ZAI-claude").unwrap_err();
+        let err = select_worker(&r, "ZAI-claude", "", "").unwrap_err();
         assert!(err.contains("is not a worker"), "{err}");
         assert!(err.contains("no worker entries"), "{err}");
     }
@@ -6417,15 +6501,15 @@ mod tests {
             entry("openai", "gpt-6.1-sol", "codex", &["worker"]),
             entry("meta", "muse-spark-1.3-contributor", "muse", &["worker"]),
         ]);
-        assert_eq!(select_worker(&r, "openai").unwrap().engine, "codex");
-        assert_eq!(select_worker(&r, "meta").unwrap().engine, "muse");
+        assert_eq!(select_worker(&r, "openai", "", "").unwrap().engine, "codex");
+        assert_eq!(select_worker(&r, "meta", "", "").unwrap().engine, "muse");
     }
 
     #[test]
     fn a_non_worker_engine_is_refused_listing_three_engines() {
         // an entry on an engine that is not a worker engine (http) is refused, naming all 11 engines.
         let r = roster(vec![entry("direct", "gpt-5.1", "http", &["worker"])]);
-        let err = select_worker(&r, "direct").unwrap_err();
+        let err = select_worker(&r, "direct", "", "").unwrap_err();
         assert!(err.contains("runs on the 'http' engine"), "{err}");
         assert!(err.contains(engines::WORKER_ENGINE_LIST), "{err}");
     }
@@ -6433,7 +6517,7 @@ mod tests {
     #[test]
     fn an_unknown_label_is_refused() {
         let r = roster(vec![entry("ZAI-claude", "glm-5.3", "claude", &["worker"])]);
-        let err = select_worker(&r, "nobody").unwrap_err();
+        let err = select_worker(&r, "nobody", "", "").unwrap_err();
         assert!(err.contains("no roster entry 'nobody'"), "{err}");
         assert!(err.contains("ZAI-claude :: glm-5.3"), "{err}");
     }

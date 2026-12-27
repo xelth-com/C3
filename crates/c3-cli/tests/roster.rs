@@ -525,6 +525,127 @@ fn of_two_entries_with_one_label_the_active_one_runs() {
     assert!(err.contains("reviewer 'third' is inactive"), "{err}");
 }
 
+const TOKEN_PLAN: &str = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
+const CODING_PLAN: &str = "https://coding.dashscope.aliyuncs.com/v1";
+
+/// A direct run that names the endpoint of a plan that is off by its flags is refused before the CLI
+/// is started; another plan's endpoint is not.
+#[test]
+fn a_named_endpoint_of_a_plan_that_is_off_is_refused_before_anything_starts() {
+    for engine in ["qwen", "mimo"] {
+        let (off_url, on_url, model) = if engine == "qwen" {
+            (TOKEN_PLAN, CODING_PLAN, "qwen4-max")
+        } else {
+            (
+                "https://token-plan-ams.xiaomimimo.com/v1",
+                "https://token-plan-cn.xiaomimimo.com/v1",
+                "mimo-v2.6-pro",
+            )
+        };
+        let text = format!(
+            r#"{{"roster_version":1,"reviewers":[
+                {{"provider":"rostered","engine":"{engine}","model":"{model}","plan":"the-plan","auth":"endpoint",
+                  "endpoint":{{"base_url":"{off_url}","env_key":"C3_NO_SUCH_KEY"}}}},
+                {{"provider":"third","model":"gpt-6","auth":"none"}}
+            ],"ext":{{"c3":{{"inactive":["the-plan"]}}}}}}"#
+        );
+        let f = Fixture::new(&format!("named-{engine}"), &text, 9);
+        let run = |url: &str| {
+            let spec = c3_core::lineage::engine_spec(engine).unwrap();
+            let args = [
+                "consult",
+                "--task",
+                "t",
+                "--prompt",
+                "x",
+                "--purpose",
+                "checkpoint",
+                "--dry-run",
+                "--engine",
+                engine,
+                "--provider",
+                "unlisted",
+                "--model",
+                model,
+                "--base-url",
+                url,
+                "--key-env",
+                "C3_NO_SUCH_KEY",
+            ];
+            let out = f.cmd(&args).env(spec.exe_env, &f.fake).output().unwrap();
+            let (_, out, err) = texts(out);
+            format!("{out}{err}")
+        };
+        let said = run(off_url);
+        assert!(
+            said.contains("the endpoint of roster entry #1, which is switched off"),
+            "{said}"
+        );
+        assert!(!f.base.join("started.log").exists(), "{engine} was started");
+        let said = run(on_url);
+        assert!(!said.contains("switched off"), "{said}");
+    }
+}
+
+/// An off qwen entry that uses the CLI's own sign-in is compared by the host its settings name for the
+/// model; a settings file that cannot be read judges nothing.
+#[test]
+fn an_off_qwen_sign_in_is_known_by_the_host_of_its_settings() {
+    let text = r#"{"roster_version":1,"reviewers":[
+        {"provider":"qwen","engine":"qwen","model":"qwen4-max","plan":"the-plan"},
+        {"provider":"third","model":"gpt-6","auth":"none"}
+    ],"ext":{"c3":{"inactive":["the-plan"]}}}"#;
+    let f = Fixture::new("qwen-login", text, 9);
+    let config = f.home.join("config.toml");
+    let mut toml = std::fs::read_to_string(&config).unwrap();
+    toml.push_str(&format!(
+        "\n[model_providers.ali]\nbase_url = \"{TOKEN_PLAN}\"\nwire_api = \"responses\"\nenv_key = \"C3_NO_SUCH_KEY\"\n"
+    ));
+    std::fs::write(&config, toml).unwrap();
+    let settings = f.user.join(".qwen").join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let sign_in = |url: &str| {
+        let v = serde_json::json!({
+            "$version": 4,
+            "security": {"auth": {"selectedType": "openai"}},
+            "modelProviders": {"openai": [
+                {"id": "qwen4-max", "baseUrl": url, "envKey": "BAILIAN_TOKEN_PLAN_API_KEY"}
+            ]}
+        });
+        std::fs::write(&settings, v.to_string()).unwrap();
+    };
+    let consult = |more: &[&str]| {
+        let base = [
+            "consult",
+            "--task",
+            "t",
+            "--prompt",
+            "x",
+            "--purpose",
+            "checkpoint",
+            "--dry-run",
+            "--model",
+            "qwen4-max",
+            "--provider",
+        ];
+        let (_, out, err) = f.c3(&[&base[..], more].concat());
+        format!("{out}{err}")
+    };
+    let smoke = || f.ok(&["maintain", "--smoke", "--engine", "codex", "--dry-run"]);
+    const OFF: &str = "the endpoint of roster entry #1, which is switched off";
+    sign_in(TOKEN_PLAN);
+    assert!(consult(&["ali"]).contains(OFF), "{}", consult(&["ali"]));
+    assert!(!smoke().contains("target ali"), "{}", smoke());
+    // the same sign-in under a label the roster does not have
+    let direct = ["unlisted", "--engine", "qwen"];
+    assert!(consult(&direct).contains(OFF), "{}", consult(&direct));
+    sign_in(CODING_PLAN);
+    assert!(!consult(&["ali"]).contains(OFF), "{}", consult(&["ali"]));
+    assert!(smoke().contains("target ali"), "{}", smoke());
+    std::fs::write(&settings, "not json").unwrap();
+    assert!(!consult(&["ali"]).contains(OFF));
+}
+
 fn files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
