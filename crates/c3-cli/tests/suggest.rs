@@ -58,6 +58,19 @@ fn err(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).replace("\r\n", "\n")
 }
 
+/// The code a run printed for its payload.
+fn code_in(text: &str) -> String {
+    let code = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Code of this payload: "))
+        .unwrap_or_else(|| panic!("no code in: {text}"));
+    assert!(
+        code.len() == 12 && code.chars().all(|c| c.is_ascii_hexdigit()),
+        "{code}"
+    );
+    code.to_string()
+}
+
 /// An intake for one request: answers it like the hub and hands back the request.
 fn intake() -> (String, JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -114,9 +127,48 @@ fn without_a_yes_the_payload_is_shown_and_nothing_goes() {
         "{text}"
     );
     assert!(
-        text.contains("Not sent.") && text.contains("the same command with --yes sends it"),
+        text.contains("Not sent.")
+            && text.contains(&format!(
+                "  c3 suggest --kind idea --yes {} \"<the same text>\"",
+                code_in(&text)
+            )),
         "{text}"
     );
+    // the code belongs to the payload: the kind counts, and a bare or a wrong yes sends nothing
+    let code = code_in(&text);
+    let hub = "http://127.0.0.1:9";
+    let words = "a watcher for long runs";
+    for (args, why) in [
+        (
+            vec!["suggest", "--kind", "idea", "--yes", words],
+            "a bare --yes is no yes",
+        ),
+        (
+            vec!["suggest", "--kind", "idea", words, "--yes"],
+            "a bare --yes is no yes",
+        ),
+        (
+            vec!["suggest", "--kind", "fault", "--yes", &code, words],
+            "not the code of this payload",
+        ),
+        (
+            vec!["idea", "--kind", "idea", "--yes", &code, "another text"],
+            "not the code of this payload",
+        ),
+    ] {
+        let o = c3(&work, hub, &args);
+        let text = out(&o);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {text}{}", err(&o));
+        assert!(
+            text.contains("Not sent.") && text.contains(why),
+            "{args:?}: {text}"
+        );
+        assert_eq!(
+            code_in(&text) == code,
+            why.starts_with("a bare"),
+            "{args:?}: {text}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&work);
 }
 
@@ -124,11 +176,19 @@ fn without_a_yes_the_payload_is_shown_and_nothing_goes() {
 fn with_the_yes_a_file_goes_whole_and_the_reference_is_printed() {
     let work = scratch("file");
     std::fs::write(work.join("fault.md"), "first line\nsecond line\n").unwrap();
+    let shown = c3(
+        &work,
+        "http://127.0.0.1:9",
+        &["suggest", "--kind", "fault", "--file", "fault.md"],
+    );
+    let code = code_in(&out(&shown));
     let (hub, thread) = intake();
     let o = c3(
         &work,
         &hub,
-        &["suggest", "--kind", "fault", "--file", "fault.md", "--yes"],
+        &[
+            "suggest", "--kind", "fault", "--file", "fault.md", "--yes", &code,
+        ],
     );
     let text = out(&o);
     assert_eq!(o.status.code(), Some(0), "{text}{}", err(&o));
@@ -136,6 +196,18 @@ fn with_the_yes_a_file_goes_whole_and_the_reference_is_printed() {
     assert!(request.starts_with("POST /v2/complaints "), "{request}");
     assert!(
         request.contains(r#""text":"[fault] first line\nsecond line""#),
+        "{request}"
+    );
+    let body = request.split_once("\r\n\r\n").unwrap().1;
+    assert_eq!(
+        c3_core::sha256_hex(body.as_bytes())[..12],
+        code,
+        "the code is taken over the bytes that were sent"
+    );
+    assert!(
+        request
+            .to_ascii_lowercase()
+            .contains("content-type: application/json"),
         "{request}"
     );
     assert!(text.contains("Public reference: T-7KQ4-M2XZ"), "{text}");

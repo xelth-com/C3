@@ -97,6 +97,10 @@ For Claude Code, `hooks/hooks.json` registers a SessionStart hook that runs
 `hooks/c3-hook.ps1` (Windows PowerShell 5.1/7) or `hooks/c3-hook.sh` (macOS/Linux). Each wrapper
 locates the `c3` binary (the `C3_EXE` override, then `<plugin root>/bin/`, then PATH), runs
 `c3 hook`, and prints its lines. A missing binary prints a warning and still exits 0.
+`hooks/claude-confirm.json`, named by the Claude Code manifest only, registers a PreToolUse hook: a shell command
+that sends a text to C3's makers (`c3 suggest --yes`, its other names too) makes Claude Code ask you first. Its `if`
+keeps it from starting for other commands; it does not need the binary. No other host has such a question: there the
+code that `c3 suggest` prints is all (`docs/hosts.md`).
 Antigravity's `hooks.json` runs `c3 hook --host antigravity`. Kimi's manifest declares
 `c3 hook --host kimi-code` inline, and its hook returns SessionStart `additionalContext`. Z Code's
 manifest declares `hooks/zcode.json`, a process hook running `c3 hook --host zcode`, which answers

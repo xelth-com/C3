@@ -2,7 +2,7 @@
 //! data").
 //!
 //! A complaint is shown to the user in full before it is sent (rule 3): [`complain`]
-//! builds the exact payload, passes its pretty JSON to a `confirm` closure, and only
+//! builds the exact payload, passes its pretty JSON and its code to a `confirm` closure, and only
 //! sends on a `true`. Every public reference the hub returns is stored under
 //! `refs.ndjson`, so that a deletion can prove the ownership of the instance.
 //!
@@ -42,13 +42,25 @@ use super::{default_hub, instance_to_send, read_salt, telemetry_dir, Error, Hub,
 pub const MAX_TEXT: usize = 8 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A complaint as it is shown before it goes.
+pub struct Proposal<'a> {
+    /// The JSON as it is printed.
+    pub shown: &'a str,
+    /// The code of exactly this payload: the first 12 hex digits of a SHA-256 over the bytes that would
+    /// be sent. It dies with every change of them, so `--yes <code>` answers only for what was shown.
+    pub code: &'a str,
+}
+
+/// The length of a [`Proposal`]'s code in hex digits (as `c3 work --own-changes`).
+const CODE_LEN: usize = 12;
+
 /// Build the complaint payload, show it through `confirm`, and — only if confirmed — send
 /// it. Returns the public reference (`T-XXXX-XXXX`) to quote on the forum, or `None` when
 /// the user declined. Uses the default hub and config directory.
 pub fn complain(
     text: &str,
     last_run: Option<&str>,
-    confirm: impl Fn(&str) -> bool,
+    confirm: impl Fn(&Proposal) -> bool,
 ) -> Result<Option<String>> {
     complain_to(&default_hub(), &telemetry_dir(), text, last_run, confirm)
 }
@@ -71,7 +83,7 @@ pub fn complain_to(
     dir: &Path,
     text: &str,
     last_run: Option<&str>,
-    confirm: impl Fn(&str) -> bool,
+    confirm: impl Fn(&Proposal) -> bool,
 ) -> Result<Option<String>> {
     if text.len() > MAX_TEXT {
         return Err(Error::new(too_long(text.len())));
@@ -103,8 +115,13 @@ pub fn complain_to(
         "text": text,
         "context": Value::Object(context),
     });
-    let pretty = plain_to_the_eye(&serde_json::to_string_pretty(&body)?);
-    if !confirm(&pretty) {
+    let shown = plain_to_the_eye(&serde_json::to_string_pretty(&body)?);
+    let bytes = serde_json::to_vec(&body)?;
+    let digest = c3_core::sha256_hex(&bytes);
+    if !confirm(&Proposal {
+        shown: &shown,
+        code: &digest[..CODE_LEN],
+    }) {
         return Ok(None);
     }
     // (F19-1) confirmed: the deletion protocol decides again, under both locks - the user may have
@@ -144,7 +161,8 @@ pub fn complain_to(
         .build();
     let resp = agent
         .post(&url)
-        .send_json(body)
+        .set("Content-Type", "application/json")
+        .send_bytes(&bytes)
         .map_err(|e| Error::new(format!("complaint POST failed: {e}")))?;
     let code = resp.status();
     if !(200..300).contains(&code) {

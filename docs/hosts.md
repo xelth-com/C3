@@ -71,6 +71,15 @@ The Kimi manifest fields, root-relative `./` paths, inline MCP/hooks, hook event
 
 The JSON-reading hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `qwen-code`, `grok`, `vibe`, `mcode`) read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a one-second timeout. Inside `C3_CHILD`, the JSON-output hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `grok`, `vibe`) print `{}` immediately while `qwen-code`, `mcode` and the default Claude Code hook print nothing. Invalid input produces `c3: hook check failed - <reason>` in the host's output shape (plus the waiting rule in `qwen-code`, `grok`, `vibe` and `mcode`). Hook failures still exit `0`.
 
+### The yes to `c3 suggest`
+
+Without a terminal `c3 suggest` (`complain`, `feedback`, `report`, `idea`) sends only with `--yes <code>`, the code of exactly the payload that a run without `--yes` printed. That holds on every host. It proves that this payload was printed in the session, not that a person agreed.
+
+- **Claude Code** has a second step. `plugin/hooks/claude-confirm.json` is a PreToolUse hook that answers `permissionDecision: "ask"` for such a command with `--yes`, so that Claude Code asks the person. The handler's `if` (`Bash(*c3*--yes*)`, `PowerShell(*c3*--yes*)`) keeps its process from starting for other commands; where Claude Code cannot take a command apart it runs the hook without the `if`, and the hook looks at the command itself. By Claude Code's documentation nobody can answer that question in a `claude -p` run, so the command is denied there; what a hook's `ask` does in `bypassPermissions` mode is not documented. The question was not tried in a live session yet. A command that hides its name (a variable, a script file) is not recognised.
+- **Every other host** (Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe, MiniMax Code, a plain script) has only the code.
+
+The file is named by `plugin/.claude-plugin/plugin.json`, not written into `hooks/hooks.json`, because Z Code and Grok read that one by convention and Z Code knows no `if`: it would start the hook at every shell command.
+
 ### The Claude Code hook under Grok
 
 Grok discovers a plugin's `hooks/hooks.json` by convention. That file is left exactly as Claude Code needs it. Its matcher is `startup|resume|compact`, which never matches a Grok SessionStart (`new` or `load`), so the conventional hook does not run. `plugin/hooks/grok.json` does the work when the Grok manifest's `hooks` path is honoured. If a Grok build still loads only `hooks/hooks.json`, copy `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json` (user scope) and add the MCP server with `grok mcp add c3 -- c3 mcp`.
@@ -140,6 +149,8 @@ plugin/
 ├── hooks/
 │   ├── codex.json                   # Codex CLI SessionStart
 │   ├── hooks.json                   # Claude Code SessionStart hook config (Z Code loads it too: inert there)
+│   ├── claude-confirm.json          # Claude Code PreToolUse hook: asks before `c3 suggest --yes`
+│   ├── c3-confirm.sh                # its check of the command, for the Bash tool
 │   ├── qwen.json                    # Qwen Code SessionStart (`c3 hook --host qwen-code`)
 │   ├── zcode.json                   # Z Code SessionStart (`c3 hook --host zcode`, a process hook)
 │   ├── grok.json                    # Grok CLI SessionStart (`c3 hook --host grok`)

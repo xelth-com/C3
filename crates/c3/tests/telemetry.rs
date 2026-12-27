@@ -473,8 +473,8 @@ fn complaint_previews_exact_payload_and_sends() {
         r#"{"ok":true,"complaint_id":1,"public_ref":"T-7KQ4-M2XZ"}"#,
     );
     let seen = std::cell::RefCell::new(String::new());
-    let confirm = |payload: &str| {
-        *seen.borrow_mut() = payload.to_string();
+    let confirm = |payload: &telemetry::Proposal| {
+        *seen.borrow_mut() = payload.shown.to_string();
         true
     };
     let reference = telemetry::complain_to(
@@ -1670,7 +1670,7 @@ fn complaint_at_barrier(
     let (h, d) = (hub.to_string(), dir.to_path_buf());
     let complaint = thread::spawn(move || {
         telemetry::complain_to(&h, &d, "the panel hung on peak windows", None, |p| {
-            shown.send(p.to_string()).unwrap();
+            shown.send(p.shown.to_string()).unwrap();
             answered.recv().unwrap()
         })
     });

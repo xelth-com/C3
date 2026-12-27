@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*c3*--yes*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/c3-confirm.sh\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "PowerShell(*c3*--yes*)",
+            "shell": "powershell",
+            "command": "$e = [Console]::In.ReadToEnd(); if ($e -match '(^|[^\\w-])c3(\\.exe)?([\"''\\\\\\s]|\\\\[nrt])+(suggest|complain|feedback|report|idea)([^\\w-].*)?--yes') { '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"This command sends a text to the makers of C3. Say yes only if you have seen the text and want it sent.\"}}' }; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

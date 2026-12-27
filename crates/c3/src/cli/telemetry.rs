@@ -19,7 +19,7 @@ const TOOL: &str = "codex-telemetry";
 pub struct ComplainArgs {
     /// The text, at most 8 KiB (a longer one is refused, not cut). Write it in English, without names
     /// of people or projects and without paths.
-    #[arg(required_unless_present = "file", conflicts_with = "file")]
+    #[arg(conflicts_with = "file")]
     pub text: Option<String>,
 
     /// Read the text from this file (UTF-8, at most 8 KiB).
@@ -30,9 +30,12 @@ pub struct ComplainArgs {
     #[arg(long, value_enum)]
     pub kind: Option<ComplaintKind>,
 
-    /// Send without the confirmation prompt.
-    #[arg(long)]
-    pub yes: bool,
+    /// Send without the confirmation prompt. Without a terminal it needs the code that the run without
+    /// --yes printed (`--yes <code>`): the code belongs to exactly the payload shown, so a bare --yes or
+    /// the code of another payload sends nothing and shows the payload with its code.
+    #[arg(long, value_name = "CODE", num_args = 0..=1)]
+    #[allow(clippy::option_option)]
+    pub yes: Option<Option<String>>,
 
     /// Where consultations are stored (for the last-run summary). Relative paths resolve
     /// against the git repo root.
@@ -58,6 +61,40 @@ impl ComplaintKind {
     }
 }
 
+impl ComplainArgs {
+    /// `--yes "<text>"`, as it was written before 0.2.29: the word after `--yes` is the text, and the yes
+    /// is a bare one.
+    fn sorted(mut self) -> Self {
+        if self.text.is_none() && self.file.is_none() {
+            if let Some(Some(word)) = &self.yes {
+                self.text = Some(word.clone());
+                self.yes = Some(None);
+            }
+        }
+        self
+    }
+}
+
+/// What the answer to a shown payload is.
+#[derive(Debug, PartialEq, Eq)]
+enum Consent {
+    Send,
+    /// Ask the person at the terminal.
+    Ask,
+    Refuse,
+}
+
+/// The rule of the yes. `yes` is the `--yes` as it was typed, `code` the shown payload's own. The code
+/// sends anywhere; a bare `--yes` only at a terminal, where a person typed it.
+fn consent(yes: &Option<Option<String>>, code: &str, terminal: bool) -> Consent {
+    match yes {
+        Some(Some(given)) if given.trim().eq_ignore_ascii_case(code) => Consent::Send,
+        Some(None) if terminal => Consent::Send,
+        _ if terminal => Consent::Ask,
+        _ => Consent::Refuse,
+    }
+}
+
 /// The text `c3 complain` shows and sends: the argument or the file's content, with the kind in
 /// brackets before it. `Err`: why there is none; nothing is cut to fit.
 fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
@@ -68,7 +105,7 @@ fn complaint_text(args: &ComplainArgs) -> Result<String, String> {
     };
     let text = given.trim();
     if text.is_empty() {
-        return Err("the text is empty".into());
+        return Err("the text is empty; give \"<text>\" or --file <path>".into());
     }
     let text = match args.kind {
         Some(kind) => format!("[{}] {text}", kind.word()),
@@ -198,6 +235,7 @@ pub enum TelemetryAction {
 /// `c3 complain "<text>"`: print the exact payload, ask before sending, print the public
 /// reference to quote on the forum.
 pub fn run_complain(args: ComplainArgs) -> i32 {
+    let args = args.sorted();
     let text = match complaint_text(&args) {
         Ok(text) => text,
         Err(why) => {
@@ -206,12 +244,18 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
         }
     };
     let last_run = telemetry::last_run_summary(&args.collab_dir);
-    let yes = args.yes;
-    let confirm = |payload: &str| -> bool {
+    // a yes is typed by a person: an answer from a pipe is none
+    let terminal = io::stdin().is_terminal();
+    let code = std::cell::RefCell::new(String::new());
+    let confirm = |payload: &telemetry::Proposal| -> bool {
         println!("Complaint payload:");
-        println!("{payload}");
-        // a yes is typed by a person: an answer from a pipe is none
-        yes || (io::stdin().is_terminal() && prompt_yes_no("Send? [y/N] "))
+        println!("{}", payload.shown);
+        *code.borrow_mut() = payload.code.to_string();
+        match consent(&args.yes, payload.code, terminal) {
+            Consent::Send => true,
+            Consent::Ask => prompt_yes_no("Send? [y/N] "),
+            Consent::Refuse => false,
+        }
     };
     match telemetry::complain(&text, last_run.as_deref(), confirm) {
         Ok(Some(reference)) => {
@@ -221,8 +265,18 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
         }
         Ok(None) => {
             println!("Not sent.");
-            if !io::stdin().is_terminal() {
-                println!("Show the text to the user; after a clear yes the same command with --yes sends it.");
+            if !terminal {
+                let code = code.borrow();
+                match &args.yes {
+                    Some(None) => println!("Without a terminal a bare --yes is no yes."),
+                    Some(Some(_)) => {
+                        println!("The code after --yes is not the code of this payload.")
+                    }
+                    None => {}
+                }
+                println!("Code of this payload: {code}");
+                println!("Show it to the user; after a clear yes the same command with --yes {code} sends exactly this payload:");
+                println!("  {}", command_with_code(&args, &code));
             }
             0
         }
@@ -231,6 +285,21 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
             1
         }
     }
+}
+
+/// The command that sends the shown payload. A text stands as a placeholder: how it is quoted is the
+/// shell's affair, and it stands in the payload above.
+fn command_with_code(args: &ComplainArgs, code: &str) -> String {
+    let mut command = "c3 suggest".to_string();
+    if let Some(kind) = args.kind {
+        command.push_str(&format!(" --kind {}", kind.word()));
+    }
+    command.push_str(&format!(" --yes {code}"));
+    match &args.file {
+        Some(path) => command.push_str(&format!(" --file \"{}\"", path.display())),
+        None => command.push_str(" \"<the same text>\""),
+    }
+    command
 }
 
 /// The request of the two deletions; a typed reference that is no public_ref: that one (F20-11, R41) - a
@@ -665,6 +734,23 @@ mod tests {
             file: file.map(std::path::Path::to_path_buf),
             kind,
             ..Default::default()
+        }
+    }
+
+    /// Without a terminal only the code of the shown payload is a yes; at a terminal a wrong one asks.
+    #[test]
+    fn only_the_code_is_a_yes_without_a_terminal() {
+        let code = "0a1b2c3d4e5f";
+        let given = |c: &str| Some(Some(c.to_string()));
+        for (yes, away, at_terminal) in [
+            (None, Consent::Refuse, Consent::Ask),
+            (Some(None), Consent::Refuse, Consent::Send),
+            (given("0a1b2c3d4e50"), Consent::Refuse, Consent::Ask),
+            (given(""), Consent::Refuse, Consent::Ask),
+            (given(code), Consent::Send, Consent::Send),
+        ] {
+            assert_eq!(consent(&yes, code, false), away, "{yes:?}");
+            assert_eq!(consent(&yes, code, true), at_terminal, "{yes:?}");
         }
     }
 

@@ -155,9 +155,10 @@ partial kept, and turns the reviewer's sub-agents off.
 When the user says "tell C3", "write it down for C3", or you met a fault of C3 or measured something others could use:
 
 1. Write the text: English, no names of projects or people, no paths, what happened and what you propose.
-2. Show it to the user and ask. A question about the telemetry, or a wish to note something down, is not yet a yes.
-3. After a clear yes: `c3 suggest --kind idea|fault|complaint --yes "<text>"` (or `--file <path>`; at most 8 KiB). Without
-   `--yes` and without a terminal it prints the exact payload and sends nothing. Give the user the reference it prints.
+2. Run `c3 suggest --kind idea|fault|complaint "<text>"` (or `--file <path>`; at most 8 KiB). It sends nothing and prints
+   the exact payload with its code. Show the payload to the user and ask. A question about the telemetry, or a wish to
+   note something down, is not yet a yes.
+3. After a clear yes: the same command with `--yes <code>`. Give the user the reference it prints.
 
 Do not write it into a checkout of C3 unless this session works on C3, nor into this project's own notes: nobody at C3
 reads them.

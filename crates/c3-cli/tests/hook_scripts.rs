@@ -281,3 +281,111 @@ fn the_ps1_catch_path_prints_the_waiting_rule() {
         "the catch path's rule differs from the normal path's"
     );
 }
+
+/// The commands of Claude Code's PreToolUse hook (`plugin/hooks/claude-confirm.json`): (tool, command).
+fn confirm_hooks() -> Vec<(String, String)> {
+    let read = |p: PathBuf| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    };
+    // only Claude Code's manifest names the file: Z Code reads hooks/hooks.json too, and knows no `if`
+    let manifest = read(hooks_dir().join("../.claude-plugin/plugin.json"));
+    assert_eq!(manifest["hooks"], "./hooks/claude-confirm.json");
+    assert!(read(hooks_dir().join("hooks.json"))["hooks"]["PreToolUse"].is_null());
+    let v = read(hooks_dir().join("claude-confirm.json"));
+    let groups = v["hooks"]["PreToolUse"].as_array().unwrap();
+    groups
+        .iter()
+        .map(|g| {
+            let tool = g["matcher"].as_str().unwrap();
+            let hook = &g["hooks"][0];
+            assert_eq!(hook["if"], format!("{tool}(*c3*--yes*)"));
+            (
+                tool.to_string(),
+                hook["command"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// What the hook of `tool` answers to the shell command `command`; `None` where its shell is missing.
+fn confirm(tool: &str, hook: &str, command: &str) -> Option<String> {
+    use std::io::Write;
+    let event = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": { "command": command }
+    });
+    let mut cmd = if tool == "Bash" {
+        let mut c = Command::new("sh");
+        c.args(["-c", hook]);
+        c
+    } else {
+        let mut c = Command::new(if cfg!(windows) { "powershell" } else { "pwsh" });
+        c.args(["-NoProfile", "-Command", hook]);
+        c
+    };
+    let mut child = cmd
+        .env(
+            "CLAUDE_PLUGIN_ROOT",
+            slashes(&hooks_dir().join("..").canonicalize().unwrap()).replace("//?/", ""),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let _ = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes());
+    let o = child.wait_with_output().unwrap();
+    assert!(o.status.success(), "the hook must exit 0");
+    assert!(
+        o.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+// Claude Code asks the person before a command that sends a text to C3's makers, and only then.
+#[test]
+fn claude_code_is_told_to_ask_before_a_text_goes_to_the_makers() {
+    let hooks = confirm_hooks();
+    assert_eq!(
+        hooks.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
+        ["Bash", "PowerShell"]
+    );
+    for (tool, hook) in &hooks {
+        for command in [
+            "c3 suggest --kind idea --yes 0a1b2c3d4e5f \"a text\"",
+            "cd /x && /usr/local/bin/c3 complain 'a text' --yes",
+            "\"C:\\\\tools\\\\c3.exe\" feedback --file t.md --yes 0a1b2c3d4e5f",
+            "c3 \\\n  report \\\n  --yes 0a1b2c3d4e5f \"a text\"",
+            "c3 idea --yes=0a1b2c3d4e5f x",
+        ] {
+            let Some(said) = confirm(tool, hook, command) else {
+                eprintln!("skipped: no shell for the {tool} hook");
+                break;
+            };
+            let v: serde_json::Value = serde_json::from_str(&said)
+                .unwrap_or_else(|e| panic!("{tool}: {command}: {said:?}: {e}"));
+            let answer = &v["hookSpecificOutput"];
+            assert_eq!(answer["hookEventName"], "PreToolUse", "{v}");
+            assert_eq!(answer["permissionDecision"], "ask", "{v}");
+            assert!(answer["permissionDecisionReason"].is_string(), "{v}");
+        }
+        for command in [
+            "ls",
+            "c3 suggest --kind idea \"a text\"",
+            "c3 forget-me --yes",
+            "npm init --yes && c3 providers",
+            "cat C3-hosts/report.md | tool --yes",
+        ] {
+            if let Some(said) = confirm(tool, hook, command) {
+                assert_eq!(said, "", "{tool}: {command}");
+            }
+        }
+    }
+}

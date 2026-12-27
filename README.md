@@ -619,7 +619,9 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   the person at the keyboard: an AI assistant does not run them and does not ask for the code.
 * **Ideas, faults, complaints:** `c3 suggest "<text>"` (also `c3 complain`; `--kind idea|fault|complaint`, `--file
   <path>`) prints the exact payload (your text plus the last ledger entry's summary - classes only), asks before
-  sending, and prints a public reference. A text over 8 KiB is refused, not cut. The reference looks
+  sending, and prints a public reference. Without a terminal it asks nobody: it prints a code of that payload, and only
+  the same command with `--yes <code>` sends it. In Claude Code the plugin also makes Claude Code ask you before such a
+  command runs; on the other hosts there is only the code, which an assistant could type without asking you. A text over 8 KiB is refused, not cut. The reference looks
   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
 * **Delete my data:** `c3 forget-me` first deletes the arena votes as `c3 arena --forget` does (the key proves
   them, no reference is needed). Then it (or `c3 telemetry --forget --public-ref <ref> [--local]`, which

@@ -9,6 +9,26 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **The yes to `c3 suggest` belongs to one payload.** A run without `--yes` prints a code of exactly the payload it shows
+  (the first 12 hex digits of a SHA-256 over the bytes that would be sent, the kind included). Without a terminal only
+  the same command with `--yes <code>` sends; a bare `--yes` or the code of another payload sends nothing and shows the
+  payload with its code. At a terminal nothing changes: the question stays, and a bare `--yes` skips it. In Claude Code
+  the plugin adds a PreToolUse hook that makes Claude Code ask the person before such a command runs
+  (`hooks/claude-confirm.json`; its answer is tested, the question in a live session is not). The other hosts have only
+  the code.
+- The session start of every host with a C3 hook says the coordinator's rule "do not ask for a yes that was already
+  given" in one line before the waiting rule, and `c3 init` writes it into `.claude/rules/01-c3-protocol.md`. A project
+  that has that file already keeps it as it is.
+- The redactor knows the keys of Alibaba Model Studio (`sk-sp-`, `sk-ws-`, and any `sk-<short word>-` followed by a random
+  part) and of xAI (`xai-`). A key without a form of its own is known by the name before it: a random-looking value of 20 or more
+  characters after a name that ends in `api_key`, `token`, `secret` or `access_key` is now redacted without quotes too
+  (`export X_API_KEY=...`, `x-api-key: ...`) and in JSON (`"apiKey": "..."`). Such a key standing alone in a text still
+  passes.
+- Models: Kimi's `k3.1-pro`, `k3.1-pro-highspeed` and `k3.2-flash`, and `qwen4-max`, `glm-5.4`, `deepseek-v4.1-flash-1017`
+  and `deepseek-v4.1-flash-1214` on Alibaba's Token Plan are in the lists of declared models. The default is unchanged.
+
 ## [0.2.28] - 2026-12-27
 
 ### Added

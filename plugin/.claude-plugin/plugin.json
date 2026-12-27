@@ -10,6 +10,7 @@
   "homepage": "https://github.com/xelth-com/C3",
   "repository": "https://github.com/xelth-com/C3",
   "license": "MIT",
+  "hooks": "./hooks/claude-confirm.json",
   "keywords": [
     "codex",
     "openai",

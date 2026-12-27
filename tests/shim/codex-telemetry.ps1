@@ -13,7 +13,7 @@
       -Forget [-PublicRef <ref>] [-Local] [-Yes]      -> c3 telemetry --forget [--public-ref ..] [--local] [--yes]
       -BackfillRatings [-DryRun] [-CollabDir <dir>]
                        [-Telemetry on|off]            -> c3 telemetry --backfill-ratings [--dry-run] [--collab-dir ..] [--telemetry ..]
-      -Complain "<text>" [-Yes] [-CollabDir <dir>]    -> c3 complain "<text>" [--yes] [--collab-dir ..]
+      -Complain "<text>" [-Yes] [-CollabDir <dir>]    -> c3 complain "<text>" [--yes <code>] [--collab-dir ..]
                                                          (-Contact and -Task: C3's complaint takes
                                                          neither - its context is the newest task's
                                                          last entry; they are accepted and dropped)
@@ -87,8 +87,13 @@ $c3Args = New-Object System.Collections.Generic.List[string]
 if ($PSBoundParameters.ContainsKey('Complain')) {
     $c3Args.Add('complain')
     $c3Args.Add($Complain)
-    if ($Yes) { $c3Args.Add('--yes') }
     if ($PSBoundParameters.ContainsKey('CollabDir')) { $c3Args.Add('--collab-dir'); $c3Args.Add($CollabDir) }
+    # without a terminal C3 takes a yes only with the code of the payload: read it from a run without --yes
+    if ($Yes) {
+        $code = @(& $c3 @c3Args 2>$null | ForEach-Object { if ("$_" -match '^Code of this payload: ([0-9a-f]{12})$') { $Matches[1] } })[0]
+        $c3Args.Add('--yes')
+        if ($code) { $c3Args.Add($code) }
+    }
 } else {
     $c3Args.Add('telemetry')
     if ($Flush) { $c3Args.Add('--flush') }
