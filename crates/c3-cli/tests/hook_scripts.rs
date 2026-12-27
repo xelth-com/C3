@@ -1,6 +1,6 @@
 //! The plugin's SessionStart hook scripts (`plugin/hooks/c3-hook.ps1` and `c3-hook.sh`) forward,
 //! as they are, the lines of `c3 hook` that start with `c3: `, `codex-consult: ` or `CI: ` - in the
-//! order printed, each once, at most 10 - and then print the waiting rule. (0.2.5) `c3 hook` caps
+//! order printed, each once, at most 12 - and then print the waiting rule. (0.2.5) `c3 hook` caps
 //! its own lines (400 characters, `crates/c3/src/hook/mod.rs`), so the scripts cut nothing and the
 //! two print identical text - non-ASCII lines included. A fake `c3` (named by `C3_EXE`) prints a
 //! prepared file; the scripts run as a plugin runs them: the `.ps1` under Windows PowerShell 5.1
@@ -172,12 +172,14 @@ fn the_scripts_forward_the_status_maintenance_branch_model_and_ci_lines() {
     assert!(!text.contains("noise"), "noise was forwarded");
 }
 
+/// The cut takes the last of the forwarded lines, never the closing rule ([`lines_before_rule`]
+/// asserts it).
 #[test]
-fn the_scripts_forward_at_most_ten_lines() {
+fn the_scripts_forward_at_most_twelve_lines_and_always_the_closing_rule() {
     let output: String = (1..=14).map(|i| format!("c3: line {i}\n")).collect();
-    let text = forwarded("ten", &output);
+    let text = forwarded("twelve", &output);
     let lines = lines_before_rule(&text);
-    let want: Vec<String> = (1..=10).map(|i| format!("c3: line {i}")).collect();
+    let want: Vec<String> = (1..=12).map(|i| format!("c3: line {i}")).collect();
     assert_eq!(lines, want, "{text}");
 }
 

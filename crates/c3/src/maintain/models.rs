@@ -1222,13 +1222,6 @@ pub(crate) fn commit_roster(
     backup: &str,
     what: &str,
 ) -> Result<Option<String>, String> {
-    // One backup per day, taken before the day's first edit: a second edit of the same pass must
-    // not overwrite it with an already edited roster.
-    let backup = format!("{roster_path}.{backup}");
-    if !std::path::Path::new(&backup).exists() {
-        std::fs::write(&backup, basis.as_bytes())
-            .map_err(|e| format!("could not write the roster backup ({e})"))?;
-    }
     let given = std::path::Path::new(roster_path);
     let real = match std::fs::symlink_metadata(given) {
         Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(given)
@@ -1244,6 +1237,14 @@ pub(crate) fn commit_roster(
         parent
     };
     let _lock = lock_roster(&real)?;
+    // One backup per day, taken before the day's first edit: a second edit of the same pass must
+    // not overwrite it with an already edited roster. Under the lock: of two first edits only one
+    // finds no backup.
+    let backup = format!("{roster_path}.{backup}");
+    if !std::path::Path::new(&backup).exists() {
+        std::fs::write(&backup, basis.as_bytes())
+            .map_err(|e| format!("could not write the roster backup ({e})"))?;
+    }
     let root = crate::contain::Root::open_anchor(parent)
         .map_err(|e| format!("the roster's directory {}", e.words()))?;
     let dir = root.dir();
@@ -1427,7 +1428,7 @@ pub(crate) fn set_json_member(text: &str, path: &[&str], value: &str) -> Result<
                 }
                 let member = format!("{}: {member}", quoted(key));
                 let Some((_, (_, last))) = members.last() else {
-                    return Ok(format!("{}{member}{}", &text[..at + 1], &text[end - 1..]));
+                    return Ok(format!("{}{member}{}", &text[..end - 1], &text[end - 1..]));
                 };
                 let gap = &text[at + 1..json_ws(b, at + 1)];
                 let gap = if gap.is_empty() { " " } else { gap };
@@ -1492,6 +1493,102 @@ fn json_value_end(text: &str, i: usize, depth: usize) -> Result<usize, String> {
             }
         }
         None => Err("the roster ends early".to_string()),
+    }
+}
+
+/// The text of the value at `path`, when it is there.
+pub(crate) fn json_member_text<'a>(text: &'a str, path: &[&str]) -> Option<&'a str> {
+    let mut span = (json_ws(text.as_bytes(), 0), text.len());
+    for key in path {
+        let (members, _) = json_object_members_at(text, span.0, 0).ok()?;
+        span = members.iter().find(|(k, _)| k == key)?.1;
+    }
+    Some(&text[span.0..span.1])
+}
+
+/// The text without the member at `path`, and without every object above it that is empty then (the
+/// top one stays) - the reverse of [`set_json_member`] when that had to add them.
+pub(crate) fn remove_json_member(text: &str, path: &[&str]) -> Result<String, String> {
+    let b = text.as_bytes();
+    let (key, parents) = path.split_last().ok_or("no member was named")?;
+    let mut at = json_ws(b, 0);
+    for p in parents {
+        let (members, _) = json_object_members_at(text, at, 0)?;
+        at = members
+            .iter()
+            .find(|(k, _)| k == p)
+            .map(|(_, span)| span.0)
+            .ok_or_else(|| format!("the roster has no {p}"))?;
+    }
+    let (members, _) = json_object_members_at(text, at, 0)?;
+    let i = members
+        .iter()
+        .position(|(k, _)| k == key)
+        .ok_or_else(|| format!("the roster has no {key}"))?;
+    if members.len() == 1 && !parents.is_empty() {
+        return remove_json_member(text, parents);
+    }
+    let stop = members[i].1 .1;
+    let (from, to) = if i > 0 {
+        (members[i - 1].1 .1, stop)
+    } else if members.len() > 1 {
+        // up to the next member's key
+        (json_ws(b, at + 1), json_ws(b, json_ws(b, stop) + 1))
+    } else {
+        (json_ws(b, at + 1), stop)
+    };
+    Ok(format!("{}{}", &text[..from], &text[to..]))
+}
+
+/// The spans of the strings of a JSON array that holds nothing else.
+fn json_string_spans(list: &str) -> Result<Vec<(usize, usize)>, String> {
+    let b = list.as_bytes();
+    let mut out = Vec::new();
+    let mut k = json_ws(b, 1);
+    while b.get(k) == Some(&b'"') {
+        let end = json_string_end(b, k)?;
+        out.push((k, end));
+        k = json_ws(b, end);
+        if b.get(k) == Some(&b',') {
+            k = json_ws(b, k + 1);
+        }
+    }
+    if b.first() == Some(&b'[') && b.get(k) == Some(&b']') {
+        Ok(out)
+    } else {
+        Err("a list of strings was expected".to_string())
+    }
+}
+
+/// The JSON array text `list` with `item` at its end, in its own layout.
+pub(crate) fn list_with(list: &str, item: &str) -> Result<String, String> {
+    let quoted = serde_json::to_string(item).map_err(|e| e.to_string())?;
+    Ok(match json_string_spans(list)?.last() {
+        Some((_, end)) => {
+            let gap = &list[1..json_ws(list.as_bytes(), 1)];
+            format!("{},{gap}{quoted}{}", &list[..*end], &list[*end..])
+        }
+        None => format!("{}{quoted}]", &list[..list.len() - 1]),
+    })
+}
+
+/// The JSON array text `list` without `item` (white space around a name does not count, as for the
+/// loader); the other elements keep their layout.
+pub(crate) fn list_without(list: &str, item: &str) -> Result<String, String> {
+    let mut list = list.to_string();
+    loop {
+        let spans = json_string_spans(&list)?;
+        let Some(i) = spans.iter().position(|(s, e)| {
+            serde_json::from_str::<String>(&list[*s..*e]).is_ok_and(|v| v.trim() == item)
+        }) else {
+            return Ok(list);
+        };
+        let (from, to) = match (i.checked_sub(1), spans.get(i + 1)) {
+            (Some(before), _) => (spans[before].1, spans[i].1),
+            (None, Some(next)) => (spans[i].0, next.0),
+            (None, None) => spans[i],
+        };
+        list.replace_range(from..to, "");
     }
 }
 
@@ -2742,8 +2839,45 @@ mod tests {
             set("{\"a\":{}}", &["a", "b"], "1").unwrap(),
             "{\"a\":{\"b\": 1}}"
         );
+        assert_eq!(
+            set("{\"a\":{\n  }}", &["a", "b"], "1").unwrap(),
+            "{\"a\":{\n  \"b\": 1}}",
+            "the white space of an empty object stays"
+        );
+        let remove = |t: &str, p: &[&str]| remove_json_member(t, p).unwrap();
+        assert_eq!(remove("{ \"a\" : 1 , \"b\":2 }", &["a"]), "{ \"b\":2 }");
+        assert_eq!(
+            remove("{\"a\":1, \"b\":2, \"c\":3}", &["b"]),
+            "{\"a\":1, \"c\":3}"
+        );
+        assert_eq!(
+            remove("{\"a\":1, \"b\": {\"c\": {\"d\": 1}}}", &["b", "c", "d"]),
+            "{\"a\":1}"
+        );
+        assert!(remove_json_member("{\"a\":1}", &["b"]).is_err());
         assert!(set("{\"a\":1,\"a\":2}", &["a"], "3").is_err());
         assert!(set("{\"ext\":null}", &["ext", "c3"], "3").is_err());
+    }
+
+    // While another C3 process holds the roster, an edit leaves nothing behind: no backup either.
+    #[test]
+    fn the_backup_is_written_under_the_lock() {
+        let dir =
+            std::env::temp_dir().join(format!("c3-mnt-lock-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("r.json");
+        std::fs::write(&path, "{}").unwrap();
+        let held = lock_roster(&path).unwrap();
+        let commit = || commit_roster(&path.to_string_lossy(), "{}", "{ }", "bak-t", "change");
+        assert!(commit().unwrap_err().contains("another C3 write holds"));
+        assert!(!dir.join("r.json.bak-t").exists());
+        drop(held);
+        commit().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("r.json.bak-t")).unwrap(),
+            "{}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // (F57-10, the reviewer's Verify) An unrelated roster change the operator saves at the

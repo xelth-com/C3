@@ -368,6 +368,7 @@ pub fn run(args: DoctorArgs) -> i32 {
             );
         }
         for (position, label, engine) in &bare_labels {
+            let label = crate::roster_tree::shown(label);
             println!(
                 "[warn] roster entry #{position} '{label}' reaches that lab's model through {engine}, not through the lab's own CLI - a label that names the route ('{label}-{engine}') tells the two apart; C3 renames nothing"
             );

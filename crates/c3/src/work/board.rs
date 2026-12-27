@@ -872,6 +872,7 @@ pub fn harvest_worker_directives(
         };
         match post_message(repo_root, collab_root, task, req) {
             Ok(msg) => posted.push(msg),
+            // it goes on after a refusal on purpose: every question that did not get there is named
             Err(why) => unposted.extend(question.map(|q| format!("{q} ({why})"))),
         }
     }

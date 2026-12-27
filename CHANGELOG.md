@@ -15,8 +15,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   routes and the fallbacks, and in one line what is off; `c3 roster <lab>` shows every entry, with since when and why.
   `c3 roster off --plan <p> | --label <l> --why "<text>"` and `c3 roster on ...` switch a plan or a label without
   editing the file by hand: only `ext.c3.inactive` (still an array of strings) and its new sibling
-  `ext.c3.inactive_meta` change, positions stay, a backup is kept, and of two writes that read the same roster one
-  is refused. Inside a C3 child only the view runs.
+  `ext.c3.inactive_meta` change, positions stay, a backup is kept, `on` after `off` gives the same bytes, and of
+  two writes that read the same roster one is refused. Inside a C3 child only the view runs.
 - `c3 roster` also names what the roster lacks: engines installed and signed in without an entry, models of a plan's
   list without an entry (as `c3 maintain` last read it), and plans whose newest recorded failure says in words that
   there is no access or no balance: those words with their date, and the command that would switch the plan off. A
@@ -40,7 +40,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   thread of a reviewer that is off; a panel could start a member switched off while it ran; `--provider` took a
   provider that only the Codex config knows and that reaches the endpoint of a plan that is off. The last is now
   refused until an active entry names it, because C3 cannot tell which plan pays there. With a roster that does not
-  load, `c3 maintain` smokes nothing.
+  load, `c3 maintain` smokes nothing. A provider whose endpoint C3 cannot read is not judged by the endpoint.
+- Of two entries with one provider label, `--provider` and `--thread` use the one that is on; a first one that was off
+  refused the run.
+- The session-start scripts forward up to 12 lines of `c3 hook` (it was 10), so the new line takes no other's place.
 - `c3 mcp` answered every protocol revision a client named as if it spoke it. It answers one of the three it speaks
   (2024-11-05, 2025-03-26 and its batches, 2025-06-18), and the newest of them to every other.
 - Two C3 processes that write the roster at the same moment take turns (`<roster>.lock`).

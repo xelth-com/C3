@@ -39,6 +39,8 @@ impl Kind {
 const NO_LAB: &str = "unknown";
 /// How many model ids of one source the text names before it only counts.
 const MODELS_SHOWN: usize = 6;
+/// The names of what is off take at most this many characters in a line.
+const NAMES_CHARS: usize = 160;
 /// The longest reason `c3 roster off` takes, in characters.
 const WHY_MAX: usize = 200;
 
@@ -149,7 +151,7 @@ fn tree<'a>(
 }
 
 /// A text safe on one line: a character that garbles it is shown as its escape.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     text.chars()
         .map(|c| {
             if crate::unicode::garbles_a_line(c) {
@@ -169,8 +171,16 @@ struct Off {
     entries: usize,
 }
 
-/// Everything that is off, in file order. A name no entry carries any more is listed as a label with
-/// no entries.
+/// The kind of a name on the list that no entry carries any more: what its record says, else a label.
+fn kind_of_gone(roster: &Roster, item: &str) -> Kind {
+    match roster.inactive_record(item) {
+        Some(r) if r.plan.is_some() && r.label.is_none() => Kind::Plan,
+        _ => Kind::Label,
+    }
+}
+
+/// Everything that is off, in file order. A name no entry carries any more is listed too, with no
+/// entries.
 fn off_items(roster: &Roster) -> Vec<Off> {
     let mut out = Vec::new();
     for item in &roster.inactive {
@@ -197,8 +207,11 @@ fn off_items(roster: &Roster) -> Vec<Off> {
         if as_plan && plans > 0 {
             push(Kind::Plan, plans);
         }
-        if as_label && (labels > 0 || plans == 0) {
+        if as_label && labels > 0 {
             push(Kind::Label, labels);
+        }
+        if plans == 0 && labels == 0 {
+            push(kind_of_gone(roster, item), 0);
         }
     }
     out
@@ -209,7 +222,7 @@ fn off_text(e: &RosterEntry, off: &[Off]) -> String {
     if !e.inactive {
         return String::new();
     }
-    let by: Vec<String> = off
+    let mut by: Vec<String> = off
         .iter()
         .filter(|o| match o.kind {
             Kind::Plan => o.item == e.plan,
@@ -226,11 +239,10 @@ fn off_text(e: &RosterEntry, off: &[Off]) -> String {
             s
         })
         .collect();
-    if by.is_empty() {
-        " OFF (its engine is unknown to this c3)".to_string()
-    } else {
-        format!(" OFF ({})", by.join("; "))
+    if e.unknown_engine || by.is_empty() {
+        by.push("its engine is unknown to this c3".to_string());
     }
+    format!(" OFF ({})", by.join("; "))
 }
 
 /// What the machine tells of an engine without starting it.
@@ -274,7 +286,7 @@ impl OnMachine {
 fn marks(e: &RosterEntry, roster: &Roster) -> String {
     let mut m: Vec<String> = Vec::new();
     if !e.plan.is_empty() {
-        m.push(format!("plan {}", e.plan));
+        m.push(format!("plan {}", shown(&e.plan)));
     }
     if e.acceptor {
         m.push("acceptor".into());
@@ -286,7 +298,7 @@ fn marks(e: &RosterEntry, roster: &Roster) -> String {
         m.push("on request".into());
     }
     if e.panel != "always" && !e.panel.is_empty() {
-        m.push(e.panel.clone());
+        m.push(shown(&e.panel));
     }
     if let Some(p) = e.stands_in_for {
         let released = roster
@@ -358,7 +370,28 @@ fn lab_line(lab: &str, leaves: &[Leaf], machine: &dyn Fn(&str) -> OnMachine) -> 
     format!("{}: {}", shown(lab), parts.join("; "))
 }
 
-/// The one line of what is off; `None` when nothing is.
+/// As many of `names` as fit into [`NAMES_CHARS`], and how many more there are.
+fn capped(names: &[String]) -> String {
+    let mut text = String::new();
+    let mut left = names.len();
+    for name in names {
+        if text.chars().count() + name.chars().count() + 2 > NAMES_CHARS {
+            break;
+        }
+        if !text.is_empty() {
+            text.push_str(", ");
+        }
+        text.push_str(name);
+        left -= 1;
+    }
+    if left > 0 {
+        let and = if text.is_empty() { "" } else { " and " };
+        text.push_str(&format!("{and}{left} more"));
+    }
+    text
+}
+
+/// The one line of what is off; `None` when nothing is. `--json` has every name.
 fn off_line(off: &[Off]) -> Option<String> {
     if off.is_empty() {
         return None;
@@ -369,7 +402,7 @@ fn off_line(off: &[Off]) -> Option<String> {
         .collect();
     Some(format!(
         "off: {} - `c3 roster <lab>` says since when and why",
-        names.join(", ")
+        capped(&names)
     ))
 }
 
@@ -568,7 +601,8 @@ fn report_lines(r: &Report) -> Vec<String> {
             .iter()
             .map(|(name, ids)| {
                 let more = ids.len().saturating_sub(MODELS_SHOWN);
-                let mut s = format!("{}: {}", shown(name), ids[..ids.len() - more].join(", "));
+                let ids = ids[..ids.len() - more].join(", ");
+                let mut s = format!("{}: {}", shown(name), shown(&ids));
                 if more > 0 {
                     s.push_str(&format!(" and {more} more"));
                 }
@@ -627,6 +661,18 @@ fn health_problem() -> Option<String> {
 
 // ----------------------------------------------------------------------------------- the view
 
+/// What resolves an entry's model and route: files and the environment, nothing is started.
+fn context(roster: &Roster) -> providers::Ctx {
+    providers::Ctx::for_consult(
+        providers::read_codex_config(&providers::get_codex_config_path()),
+        Vec::new(),
+        roster.clone(),
+        providers::resolve_codex_launcher("").unwrap_or_default(),
+        std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
+        chrono::Utc::now(),
+    )
+}
+
 /// The text (or JSON) of `c3 roster [<lab>]`.
 pub fn show(lab: Option<&str>, as_json: bool) -> Result<String, String> {
     let roster = providers::read_reviewer_roster()?;
@@ -642,14 +688,7 @@ pub fn show(lab: Option<&str>, as_json: bool) -> Result<String, String> {
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
     let collab = providers::resolve_collab_root(&providers::resolve_repo_root(&cwd), ".collab");
-    let ctx = providers::Ctx::for_consult(
-        providers::read_codex_config(&providers::get_codex_config_path()),
-        Vec::new(),
-        roster.clone(),
-        providers::resolve_codex_launcher("").unwrap_or_default(),
-        std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
-        chrono::Utc::now(),
-    );
+    let ctx = context(&roster);
     let labs = tree(&roster, &|e| ctx.identity_of(e).model);
     let off = off_items(&roster);
     let machine = OnMachine::of;
@@ -889,6 +928,9 @@ pub fn switch(item: &str, kind: Option<Kind>, why: Option<&str>) -> Result<Strin
 /// The roster text with `item` switched off (`why` given) or on, and the kind it was taken as. Only
 /// `ext.c3.inactive` and `ext.c3.inactive_meta` change, every other byte stays; the result passes
 /// every rule of the loader, or nothing is returned.
+///
+/// `on` after `off` gives the bytes back: a member that `off` had to add goes again when nothing is
+/// left in it (`ext` and `c3` too). A list with plain strings of an older c3 stays, empty.
 fn edit(
     path: &str,
     basis: &str,
@@ -911,7 +953,9 @@ fn edit(
         (Some(Kind::Plan), true, _) | (None, true, false) => Kind::Plan,
         (Some(Kind::Label), _, true) | (None, false, true) => Kind::Label,
         // a name whose entries are gone can still be taken off the list
-        (k, false, false) if listed && why.is_none() => k.unwrap_or(Kind::Label),
+        (k, false, false) if listed && why.is_none() => {
+            k.unwrap_or_else(|| kind_of_gone(&roster, item))
+        }
         (k, _, _) => {
             return Err(format!(
                 "no entry of the roster has the {} '{}'",
@@ -948,6 +992,7 @@ fn edit(
         list.push(json!(item));
     }
     let had_meta = c3.get("inactive_meta").cloned();
+    let recorded = had_meta.as_ref().is_some_and(|m| m[item].is_object());
     let mut meta = match &had_meta {
         None => serde_json::Map::new(),
         Some(Value::Object(m)) => m.clone(),
@@ -993,18 +1038,29 @@ fn edit(
     }
 
     let text = |v: &Value| serde_json::to_string(v).map_err(|e| e.to_string());
-    let set = crate::maintain::models::set_json_member;
+    use crate::maintain::models::{list_with, list_without, remove_json_member, set_json_member};
     let mut updated = basis.to_string();
-    let list = Value::Array(list);
-    if c3.get("inactive") != Some(&list) {
-        updated = set(&updated, &["ext", "c3", "inactive"], &text(&list)?)?;
+    const LIST: [&str; 3] = ["ext", "c3", "inactive"];
+    const META: [&str; 3] = ["ext", "c3", "inactive_meta"];
+    if !stays && list.is_empty() && recorded {
+        updated = remove_json_member(&updated, &LIST)?;
+        prune(&mut expected, "inactive");
+    } else if c3.get("inactive") != Some(&Value::Array(list.clone())) {
+        updated = match crate::maintain::models::json_member_text(basis, &LIST) {
+            Some(old) if stays => set_json_member(&updated, &LIST, &list_with(old, item)?)?,
+            Some(old) => set_json_member(&updated, &LIST, &list_without(old, item)?)?,
+            None => set_json_member(&updated, &LIST, &text(&json!(list))?)?,
+        };
+        expected["ext"]["c3"]["inactive"] = Value::Array(list);
     }
-    let meta = Value::Object(meta);
-    if stays || had_meta.is_some() {
-        updated = set(&updated, &["ext", "c3", "inactive_meta"], &text(&meta)?)?;
+    if stays || !meta.is_empty() {
+        let meta = Value::Object(meta);
+        updated = set_json_member(&updated, &META, &text(&meta)?)?;
         expected["ext"]["c3"]["inactive_meta"] = meta;
+    } else if had_meta.is_some() {
+        updated = remove_json_member(&updated, &META)?;
+        prune(&mut expected, "inactive_meta");
     }
-    expected["ext"]["c3"]["inactive"] = list;
     let after: Value = serde_json::from_str(&updated)
         .map_err(|_| "the edited roster does not parse; nothing written".to_string())?;
     if after != expected {
@@ -1015,10 +1071,25 @@ fn edit(
     Ok((updated, kind))
 }
 
-// ----------------------------------------------------------------- the session start, the doctor
+/// `ext.c3.<key>` taken out of the parsed roster, with every object above it that is empty then - what
+/// `remove_json_member` does to the text.
+fn prune(roster: &mut Value, key: &str) {
+    if let Some(c3) = roster["ext"]["c3"].as_object_mut() {
+        c3.shift_remove(key);
+    }
+    if roster["ext"]["c3"] == json!({}) {
+        if let Some(ext) = roster["ext"].as_object_mut() {
+            ext.shift_remove("c3");
+        }
+    }
+    if roster["ext"] == json!({}) {
+        if let Some(top) = roster.as_object_mut() {
+            top.shift_remove("ext");
+        }
+    }
+}
 
-/// The names of what is off, at most this many characters of them in the session-start line.
-const HOOK_NAMES_CHARS: usize = 160;
+// ----------------------------------------------------------------- the session start, the doctor
 
 /// The session-start line of what is off, so that a model that starts anew knows that something was
 /// there; `None` when nothing is off or the roster does not load (the first line says that).
@@ -1031,28 +1102,11 @@ fn hook_text(off: &[Off]) -> Option<String> {
     if off.is_empty() {
         return None;
     }
-    let mut names = String::new();
-    let mut left = off.len();
-    for o in off {
-        let name = shown(&o.item);
-        if names.chars().count() + name.chars().count() + 2 > HOOK_NAMES_CHARS {
-            break;
-        }
-        if !names.is_empty() {
-            names.push_str(", ");
-        }
-        names.push_str(&name);
-        left -= 1;
-    }
-    if left > 0 {
-        names.push_str(&format!(
-            "{}{left} more",
-            if names.is_empty() { "" } else { " and " }
-        ));
-    }
+    let names: Vec<String> = off.iter().map(|o| shown(&o.item)).collect();
     Some(format!(
-        "c3: {} switched off in the roster (c3 roster): {names}",
-        off.len()
+        "c3: {} switched off in the roster (c3 roster): {}",
+        off.len(),
+        capped(&names)
     ))
 }
 
@@ -1061,16 +1115,22 @@ fn hook_text(off: &[Off]) -> Option<String> {
 /// name is the operator's; C3 never changes it.
 pub fn bare_labels() -> Vec<(usize, String, String)> {
     providers::read_reviewer_roster()
-        .map(|r| bare_labels_of(&r))
+        .map(|r| {
+            let ctx = context(&r);
+            bare_labels_of(&r, &|e| ctx.identity_of(e).model)
+        })
         .unwrap_or_default()
 }
 
-fn bare_labels_of(roster: &Roster) -> Vec<(usize, String, String)> {
+fn bare_labels_of(
+    roster: &Roster,
+    model_of: &dyn Fn(&RosterEntry) -> String,
+) -> Vec<(usize, String, String)> {
     roster
         .active_entries()
         .filter(|e| matches!(e.engine.as_str(), "codex" | "claude"))
         .filter(|e| {
-            let lab = lab_of(e, &e.model);
+            let lab = lab_of(e, &model_of(e));
             let label = e.provider.trim().to_lowercase();
             // `zai` and `z.ai` are Zhipu's own trade name, which the model table does not hold
             let names_lab = match label.as_str() {
@@ -1146,13 +1206,7 @@ mod tests {
         assert_eq!(again, o.replace("not renewed", "trial over"));
         // `on` takes the item and its record away
         let back = on(&again, "chatgpt", None).unwrap();
-        assert_eq!(
-            back,
-            ROSTER.replace(
-                r#"["claude-max"]"#,
-                "[\"claude-max\"],\n      \"inactive_meta\": {}"
-            )
-        );
+        assert_eq!(back, ROSTER, "off then on gives the same bytes");
         assert_eq!(inactive(&back), [2]);
         // an item an older c3 wrote has no record: `on` works, and no record is made up for it
         let old = on(ROSTER, "claude-max", None).unwrap();
@@ -1173,6 +1227,90 @@ mod tests {
             o,
             r#"{"roster_version":1,"reviewers":[{"provider":"a","model":"m"}], "ext": {"c3": {"inactive": ["a"], "inactive_meta": {"a":{"label":{"since":"2026-12-27","why":"w"}}}}}}"#
         );
+    }
+
+    #[test]
+    fn off_then_on_gives_the_same_bytes_in_any_layout() {
+        let bare = "{\"roster_version\":1,\"reviewers\":[{\"provider\":\"aa\",\"model\":\"m\"},{\"provider\":\"bb\",\"model\":\"m\"}]";
+        for rest in [
+            "}",
+            "\n}\n",
+            ",\n  \"ext\": {\"note\": 1}\n}",
+            ",\n  \"ext\": {\n    \"c3\": {\n      \"x\": 1\n    }\n  }\n}\n",
+            ",\"ext\":{\"c3\":{\"inactive\":[\n  \"bb\"\n ]}}}",
+            ",\"ext\":{\"c3\":{ \"inactive\" : [ \"bb\" , \"gone\" ] , \"x\" : 1 } } }",
+        ] {
+            let before = format!("{bare}{rest}");
+            let o = off(&before, "aa", None, "w", "d").unwrap();
+            assert!(load(&o).entries[0].inactive, "{o}");
+            assert_eq!(on(&o, "aa", None).unwrap(), before);
+        }
+        // the first of the list, and the one between two others
+        let list = |l: &str| format!("{bare},\"ext\":{{\"c3\":{{\"inactive\":{l}}}}}}}");
+        assert_eq!(
+            on(&list(r#"["aa", "bb"]"#), "aa", None).unwrap(),
+            list(r#"["bb"]"#)
+        );
+        assert_eq!(
+            on(&list(r#"["bb", "aa", "gone"]"#), "aa", None).unwrap(),
+            list(r#"["bb", "gone"]"#)
+        );
+        // another record stays
+        let two = off(
+            &off(&format!("{bare}}}"), "aa", None, "w", "d").unwrap(),
+            "bb",
+            None,
+            "w",
+            "d",
+        );
+        let one = on(&two.unwrap(), "aa", None).unwrap();
+        assert!(load(&one).inactive_record("bb").is_some() && !load(&one).entries[0].inactive);
+    }
+
+    #[test]
+    fn a_name_without_entries_is_listed_as_what_its_record_says() {
+        let gone = ROSTER.replace(
+            r#""inactive": ["claude-max"]"#,
+            r#""inactive": ["gone", "old"], "inactive_meta": {"gone": {"plan": {"since": "2026-12-01", "why": "w"}}}"#,
+        );
+        let line = off_line(&off_items(&load(&gone))).unwrap();
+        assert!(
+            line.starts_with("off: plan gone (0), label old (0) - "),
+            "{line}"
+        );
+        assert!(on(&gone, "gone", None)
+            .unwrap()
+            .contains(r#""inactive": ["old"]"#));
+    }
+
+    #[test]
+    fn an_entry_off_for_two_reasons_shows_both() {
+        let r = load(
+            r#"{"roster_version":1,"reviewers":[{"provider":"aa","model":"m"},
+                {"provider":"new","engine":"newcli","model":"m","plan":"nn"}],
+                "ext":{"c3":{"inactive":["nn"]}}}"#,
+        );
+        assert_eq!(
+            off_text(&r.entries[1], &off_items(&r)),
+            " OFF (plan nn; its engine is unknown to this c3)"
+        );
+    }
+
+    #[test]
+    fn nothing_garbles_a_line_of_the_view() {
+        let mut r = load(ROSTER);
+        r.entries[0].plan = "a\nb".into();
+        r.entries[0].panel = "c\u{202e}d".into();
+        let m = marks(&r.entries[0], &r);
+        assert!(
+            m.contains("plan a\\u{a}b") && m.contains("c\\u{202e}d"),
+            "{m}"
+        );
+        let lines = report_lines(&Report {
+            models: vec![("p".into(), vec!["x\ny".into(), "z\u{202e}".into()])],
+            ..Default::default()
+        });
+        assert!(lines[0].ends_with("p: x\\u{a}y, z\\u{202e}"), "{lines:?}");
     }
 
     #[test]
@@ -1304,6 +1442,11 @@ mod tests {
         assert!(l.chars().count() < crate::hook::MAX_LINE_CHARS, "{l}");
         assert!(
             l.starts_with("c3: 60 switched off") && l.ends_with(" more"),
+            "{l}"
+        );
+        let l = off_line(&many).unwrap();
+        assert!(
+            l.chars().count() < 300 && l.contains(" more - `c3 roster"),
             "{l}"
         );
         let huge = hook_text(&[item("x".repeat(5000))]).unwrap();
@@ -1469,7 +1612,14 @@ mod tests {
                 {"provider":"kilo","model":"glm-5.4"}
             ],"ext":{"c3":{"inactive":["mimo"]}}}"#,
         );
-        let got: Vec<usize> = bare_labels_of(&r).iter().map(|b| b.0).collect();
+        let got: Vec<usize> = bare_labels_of(&r, &|e| e.model.clone())
+            .iter()
+            .map(|b| b.0)
+            .collect();
         assert_eq!(got, [2, 4]);
+        // an entry without a model is judged by the model it resolves to
+        let r = load(r#"{"roster_version":1,"reviewers":[{"provider":"deepseek"}]}"#);
+        assert!(bare_labels_of(&r, &|e| e.model.clone()).is_empty());
+        assert_eq!(bare_labels_of(&r, &|_| "deepseek-v5".into()).len(), 1);
     }
 }

@@ -3865,7 +3865,7 @@ fn resolve_engine_exe_binding(roster: &Roster, provider: &str) -> Result<String,
 /// this label and engine answers it. Without one it is off when its entries are, when its name is on
 /// the inactive list, and - for a provider that only the Codex config knows - when it reaches the
 /// endpoint of an entry that is off: which plan pays there cannot be told, so it is not used until
-/// an active entry names it.
+/// an active entry names it. A provider whose endpoint C3 cannot read is not judged by it.
 pub(crate) fn off_in_roster(
     roster: &Roster,
     config: &CodexConfig,
@@ -3880,7 +3880,7 @@ pub(crate) fn off_in_roster(
         }
     };
     let engine = if engine.is_empty() { "codex" } else { engine };
-    let mut listed = roster.is_item_inactive(provider);
+    let mut listed = roster.off_as(provider).1;
     for e in &roster.entries {
         if e.provider == provider && engine_of(e) == engine {
             if !e.inactive {
@@ -3947,12 +3947,17 @@ pub(crate) fn find_roster_entry<'a>(
     if by_provider.is_empty() {
         return None;
     }
+    // of several candidates one that is on wins over an earlier one that is off
+    let first = |of: &dyn Fn(&RosterEntry) -> bool| {
+        let hits = || by_provider.iter().copied().filter(|e| of(e));
+        hits().find(|e| !e.inactive).or_else(|| hits().next())
+    };
     if !model.is_empty() && by_provider.len() > 1 {
-        if let Some(exact) = by_provider.iter().find(|e| e.model == model) {
+        if let Some(exact) = first(&|e| e.model == model) {
             return Some(exact);
         }
     }
-    Some(by_provider[0])
+    first(&|_| true)
 }
 
 // ---- credential subprocess checks
@@ -6001,6 +6006,36 @@ wire_api = \"responses\"
             sel.members[0].reason,
             "stands in for #2 (usage limit until later)"
         );
+    }
+
+    #[test]
+    fn an_active_entry_of_a_label_wins_and_a_plan_that_is_off_is_not_its_label() {
+        let load = |t: &str| roster_from_text("r.json", t).unwrap();
+        let mut r = load(
+            r#"{"roster_version":1,"reviewers":[
+                {"provider":"dup","model":"m1","plan":"one"},
+                {"provider":"dup","model":"m2","plan":"two"}
+            ],"ext":{"c3":{"inactive":["one"]}}}"#,
+        );
+        r.exists = true;
+        let position = |m: &str| find_roster_entry(&r, "dup", m).unwrap().position;
+        assert_eq!(position(""), 2);
+        assert_eq!(position("m2"), 2);
+        assert_eq!(position("m1"), 1, "the named model is off");
+        assert_eq!(position("other"), 2);
+
+        // `nn` is off as a plan and on as a label
+        let text = r#"{"roster_version":1,"reviewers":[
+                {"provider":"zcode","engine":"zcode","model":"glm-5.4","plan":"nn"},
+                {"provider":"nn","engine":"claude","model":"opus"}
+            ],"ext":{"c3":{"inactive":["nn"],"inactive_meta":{"nn":{"plan":{}}}}}}"#;
+        let config = scan_config_text(
+            "config.toml",
+            "[model_providers.nn]\nbase_url = \"https://example.com/v1\"\nwire_api = \"responses\"\n",
+        );
+        assert_eq!(off_in_roster(&load(text), &config, "nn", "codex"), None);
+        let label = text.replace(r#"{"plan":{}}"#, r#"{"label":{}}"#);
+        assert!(off_in_roster(&load(&label), &config, "nn", "codex").is_some());
     }
 
     // A primary that was switched off is out: walk, "would select" and panel seat its stand-in. (The

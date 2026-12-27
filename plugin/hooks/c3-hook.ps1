@@ -84,7 +84,7 @@ try {
     $code = $LASTEXITCODE
     $ErrorActionPreference = $previous
     # (0.2.5) forward, as they are, the lines of `c3 hook` that start with `c3: `, `codex-consult: `
-    # or `CI: `, in the order printed, each only once, at most 10. `c3 hook` caps its own lines (400
+    # or `CI: `, in the order printed, each only once, at most 12 (`c3 hook` has no more; the closing rule is not counted). `c3 hook` caps its own lines (400
     # characters), so c3-hook.sh prints the same text.
     $seen = @{}
     $forwarded = @()
@@ -92,7 +92,7 @@ try {
         $t = "$l".TrimEnd()
         if ($t -cmatch '^(c3: |codex-consult: |CI: )' -and -not $seen.ContainsKey($t)) {
             $seen[$t] = $true
-            if ($forwarded.Count -lt 10) { $forwarded += $t }
+            if ($forwarded.Count -lt 12) { $forwarded += $t }
         }
     }
     if ($forwarded.Count -gt 0) {

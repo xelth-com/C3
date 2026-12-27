@@ -497,6 +497,9 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                     v.push(format!("--{key}={val}"));
                 }
             }
+            if action == "on" && args.get("why").is_some() {
+                return Err("'why' goes with action off".to_string());
+            }
             if action == "off" {
                 v.push(format!("--why={}", req_str(args, "why")?));
             }
@@ -1962,6 +1965,10 @@ mod tests {
     #[test]
     fn c3_roster_builds_its_argv_and_no_value_becomes_an_option() {
         let argv = |a: Value| build_argv("c3_roster", &a).map(|(v, _)| v.join(" "));
+        assert_eq!(
+            argv(json!({ "action": "on", "item": "p", "why": "w" })).unwrap_err(),
+            "'why' goes with action off"
+        );
         assert_eq!(argv(json!({})).unwrap(), "roster");
         assert_eq!(
             argv(json!({ "lab": "--json", "json": true })).unwrap(),

@@ -243,12 +243,12 @@ fn a_native_route_switched_off_is_replaced_by_its_fallback() {
         .filter(|e| e.file_name().to_string_lossy().contains(".bak-roster-"))
         .map(|e| std::fs::read_to_string(e.path()).unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(backups, [before]);
+    assert_eq!(backups, std::slice::from_ref(&before));
 
     let said = f.ok(&["roster", "on", "--plan", "nat"]);
     assert_eq!(said, "plan nat is on now (#1); 3 of 3 entries are on\n");
     assert!(f.walk().contains("nat-route :: gpt-6"));
-    assert_eq!(f.c3_ext()["inactive_meta"], serde_json::json!({}));
+    assert_eq!(f.text(), before, "off then on gives the same bytes");
 }
 
 #[test]
@@ -492,6 +492,37 @@ fn what_is_off_is_off_for_a_thread_a_config_provider_and_the_smoke() {
     // a roster that does not load cannot say what is off
     std::fs::write(&f.roster, "{").unwrap();
     assert!(smoke().contains("no smoke target"), "{}", smoke());
+}
+
+/// A label with two entries: the one that is on is used, whichever comes first; a named model that is
+/// off stays refused.
+#[test]
+fn of_two_entries_with_one_label_the_active_one_runs() {
+    let text = r#"{"roster_version":1,"reviewers":[
+        {"provider":"third","model":"gpt-6","auth":"none","plan":"one-plan"},
+        {"provider":"third","model":"gpt-7","auth":"none","plan":"two-plan"}
+    ]}"#;
+    let f = Fixture::new("dup", text, 9);
+    f.ok(&["roster", "off", "one-plan", "--why", "w"]);
+    let args = [
+        "consult",
+        "--task",
+        "t",
+        "--prompt",
+        "x",
+        "--purpose",
+        "checkpoint",
+        "--native-effort",
+        "high",
+        "--dry-run",
+        "--provider",
+        "third",
+    ];
+    let out = f.ok(&args);
+    assert!(out.contains("third :: gpt-7"), "{out}");
+    let (code, _, err) = f.c3(&[&args[..], &["--model", "gpt-6"]].concat());
+    assert_eq!(code, 1);
+    assert!(err.contains("reviewer 'third' is inactive"), "{err}");
 }
 
 fn files(dir: &Path) -> Vec<String> {
