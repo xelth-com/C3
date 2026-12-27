@@ -22,3 +22,7 @@ green -> tag v0.2.28 -> install -> delete the remote branch. .git/info/exclude h
 release/0.2.28, CI 52054035489). Closure running: GLM fe424d7e (brief 10). Board: clippy + tests of that tree in
 ~/xlt-work/c3/run2.log. Fresh-session proof done (TECH_DEBT). Next: closure ACCEPT + CI green -> build release binary, live turn
 -> records commit -> push main -> CI -> tag.
+
+05:36 GLM-5.4: closure 11 HOLD (key forms, fixed in cd14efe), closure 13 ACCEPT. Release binary of cd14efe: live turn with GLM-5.3-Flash
+through zcode, hook line, key refusal, closed pipes - all as meant (~/xlt-work/c3/tools/live.sh, fresh.sh). After it only
+wording in CHANGELOG.md. Next: records commit -> push main -> CI green -> tag v0.2.28 -> install.

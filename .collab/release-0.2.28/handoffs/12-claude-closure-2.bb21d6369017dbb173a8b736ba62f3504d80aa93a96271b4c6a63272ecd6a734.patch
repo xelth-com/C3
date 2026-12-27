@@ -1,0 +1,95 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e15e5d8..c28b4e2 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -28,8 +28,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
+ ### Changed
+ 
+-- **A worker's run that broke off without an answer is no defeat.** `died`, `timeout`, `artifact_error` and a spent
+-  `quota` counted as rework, so two outages of a provider in three runs were enough for `c3 work --recommend` to pass over
++- **A worker's run that broke off without an answer is no defeat.** `died`, `timeout`, `artifact_error` and a
++  `quota` that is spent or put away counted as rework, so two outages of a provider in three runs were enough for `c3 work --recommend` to pass over
+   a healthy worker. Such a run is now shown as `no-answer` and counts neither as judged nor as rework, unless what it left
+   behind was judged: a failed check, a revert, a tampered tree, a discard as `bad_code`, `check_failed` or
+   `out_of_scope`, or work that was applied. `--recommend` names such runs when it knows nothing else of a worker.
+@@ -47,6 +47,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ - `c3 arena | head`: the reading commands (the arena table, the status and list forms, `c3 work --record`,
+   `--recommend` and `--board-read`, `c3 doctor` without `--fix`) end quietly when the reader of their output has gone,
+   with 141 as any tool in a pipe. They ended with 101 and a panic message.
++- The redactor knows today's OpenAI and Anthropic keys (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`). It knew only
++  the old form without a second hyphen, so such a key passed into a reviewer's pack, a stored event or a commit unless a
++  word like `api_key` stood before it in quotes.
+ - One test decides whether a character garbles a line, for shown names, paths and the hub's error words. The line and
+   paragraph separators U+2028 and U+2029 passed in most places.
+ 
+diff --git a/crates/c3/src/pack/redact.rs b/crates/c3/src/pack/redact.rs
+index 68e14d9..ba6bc33 100644
+--- a/crates/c3/src/pack/redact.rs
++++ b/crates/c3/src/pack/redact.rs
+@@ -184,9 +184,20 @@ fn patterns() -> &'static [Pat] {
+                 group: None,
+                 accept: None,
+             },
++            Pat {
++                kind: "anthropic-key",
++                re: Regex::new(r"\bsk-ant-[a-zA-Z0-9_-]{20,}").unwrap(),
++                group: None,
++                accept: None,
++            },
++            // The old form, and the ones with a word in front (`sk-proj-...`), whose random part holds
++            // `-` and `_` too.
+             Pat {
+                 kind: "openai-key",
+-                re: Regex::new(r"sk-[a-zA-Z0-9]{32,}").unwrap(),
++                re: Regex::new(
++                    r"\bsk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{32,}",
++                )
++                .unwrap(),
+                 group: None,
+                 accept: None,
+             },
+@@ -329,6 +340,18 @@ mod tests {
+             "openai-key",
+             "sk-abcdefghij",
+         );
++        // built here, so that this file holds no line shaped like a key
++        let random = "aB3-dE6_".repeat(6);
++        for (prefix, kind) in [
++            ("sk-proj-", "openai-key"),
++            ("sk-svcacct-", "openai-key"),
++            ("sk-admin-", "openai-key"),
++            ("sk-ant-api03-", "anthropic-key"),
++        ] {
++            assert_redacted(&format!("it failed with {prefix}{random}"), kind, &random);
++        }
++        // words that only begin like a key stay
++        assert_eq!(redact("sk-projection-is-a-word sk-ant-hill a-task-project-with-a-rather-long-name the-task-proj-with-a-rather-long-name").1, 0);
+     }
+ 
+     #[test]
+diff --git a/crates/c3/src/work/mod.rs b/crates/c3/src/work/mod.rs
+index 35cc281..7e844b4 100644
+--- a/crates/c3/src/work/mod.rs
++++ b/crates/c3/src/work/mod.rs
+@@ -4908,6 +4908,8 @@ fn pick_run(
+     let hits: Vec<_> = all
+         .into_iter()
+         .filter(|(_, _, _, r)| want.contains(&r.status.as_str()))
++        // a run put away keeps its state, but there is nothing in it to go on with
++        .filter(|(_, _, _, r)| r.apply_state != "discarded" || !want.contains(&"quota"))
+         .collect();
+     match hits.len() {
+         0 => Err(format!(
+diff --git a/docs/work-mode.md b/docs/work-mode.md
+index bb9f94a..0feacd8 100644
+--- a/docs/work-mode.md
++++ b/docs/work-mode.md
+@@ -360,6 +360,6 @@ now carries a second byteplus worker entry with it).
+ 4. **Findings Tags & the Workers' Record (Wave 3):**
+    - `c3 findings --same-as <id> --odc <tag>` deduplicates and tags findings with closed ODC categories without changing status formats.
+    - `c3 work --record [--task <t>] [--task-kind <k>] [--json]` adds up what the `run.json` files say of each worker (applied, reverted, discarded, checks, `c3 finish` survival ratios) with zero extra LLM runs. It is each worker's own record and no ranking: every worker had other tasks. `--arena` is its old name and still works.
+-   - A run that ended without a result (`died`, `timeout`, `artifact_error`, or `quota` past its resumes or discarded) is no defeat: the worker did not take part. It is counted as `no-answer` (`no_answer` in the JSON), neither as judged nor as rework. What it left behind still counts once somebody judged it: a check that ran and failed, a revert, a tampered tree, a discard with the reason `bad_code`, `check_failed` or `out_of_scope`; and work that was applied counts as judged. `--recommend` names such runs when it knows nothing else of a worker.
++   - A run that ended without a result (`died`, `timeout`, `artifact_error`, or `quota` past its resumes or discarded, also while it waited; `exhausted` in old records) is no defeat: the worker did not take part. It is counted as `no-answer` (`no_answer` in the JSON), neither as judged nor as rework. What it left behind still counts once somebody judged it: a check that ran and failed, a revert, a tampered tree, a discard with the reason `bad_code`, `check_failed` or `out_of_scope`; and work that was applied counts as judged. `--recommend` names such runs when it knows nothing else of a worker.
+    - `c3 work --recommend [--task-kind <k>] [--json]` recommends the cheapest healthy worker tier (`NearFree` -> `Economy` -> `Frontier`), filters out `OUT` providers on quota/auth cooldown, and auto-escalates past tampered runs, high rework (`>= 45%` over `>= 3` runs), or low survival (`< 50%` over `>= 3` runs).
+ 
