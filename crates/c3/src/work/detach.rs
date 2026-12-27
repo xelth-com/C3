@@ -437,7 +437,8 @@ pub fn query(o: &Options) -> i32 {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
-    let _held = crate::state_dir::hold_task(&collab_root, o.task.trim(), &["work"]);
+    let hold = || crate::state_dir::hold_task(&collab_root, o.task.trim(), &["work"]);
+    let mut held = hold();
     let want = o.id.trim().to_lowercase();
     let work_root = task_dir.join("work");
     let select = |want: &str| -> Vec<WorkRun> {
@@ -502,7 +503,10 @@ pub fn query(o: &Options) -> i32 {
             if !still || watch.elapsed().as_secs() >= limit as u64 {
                 break;
             }
+            // (Windows) a held directory cannot be renamed: it is let go while this waits
+            drop(held);
             std::thread::sleep(std::time::Duration::from_secs(2));
+            held = hold();
         }
     }
     // a mark that has not reached run.json is read from the ledger

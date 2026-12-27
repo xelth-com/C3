@@ -419,6 +419,7 @@ fn checkout_cmd(root: &Root, sha: &str) -> Result<std::process::Command, String>
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
         "GIT_SHALLOW_FILE",
         "GIT_GRAFT_FILE",
+        "GIT_ATTR_SOURCE",
         "GIT_NAMESPACE",
         "GIT_PREFIX",
     ] {

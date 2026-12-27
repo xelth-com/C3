@@ -57,6 +57,7 @@ pub(super) fn run_member(o: Options, home: Option<&str>) -> i32 {
         if let Err(msg) = member_early_accept(&mo, &spec) {
             return refuse(&msg);
         }
+        crate::contain::race_point("member-accepted");
     }
     // a member marks its own entry when the panel's run was allowed AND it is itself (its own telemetry
     // switch is the panel's); the panel's run makes the snapshots and sends, once, after all members

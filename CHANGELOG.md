@@ -82,10 +82,12 @@ directories its start checked, and the roster as a tree with a switch.
   ends. What is promised: a record C3 writes lands in the directory that was checked, or the write fails with one line
   that names the path. A directory exchanged for a link while the run writes redirects nothing: on Linux and macOS the
   records go on into the checked directory, on Windows the held handle refuses the exchange (not run by a test yet). A
-  directory or a file below them that is a link refuses. The stores that are read to be written back (`sessions.json`,
-  `findings.json`, recovery records, the status file) are read through the same handles.
+  write to a directory or a file below them that is a link is refused. The stores that are read to be written back (`sessions.json`,
+  `findings.json`, recovery records, the status file) are read through the same handles, and a link there is
+  refused too; the brief and other inputs are read by path.
   Between processes the path is handed over, never the handle: a detached run's background and each panel member check
-  the directories again when they start.
+  the directories again when they start. Within a process the first check binds: when a directory is gone or another
+  one has its name before the run's records begin, the run is refused.
   Out of scope: a process with the operator's own rights that writes into the real directory; files an engine CLI writes
   by itself; the collab root itself; a command that is not a run (`--status`, `--kick`, `c3 findings`) in a task whose
   directory, or one it reads there, is already a link: it goes by path as before.

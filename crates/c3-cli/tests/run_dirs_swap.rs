@@ -129,7 +129,8 @@ impl Env {
     }
 
     /// One `c3` command with `swapped` exchanged for a link to `elsewhere/`: at the race point
-    /// `at`, or by the fake CLI (`at` = `turn`).
+    /// `at`, or by the fake CLI (`at` = `turn`). `<point>#away` only renames it, `<point>#swap_dir`
+    /// puts the real directory `elsewhere/` in its place.
     fn c3(&self, args: &[&str], swapped: &str, at: &str) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
         for (k, _) in std::env::vars() {
@@ -145,7 +146,12 @@ impl Env {
         if at == "turn" {
             std::fs::write(self.work.join("swap"), spec).unwrap();
         } else {
-            cmd.env("CODEX_CONSULT_TEST_CONTAIN_RACE", format!("{at}|{spec}"));
+            let (at, how) = match at.split_once('#') {
+                Some((at, how)) => (at, format!("{how}:")),
+                None => (at, String::new()),
+            };
+            let line = format!("{at}|{how}{spec}");
+            cmd.env("CODEX_CONSULT_TEST_CONTAIN_RACE", line);
         }
         let home = self.work.join("userhome");
         cmd.current_dir(&self.repo)
@@ -361,6 +367,61 @@ fn a_panel_swapped_before_its_members_start_refuses_them() {
             json(&e.checked(swapped, "").join("sessions.json")).is_null(),
             "{t}"
         );
+    }
+}
+
+/// After a second check in the same process: the name `swapped` is still missing, or still the empty
+/// replacement, and the checked `handoffs/` got no reply.
+fn assert_bound_once(e: &Env, swapped: &str, how: &str, said: &str, what: &str) {
+    let now = e.dir(swapped);
+    if how == "away" {
+        assert!(!now.exists(), "{what}: made again: {:?}", names(&now));
+    } else {
+        assert!(names(&now).is_empty(), "{what}: {:?}", names(&now));
+        let why = "is not the directory this process checked";
+        assert!(said.contains(why), "{what}: {said}");
+    }
+    assert!(e.checked(swapped, "").is_dir(), "{what}");
+    let hand = names(&e.checked(swapped, "handoffs"));
+    assert!(hand.is_empty(), "{what}: {hand:?}");
+}
+
+/// A process checks its directories once: a member after it took over its record, and a detached
+/// background after its start, neither make a directory that is gone again nor go on in another one
+/// that has its name.
+#[test]
+fn a_process_never_binds_a_second_directory() {
+    for swapped in ["", "handoffs"] {
+        for how in ["away", "swap_dir"] {
+            let e = setup("member-twice");
+            std::fs::write(e.work.join("roster.json"), PANEL_ROSTER).unwrap();
+            let what = format!("member, '{swapped}' {how}");
+            let o = e.c3(&PANEL, swapped, &format!("member-accepted#{how}"));
+            let t = text(&o);
+            assert_ne!(o.status.code(), Some(0), "{what}: {t}");
+            assert_bound_once(&e, swapped, how, &t, &what);
+
+            let e = setup("detached-twice");
+            let what = format!("detached, '{swapped}' {how}");
+            let args = [&CONSULT[..], &["--provider", "openai", "--detach"]].concat();
+            let o = e.c3(&args, swapped, &format!("background-started#{how}"));
+            assert_eq!(o.status.code(), Some(0), "{what}: {}", text(&o));
+            let end = Instant::now() + Duration::from_secs(90);
+            let status = loop {
+                let dir = e.checked(swapped, "");
+                let s = names(&dir)
+                    .into_iter()
+                    .find(|n| n.ends_with(".status.json"))
+                    .map(|n| json(&dir.join(n)))
+                    .unwrap_or(Value::Null);
+                if s["state"] == "done" || Instant::now() > end {
+                    break s;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            assert_eq!(status["exit"], 1, "{what}: {status:#}");
+            assert_bound_once(&e, swapped, how, &status.to_string(), &what);
+        }
     }
 }
 

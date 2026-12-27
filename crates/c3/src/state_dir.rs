@@ -1778,6 +1778,9 @@ pub fn begin_run(
 /// (0.3.0) The handles are not dropped: `Ok` holds the task directory and each of `dirs` for
 /// [`c3_core::run_fs`], through which the run's later files go, so a directory swapped for a link
 /// AFTER this check redirects none of them (the promise and its limits are said there).
+///
+/// One binding per process: when this process holds the task directory already (a panel member and
+/// the background of a detached run come here twice), [`same_run_dirs`] takes that one.
 pub fn run_dirs(
     repo_root: &Path,
     collab_root: &Path,
@@ -1790,6 +1793,12 @@ pub fn run_dirs(
         .find(|n| !plain(n))
     {
         return Err(format!("'{bad}' is not one plain directory name"));
+    }
+    let named = collab_root.join(task);
+    let first = run_fs::held_at(&named)
+        .map_err(|e| format!("{} could not be held ({e})", shown(repo_root, &named)))?;
+    if let Some(first) = first {
+        return same_run_dirs(repo_root, collab_root, &named, first, dirs);
     }
     if split_state_path(repo_root, collab_root).is_none() {
         // outside C3's project folder: where the collab root lives decides how IT is reached,
@@ -1806,7 +1815,7 @@ pub fn run_dirs(
                 let mut cur_path = repo_root.to_path_buf();
                 for comp in rel.split('/').filter(|c| !c.is_empty()) {
                     cur_path.push(comp);
-                    cur = run_dir(repo_root, &cur, comp, &cur_path)?;
+                    cur = run_dir(repo_root, &cur, &cur_path, true)?;
                 }
                 (cur, cur_path)
             }
@@ -1831,6 +1840,49 @@ pub fn run_dirs(
     )
 }
 
+/// [`run_dirs`] in a process that holds the task directory already (`first`, at `named`): nothing is
+/// created, and each path must still lead to the directory that is held. Anything else there by now
+/// (nothing, a link, another directory) refuses, so no record goes into a directory that was not
+/// the one checked first.
+fn same_run_dirs(
+    repo_root: &Path,
+    collab_root: &Path,
+    named: &Path,
+    first: Dir,
+    dirs: &[&str],
+) -> Result<Held, String> {
+    let not_held =
+        |p: &Path, e: std::io::Error| format!("{} could not be held ({e})", shown(repo_root, p));
+    let still = |parent: &Dir, p: &Path, first: &Dir| -> Result<(), String> {
+        let now = run_dir(repo_root, parent, p, false)?;
+        let id = |d: &Dir| contain::dir_id(d).map_err(|e| not_held(p, e));
+        if id(&now)? == id(first)? {
+            return Ok(());
+        }
+        Err(format!(
+            "{} is not the directory this process checked at its start any more - C3 never writes a run's records into another one",
+            shown(repo_root, p)
+        ))
+    };
+    let collab = Dir::open_ambient_dir(collab_root, cap_std::ambient_authority())
+        .map_err(|e| not_held(collab_root, e))?;
+    still(&collab, named, &first)?;
+    let mut held = Held::default();
+    for d in dirs {
+        let p = named.join(d);
+        let dir = match run_fs::held_at(&p).map_err(|e| not_held(&p, e))? {
+            Some(dir) => {
+                still(&first, &p, &dir)?;
+                dir
+            }
+            None => run_dir(repo_root, &first, &p, false)?,
+        };
+        held.join(run_fs::hold(&p, dir));
+    }
+    held.join(run_fs::hold(named, first));
+    Ok(held)
+}
+
 /// The last step of [`run_dirs`]: the task directory `task_path` in `collab` and each of `dirs` in
 /// it, opened and held - also under `named`, the path the run writes by, where that is another
 /// spelling.
@@ -1853,11 +1905,10 @@ fn hold_run_dirs(
         }
         Ok(())
     };
-    let task = task_path.file_name().unwrap_or_default().to_string_lossy();
-    let task_dir = run_dir(repo_root, collab, &task, task_path)?;
+    let task_dir = run_dir(repo_root, collab, task_path, true)?;
     hold(task_path, named, &task_dir)?;
     for d in dirs {
-        let dir = run_dir(repo_root, &task_dir, d, &task_path.join(d))?;
+        let dir = run_dir(repo_root, &task_dir, &task_path.join(d), true)?;
         hold(&task_path.join(d), &named.join(d), &dir)?;
     }
     Ok(held)
@@ -1888,10 +1939,10 @@ pub fn hold_task(collab_root: &Path, task: &str, dirs: &[&str]) -> Held {
     held
 }
 
-/// One directory of [`run_dirs`]: `name` in `parent`, created when missing, opened without following
-/// it; `p` is its path for the refusal.
-fn run_dir(repo_root: &Path, parent: &Dir, name: &str, p: &Path) -> Result<Dir, String> {
-    match contain::open_child(parent, OsStr::new(name), true) {
+/// One directory of [`run_dirs`]: the last name of its path `p` in `parent`, created when missing and
+/// `create`, opened without following it.
+fn run_dir(repo_root: &Path, parent: &Dir, p: &Path, create: bool) -> Result<Dir, String> {
+    match contain::open_child(parent, p.file_name().unwrap_or_default(), create) {
         Ok(d) => Ok(d),
         Err(Step::Link { .. }) => Err(format!(
             "{} is {} - C3 never writes a run's records through a link (its target is untouched)",

@@ -1933,7 +1933,8 @@ pub fn query(o: &Options) -> i32 {
         ));
     }
     let task_dir = collab_root.join(&o.task);
-    let _held = crate::state_dir::hold_task(&collab_root, &o.task, &["handoffs"]);
+    let hold = || crate::state_dir::hold_task(&collab_root, &o.task, &["handoffs"]);
+    let mut held = hold();
 
     let select = |want: &str| -> Vec<RunEntry> {
         let w8: String = {
@@ -2054,7 +2055,10 @@ pub fn query(o: &Options) -> i32 {
                     break;
                 }
                 let ms = (left * 1000.0).clamp(100.0, 2000.0) as u64;
+                // (Windows) a held directory cannot be renamed: it is let go while this waits
+                drop(held);
                 std::thread::sleep(std::time::Duration::from_millis(ms));
+                held = hold();
             }
         }
     }

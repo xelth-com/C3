@@ -2938,6 +2938,9 @@ pub(crate) fn race_point(point: &str) {
                 Path::new(target),
                 SwapMode::WinChecked,
             );
+        } else if let Some(dir_path) = dir.strip_prefix("away:") {
+            std::fs::rename(dir_path, format!("{dir_path}.c3-race-orig")).expect("away rename");
+            record_race_log(point, "away");
         } else if let Some(dir_path) = dir.strip_prefix("swap_dir:") {
             let p = Path::new(dir_path);
             let name = p.file_name().expect("swap_dir filename");
