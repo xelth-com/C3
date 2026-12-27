@@ -81,7 +81,7 @@ directories its start checked, and the roster as a tree with a switch.
   detached) opens its task directory and `handoffs/` or `work/` without following a link and keeps the handles until it
   ends. What is promised: a record C3 writes lands in the directory that was checked, or the write fails with one line
   that names the path. A directory exchanged for a link while the run writes redirects nothing: on Linux and macOS the
-  records go on into the checked directory, on Windows the held handle refuses the exchange (not run by a test yet). A
+  records go on into the checked directory, on Windows the held handle refuses the exchange. A
   write to a directory or a file below them that is a link is refused. The stores that are read to be written back (`sessions.json`,
   `findings.json`, recovery records, the status file) are read through the same handles, and a link there is
   refused too; the brief and other inputs are read by path.
