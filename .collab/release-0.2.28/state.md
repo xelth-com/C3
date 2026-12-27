@@ -17,3 +17,8 @@ Acceptance running: Fable 2b028a90, GLM-5.4 c01c3061 (brief 07). Tests: ~/xlt-wo
 because of this board's git). Next: findings -> fixes -> live turn with the built binary -> records commit -> push main -> CI
 green -> tag v0.2.28 -> install -> delete the remote branch. .git/info/exclude holds a temporary block: restore from
 ~/xlt-work/c3/git-exclude.before at the end.
+
+05:03 Acceptance: Fable ACCEPT (08), GLM-5.4 HOLD (09, one blocker: waiting_quota). All answered in 03e5b8b (branch
+release/0.2.28, CI 52054035489). Closure running: GLM fe424d7e (brief 10). Board: clippy + tests of that tree in
+~/xlt-work/c3/run2.log. Fresh-session proof done (TECH_DEBT). Next: closure ACCEPT + CI green -> build release binary, live turn
+-> records commit -> push main -> CI -> tag.

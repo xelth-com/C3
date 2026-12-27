@@ -28,8 +28,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Changed
 
-- **A worker's run that broke off without an answer is no defeat.** `died`, `timeout`, `artifact_error` and a spent
-  `quota` counted as rework, so two outages of a provider in three runs were enough for `c3 work --recommend` to pass over
+- **A worker's run that broke off without an answer is no defeat.** `died`, `timeout`, `artifact_error` and a
+  `quota` that is spent or put away counted as rework, so two outages of a provider in three runs were enough for `c3 work --recommend` to pass over
   a healthy worker. Such a run is now shown as `no-answer` and counts neither as judged nor as rework, unless what it left
   behind was judged: a failed check, a revert, a tampered tree, a discard as `bad_code`, `check_failed` or
   `out_of_scope`, or work that was applied. `--recommend` names such runs when it knows nothing else of a worker.
@@ -47,6 +47,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 arena | head`: the reading commands (the arena table, the status and list forms, `c3 work --record`,
   `--recommend` and `--board-read`, `c3 doctor` without `--fix`) end quietly when the reader of their output has gone,
   with 141 as any tool in a pipe. They ended with 101 and a panic message.
+- The redactor knows today's OpenAI and Anthropic keys (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`). It knew only
+  the old form without a second hyphen, so such a key passed into a reviewer's pack, a stored event or a commit unless a
+  word like `api_key` stood before it in quotes.
 - One test decides whether a character garbles a line, for shown names, paths and the hub's error words. The line and
   paragraph separators U+2028 and U+2029 passed in most places.
 

@@ -4908,6 +4908,8 @@ fn pick_run(
     let hits: Vec<_> = all
         .into_iter()
         .filter(|(_, _, _, r)| want.contains(&r.status.as_str()))
+        // a run put away keeps its state, but there is nothing in it to go on with
+        .filter(|(_, _, _, r)| r.apply_state != "discarded" || !want.contains(&"quota"))
         .collect();
     match hits.len() {
         0 => Err(format!(
