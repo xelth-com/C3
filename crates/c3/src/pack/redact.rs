@@ -21,6 +21,12 @@
 //! service-shaped key (`sk-...`, `ghp_...`, `AKIA...`, a JWT, a bearer token, a private key block)
 //! is caught by its own rule whatever keyword stands before it.
 //!
+//! A vendor whose key has no form of its own (plain letters and digits, or two such parts with a dot) is
+//! known by the name before the value only: the *named value* rule ([`named_value_is_random`]) takes an
+//! unquoted or JSON-quoted value of 20 or more characters after a name that ends in `api_key`, `token`,
+//! `secret` or `access_key` (`export X_API_KEY=...`, `"apiKey": "..."`, `x-api-key: ...`), when the value
+//! looks random. A bare hash, a uuid, a variable reference, a placeholder, a path and code stay.
+//!
 //! Limits (documented on purpose): this is a lexical scanner, not a vault. It cannot
 //! find a secret that is split across lines, base64-of-a-secret, or a low-entropy
 //! password that does not sit next to a keyword. Hard-ignoring `.env*` and key files at
@@ -163,6 +169,41 @@ fn assignment_value_can_be_secret(caps: &regex::Captures) -> bool {
     true
 }
 
+/// Whether `v` holds a run of `min` or more letters and digits with both in it - what a random key has
+/// and names, paths and words with hyphens do not.
+fn has_random_run(v: &str, min: usize) -> bool {
+    v.split(|c: char| !c.is_ascii_alphanumeric()).any(|run| {
+        run.len() >= min
+            && run.bytes().any(|b| b.is_ascii_digit())
+            && run.bytes().any(|b| b.is_ascii_alphabetic())
+    })
+}
+
+/// The filter of the prefix rules whose prefix alone could begin an ordinary hyphenated name (group 1
+/// the key).
+fn key_is_random(caps: &regex::Captures) -> bool {
+    caps.get(1).is_some_and(|k| has_random_run(k.as_str(), 12))
+}
+
+/// The filter of the named value rule (group 1 the value, group 2 the character after it): a value that
+/// goes on as code (`resolve_token(`, `config::`, `map[`) or into another rule's marker is none, nor is
+/// a placeholder, a path or a value without a random run.
+fn named_value_is_random(caps: &regex::Captures) -> bool {
+    let value = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+    let next = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+    if matches!(next, "(" | "[" | "{" | ":" | "<" | "$" | "%") {
+        return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    if ["your", "example", "placeholder", "changeme", "xxxx", "..."]
+        .iter()
+        .any(|word| lower.contains(word))
+    {
+        return false;
+    }
+    has_random_run(value, 8) && shannon_entropy(value) >= 3.0
+}
+
 fn patterns() -> &'static [Pat] {
     static PATS: OnceLock<Vec<Pat>> = OnceLock::new();
     PATS.get_or_init(|| {
@@ -200,6 +241,21 @@ fn patterns() -> &'static [Pat] {
                 .unwrap(),
                 group: None,
                 accept: None,
+            },
+            // `sk-<short word>-...`: Alibaba Model Studio's plan keys (`sk-sp-`) and workspace keys
+            // (`sk-ws-`), as Qwen Code names them, and whoever else spells a key so.
+            Pat {
+                kind: "sk-key",
+                re: Regex::new(r"\b(sk-[a-z]{2,8}-[a-zA-Z0-9._-]{20,})").unwrap(),
+                group: Some(1),
+                accept: Some(key_is_random),
+            },
+            // xAI, as the Grok CLI's own documentation shows it.
+            Pat {
+                kind: "xai-key",
+                re: Regex::new(r"\b(xai-[a-zA-Z0-9_-]{32,})").unwrap(),
+                group: Some(1),
+                accept: Some(key_is_random),
             },
             Pat {
                 kind: "stripe-key",
@@ -264,6 +320,17 @@ fn patterns() -> &'static [Pat] {
                 .unwrap(),
                 group: Some(2),
                 accept: Some(assignment_value_can_be_secret),
+            },
+            // NAME_API_KEY=value, "apiKey": "value", x-api-key: value - what the rule above does not
+            // see (no quotes, or a quoted name).
+            Pat {
+                kind: "named-value",
+                re: Regex::new(
+                    r#"(?i)(?:api[_-]?key|access[_-]?key|token|secret)\\?["']?\s*(?::=|[:=])\s*\\?["'`]?([a-z0-9][a-z0-9._~+/=|-]{19,})(.?)"#,
+                )
+                .unwrap(),
+                group: Some(1),
+                accept: Some(named_value_is_random),
             },
         ]
     })
@@ -512,6 +579,133 @@ mod tests {
         let twice = scan(&once.text);
         assert_eq!(twice.count, 0, "{:?}", twice.text);
         assert_eq!(twice.text, once.text);
+    }
+
+    /// Text that looks random, of the length asked for; built here, so that this file holds no line
+    /// shaped like a key.
+    fn random(alphabet: &str, len: usize) -> String {
+        let a: Vec<char> = alphabet.chars().collect();
+        (0..len).map(|i| a[(i * 7 + i / 5) % a.len()]).collect()
+    }
+
+    const HEX: &str = "0123456789abcdef";
+    const ALNUM: &str = "aB3dE6gH9jK2mN5pQ8rS1tU4vW7xY0z";
+
+    #[test]
+    fn keys_with_a_prefix_of_their_own() {
+        for (prefix, kind) in [
+            ("sk-sp-", "sk-key"),
+            ("sk-ws-", "sk-key"),
+            ("xai-", "xai-key"),
+        ] {
+            let key = format!("{prefix}{}", random(ALNUM, 60));
+            assert_redacted(&format!("it failed with {key}, twice"), kind, &key);
+        }
+        for clean in [
+            "the crate xai-grok-workspace-permissions-and-sessions-of-2026",
+            "a sk-learn-style-estimator-with-a-long-name and task-sp-with-a-rather-long-name-too",
+        ] {
+            assert_eq!(redact(clean), (clean.to_string(), 0));
+        }
+    }
+
+    /// Mistral (32 letters and digits), Z.ai (hex, a dot, letters and digits) and the others without a
+    /// form of their own are known by the name before the value.
+    #[test]
+    fn a_key_without_a_form_is_known_by_its_name() {
+        let plain = random(ALNUM, 32);
+        let hex = random(HEX, 32);
+        let dotted = format!("{hex}.{}", random(ALNUM, 16));
+        let piped = format!(
+            "{}|{}|{}",
+            "LLM",
+            random("0123456789", 15),
+            random(ALNUM, 27)
+        );
+        for value in [&plain, &hex, &dotted, &piped] {
+            for line in [
+                format!("MISTRAL_API_KEY={value}"),
+                format!("export ZAI_API_KEY={value} && run"),
+                format!("$env:XAI_API_KEY = {value}"),
+                format!("  \"apiKey\": \"{value}\","),
+                format!(r#"{{\"api_key\":\"{value}\"}}"#),
+                format!("x-api-key: {value}"),
+                format!("curl -H 'X-Api-Key: {value}' https://example.org"),
+                format!("GH_TOKEN: {value}"),
+                format!("CLIENT_SECRET={value}"),
+                format!("aws_secret_access_key = {value}"),
+            ] {
+                assert_redacted(&line, "named-value", value);
+                let once = redact(&line).0;
+                assert_eq!(redact(&once), (once.clone(), 0));
+            }
+        }
+    }
+
+    #[test]
+    fn what_only_stands_near_a_key_name_stays() {
+        let hash = random(HEX, 40);
+        let sha256 = random(HEX, 64);
+        let uuid = format!(
+            "{}-{}-{}-{}-{}",
+            random(HEX, 8),
+            random(HEX, 4),
+            random(HEX, 4),
+            random(HEX, 4),
+            random(HEX, 12)
+        );
+        for clean in [
+            format!("commit {hash}"),
+            format!("sha256: {sha256}"),
+            format!("token_sha256 = {sha256}"),
+            format!("id: {uuid}"),
+            format!("tokens: {hash}"),
+            format!("if token == {hash}"),
+        ] {
+            assert_eq!(redact(&clean), (clean.clone(), 0));
+        }
+        for clean in [
+            "MISTRAL_API_KEY=$MISTRAL_API_KEY_OF_2026_FOR_TESTS",
+            "MISTRAL_API_KEY=${MISTRAL_KEY_1234567890}",
+            "export ZAI_API_KEY=<your key of the plan 2026>",
+            "ZAI_API_KEY=your-api-key-1234567890abcdef",
+            "env_key = \"KIMI_API_KEY\"",
+            "\"env_key\": \"KIMI_API_KEY_OF_THE_SECOND_PLAN\"",
+            "ZAI_API_KEY=/home/someone/keys/zai-2026.txt",
+            "ZAI_API_KEY=~/keys/plan2/zai_api_key.txt",
+            "let token = resolve_token_v2_for_plan3a4b(entry);",
+            "token: sha256digest0123456789ab::Digest,",
+            "api_key: entry.endpoint.env_key.clone(),",
+            "max_token=100000000000000000000000",
+            "XAI_API_KEY=00000000000000000000000000000a",
+        ] {
+            assert_eq!(redact(clean), (clean.to_string(), 0));
+        }
+    }
+
+    /// Prints what the scan finds in this repository's tracked files: `cargo test -p c3 --lib
+    /// what_the_scan_finds -- --ignored --nocapture`. For a change of the rules; asserts nothing.
+    #[test]
+    #[ignore = "a report, not a check"]
+    fn what_the_scan_finds_in_this_repository() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let listed = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["ls-files", "-z"])
+            .output()
+            .unwrap();
+        for file in String::from_utf8_lossy(&listed.stdout).split('\0') {
+            let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+                continue;
+            };
+            for (n, line) in text.lines().enumerate() {
+                let r = scan(line);
+                if r.count > 0 {
+                    println!("{file}:{}: {:?}", n + 1, r.by_kind);
+                }
+            }
+        }
     }
 
     #[test]
