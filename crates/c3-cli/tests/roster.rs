@@ -166,6 +166,8 @@ impl Fixture {
             "x",
             "--purpose",
             "acceptance",
+            "--native-effort",
+            "high",
             "--dry-run",
         ]);
         out.lines()
@@ -189,6 +191,8 @@ impl Fixture {
             "2",
             "--panel-seed",
             "s",
+            "--native-effort",
+            "high",
             "--dry-run",
         ]);
         let head = format!("  #{n} ");
@@ -268,6 +272,8 @@ fn a_native_route_held_by_its_reserve_or_on_request_does_not_release_its_fallbac
         "x",
         "--purpose",
         "framing",
+        "--native-effort",
+        "high",
         "--dry-run",
     ]);
     assert!(out.contains(HELD), "{out}");
@@ -384,7 +390,7 @@ fn the_view_starts_nothing_asks_nobody_and_says_what_it_cannot_read() {
                 "{out}"
             );
             assert!(
-                out.contains("sign-in unknown: agy, claude, mimo\n"),
+                out.contains("sign-in unknown: agy, muse, claude, mimo\n"),
                 "{out}"
             );
             let unknown = out.lines().find(|l| l.starts_with("unknown: ")).unwrap();

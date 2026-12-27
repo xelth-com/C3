@@ -3879,6 +3879,7 @@ pub(crate) fn off_in_roster(
             e.engine.clone()
         }
     };
+    let engine = if engine.is_empty() { "codex" } else { engine };
     let mut listed = roster.is_item_inactive(provider);
     for e in &roster.entries {
         if e.provider == provider && engine_of(e) == engine {

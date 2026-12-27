@@ -1107,10 +1107,10 @@ wire_api = "responses"
         };
         assert!(pick_target_with("", &broken, &config, "codex", now()).is_none());
         // switched off between the choice and the smoke
-        let off = r#"{"roster_version":1,"reviewers":[{"provider":"a","model":"m","plan":"p"}],
-            "ext":{"c3":{"inactive":["p"]}}}"#;
+        let off = r#"{"roster_version":1,"reviewers":[{"provider":"a","model":"m","plan":"pp"}],
+            "ext":{"c3":{"inactive":["pp"]}}}"#;
         assert!(off_now(off, "a", "codex").is_some());
-        assert!(off_now(&off.replace("[\"p\"]", "[]"), "a", "codex").is_none());
+        assert_eq!(off_now(&off.replace("[\"pp\"]", "[]"), "a", "codex"), None);
         assert!(off_now("not json", "a", "codex").is_some());
     }
 

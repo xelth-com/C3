@@ -239,7 +239,8 @@ enum OnMachine {
     NotInstalled,
     SignedIn,
     NotSignedIn,
-    /// Installed; codex, claude, agy and mimo tell their sign-in only when they are started.
+    /// Installed; codex, claude, agy, mimo and (without a readable sign-in file) others tell their
+    /// sign-in only when they are started.
     Installed,
     /// The launcher lookup itself failed.
     Unknown,
