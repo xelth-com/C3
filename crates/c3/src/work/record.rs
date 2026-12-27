@@ -179,6 +179,10 @@ pub struct RunRecord {
     /// (`--apply --own-changes <code>`): a copy of what the trusted ledger keeps, for `--status`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_changes: Option<OwnChanges>,
+    /// The coordinator's word on the finished run (`--mark`): a copy of what the trusted ledger keeps,
+    /// for `--status` and `--record`. It decides nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator_mark: Option<CoordinatorMark>,
     /// Content hashes (`git hash-object`) of pre-existing dirty/untracked files overlaid from the
     /// live checkout when the isolated worktree was created (allows detecting dirty-to-clean resets).
     #[serde(default)]
@@ -214,6 +218,29 @@ pub struct RunRecord {
     /// Persisted `--task-kind` category hint across detached/resumed runs.
     #[serde(default)]
     pub task_kind: String,
+}
+
+/// What the coordinator had to do with the result of a run (`--mark`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CoordinatorMark {
+    /// `as_asked` | `corrected` | `redone`
+    #[serde(default)]
+    pub mark: String,
+    /// One line.
+    #[serde(default)]
+    pub reason: String,
+    /// When the run was marked first ...
+    #[serde(default)]
+    pub marked_at: String,
+    /// ... and when that mark was replaced, if it was.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub changed_at: String,
+}
+
+/// Whether a run with this status delivered a result. Every other status - also one added later - is a
+/// run without one, which by itself says nothing against the worker.
+pub fn ended_with_result(status: &str) -> bool {
+    matches!(status, "done" | "check_failed")
 }
 
 /// The coordinator's statement that the live-tree changes seen while an isolated run worked are its

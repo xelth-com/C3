@@ -26,6 +26,10 @@ is what `--record` and `--recommend` learn from. A run that broke off without a 
 worker: look at what it left (no check has run on it), then put it away with `superseded` (or `operator`) -
 or with `bad_code`, when you read work and found it bad.
 
+**Say how it went.** After a run with a result: `c3 work --task <task> --mark as_asked|corrected|redone
+--reason "<one line>" --id <id>` - taken as it came, you had to correct it, you did it yourself. It
+stands beside the facts and decides nothing.
+
 **If the change during the run was yours,** take the work over by hand - from the run's worktree
 (`--status` names it; `patch.diff` is a redacted copy for reading, and `git apply` refuses it when the
 run added a binary file) - and only then discard the run with `--discard-reason operator`.

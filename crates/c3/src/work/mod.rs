@@ -148,6 +148,10 @@ pub struct Options {
     /// `--own-changes <code>` (with `--apply --id <run>`, the command line only): the changes in the
     /// live checkout that the refusal of a tampered run listed under this code are the operator's own.
     pub own_changes: Option<String>,
+    /// `--mark <step>` (with `--id` and `--reason`): the coordinator's word on a finished run.
+    pub mark: Option<String>,
+    /// The one line of `--reason`.
+    pub reason: String,
     /// Post-run verification gate command (`--check`).
     pub check: String,
     /// Maximum bounded self-fix resumes when `--check` fails (`--max-self-fix`, capped at 3).
@@ -3173,6 +3177,7 @@ pub fn run(mut o: Options) -> i32 {
         o.board_read,
         o.board_post,
         board_resolve_set,
+        o.mark.is_some(),
     ]
     .iter()
     .filter(|&&b| b)
@@ -3180,7 +3185,7 @@ pub fn run(mut o: Options) -> i32 {
     // (`F27-14`) Before ANY mode is dispatched: --status and --wait only read, and would silently
     // drop the mode they are given together with.
     if (o.status || o.wait) && (tx_modes > 0 || o.arena || o.recommend) {
-        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --record, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
+        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --mark, --record, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
     }
     if o.confirm_no_worker && !o.reconcile {
         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
@@ -3192,6 +3197,9 @@ pub fn run(mut o: Options) -> i32 {
         if code.trim().is_empty() {
             return refuse("--own-changes needs the code that the refusal of --apply printed; nothing was done.");
         }
+    }
+    if !o.reason.trim().is_empty() && o.mark.is_none() {
+        return refuse("--reason belongs to --mark <step> --id <run>; nothing was done.");
     }
     if o.status || o.wait {
         return detach::query(&o);
@@ -3212,6 +3220,7 @@ pub fn run(mut o: Options) -> i32 {
             || o.board_read
             || o.board_post
             || !o.board_resolve.trim().is_empty()
+            || o.mark.is_some()
             || o.isolate
             || o.detach
         {
@@ -3225,7 +3234,7 @@ pub fn run(mut o: Options) -> i32 {
         return refuse("--task is required (see c3 work --help).");
     }
     if tx_modes > 1 {
-        return refuse("--apply, --revert, --discard, --reconcile, --resume, --kick, and --board-* modes cannot be combined.");
+        return refuse("--apply, --revert, --discard, --reconcile, --resume, --kick, --mark, and --board-* modes cannot be combined.");
     }
     if o.board_read || o.board_post || board_resolve_set {
         if o.isolate || o.detach {
@@ -3246,6 +3255,12 @@ pub fn run(mut o: Options) -> i32 {
             return refuse("--reconcile cannot be combined with --isolate or --detach.");
         }
         return run_reconcile(&o);
+    }
+    if o.mark.is_some() {
+        if o.isolate || o.detach {
+            return refuse("--mark cannot be combined with --isolate or --detach.");
+        }
+        return run_mark(&o);
     }
     if o.resume || o.kick {
         return resume_or_kick(&o);
@@ -5039,6 +5054,33 @@ fn run_reconcile(o: &Options) -> i32 {
     }
 }
 
+/// `--mark <step> --reason "<one line>" --id <run>` ([`isolate::mark_run`]).
+fn run_mark(o: &Options) -> i32 {
+    let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
+        Ok(p) => p,
+        Err(why) => return refuse(&why),
+    };
+    let task = o.task.trim();
+    if o.id.trim().is_empty() {
+        return refuse("--mark requires --id <run>.");
+    }
+    let mark = o.mark.as_deref().unwrap_or_default().trim();
+    let done = pick_run_matching(&repo_root, &collab_root, task, &o.id, "", |_, _| true).and_then(
+        |(_, rec)| isolate::mark_run(&repo_root, &collab_root, task, &rec.id, mark, &o.reason),
+    );
+    match done {
+        Ok(rec) => {
+            let m = rec.coordinator_mark.unwrap_or_default();
+            println!(
+                "{TOOL}: work run {} is marked {}: {}",
+                rec.id, m.mark, m.reason
+            );
+            0
+        }
+        Err(why) => refuse(&why),
+    }
+}
+
 /// Dispatch `--apply`, `--revert`, or `--discard`.
 fn run_isolation_tx(o: &Options) -> i32 {
     let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
@@ -5305,7 +5347,7 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
                 .map(|r| format!("{:.0}%", r * 100.0))
                 .unwrap_or_else(|| "-".into());
             println!(
-                "  {} :: {} [{}] runs={} judged={} no-answer={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
+                "  {} :: {} [{}] runs={} judged={} no-answer={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={} marked={}",
                 m.provider,
                 m.model,
                 m.engine,
@@ -5317,7 +5359,8 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
                 m.discarded,
                 m.tampered,
                 m.effective_rework_rate * 100.0,
-                surv
+                surv,
+                m.marks.text()
             );
         }
         return 0;

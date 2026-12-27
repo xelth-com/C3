@@ -59,6 +59,9 @@ pub struct ReplyRecord {
     pub diff_sha256: String,
     pub structured: bool,
     pub verdict: String,
+    /// How the consultation ended (`bridge_outcome`): `usable reply`, or `failed: <why>`. Empty in
+    /// entries that do not say.
+    pub outcome: String,
     pub brief_changed: bool,
     pub tree_changed: bool,
     pub finding_ids: Vec<String>,
@@ -99,6 +102,7 @@ impl ReplyRecord {
             diff_sha256: s(v.get("diff").and_then(|d| d.get("sha256"))),
             structured: b(v.get("structured")),
             verdict: s(v.get("verdict")),
+            outcome: s(v.get("bridge_outcome")),
             brief_changed: b(v.get("brief_changed_during_review")),
             tree_changed: b(v.get("tree_changed_during_review")),
             finding_ids: match v.get("finding_ids") {
@@ -120,9 +124,10 @@ impl ReplyRecord {
 
     /// Whether this reply can take part in a case: a structured reply (a findings list, empty or
     /// not, and a verdict) of a known brief and tree, neither changed during the review, of a
-    /// known model.
+    /// known model. A run that failed did not take part, whatever else its entry carries.
     pub fn eligible(&self) -> bool {
         self.structured
+            && !self.outcome.starts_with("failed")
             && !self.verdict.is_empty()
             && !self.brief_changed
             && !self.tree_changed
@@ -1060,6 +1065,33 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    /// Whoever broke off gave no answer: that is no defeat, and no part in a case.
+    #[test]
+    fn a_failed_run_plays_no_part_even_with_a_verdict() {
+        let entry = |outcome: serde_json::Value| {
+            ReplyRecord::from_value(&json!({
+                "n": 1, "purpose": "acceptance", "structured": true, "verdict": "HOLD",
+                "brief_sha256": "b", "tree_sha256": "t", "finding_ids": ["F01-1"],
+                "bridge_outcome": outcome, "reviewer": {"provider": "p", "model": "m"},
+            }))
+        };
+        assert!(entry(json!("usable reply")).eligible());
+        assert!(entry(json!(null)).eligible(), "an entry that does not say");
+        for failed in [
+            "failed: usage limit",
+            "failed: timeout after 900 s",
+            "failed: transport",
+        ] {
+            assert!(!entry(json!(failed)).eligible(), "{failed}");
+        }
+        // beside an answer it is not in the group either
+        let mut failed = reply(2, "b", &[], "ACCEPT");
+        failed.outcome = "failed: quota (usage limit reached)".into();
+        let groups = case_groups(&[reply(1, "a", &[], "ACCEPT"), failed]);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].1, [0]);
     }
 
     fn player(model: &str, proven: &[&str], refuted: &[&str]) -> CasePlayer {

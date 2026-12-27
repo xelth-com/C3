@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use c3_core::roster::{Roster, RosterEntry};
 
 use super::engines::WorkerEngine;
-use super::record::{read_record, run_dirs, RunRecord};
+use super::record::{ended_with_result, read_record, run_dirs, RunRecord};
 
 const REWORK_ESCALATION_THRESHOLD: f64 = 0.45;
 const MIN_EVALUATED_FOR_ESCALATION: usize = 3;
@@ -78,6 +78,36 @@ pub struct TaskKindStats {
     pub tampered: usize,
 }
 
+/// How many runs the coordinator marked with each step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct MarkCounts {
+    pub as_asked: usize,
+    pub corrected: usize,
+    pub redone: usize,
+}
+
+impl MarkCounts {
+    fn add(&mut self, mark: &str) {
+        match mark {
+            "as_asked" => self.as_asked += 1,
+            "corrected" => self.corrected += 1,
+            "redone" => self.redone += 1,
+            _ => {}
+        }
+    }
+
+    /// `2 as asked, 1 corrected, 0 redone`; `-` when no run is marked.
+    pub fn text(&self) -> String {
+        if *self == MarkCounts::default() {
+            return "-".to_string();
+        }
+        format!(
+            "{} as asked, {} corrected, {} redone",
+            self.as_asked, self.corrected, self.redone
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ArenaModelStats {
     pub provider: String,
@@ -99,6 +129,9 @@ pub struct ArenaModelStats {
     pub survival_samples: usize,
     pub mean_survival_ratio: Option<f64>,
     pub mean_wall_sec: Option<f64>,
+    /// The coordinator's marks (`c3 work --mark`). Shown, never read by `--recommend`.
+    #[serde(default)]
+    pub marks: MarkCounts,
     pub by_task_kind: BTreeMap<String, TaskKindStats>,
 }
 
@@ -155,6 +188,7 @@ struct ModelAccum {
     check_passed: usize,
     wall_ms_sum: u64,
     wall_samples: usize,
+    marks: MarkCounts,
     overall: KindAccum,
     by_kind: BTreeMap<String, KindAccum>,
 }
@@ -207,9 +241,7 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
         && (rec.check.as_ref().is_some_and(|c| !c.passed)
             || arena.and_then(|a| a.check_passed) == Some(false)
             || rec.status == "check_failed");
-    // Two states mean that the worker delivered. Every other one - also a state added later - is a run
-    // without a result, which by itself says nothing against the worker.
-    let has_result = matches!(rec.status.as_str(), "done" | "check_failed");
+    let has_result = ended_with_result(&rec.status);
     // Of these, the runs that are over and gave no answer: a provider's outage, a lost connection, a
     // time limit, a record C3 could not write, a quota past its resumes or put away. The worker did not
     // take part. (Not counted at all: a live run, a parked one, a launch C3 refused.)
@@ -362,6 +394,10 @@ pub fn aggregate_arena(
                 entry.wall_samples += 1;
             }
 
+            if let Some(m) = &rec.coordinator_mark {
+                entry.marks.add(&m.mark);
+            }
+
             push_kind(&mut entry.overall, &rec);
             if !rec_kind.is_empty() {
                 let ka = entry.by_kind.entry(rec_kind).or_default();
@@ -400,6 +436,7 @@ pub fn aggregate_arena(
                 survival_samples: acc.overall.survival_samples,
                 mean_survival_ratio: mean_surv,
                 mean_wall_sec,
+                marks: acc.marks,
                 by_task_kind,
             }
         })
@@ -1096,6 +1133,69 @@ mod tests {
         assert_eq!(rec_esc.chosen.as_ref().unwrap().provider, "openai");
         assert_eq!(rec_esc.escalated_from.len(), 3);
         let _ = std::fs::remove_dir_all(&collab_esc);
+    }
+
+    #[test]
+    fn the_marks_are_counted_and_recommend_ignores_them() {
+        let collab = temp_dir("marks");
+        let worker = |id: &str, provider: &str, model: &str| {
+            seed_run(
+                &collab,
+                "t1",
+                id,
+                provider,
+                model,
+                "zcode",
+                "applied",
+                Some(true),
+                None,
+                false,
+                "feature",
+            )
+        };
+        for id in ["01-a", "02-a", "03-a", "04-a"] {
+            worker(id, "zai", "glm-5.4");
+        }
+        let roster = Roster {
+            entries: vec![
+                entry("zai", "zcode", "glm-5.4"),
+                entry("minimax", "mcode", "MiniMax-M4"),
+            ],
+            ..Default::default()
+        };
+        let advice = || {
+            let r = recommend_worker(&collab, None, None, &roster, &HashSet::new(), &no_spare);
+            serde_json::to_string(&r.unwrap()).unwrap()
+        };
+        let before = advice();
+        assert_eq!(
+            aggregate_arena(&collab, None, None).unwrap().models[0]
+                .marks
+                .text(),
+            "-"
+        );
+        for (id, step) in [
+            ("01-a", "redone"),
+            ("02-a", "redone"),
+            ("03-a", "corrected"),
+        ] {
+            let dir = collab.join("t1").join("work").join(id);
+            let mut rec = read_record(&dir).unwrap().unwrap();
+            rec.coordinator_mark = Some(crate::work::record::CoordinatorMark {
+                mark: step.into(),
+                reason: "x".into(),
+                ..Default::default()
+            });
+            crate::work::record::write_record(&dir, &rec).unwrap();
+        }
+        let m = aggregate_arena(&collab, None, None).unwrap().models[0].clone();
+        assert_eq!(m.marks.text(), "0 as asked, 1 corrected, 2 redone");
+        assert_eq!(
+            m.effective_rework_rate, 0.0,
+            "the facts alone make the rate"
+        );
+        assert_eq!(advice(), before);
+        let _ = std::fs::remove_dir_all(&collab);
     }
 
     #[test]

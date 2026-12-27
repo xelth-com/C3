@@ -118,6 +118,14 @@ pub struct WorkArgs {
     /// or unattributed changes; never offered through MCP.
     #[arg(long, value_name = "CODE")]
     pub own_changes: Option<String>,
+    /// Your own word on a finished run, with --id and --reason: as_asked (taken as it came),
+    /// corrected (you had to correct it), redone (you did it yourself). Kept beside the facts; it decides
+    /// nothing. Refused for a run without a result. Marking again replaces the mark.
+    #[arg(long, value_name = "STEP")]
+    pub mark: Option<String>,
+    /// With --mark: why, in one line (at most 280 characters, no secrets).
+    #[arg(long, default_value = "")]
+    pub reason: String,
     /// Post-run verification gate command (and optional pre-run baseline check).
     #[arg(long, default_value = "")]
     pub check: String,
@@ -184,6 +192,7 @@ impl WorkArgs {
             && !self.discard
             && !self.reconcile
             && self.own_changes.is_none()
+            && self.mark.is_none()
             && self.resume.is_none()
             && !self.kick
             && !self.board_read
@@ -256,6 +265,8 @@ pub fn run(args: WorkArgs) -> i32 {
         reconcile: args.reconcile,
         confirm_no_worker: args.confirm_no_worker,
         own_changes: args.own_changes,
+        mark: args.mark,
+        reason: args.reason,
         check: args.check,
         max_self_fix: args.max_self_fix,
         json: args.json,

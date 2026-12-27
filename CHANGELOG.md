@@ -19,6 +19,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   resets first with more than half left, and the output says why. It reads the last recorded windows and asks no
   vendor. Tier, health and rework rules decide first, and nothing changes in who reviews or accepts.
   `docs/work-mode.md` says how to give an entry like `anthropic-agy` the worker role.
+- The coordinator's word on a finished worker run: `c3 work --task <t> --mark as_asked|corrected|redone --reason
+  "<one line>" --id <run>`, also as `action: "mark"` of the MCP tool `c3_work`. It stands beside the facts in the
+  trusted ledger and in `run.json`; `--status` shows it, `--record` counts the marks per step, `--recommend` does not
+  read them. One mark per run: another one replaces it and keeps the time of the first. A run without a result gets
+  none, and a C3 child is refused.
+
+### Changed
+
+- `c3 arena` reads how a consultation ended: a failed run takes no part even if its entry carries a verdict. Until
+  now that held only because failed entries carry none.
 
 ### Fixed
 

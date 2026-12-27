@@ -329,6 +329,9 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
   without an answer is shown apart and is no rework. Within a tier the worker whose weekly or monthly
   allowance resets first, with more than half left, goes first; the output says so. Both only read the records of past runs; no model
   is ever started to compare models.
+- **Your word on it.** `c3 work --task <task> --mark as_asked|corrected|redone --reason "<one line>" --id
+  <id>` keeps what you had to do with a result beside the facts. `--status` and `--record` show it;
+  nothing is decided by it. A run without a result gets no mark.
 - **Interrupted launch.** `--reconcile --id <id>` closes a run of which nobody can say whether its
   worker started.
 - **Never.** A worker never commits, never runs git and never calls `c3 finish`; `--allow` refuses a

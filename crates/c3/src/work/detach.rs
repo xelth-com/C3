@@ -594,6 +594,17 @@ pub fn query(o: &Options) -> i32 {
                 own.confirmed_at, own.code
             );
         }
+        if let Some(m) = &rec.coordinator_mark {
+            let changed = if m.changed_at.is_empty() {
+                String::new()
+            } else {
+                format!(", changed {}", m.changed_at)
+            };
+            println!(
+                "  marked by the coordinator: {} - {} ({}{changed})",
+                m.mark, m.reason, m.marked_at
+            );
+        }
         if let Some(chk) = &rec.check {
             let stop = if chk.stop_reason.is_empty() {
                 String::new()
@@ -690,6 +701,7 @@ fn print_status_json(o: &Options, _collab_root: &Path, work_root: &Path, runs: &
                     "tampered": rec.tampered,
                     "tampered_paths": rec.tampered_paths,
                     "own_changes": rec.own_changes,
+                    "coordinator_mark": rec.coordinator_mark,
                     "files_changed": rec.files_changed,
                     "scope_violations": rec.scope_violations,
                     "check": rec.check,
