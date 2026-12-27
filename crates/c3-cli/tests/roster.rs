@@ -390,7 +390,7 @@ fn the_view_starts_nothing_asks_nobody_and_says_what_it_cannot_read() {
                 "{out}"
             );
             assert!(
-                out.contains("sign-in unknown: agy, muse, claude, mimo\n"),
+                out.contains("sign-in unknown: agy, muse, claude, mimo, qwen\n"),
                 "{out}"
             );
             let unknown = out.lines().find(|l| l.starts_with("unknown: ")).unwrap();

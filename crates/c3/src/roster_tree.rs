@@ -101,6 +101,7 @@ pub(crate) fn engine_lab(engine: &str) -> &'static str {
         "mcode" => "minimax",
         "zcode" => "zhipu",
         "mimo" => "xiaomi",
+        "qwen" => "alibaba",
         _ => "",
     }
 }
@@ -251,7 +252,7 @@ enum OnMachine {
     NotInstalled,
     SignedIn,
     NotSignedIn,
-    /// Installed; codex, claude, agy, mimo and (without a readable sign-in file) others tell their
+    /// Installed; codex, claude, agy, mimo, qwen and (without a readable sign-in file) others tell their
     /// sign-in only when they are started.
     Installed,
     /// The launcher lookup itself failed.
@@ -697,7 +698,7 @@ pub fn show(lab: Option<&str>, as_json: bool) -> Result<String, String> {
         missing_engines(
             &roster,
             &|e| matches!(providers::resolve_engine_launcher(e, ""), Ok(Some(l)) if !l.is_empty()),
-            // codex, claude, agy and mimo tell their sign-in only when they are started
+            // codex, claude, agy, mimo and qwen tell their sign-in only when they are started
             &|e| providers::local_engine_sign_in(e).state,
             &mut r,
         );
@@ -1388,6 +1389,26 @@ mod tests {
         );
     }
 
+    /// A new engine without its lab here would show its native entry as another route.
+    #[test]
+    fn every_engine_with_a_cli_has_its_lab() {
+        for e in c3_core::lineage::ENGINE_NAMES {
+            assert!(!engine_lab(e).is_empty(), "{e}");
+        }
+        let r = load(
+            r#"{"roster_version":1,"reviewers":[
+                {"provider":"alibaba","engine":"claude","model":"qwen4-max","auth":"endpoint",
+                 "endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/x","env_key":"K"}},
+                {"provider":"qwen","engine":"qwen","model":"qwen4-max"}
+            ]}"#,
+        );
+        let labs = tree(&r, &|e| e.model.clone());
+        assert_eq!(
+            lab_line("alibaba", &labs["alibaba"], &|_| OnMachine::Installed),
+            "alibaba: native #2 qwen :: qwen4-max [qwen] (installed, sign-in unknown); other #1"
+        );
+    }
+
     #[test]
     fn the_tree_names_natives_routes_and_fallbacks_and_what_is_off() {
         let text = off(ROSTER, "chatgpt", None, "not renewed", "2026-12-27").unwrap();
@@ -1475,7 +1496,10 @@ mod tests {
             &mut got,
         );
         assert_eq!(got.engines, ["vibe"], "agy is off, but it has an entry");
-        assert_eq!(got.engines_unchecked, ["codex", "claude", "mcode", "mimo"]);
+        assert_eq!(
+            got.engines_unchecked,
+            ["codex", "claude", "mcode", "mimo", "qwen"]
+        );
 
         let list = |source: &str, ids: &[&str]| SourceList {
             source: source.into(),
@@ -1501,7 +1525,7 @@ mod tests {
             report_lines(&got),
             [
                 "signed in, without an entry: vibe",
-                "installed, without an entry, sign-in unknown: codex, claude, mcode, mimo",
+                "installed, without an entry, sign-in unknown: codex, claude, mcode, mimo, qwen",
                 "models without an entry (lists of 2026-12-26): supergrok: grok-5",
                 "unknown: the models of kimi (c3 maintain has no list)",
             ]
