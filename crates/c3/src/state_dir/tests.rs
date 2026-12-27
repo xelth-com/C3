@@ -1541,6 +1541,11 @@ const BY_PATH_IN_RUN_CODE: &[(&str, usize, &str)] = &[
         7,
         "the private mimo home and temp streams",
     ),
+    (
+        "engines/qwen.rs",
+        10,
+        "the private qwen home, its lock and the user's settings file",
+    ),
     ("engines/vibe.rs", 2, "a private home in the temp directory"),
     ("engines/zcode.rs", 2, "a config in zcode's own directory"),
     ("panel/run.rs", 1, "the panel's temp directory"),

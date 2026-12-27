@@ -715,7 +715,7 @@ fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<(),
             Ok(mut bytes) => {
                 let clean = k.apply_bytes(&bytes);
                 wipe(&mut bytes);
-                std::fs::write(to, clean)
+                c3_core::run_fs::write(to, clean)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
@@ -2524,7 +2524,7 @@ fn parse_structured(raw_text: &str) -> Option<StructuredReply> {
 }
 
 fn read_text(path: &Path) -> String {
-    std::fs::read(path)
+    c3_core::run_fs::read(path)
         .map(|b| String::from_utf8_lossy(&b).to_string())
         .unwrap_or_default()
 }
