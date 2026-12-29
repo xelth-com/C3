@@ -862,8 +862,9 @@ impl CleanStream {
     /// [`CleanStream::published`] of the turn `read` from [`CleanStream::text`]. Beside the line that
     /// stands for a stream it has the init event, the turn's cleaned text and the names of its tool
     /// calls, so that what a killed
-    /// turn had written can still be salvaged from the record.
-    fn record(&self, read: &QwenEvents) -> String {
+    /// turn had written can still be salvaged from the record. Of a turn the live guard `refused` only
+    /// that line is left, also when the cleaned stream reads well: the guard ends a line at `\n` alone.
+    fn record(&self, read: &QwenEvents, refused: bool) -> String {
         let Some(line) = &self.withheld else {
             return self.text.clone();
         };
@@ -873,7 +874,7 @@ impl CleanStream {
         };
         let init = stream_lines(&self.text).into_iter().find(is_init);
         match init {
-            Some(init) if read.guard.is_none() => {
+            Some(init) if !refused && read.guard.is_none() => {
                 let text = |t: &str| serde_json::json!({"type": "text", "text": t});
                 let mut parts = Vec::new();
                 if read.saw_tool {
@@ -1069,12 +1070,13 @@ fn raw_turn_files(home: &Path) -> TurnFiles {
 /// and remove them. Returns the event stream the turn is read from. `Err`: a file could not be read
 /// or written, or the turn read from the stream (of `model`) would still show the value - the turn
 /// has no record of its stream then (what this call wrote is removed again, nothing else is), and its
-/// reply is withheld.
+/// reply is withheld. `refused`: the init guard stopped the turn ([`CleanStream::record`]).
 fn publish_scrubbed(
     k: &KeyScrub,
     raw: &TurnFiles,
     to: &TurnFiles,
     model: &str,
+    refused: bool,
 ) -> Result<String, String> {
     let mut events = CleanStream::default();
     let mut done = Ok(());
@@ -1100,7 +1102,7 @@ fn publish_scrubbed(
                             "the value lies where it cannot be taken out",
                         ))
                     } else {
-                        write(to, &events.record(&read))
+                        write(to, &events.record(&read, refused))
                     }
                 } else {
                     write(to, &k.clean(&text))
@@ -2600,7 +2602,8 @@ impl QwenEngine {
                 result.stderr = k.clean(&result.stderr);
                 result.guard = result.guard.as_deref().map(|g| k.clean(g));
                 result.error = result.error.as_deref().map(|e| k.clean(e));
-                match publish_scrubbed(k, raw, files, &model) {
+                let refused = result.stop == super::subprocess::TurnStop::Guard;
+                match publish_scrubbed(k, raw, files, &model, refused) {
                     Ok(text) => (text, None),
                     Err(why) => (String::new(), Some(why)),
                 }
@@ -2672,6 +2675,8 @@ impl QwenEngine {
             let mut t = QwenTurn::default();
             fail(&mut t, &stop, "capability", &[]);
             t.init_guard_fired = true;
+            // nothing of it is read again from its record either
+            t.withheld = true;
             t.wall_seconds = result.wall_seconds;
             return QwenRun {
                 outcome: AttemptOutcome::Stopped {
@@ -3734,7 +3739,7 @@ mod tests {
         std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
         std::fs::write(&raw.stderr, "plain").unwrap();
         assert_eq!(
-            publish_scrubbed(&k, &raw, &to, "m").unwrap(),
+            publish_scrubbed(&k, &raw, &to, "m", false).unwrap(),
             "a <redacted:K_NAME> b"
         );
         assert_eq!(read_text(&to.events), "a <redacted:K_NAME> b");
@@ -3745,7 +3750,7 @@ mod tests {
         std::fs::create_dir(&to.events).unwrap();
         std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
         std::fs::write(&raw.stderr, "plain").unwrap();
-        let why = publish_scrubbed(&k, &raw, &to, "m").unwrap_err();
+        let why = publish_scrubbed(&k, &raw, &to, "m", false).unwrap_err();
         assert!(
             why.contains("withheld") && !why.contains("secret-value"),
             "{why}"
@@ -3771,7 +3776,7 @@ mod tests {
             part("value-1 in a file")
         );
         std::fs::write(&raw.events, &stream).unwrap();
-        publish_scrubbed(&k, &raw, &to, "m").unwrap();
+        publish_scrubbed(&k, &raw, &to, "m", false).unwrap();
         let kept = read_text(&to.events);
         assert!(kept.contains("withheld") && !k.holds(&kept), "{kept}");
         assert_eq!(
@@ -3788,18 +3793,24 @@ mod tests {
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c","name":"read_file","input":{}}]}}"#;
         let init = stream.lines().next().unwrap();
         let quiet = [init, tool, &result("secret-"), tool, &result("value-1")].join("\n");
-        std::fs::write(&raw.events, quiet + "\n").unwrap();
-        publish_scrubbed(&k, &raw, &to, "m").unwrap();
+        std::fs::write(&raw.events, format!("{quiet}\n")).unwrap();
+        publish_scrubbed(&k, &raw, &to, "m", false).unwrap();
         let kept = read_text(&to.events);
         assert!(kept.contains("withheld") && !k.holds(&kept), "{kept}");
         assert_eq!(read_qwen_events(&kept, "m", true).tools.len(), 2, "{kept}");
+        // but of a turn the live guard refused only the line that stands for the stream
+        std::fs::write(&raw.events, quiet.replace('\n', "\r")).unwrap();
+        publish_scrubbed(&k, &raw, &to, "m", true).unwrap();
+        let kept = read_text(&to.events);
+        assert!(kept.contains("withheld") && !k.holds(&kept), "{kept}");
+        assert_eq!(kept.lines().count(), 1, "{kept}");
         // the value behind escapes that are split has no place: the turn is not used
         let far = [init, &part(r"a \\u00"), &part(r"73ecret-value-1")].join("\n");
         std::fs::write(&raw.events, far).unwrap();
-        assert!(publish_scrubbed(&k, &raw, &to, "m").is_err());
+        assert!(publish_scrubbed(&k, &raw, &to, "m", false).is_err());
         // text before a tool call is no answer in the record either
         std::fs::write(&raw.events, format!("{stream}{tool}\n")).unwrap();
-        publish_scrubbed(&k, &raw, &to, "m").unwrap();
+        publish_scrubbed(&k, &raw, &to, "m", false).unwrap();
         let kept = read_text(&to.events);
         assert!(qwen_salvage(&kept, "m").is_none(), "{kept}");
         assert_eq!(qwen_turn_salvage(&kept, "m").tools.len(), 1, "{kept}");

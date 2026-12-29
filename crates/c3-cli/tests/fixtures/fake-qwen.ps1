@@ -37,6 +37,9 @@
 #   FAKE_QWEN_RESUME_LOCK_DIR=<p>  a resumed turn makes that folder read-only
 #   FAKE_QWEN_RESUME_MOVE_DIR=<p>  a resumed turn renames that folder to <p>-moved
 #   FAKE_QWEN_RESUME_HANG=1        a resumed turn emits init + text, then hangs
+#   FAKE_QWEN_RESUME_SPLIT_TOOLS=<lf|cr>  a resumed turn emits init + two tool calls whose results
+#                                  hold the value of the entry's key variable, split over them, and
+#                                  ends without an answer; `cr`: its lines end with a lone CR
 #   FAKE_QWEN_ECHO_HANG=1          a new turn emits init + a text with the value of the entry's key
 #                                  variable (on stderr too), then hangs
 #   FAKE_QWEN_MKDIR=<path>         make a directory there (C3 cannot write a file of that name)
@@ -257,6 +260,16 @@ if (($env:FAKE_QWEN_HANG -eq '1' -and -not $resumeArg) -or ($env:FAKE_QWEN_RESUM
     Flush-Lines; Write-Log (Now-Ms)
     Start-Sleep -Seconds 600
     exit 0
+}
+if ($env:FAKE_QWEN_RESUME_SPLIT_TOOLS -and $resumeArg) {
+    $kv = [Environment]::GetEnvironmentVariable($keyName); $half = [int]($kv.Length / 2); $i = 0
+    foreach ($part in @($kv.Substring(0, $half), $kv.Substring($half))) {
+        $i++
+        Emit (Assistant @([ordered]@{ type = 'tool_use'; id = "call_s$i"; name = 'read_file'; input = [ordered]@{ file_path = (Join-Path $cwd 'app.txt') } }) $u1)
+        Emit (ToolResult "call_s$i" $false $part)
+    }
+    if ($env:FAKE_QWEN_RESUME_SPLIT_TOOLS -eq 'cr') { Out-Bytes (($lines -join "`r") + "`r"); $lines.Clear() }
+    Flush-Lines; Write-Log (Now-Ms); exit 0
 }
 if ($env:FAKE_QWEN_RETRY_HANG -eq '1' -and -not $resumeArg) {
     Emit ([ordered]@{ type = 'system'; subtype = 'retry'; uuid = (Uid); session_id = $shownSid; parent_tool_use_id = $null; data = [ordered]@{ reason = 'retry'; attempt = 1; maxRetries = 10; delayMs = 60000 } })

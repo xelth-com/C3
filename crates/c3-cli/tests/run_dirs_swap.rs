@@ -576,16 +576,17 @@ fn a_wait_for_a_work_run_keeps_its_directory() {
 #[test]
 fn a_wait_says_when_a_later_runs_record_is_gone() {
     let e = setup("wait-later");
+    // the workers answer only when the test lets them, and are gone before its folder is
     let fake = e.work.join("fake-claude.sh");
-    let quick = std::fs::read_to_string(&fake).unwrap();
-    let sleeps = |sec: u32| {
-        let slow = quick.replace(
-            "cat >/dev/null\n",
-            &format!("cat >/dev/null\nsleep {sec}\n"),
-        );
-        std::fs::remove_file(&fake).unwrap();
-        script(&fake, &slow);
-    };
+    let go = e.work.join("go");
+    let held = std::fs::read_to_string(&fake).unwrap().replace(
+        "cat >/dev/null\n",
+        &format!(
+            "cat >/dev/null\nwhile [ ! -e '{}' ]; do sleep 0.2; done\n",
+            go.display()
+        ),
+    );
+    script(&fake, &held);
     let brief = e.work.join("brief.md").to_string_lossy().to_string();
     let start = |scope: &str| {
         let args = [
@@ -604,14 +605,12 @@ fn a_wait_says_when_a_later_runs_record_is_gone() {
         let o = e.c3(&args, "", "none");
         assert_eq!(o.status.code(), Some(0), "{}", text(&o));
     };
-    sleeps(12);
     start("a/**");
     let work = e.dir("work");
     let args = ["work", "--task", "t", "--wait"];
     let waited = std::thread::scope(|s| {
         let w = s.spawn(|| e.c3(&args, "", "none"));
         std::thread::sleep(Duration::from_millis(1500));
-        sleeps(20);
         start("b/**");
         std::thread::sleep(Duration::from_millis(5000));
         let later = names(&work)
@@ -621,6 +620,18 @@ fn a_wait_says_when_a_later_runs_record_is_gone() {
         std::fs::rename(work.join(&later), e.work.join("moved-away")).unwrap();
         w.join().unwrap()
     });
+    std::fs::write(&go, "").unwrap();
+    let ended = |d: PathBuf| {
+        let state = json(&d.join("run.json"))["status"].clone();
+        state != "running" && !state.is_null()
+    };
+    let first = names(&work).into_iter().find(|n| n.starts_with("01-"));
+    let first = work.join(first.unwrap());
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    while !(ended(first.clone()) && ended(e.work.join("moved-away"))) {
+        assert!(std::time::Instant::now() < until, "a worker did not end");
+        std::thread::sleep(Duration::from_millis(200));
+    }
     let said = text(&waited);
     assert_eq!(waited.status.code(), Some(1), "{said}");
     assert!(said.contains("waiting for 1 work run "), "{said}");

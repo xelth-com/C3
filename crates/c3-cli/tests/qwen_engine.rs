@@ -1413,6 +1413,35 @@ fn qwen_a_timeout_is_continued_only_after_a_clean_init() {
     assert!(turns.iter().all(|t| t["resume"] == ""), "{turns:?}");
 }
 
+/// A continuation without an answer whose stream held the key split over two tool results: its tool
+/// calls are salvaged, but not when the live guard refused the stream - then nothing of it is kept.
+#[test]
+fn qwen_a_refused_continuation_leaves_nothing_to_salvage() {
+    if no_powershell() {
+        return;
+    }
+    let args = ["--timeout-sec", "6", "--continue-sec", "60"];
+    for (ends, refused) in [("lf", false), ("cr", true)] {
+        let e = setup(&format!("splittools{ends}"));
+        let env = [
+            ("FAKE_QWEN_HANG", "1"),
+            ("FAKE_QWEN_RESUME_SPLIT_TOOLS", ends),
+        ];
+        let o = e.consult("diff-review", &args, &env);
+        let c = e.last_consult();
+        assert!(!o.status.success(), "{ends}: {}", text(&o));
+        assert_eq!(e.turns().len(), 2, "{ends}: {c}");
+        assert_eq!(c.to_string().contains("init guard"), refused, "{ends}: {c}");
+        assert!(!e.records_and(&[&o]).contains(KEY_VALUE), "{ends}");
+        let stream = task_files(&e, "continue.events.jsonl");
+        assert!(stream.contains("\"withheld\""), "{ends}: {stream}");
+        assert_eq!(stream.lines().count() == 1, refused, "{ends}: {stream}");
+        let partial = task_files(&e, ".partial.md");
+        assert!(partial.contains("partial review text"), "{ends}: {partial}");
+        assert_eq!(partial.contains("read_file"), !refused, "{ends}: {partial}");
+    }
+}
+
 /// A re-ask that is killed records its kill like the other turns.
 #[test]
 fn qwen_a_killed_re_ask_records_its_kill() {
