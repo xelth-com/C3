@@ -604,16 +604,16 @@ fn a_wait_says_when_a_later_runs_record_is_gone() {
         let o = e.c3(&args, "", "none");
         assert_eq!(o.status.code(), Some(0), "{}", text(&o));
     };
-    sleeps(6);
+    sleeps(12);
     start("a/**");
     let work = e.dir("work");
     let args = ["work", "--task", "t", "--wait"];
     let waited = std::thread::scope(|s| {
         let w = s.spawn(|| e.c3(&args, "", "none"));
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(1500));
         sleeps(20);
         start("b/**");
-        std::thread::sleep(Duration::from_millis(3000));
+        std::thread::sleep(Duration::from_millis(5000));
         let later = names(&work)
             .into_iter()
             .find(|n| n.starts_with("02-"))
@@ -623,5 +623,6 @@ fn a_wait_says_when_a_later_runs_record_is_gone() {
     });
     let said = text(&waited);
     assert_eq!(waited.status.code(), Some(1), "{said}");
+    assert!(said.contains("waiting for 1 work run "), "{said}");
     assert!(said.contains("02-") && said.contains("not in"), "{said}");
 }
