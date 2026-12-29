@@ -2717,6 +2717,49 @@ pub fn is_private_dir(dir: &Path) -> std::io::Result<bool> {
     private::is_private(dir)
 }
 
+/// The private home of a reviewer engine, `<codex home>/c3/<name>`, as an absolute path: the engine's
+/// CLI runs in another directory than C3, so a relative `CODEX_HOME` would name another place there.
+/// A home inside `project` is refused - the reviewer reads the project, and C3 keeps there what it
+/// has not cleaned yet. Nothing is created here.
+pub fn engine_home(name: &str, project: Option<&Path>) -> Result<PathBuf, String> {
+    let codex_home = crate::providers::get_codex_home();
+    if codex_home.trim().is_empty() {
+        return Err(format!(
+            "no Codex home (CODEX_HOME / ~/.codex) for the engine's {name}"
+        ));
+    }
+    let home = std::path::absolute(&codex_home)
+        .map_err(|e| format!("cannot make the Codex home {codex_home} absolute: {e}"))?
+        .join("c3")
+        .join(name);
+    if let Some(p) = project.filter(|p| real_path(&home).starts_with(real_path(p))) {
+        return Err(format!(
+            "C3's private home {} lies inside the reviewed project {}; set CODEX_HOME to a folder outside it",
+            home.display(),
+            p.display()
+        ));
+    }
+    Ok(home)
+}
+
+/// `p` with the links of its existing part resolved.
+fn real_path(p: &Path) -> PathBuf {
+    let mut tail = Vec::new();
+    let mut at = p;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(at) {
+            return tail.iter().rev().fold(real, |d, n| d.join(n));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(up), Some(n)) => {
+                tail.push(n);
+                at = up;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
 /// (0.2.17, F05-2 / F06-2 / F11-1) An engine's private home (the mimo home and its `data`, the qwen
 /// home) is NEVER adopted: a folder there is used when it is private to this account already
 /// ([`is_private_dir`]), or C3 creates it in one step, private from the creating call

@@ -119,6 +119,8 @@ pub struct QwenEngine {
     pub launcher: String,
     /// The run's throwaway worktree (a linked worktree with a `.git` file); never the live checkout.
     pub cwd: PathBuf,
+    /// The reviewed project: C3's private home may not lie in it.
+    pub project: PathBuf,
     /// The primary turn's streams.
     pub primary: TurnFiles,
     /// The secondary turn's streams (format repair / timeout continuation / read-insist).
@@ -373,13 +375,10 @@ fn write_home_files(home: &Path, settings_json: &str) -> Result<(), String> {
 /// The qwen home of C3's reviewer turns: `<codex home>/c3/qwen-home`, a folder only this account can
 /// open - private already, or created by C3 in one step, never adopted
 /// ([`crate::state_dir::private_or_created`]) - it holds the sessions (the reviewed code a turn read
-/// included). Stable across runs, so a session can be resumed.
-pub fn qwen_home() -> Result<PathBuf, String> {
-    let codex_home = crate::providers::get_codex_home();
-    if codex_home.trim().is_empty() {
-        return Err("no Codex home (CODEX_HOME / ~/.codex) for the qwen home".to_string());
-    }
-    let home = Path::new(&codex_home).join("c3").join(QWEN_HOME_DIR);
+/// included). Stable across runs, so a session can be resumed. Always an absolute path, and never
+/// inside `project`, the reviewed one (`None`: a version probe, which reviews none).
+pub fn qwen_home(project: Option<&Path>) -> Result<PathBuf, String> {
+    let home = crate::state_dir::engine_home(QWEN_HOME_DIR, project)?;
     crate::state_dir::private_or_created(&home)?;
     Ok(home)
 }
@@ -587,7 +586,9 @@ impl UserFileGuard {
 /// (F02-2 / F03-8) The value of the endpoint mode's key variable, held for one turn only to take it
 /// out of every text of the child before C3 records or prints it: the child writes into private
 /// files, and only their content with each occurrence replaced by `<redacted:NAME>` goes anywhere
-/// else ([`publish_scrubbed`]; a worker's: `work::attempt`). A
+/// else ([`publish_scrubbed`]; a worker's: `work::attempt`, and what C3 derives from its changes).
+/// Texts are judged as a reader gets them: with JSON escapes decoded ([`KeyScrub::clean`]) and with
+/// the parts of a stream joined ([`KeyScrub::clean_stream`]). A
 /// value shorter than [`KeyScrub::MIN_CHARS`] is not scrubbed (it would match ordinary text), so
 /// such a key is refused before anything starts ([`key_problem`]). Login
 /// mode has no scrub: C3 never holds the key there (the CLI reads it from the user's settings
@@ -656,7 +657,157 @@ impl KeyScrub {
         format!("<redacted:{}>", self.name)
     }
 
-    /// `text` with every occurrence of the value replaced.
+    /// Whether `text` holds the value, as written or behind JSON escapes (escapes within escapes
+    /// included; more levels than C3 decodes count as holding it).
+    pub fn holds(&self, text: &str) -> bool {
+        let mut cur = std::borrow::Cow::Borrowed(text);
+        for _ in 0..16 {
+            if self.forms.iter().any(|f| cur.contains(f.as_str())) {
+                return true;
+            }
+            match unescaped(&cur) {
+                Some(next) => cur = next.into(),
+                None => return false,
+            }
+        }
+        true
+    }
+
+    /// `text` without the value, however it is escaped: JSON is cleaned string by string and stays
+    /// JSON; of any other text a line that holds the value only behind escapes is withheld whole.
+    pub fn clean(&self, text: &str) -> String {
+        let plain = self.apply(text);
+        if !self.holds(&plain) {
+            return plain;
+        }
+        let body = plain.trim();
+        if let Ok(mut v) = serde_json::from_str::<Value>(body) {
+            self.clean_value(&mut v);
+            let out = plain.replacen(body, &v.to_string(), 1);
+            if !self.holds(&out) {
+                return out;
+            }
+        }
+        let out: String = plain
+            .split_inclusive('\n')
+            .map(|l| match (self.holds(l), l.ends_with('\n')) {
+                (false, _) => l.to_string(),
+                (true, false) => self.marker(),
+                (true, true) => self.marker() + "\n",
+            })
+            .collect();
+        if self.holds(&out) {
+            self.marker()
+        } else {
+            out
+        }
+    }
+
+    fn clean_value(&self, v: &mut Value) {
+        match v {
+            Value::String(s) => *s = self.clean(s),
+            Value::Array(a) => a.iter_mut().for_each(|x| self.clean_value(x)),
+            Value::Object(o) => {
+                *o = std::mem::take(o)
+                    .into_iter()
+                    .map(|(k, mut x)| {
+                        self.clean_value(&mut x);
+                        (self.clean(&k), x)
+                    })
+                    .collect();
+            }
+            _ => {}
+        }
+    }
+
+    /// An event stream without the value: every line cleaned, and the texts a reader joins (the same
+    /// field of the same kind of event, in order) free of a value split over them.
+    pub fn clean_stream(&self, raw: &str) -> CleanStream {
+        let mut lines: Vec<String> = raw.split_inclusive('\n').map(|l| self.clean(l)).collect();
+        let mut records: Vec<(usize, Value)> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| match stream_line(l) {
+                StreamLine::Record(v) => Some((i, v)),
+                _ => None,
+            })
+            .collect();
+        let mut fields: HashMap<String, Vec<String>> = HashMap::new();
+        for (_, v) in records.iter_mut() {
+            each_text(v, &mut |field, s| {
+                fields.entry(field.to_string()).or_default().push(s.clone())
+            });
+        }
+        let mut split = false;
+        for parts in fields.values_mut() {
+            split |= self.clean_parts(parts);
+        }
+        if !split {
+            return CleanStream {
+                text: lines.concat(),
+                withheld: None,
+            };
+        }
+        let mut fields: HashMap<String, std::vec::IntoIter<String>> = fields
+            .into_iter()
+            .map(|(k, v)| (k, v.into_iter()))
+            .collect();
+        for (i, v) in records.iter_mut() {
+            each_text(v, &mut |field, s| {
+                if let Some(next) = fields.get_mut(field).and_then(Iterator::next) {
+                    *s = next;
+                }
+            });
+            lines[*i] = format!("{v}\n");
+        }
+        let line = serde_json::json!({
+            "type": "c3",
+            "subtype": "withheld",
+            "reason": format!("the value of {} was split over several parts of this stream, so C3 does not keep the stream", self.name),
+        });
+        CleanStream {
+            text: lines.concat(),
+            withheld: Some(format!("{line}\n")),
+        }
+    }
+
+    /// Take the value out of the text `parts` make when joined; whether it was there. The marker
+    /// goes where the value starts. A value the joined text holds only behind escapes has no place
+    /// in the parts: the last one gets the whole cleaned text then.
+    fn clean_parts(&self, parts: &mut [String]) -> bool {
+        let joined = parts.concat();
+        if !self.holds(&joined) {
+            return false;
+        }
+        for f in &self.forms {
+            let joined = parts.concat();
+            let hits: Vec<usize> = joined.match_indices(f.as_str()).map(|(i, _)| i).collect();
+            // the last hit first, so the places of the others stay right
+            for start in hits.into_iter().rev() {
+                let (end, mut at, mut marker) = (start + f.len(), 0, self.marker());
+                for p in parts.iter_mut() {
+                    let len = p.len();
+                    let (a, b) = (start.max(at), end.min(at + len));
+                    if a < b {
+                        p.replace_range(a - at..b - at, &std::mem::take(&mut marker));
+                    }
+                    at += len;
+                }
+            }
+        }
+        let joined = parts.concat();
+        if self.holds(&joined) {
+            let clean = self.clean(&joined);
+            parts.iter_mut().for_each(String::clear);
+            if let Some(last) = parts.last_mut() {
+                *last = clean;
+            }
+        }
+        true
+    }
+
+    /// `text` with every occurrence of the value replaced as it is written ([`KeyScrub::clean`]
+    /// looks behind escapes too).
     pub fn apply(&self, text: &str) -> String {
         let mut out = text.to_string();
         for f in &self.forms {
@@ -679,6 +830,90 @@ impl KeyScrub {
         }
         out
     }
+}
+
+/// What [`KeyScrub::clean_stream`] made of a stream.
+#[derive(Debug, Clone, Default)]
+pub struct CleanStream {
+    /// The stream C3 reads the turn from.
+    pub text: String,
+    /// The one line that stands for the stream in a record: the value was split over its parts.
+    pub withheld: Option<String>,
+}
+
+impl CleanStream {
+    /// What goes into a record.
+    pub fn published(&self) -> &str {
+        self.withheld.as_deref().unwrap_or(&self.text)
+    }
+}
+
+/// Every string in `v`, in order, with the names of the fields it lies in.
+fn each_text(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
+    fn walk(v: &mut Value, field: &str, f: &mut dyn FnMut(&str, &mut String)) {
+        match v {
+            Value::String(s) => f(field, s),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, field, f)),
+            Value::Object(o) => o
+                .iter_mut()
+                .for_each(|(k, x)| walk(x, &format!("{field}/{k}"), f)),
+            _ => {}
+        }
+    }
+    let kind = v
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    walk(v, &kind, f);
+}
+
+/// `s` with one level of JSON string escapes decoded; `None` when it has none.
+fn unescaped(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    let mut found = false;
+    while let Some(i) = rest.find('\\') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i + 1..];
+        let mut units: Vec<u16> = Vec::new();
+        // a run of \\uXXXX, so a surrogate pair is read as one character
+        while let Some(u) = rest
+            .strip_prefix('u')
+            .and_then(|r| r.get(..4))
+            .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|h| u16::from_str_radix(h, 16).ok())
+        {
+            units.push(u);
+            rest = &rest[5..];
+            match rest.strip_prefix('\\') {
+                Some(r) if r.starts_with('u') => rest = r,
+                _ => break,
+            }
+        }
+        if !units.is_empty() {
+            out.push_str(&String::from_utf16_lossy(&units));
+            found = true;
+            continue;
+        }
+        let c = match rest.chars().next() {
+            Some('n') => '\n',
+            Some('t') => '\t',
+            Some('r') => '\r',
+            Some('b') => '\u{8}',
+            Some('f') => '\u{c}',
+            Some(c @ ('"' | '\\' | '/')) => c,
+            _ => {
+                out.push('\\');
+                continue;
+            }
+        };
+        out.push(c);
+        rest = &rest[1..];
+        found = true;
+    }
+    out.push_str(rest);
+    found.then_some(out)
 }
 
 /// Why the value of the endpoint's key variable `name` cannot be used (`None`: it can, or it is
@@ -753,16 +988,22 @@ fn raw_turn_files(home: &Path) -> TurnFiles {
 }
 
 /// Write the child's private stream files (`raw`) to the turn's own (`to`) without the key's value,
-/// and remove them. `Err`: a file could not be read or written - the turn has no record of its
-/// stream then, and its reply is withheld.
-fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<(), String> {
+/// and remove them. Returns the event stream the turn is read from. `Err`: a file could not be read
+/// or written - the turn has no record of its stream then, and its reply is withheld.
+fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<String, String> {
+    let mut events = CleanStream::default();
     let mut done = Ok(());
     for (from, to) in [(&raw.events, &to.events), (&raw.stderr, &to.stderr)] {
         let written = match std::fs::read(from) {
             Ok(mut bytes) => {
-                let clean = k.apply_bytes(&bytes);
+                let text = String::from_utf8_lossy(&bytes).into_owned();
                 wipe(&mut bytes);
-                c3_core::run_fs::write(to, clean)
+                if from == &raw.events {
+                    events = k.clean_stream(&text);
+                    c3_core::run_fs::write(to, events.published())
+                } else {
+                    c3_core::run_fs::write(to, k.clean(&text))
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
@@ -776,7 +1017,7 @@ fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<(),
             ));
         }
     }
-    done
+    done.map(|()| events.text)
 }
 
 /// `hay` with every `needle` replaced by `with`; `None` when it holds none.
@@ -897,7 +1138,7 @@ pub fn qwen_version(launcher: &str) -> Result<String, String> {
     if crate::budget::in_reading_child() {
         return Err("not run inside a C3 child".into());
     }
-    let home = qwen_home()?;
+    let home = qwen_home(None)?;
     let Some(_lock) = try_lock_home_now(&home)? else {
         return Err(QWEN_HOME_BUSY.to_string());
     };
@@ -1081,8 +1322,11 @@ pub fn qwen_credential(
 ///   output): a system event C3 cannot read whole is refused;
 /// * every LATER init event exactly like the first (a second init is checked, never trusted).
 ///
-/// A `result` before any init (a missing key, a missing session) is no refusal: that turn failed
-/// before the model was asked, and its outcome says why. After the init, an unreadable line
+/// * a later init event that names another session than the first one.
+///
+/// Only an explicit failure (`is_error`, no success, no answer) may be a `result` before any init (a
+/// missing key, a missing session): that turn failed before the model was asked, and its outcome
+/// says why. Any other `result` before the init is refused. After the init, an unreadable line
 /// without the marker is passed over (a cut tool result, the kill-cut last line): nothing is
 /// taken from it, and the whole-stream pass in [`read_qwen_events`] sees every line whole.
 #[derive(Debug, Clone)]
@@ -1090,6 +1334,8 @@ pub struct InitGuard {
     pub model: String,
     pub permission_mode: String,
     pub seen_init: bool,
+    /// The session the first accepted init event named.
+    session: String,
 }
 
 impl InitGuard {
@@ -1098,7 +1344,21 @@ impl InitGuard {
             model: model.to_string(),
             permission_mode: QWEN_PERMISSION_MODE.to_string(),
             seen_init: false,
+            session: String::new(),
         }
+    }
+
+    /// [`InitGuard::judge`] for a turn whose key `scrub` knows: the reason quotes the line without
+    /// the key's value.
+    fn judge_clean(&mut self, scrub: Option<&KeyScrub>, line: &str, cut: bool) -> Option<String> {
+        let Some(k) = scrub else {
+            return self.judge(line, cut);
+        };
+        let mut told = self.clone();
+        self.judge(line, cut)?;
+        Some(told.judge(&k.clean(line), cut).unwrap_or_else(|| {
+            "a line of the qwen stream was refused, and it held the key's value".to_string()
+        }))
     }
 
     /// Judge one whole line; `Some(reason)` stops the turn.
@@ -1149,11 +1409,20 @@ impl InitGuard {
                 if let Some(why) = self.check_init(&obj) {
                     return Some(why);
                 }
+                let session = obj.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
+                if self.seen_init && session != self.session {
+                    return Some(
+                        "a later init event of the qwen stream names another session than the first"
+                            .to_string(),
+                    );
+                }
+                self.session = session.to_string();
                 self.seen_init = true;
                 None
             }
-            ("system", _) | ("result", _) => None,
+            ("system", _) => None,
             _ if self.seen_init => None,
+            ("result", _) if early_failure(&obj) => None,
             _ => Some(format!(
                 "the qwen stream showed a `{}` event before its init event - the turn's tools, MCP servers, model and permission mode could not be checked",
                 if kind.is_empty() { "untyped" } else { kind }
@@ -1206,6 +1475,18 @@ impl InitGuard {
         }
         None
     }
+}
+
+/// Whether a `result` event is an explicit failure that carries no answer.
+fn early_failure(obj: &Value) -> bool {
+    let subtype = obj.get("subtype").and_then(Value::as_str).unwrap_or("");
+    !matches!(subtype, "" | "success")
+        && obj.get("is_error").and_then(Value::as_bool) != Some(false)
+        && match obj.get("result") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.trim().is_empty(),
+            Some(_) => false,
+        }
 }
 
 /// Skip JSON whitespace from `i`.
@@ -1658,6 +1939,8 @@ pub struct QwenTurn {
     pub tool_calls: usize,
     pub review_guard_fired: bool,
     pub init_guard_fired: bool,
+    /// C3 must not use anything this turn produced ([`withhold`]).
+    pub withheld: bool,
     pub warnings: Vec<String>,
     pub wall_seconds: f64,
 }
@@ -1717,7 +2000,11 @@ pub fn qwen_turn_outcome(
     if let Some(w) = skipped_warning("qwen", events.skipped, events.first_skipped) {
         o.warnings.push(w);
     }
-    let session = events.session.trim().to_string();
+    // the session is the one the init event named, never one only another event did
+    let session = match &events.init {
+        Some(i) => i.session.trim().to_string(),
+        None => events.session.trim().to_string(),
+    };
     let has_session = is_qwen_session(&session);
     if has_session {
         o.thread_candidate = session.clone();
@@ -1924,6 +2211,32 @@ pub struct QwenWorker {
     pub scrub: Option<KeyScrub>,
 }
 
+/// Why what a qwen worker's attempt wrote may not be recorded under `model`: an `init` event names
+/// another one (the CLI falls back without an error), or the attempt succeeded without naming any.
+pub fn worker_model_problem(events: &str, model: &str) -> Option<String> {
+    let mut named = false;
+    let mut succeeded = false;
+    for line in stream_lines(events) {
+        let StreamLine::Record(v) = stream_line(line) else {
+            continue;
+        };
+        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
+        match (s("type"), s("subtype")) {
+            ("system", "init") if s("model") != model => {
+                return Some(format!(
+                    "the qwen CLI ran the model `{}`, not the requested `{model}`",
+                    one_line(s("model")).chars().take(80).collect::<String>()
+                ))
+            }
+            ("system", "init") => named = true,
+            ("result", "success") => succeeded = true,
+            _ => {}
+        }
+    }
+    (succeeded && !named)
+        .then(|| format!("the qwen CLI did not say which model it ran (requested: `{model}`)"))
+}
+
 /// Prepare the private `home` of one worker run: the same route guard, version guard, settings
 /// layers, trusted-folders file and planted-layer check as a reviewer's turn - only the tools of the
 /// command line differ. The home belongs to the run, so its sessions survive a resume and no lock is
@@ -2073,7 +2386,7 @@ impl QwenEngine {
         if !why.is_empty() {
             return Ok(Self::refuse("capability", why));
         }
-        let home = match qwen_home() {
+        let home = match qwen_home(Some(&self.project)) {
             Ok(h) => h,
             Err(e) => return Ok(Self::refuse("capability", e)),
         };
@@ -2195,27 +2508,51 @@ impl QwenEngine {
             ));
         }
         let mut guard = InitGuard::new(&model);
-        let mut result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
+        let key = scrub.as_ref().map(|(k, _)| k);
+        let mut result =
+            run_turn_guarded(&spawn, &mut |line, cut| guard.judge_clean(key, line, cut));
         if missed_prompt(&mut result, guard.seen_init, self.kick_path.as_deref()) {
-            result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
+            result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge_clean(key, line, cut));
         }
         // (F02-2 / F03-8) the turn's own files, and every text the runner kept, get the child's
         // output without the key's value; when that fails there is nothing to read a reply from
-        let mut withheld: Option<String> = None;
-        if let Some((k, raw)) = &scrub {
-            withheld = publish_scrubbed(k, raw, files).err();
-            result.stderr = k.apply(&result.stderr);
-            result.guard = result.guard.as_deref().map(|g| k.apply(g));
-            result.error = result.error.as_deref().map(|e| k.apply(e));
-        }
+        let (events_text, withheld) = match &scrub {
+            Some((k, raw)) => {
+                result.stderr = k.clean(&result.stderr);
+                result.guard = result.guard.as_deref().map(|g| k.clean(g));
+                result.error = result.error.as_deref().map(|e| k.clean(e));
+                match publish_scrubbed(k, raw, files) {
+                    Ok(text) => (text, None),
+                    Err(why) => (String::new(), Some(why)),
+                }
+            }
+            None => (read_text(&files.events), None),
+        };
         // (F03-4, layer 3) the user's settings file as it was before the turn - read while the
         // hold (layer 2) is still in place; the hold ends with the guard
         let withheld = withheld.or_else(|| user_guard.as_ref().and_then(UserFileGuard::changed));
         drop(user_guard);
         if let Some(why) = &withheld {
             println!("WARNING: {why}");
+            // what was written of a withheld turn goes too
+            for f in [&files.events, &files.stderr] {
+                match c3_core::run_fs::remove_file(f) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => println!(
+                        "WARNING: {} of the withheld turn could not be removed ({e})",
+                        f.display()
+                    ),
+                    _ => {}
+                }
+            }
         }
-        let run = self.turn_result(&model, &expect_thread, files, is_primary, &result);
+        let run = self.turn_result(
+            &model,
+            &expect_thread,
+            files,
+            &events_text,
+            is_primary,
+            &result,
+        );
         Ok(match withheld {
             Some(why) => withhold(run, &why),
             None => run,
@@ -2228,6 +2565,7 @@ impl QwenEngine {
         model: &str,
         expect_thread: &str,
         files: &TurnFiles,
+        events_text: &str,
         is_primary: bool,
         result: &super::subprocess::TurnResult,
     ) -> QwenRun {
@@ -2243,7 +2581,6 @@ impl QwenEngine {
                 turn: QwenTurn::default(),
             };
         }
-        let events_text = read_text(&files.events);
         use super::subprocess::TurnStop;
         if result.stop == TurnStop::Guard {
             // (F03-1) a guard stop carries the survivors and the kill check exactly as a timeout
@@ -2271,20 +2608,19 @@ impl QwenEngine {
             };
         }
         let killed = !matches!(result.stop, TurnStop::Exited);
-        let events = read_qwen_events(&events_text, model, killed);
+        let events = read_qwen_events(events_text, model, killed);
         if killed {
-            // a session to continue is one whose init event was seen and passed the guard
-            let conversation = if events.init.is_some()
-                && events.guard.is_none()
-                && events.session == expect_thread
-            {
-                ConversationTrust::Candidate(ConversationId(events.session.clone()))
-            } else {
-                ConversationTrust::None
-            };
+            // a session to continue is one the init event itself named, and that passed the guard
+            let named = events.init.as_ref().map_or("", |i| i.session.as_str());
+            let conversation =
+                if events.guard.is_none() && is_qwen_session(named) && named == expect_thread {
+                    ConversationTrust::Candidate(ConversationId(named.to_string()))
+                } else {
+                    ConversationTrust::None
+                };
             // a killed turn's partial is kept only while the init guard passed
             let partial = if events.guard.is_none() {
-                qwen_salvage(&events_text, model)
+                qwen_salvage(events_text, model)
             } else {
                 None
             };
@@ -2367,10 +2703,15 @@ impl QwenEngine {
 /// A turn whose reply C3 must not use FAILS - the user's settings file changed (F03-4, layer 3), or
 /// the child's output could not be written without the key's value: a reply or a provider failure
 /// becomes a `capability` failure that says `why`; a killed turn keeps its kill (survivors, check)
-/// but loses its partial and its session, and carries the same text as a warning.
+/// but loses its partial and its session, and carries the same text as a warning. The turn says that
+/// it is `withheld`: nothing of it is salvaged, continued or asked for again.
 fn withhold(run: QwenRun, why: &str) -> QwenRun {
     let QwenRun { outcome, mut turn } = run;
     fail(&mut turn, why, "capability", &[]);
+    turn.withheld = true;
+    turn.review_guard_fired = false;
+    turn.thread.clear();
+    turn.thread_candidate.clear();
     turn.reply.clear();
     turn.structured = false;
     let outcome = match outcome {
@@ -2748,7 +3089,7 @@ mod tests {
             .line(r#"{"type":"assistant","message":{"content":[]}}"#)
             .is_none());
 
-        // a model message before any init is refused, a result is not
+        // a model message before any init is refused, the result of a failure is not
         let mut g = InitGuard::new("qwen4-max");
         assert!(g
             .line(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#)
@@ -2760,7 +3101,7 @@ mod tests {
         assert!(g
             .line(r#"{"type":"result","subtype":"error_during_execution"}"#)
             .is_none());
-        // a stream with a result but no init is refused by the outcome
+        // a stream with an answer but no init is refused
         let e = read_qwen_events(
             &format!(
                 r#"{{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"{S1}"}}"#
@@ -2770,7 +3111,7 @@ mod tests {
         );
         let t = qwen_turn_outcome(&e, 0, "", S1);
         assert!(
-            !t.ok && t.outcome.contains("no init event"),
+            !t.ok && t.outcome.contains("before its init event"),
             "{}",
             t.outcome
         );
@@ -3286,7 +3627,10 @@ mod tests {
         };
         std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
         std::fs::write(&raw.stderr, "plain").unwrap();
-        publish_scrubbed(&k, &raw, &to).unwrap();
+        assert_eq!(
+            publish_scrubbed(&k, &raw, &to).unwrap(),
+            "a <redacted:K_NAME> b"
+        );
         assert_eq!(read_text(&to.events), "a <redacted:K_NAME> b");
         assert_eq!(read_text(&to.stderr), "plain");
         assert!(!raw.events.exists() && !raw.stderr.exists());
@@ -3301,6 +3645,154 @@ mod tests {
         );
         assert!(!raw.events.exists());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// The value is taken out where a reader would find it: behind JSON escapes of any depth, in a
+    /// reply that is JSON itself, and joined from the parts of a stream.
+    #[test]
+    fn the_key_is_found_in_decoded_and_in_joined_text() {
+        let key = "secret/value-1";
+        let k = KeyScrub::new("K", key).unwrap();
+        let m = "<redacted:K>";
+        let esc: String = key
+            .chars()
+            .map(|c| format!("\\u{:04x}", c as u32))
+            .collect();
+        let line = format!(r#"{{"type":"x","t":"a {esc} b","secret\/value-1":[1,"{esc}"]}}"#);
+        let v: Value = serde_json::from_str(&k.clean(&line)).unwrap();
+        assert_eq!(v["t"], format!("a {m} b"));
+        assert_eq!(v[m][1], m);
+        // a reply that is JSON inside the line's JSON
+        let inner = format!(r#"{{"summary":"{esc}"}}"#);
+        let outer = serde_json::json!({ "result": inner }).to_string();
+        let v: Value = serde_json::from_str(&k.clean(&outer)).unwrap();
+        assert_eq!(v["result"], format!(r#"{{"summary":"{m}"}}"#));
+        // a cut line, and text around it
+        assert_eq!(
+            k.clean(&format!("one\n{{\"t\":\"{esc}\ntwo \\ C:\\new")),
+            format!("one\n{m}\ntwo \\ C:\\new")
+        );
+        let same = r#"{"a":"C:\\new \u0041","b":1.0}"#;
+        assert_eq!(k.clean(same), same);
+
+        let part = |t: &str| {
+            format!(
+                r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"{t}"}}]}}}}"#
+            )
+        };
+        let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c","name":"read_file","input":{"text":"x"}}]}}"#;
+        let stream = format!(
+            "{}\n{}\n{tool}\n{}\n",
+            part("The key is sec"),
+            part("ret/va"),
+            part("lue-1, and again secret/value-1.")
+        );
+        let c = k.clean_stream(&stream);
+        let e = read_qwen_events(&c.text, "m", false);
+        assert_eq!(e.text, format!("The key is {m}, and again {m}."));
+        assert_eq!(e.final_text, format!(", and again {m}."));
+        assert_eq!(c.published().lines().count(), 1, "{}", c.published());
+        assert!(c.published().contains("withheld"));
+        assert!(qwen_salvage(c.published(), "m").is_none());
+        // split in the middle of its escapes: no place in the parts, the last one has the text
+        let c = k.clean_stream(&format!(
+            "{}\n{}\n",
+            part(r"a \\u00"),
+            part(r"73ecret\/value-1 b")
+        ));
+        assert!(c.withheld.is_some());
+        assert!(!k.holds(&read_qwen_events(&c.text, "m", false).text));
+        // nothing is withheld without a split
+        let c = k.clean_stream(&part(key));
+        assert_eq!(c.published(), part(m));
+    }
+
+    /// Before the init event only an explicit failure is a result; a later init may not name another
+    /// session; and a session only another event named is not the turn's.
+    #[test]
+    fn the_init_event_comes_first_and_names_the_session() {
+        const M: &str = "qwen4-max";
+        const S2: &str = "00000000-0000-4000-8000-000000000002";
+        let init = |sid: &str| {
+            format!(
+                r#"{{"type":"system","subtype":"init"{sid},"tools":[],"mcp_servers":[],"model":"{M}","permission_mode":"plan"}}"#
+            )
+        };
+        let named = |s: &str| init(&format!(r#","session_id":"{s}""#));
+        let result = |rest: &str| format!(r#"{{"type":"result","session_id":"{S1}",{rest}}}"#);
+        let ok = result(r#""subtype":"success","is_error":false,"result":"early""#);
+        for early in [
+            ok.clone(),
+            result(r#""subtype":"success","is_error":false"#),
+            result(r#""is_error":true"#),
+            result(r#""subtype":"error_x","is_error":true,"result":"early""#),
+        ] {
+            let e = read_qwen_events(&format!("{early}\n{}\n", named(S1)), M, false);
+            assert!(e.guard.is_some(), "{early}");
+            assert!(!qwen_turn_outcome(&e, 0, "", S1).ok, "{early}");
+            assert!(InitGuard::new(M).line(&early).is_some(), "live: {early}");
+        }
+        let failed = result(r#""subtype":"error_x","is_error":true,"error":{"message":"no key"}"#);
+        assert!(InitGuard::new(M).line(&failed).is_none());
+
+        let mut g = InitGuard::new(M);
+        assert!(g.line(&named(S1)).is_none() && g.line(&named(S1)).is_none());
+        assert!(g.line(&named(S2)).unwrap().contains("another session"));
+
+        for head in [init(""), init(r#","session_id":"no-uuid""#)] {
+            let e = read_qwen_events(&format!("{head}\n{ok}\n"), M, false);
+            assert!(e.guard.is_none() && e.session == S1, "{e:?}");
+            let t = qwen_turn_outcome(&e, 0, "", S1);
+            assert!(!t.ok && t.thread.is_empty(), "{}", t.outcome);
+        }
+    }
+
+    /// A worker's attempt is judged by the model every init event names.
+    #[test]
+    fn a_workers_model_is_the_requested_one() {
+        assert_eq!(worker_model_problem(OK, "qwen4-max"), None);
+        let why = worker_model_problem(FALLBACK, "no-such-model-xyz").unwrap();
+        assert!(why.contains("`qwen4-max`") && why.contains("`no-such-model-xyz`"));
+        let later = OK.replace("qwen4-max", "other");
+        assert!(worker_model_problem(&format!("{OK}\n{later}"), "qwen4-max").is_some());
+        let no_init = r#"{"type":"result","subtype":"success"}"#;
+        assert!(worker_model_problem(no_init, "qwen4-max").is_some());
+        // a turn that failed before it began names none
+        assert_eq!(worker_model_problem(MISSING_KEY, "qwen4-max"), None);
+    }
+
+    /// A withheld turn says so, and leaves nothing to go on with.
+    #[test]
+    fn a_withheld_turn_leaves_nothing_to_go_on_with() {
+        let run = QwenRun {
+            outcome: AttemptOutcome::TimedOut {
+                partial: Some("text".into()),
+                survivors: Vec::new(),
+                conversation: ConversationTrust::Candidate(ConversationId(S1.into())),
+                kill: None,
+                wall_seconds: 1.0,
+            },
+            turn: QwenTurn {
+                reply: "text".into(),
+                thread: S1.into(),
+                thread_candidate: S1.into(),
+                review_guard_fired: true,
+                ..Default::default()
+            },
+        };
+        let QwenRun { outcome, turn } = withhold(run, "why");
+        assert!(turn.withheld && !turn.review_guard_fired);
+        assert!(
+            turn.reply.is_empty() && turn.thread.is_empty() && turn.thread_candidate.is_empty()
+        );
+        assert!(matches!(
+            outcome,
+            AttemptOutcome::TimedOut {
+                partial: None,
+                conversation: ConversationTrust::None,
+                ..
+            }
+        ));
     }
 
     /// A missed prompt is given once more, but never over the operator's kick.

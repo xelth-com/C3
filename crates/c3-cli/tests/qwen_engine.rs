@@ -1581,3 +1581,172 @@ fn qwen_a_key_too_short_to_redact_starts_nothing() {
     );
     assert!(e.turns().is_empty(), "{:?}", e.turns());
 }
+
+/// The files under the task's folder whose name ends with `end`, as one text.
+fn task_files(e: &Env, end: &str) -> String {
+    let mut all = String::new();
+    let mut stack = vec![e.repo.join(".collab")];
+    while let Some(d) = stack.pop() {
+        for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = x.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.to_string_lossy().ends_with(end) {
+                all.push_str(&std::fs::read_to_string(&p).unwrap_or_default());
+            }
+        }
+    }
+    all
+}
+
+/// The key's value split over two parts of the answer: the reply has the marker, the stream is not
+/// kept. Behind JSON escapes: the error text has the marker, and so has the stream.
+#[test]
+fn qwen_a_split_or_escaped_key_is_out_of_the_reply_the_error_and_the_stream() {
+    if no_powershell() {
+        return;
+    }
+    let marker = format!("<redacted:{KEY_ENV}>");
+    let e = setup("split");
+    let env = [("FAKE_QWEN_SPLIT_KEY", "1"), ("FAKE_QWEN_TOOLCALL", "1")];
+    let o = e.consult("framing", &["--raw"], &env);
+    assert!(o.status.success(), "{}", text(&o));
+    let all = e.records_and(&[&o]);
+    assert!(!all.contains(KEY_VALUE));
+    assert!(all.contains(&format!("The key is {marker} as printed.")));
+    let stream = task_files(&e, ".events.jsonl");
+    assert!(stream.contains("\"withheld\""), "{stream}");
+    assert!(
+        !stream.contains(&KEY_VALUE[..KEY_VALUE.len() / 2]),
+        "{stream}"
+    );
+
+    let e = setup("escaped");
+    let env = [
+        ("FAKE_QWEN_ERROR", "echo-key"),
+        ("FAKE_QWEN_ESCAPE_KEY", "1"),
+    ];
+    let o = e.consult("diff-review", &[], &env);
+    assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    assert_eq!(c["provider_failure"]["class"], "auth", "{c}");
+    assert!(c.to_string().contains(&marker), "{c}");
+    assert!(!e.records_and(&[&o]).contains(KEY_VALUE));
+    let stream = task_files(&e, ".events.jsonl");
+    assert!(stream.contains(&marker), "{stream}");
+    let decoded: Vec<Value> = stream
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    assert!(!format!("{decoded:?}").contains(KEY_VALUE));
+}
+
+/// An answer before the init event is refused although a good init follows; and a session the init
+/// event did not name is not continued.
+#[test]
+fn qwen_the_init_event_decides_what_is_an_answer_and_a_session() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("early");
+    let o = e.consult("framing", &[], &[("FAKE_QWEN_EARLY_RESULT", "1")]);
+    let c = e.last_consult();
+    assert!(!o.status.success() && !usable(&c), "{c}");
+    assert!(c.to_string().contains("init guard"), "{c}");
+
+    let e = setup("nosession");
+    let args = ["--timeout-sec", "6", "--continue-sec", "60"];
+    let env = [("FAKE_QWEN_HANG", "1"), ("FAKE_QWEN_INIT_NO_SESSION", "1")];
+    let o = e.consult("diff-review", &args, &env);
+    assert!(!o.status.success(), "{}", text(&o));
+    let turns = e.turns();
+    assert!(!turns.is_empty());
+    assert!(turns.iter().all(|t| t["resume"] == ""), "{turns:?}");
+}
+
+/// A re-ask whose stderr C3 could not write is withheld, although its stream was written before:
+/// no file keeps its answer.
+#[cfg(unix)]
+#[test]
+fn qwen_a_withheld_re_ask_is_not_salvaged() {
+    use std::os::unix::fs::PermissionsExt;
+    if no_powershell() {
+        return;
+    }
+    let e = setup("withheldinsist");
+    let tmp = e.work.join("tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    let told = "the answer nobody may see";
+    std::fs::write(&e.reply, told).unwrap();
+    let t = tmp.to_string_lossy().into_owned();
+    let o = e.consult(
+        "diff-review",
+        &[],
+        &[
+            ("TMPDIR", &t),
+            ("FAKE_QWEN_RESUME_LOCK_DIR", &t),
+            ("FAKE_QWEN_RESUME_TOOLCALL", "1"),
+        ],
+    );
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    assert_eq!(c["read_insist"]["attempts"], 1, "{c}");
+    assert!(c.to_string().contains("the reply is withheld"), "{c}");
+    // the primary turn's stream has the fake's answer too; the re-ask's has it nowhere
+    assert_eq!(task_files(&e, "read-insist-1.events.jsonl"), "");
+    assert!(!task_files(&e, ".reply.json").contains(told), "{c}");
+    assert!(!task_files(&e, ".md").contains(told), "{c}");
+}
+
+/// The handoffs folder renamed while a re-ask runs: its text still reaches the run's reply.
+#[cfg(unix)]
+#[test]
+fn qwen_a_re_asks_partial_survives_a_renamed_folder() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("movedinsist");
+    let dir = e.repo.join(".collab/t/handoffs");
+    let o = e.consult(
+        "diff-review",
+        &["--timeout-sec", "8"],
+        &[
+            ("FAKE_QWEN_RESUME_HANG", "1"),
+            ("FAKE_QWEN_RESUME_MOVE_DIR", &dir.to_string_lossy()),
+        ],
+    );
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(
+        task_files(&e, ".reply.json").contains("partial review text"),
+        "{}",
+        text(&o)
+    );
+}
+
+/// A relative `CODEX_HOME` reaches the CLI as an absolute path; one inside the project is refused.
+#[test]
+fn qwen_a_relative_codex_home_is_made_absolute_and_never_lies_in_the_project() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("relhome");
+    let env = [("CODEX_HOME", "../codexhome"), ("FAKE_QWEN_TOOLCALL", "1")];
+    let o = e.consult("framing", &[], &env);
+    assert!(o.status.success(), "{}", text(&o));
+    for t in e.turns() {
+        for name in ["QWEN_HOME", "QWEN_CODE_SYSTEM_SETTINGS_PATH"] {
+            let p = PathBuf::from(t["settings"][name].as_str().unwrap());
+            assert!(p.is_absolute(), "{name}: {}", p.display());
+        }
+    }
+    let inside = e.repo.join("ch");
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::copy(e.home.join("config.toml"), inside.join("config.toml")).unwrap();
+    let before = e.turns().len();
+    let o = e.consult("framing", &[], &[("CODEX_HOME", "ch")]);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(t.contains("inside the reviewed project"), "{t}");
+    assert_eq!(e.turns().len(), before, "a turn started");
+}
