@@ -824,19 +824,6 @@ impl KeyScrub {
         }
         out
     }
-
-    /// `bytes` with every occurrence of the value replaced.
-    pub fn apply_bytes(&self, bytes: &[u8]) -> Vec<u8> {
-        let marker = self.marker().into_bytes();
-        let mut out = bytes.to_vec();
-        for f in &self.forms {
-            if let Some(next) = replace_bytes(&out, f.as_bytes(), &marker) {
-                wipe(&mut out);
-                out = next;
-            }
-        }
-        out
-    }
 }
 
 /// What [`KeyScrub::clean_stream`] made of a stream.
@@ -1088,27 +1075,6 @@ fn remove_withheld(f: &Path) {
         ),
         _ => {}
     }
-}
-
-/// `hay` with every `needle` replaced by `with`; `None` when it holds none.
-fn replace_bytes(hay: &[u8], needle: &[u8], with: &[u8]) -> Option<Vec<u8>> {
-    if needle.is_empty() || hay.len() < needle.len() {
-        return None;
-    }
-    let mut out: Vec<u8> = Vec::with_capacity(hay.len());
-    let mut i = 0;
-    let mut found = false;
-    while i < hay.len() {
-        if hay[i..].starts_with(needle) {
-            out.extend_from_slice(with);
-            i += needle.len();
-            found = true;
-        } else {
-            out.push(hay[i]);
-            i += 1;
-        }
-    }
-    found.then_some(out)
 }
 
 /// The home's lock: held while a turn or the version probe runs, released when dropped.
@@ -3288,11 +3254,10 @@ mod tests {
         let line = format!(
             r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"[API Error: 401 Incorrect API key provided: {key}]"}}}}"#
         );
-        let after = String::from_utf8(k.apply_bytes(line.as_bytes())).unwrap();
+        let after = k.clean(&line);
         assert!(!after.contains(key), "{after}");
         let e = read_qwen_events(&after, "qwen4-max", false);
         assert!(e.error.contains("<redacted:MY_KEY>"), "{}", e.error);
-        assert_eq!(k.apply_bytes(b"nothing here \xff"), b"nothing here \xff");
         // the recorded error.message is capped like the stderr excerpt
         let long = format!(
             r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"{}"}}}}"#,
