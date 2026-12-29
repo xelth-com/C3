@@ -208,7 +208,7 @@ struct RunSecondary<'a> {
 
 fn run_codex_secondary(
     args: RunSecondary,
-) -> (AttemptOutcome, f64, String, Option<ClaudeRunDetail>) {
+) -> (AttemptOutcome, f64, String, Option<ClaudeRunDetail>, bool) {
     let RunSecondary {
         ctx,
         kind,
@@ -293,6 +293,7 @@ fn run_codex_secondary(
         message: format!("the secondary turn could not be planned ({e:?})"),
     };
     let start = std::time::Instant::now();
+    let mut withheld = false;
     // (wave 26c, D1) the FORMAT REPAIR turn watches the kick file (a kicked repair leaves the first
     // reply standing); (wave 27c, D2 / F30-5) so does the TIMEOUT CONTINUATION - a kick addresses the
     // RUN: found during the continuation it cancels it, and the run keeps the main turn's timeout
@@ -457,6 +458,7 @@ fn run_codex_secondary(
             let eng = crate::engines::mimo::MimoEngine {
                 launcher: ctx.engine_launcher.clone(),
                 cwd: ctx.engine_cwd(),
+                project: ctx.repo_root.clone(),
                 primary: TurnFiles::default(),
                 secondary: files,
                 stall_sec: 0,
@@ -479,6 +481,7 @@ fn run_codex_secondary(
             let eng = crate::engines::qwen::QwenEngine {
                 launcher: ctx.engine_launcher.clone(),
                 cwd: ctx.engine_cwd(),
+                project: ctx.repo_root.clone(),
                 primary: TurnFiles::default(),
                 secondary: files,
                 stall_sec: 0,
@@ -492,7 +495,10 @@ fn run_codex_secondary(
                 endpoint_from_roster: ctx.engine_endpoint_from_roster,
             };
             match eng.run_detailed(&turn) {
-                Ok(r) => (r.outcome, r.turn.outcome),
+                Ok(r) => {
+                    withheld = r.turn.withheld;
+                    (r.outcome, r.turn.outcome)
+                }
                 Err(e) => (plan_err(e), String::new()),
             }
         }
@@ -523,6 +529,7 @@ fn run_codex_secondary(
         round1(start.elapsed().as_secs_f64()),
         engine_outcome,
         claude_run,
+        withheld,
     )
 }
 
@@ -720,7 +727,7 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
     // (F11-11) the turn transition names its stream where a death record of this run looks
     note_turn_stream(ctx, "timeout continuation", "continue.events.jsonl");
 
-    let (outcome, wall, engine_outcome, claude_run) = run_codex_secondary(RunSecondary {
+    let (outcome, wall, engine_outcome, claude_run, withheld) = run_codex_secondary(RunSecondary {
         ctx,
         kind: TurnKind::TimeoutContinuation,
         sandbox: &sandbox_label(&ctx.o),
@@ -741,6 +748,7 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
     });
     let is_engine = !ctx.is_codex();
     sec.continue_wall = wall;
+    sec.continue_withheld = withheld;
     sec.claude_turns.extend(claude_run);
     let events_field = if run_fs::is_file(&continue_events_path) {
         Some(continue_events_rel.clone())
@@ -1006,7 +1014,7 @@ pub(super) fn run_format_repair(args: FormatRepair) {
 
     let repair_prompt = format_repair_prompt(&ctx.consult_id);
 
-    let (outcome, wall, engine_outcome, claude_run) = run_codex_secondary(RunSecondary {
+    let (outcome, wall, engine_outcome, claude_run, _) = run_codex_secondary(RunSecondary {
         ctx,
         kind: TurnKind::FormatRepair,
         sandbox: "read-only",
@@ -1439,6 +1447,7 @@ fn run_engine_secondary(
             let eng = crate::engines::mimo::MimoEngine {
                 launcher: ctx.engine_launcher.clone(),
                 cwd: ctx.engine_cwd(),
+                project: ctx.repo_root.clone(),
                 primary: TurnFiles::default(),
                 secondary: files,
                 stall_sec: 0,
@@ -1467,6 +1476,7 @@ fn run_engine_secondary(
             let eng = crate::engines::qwen::QwenEngine {
                 launcher: ctx.engine_launcher.clone(),
                 cwd: ctx.engine_cwd(),
+                project: ctx.repo_root.clone(),
                 primary: TurnFiles::default(),
                 secondary: files,
                 stall_sec: 0,
@@ -1867,7 +1877,9 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 // keep this attempt's partial (its interim review text) so the run's reply is the
                 // dead review, not attempt 1's placeholder; the full stream (thoughts and all) stays
                 // on disk and is named by the handoff's further-turns list and the summary pointer.
-                let salvage = if ctx.engine == "grok" {
+                let salvage = if det.withheld {
+                    String::new()
+                } else if ctx.engine == "grok" {
                     let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::grok::grok_salvage(&text).unwrap_or_default()
                 } else if ctx.engine == "vibe" {
@@ -1883,8 +1895,17 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                     let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::mimo::mimo_salvage(&text).unwrap_or_default()
                 } else if ctx.engine == "qwen" {
-                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
-                    crate::engines::qwen::qwen_salvage(&text, &ctx.engine_model).unwrap_or_default()
+                    // the engine's own partial first: a stream withheld from the record has none
+                    let partial = match &other {
+                        AttemptOutcome::TimedOut { partial, .. }
+                        | AttemptOutcome::Stopped { partial, .. } => partial.clone(),
+                        _ => None,
+                    };
+                    partial.unwrap_or_else(|| {
+                        let text = run_fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                        crate::engines::qwen::qwen_salvage(&text, &ctx.engine_model)
+                            .unwrap_or_default()
+                    })
                 } else {
                     String::new()
                 };
@@ -2088,7 +2109,11 @@ pub(super) fn build_partial_reply(args: PartialReply) {
     }
     if sec.continue_ran {
         let cont_events = ctx.hpath("continue.events.jsonl");
-        let cont_text = run_fs::read_to_string(&cont_events).unwrap_or_default();
+        let cont_text = if sec.continue_withheld {
+            String::new()
+        } else {
+            run_fs::read_to_string(&cont_events).unwrap_or_default()
+        };
         let note = if sec.continue_killed {
             format!(
                 "killed at {} s of {} s",

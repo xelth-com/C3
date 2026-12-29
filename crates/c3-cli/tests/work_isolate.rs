@@ -1203,6 +1203,162 @@ kill -9 $PPID
     }
 }
 
+/// The key's value in what a qwen worker changed - on the first attempt, a resumed one and a self-fix:
+/// no artifact has it, the run is marked, and `--apply` refuses it.
+#[cfg(unix)]
+#[test]
+fn a_qwen_workers_change_that_holds_its_key_is_marked_and_not_applied() {
+    let init = r#"{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen4-max","permission_mode":"default"}"#;
+    // $N is the number of the attempt; each leaks in the one the case is about
+    for (tag, leak_at, check) in [
+        ("first", 1, false),
+        ("resumed", 2, false),
+        ("selffix", 2, true),
+    ] {
+        let e = IsoEnv::new(&format!("qwen-leak-{tag}"));
+        let bs = e.brief.to_string_lossy().to_string();
+        let body = format!(
+            r##"#!/bin/sh
+cat >/dev/null
+echo x >> '{log}'
+N=$(wc -l < '{log}')
+printf '%s\n' '{init}'
+echo "attempt $N" > "try-$N.txt"
+if [ "$N" -eq {leak_at} ]; then
+  echo "use $QWEN_TEST_KEY_VAR here" > note.txt
+  head=$(printf '%s' "$QWEN_TEST_KEY_VAR" | cut -c1-9); tail=$(printf '%s' "$QWEN_TEST_KEY_VAR" | cut -c10-)
+  printf '%s\n' "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"wrote $head\"}}]}}}}"
+  printf '%s\n' "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"$tail down\"}}]}}}}"
+elif [ '{tag}' = resumed ]; then
+  printf '%s\n' '{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"Quota exhausted: Your token-plan 1-month quota has been exhausted."}}}}'
+  exit 1
+fi
+printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":""}}'
+"##,
+            log = e.work.join("n.txt").display(),
+        );
+        let script = write_codex_script(&e.work, "fake-qwen", &body);
+        let ss = script.to_string_lossy().to_string();
+        let env = [
+            ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
+            ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
+        ];
+        let mut args = vec![
+            "work",
+            "--task",
+            "tl",
+            "--brief",
+            &bs,
+            "--provider",
+            "alibaba",
+        ];
+        args.push("--isolate");
+        if check {
+            // green on the baseline, red after the first attempt, and it prints what the second wrote
+            let cmd = "test ! -f try-1.txt || cat note.txt";
+            args.extend(["--check", cmd, "--max-self-fix", "1"]);
+        }
+        let mut said = Vec::new();
+        said.push(e.run_c3(&args, &env));
+        if tag == "resumed" {
+            said.push(e.run_c3(&["work", "--task", "tl", "--resume"], &env));
+        }
+        let dir = std::fs::read_dir(e.repo.join(".collab/tl/work"))
+            .unwrap()
+            .flatten()
+            .find(|d| d.path().is_dir())
+            .unwrap();
+        let read = |n: &str| std::fs::read_to_string(dir.path().join(n)).unwrap();
+        let rec: Value = serde_json::from_str(&read("run.json")).unwrap();
+        assert_eq!(rec["status"], "done", "{tag}: {rec:#}");
+        assert_eq!(rec["key_in_changes"], true, "{tag}: {rec:#}");
+        let marker = "<redacted:QWEN_TEST_KEY_VAR>";
+        assert!(read("patch.diff").contains(marker), "{tag}");
+        assert!(
+            read("report.md").contains(&format!("wrote {marker} down")),
+            "{tag}"
+        );
+        assert!(read("events.jsonl").contains("\"withheld\""), "{tag}");
+        if check {
+            assert!(read("check.log").contains(marker), "{tag}");
+        }
+        let id = dir.file_name().to_string_lossy().into_owned();
+        let o = e.run_c3(&["work", "--task", "tl", "--id", &id, "--apply"], &env);
+        let err = String::from_utf8_lossy(&o.stderr).to_string();
+        assert!(!o.status.success(), "{tag}: {err}");
+        assert!(
+            err.contains("hold the value of the endpoint's key"),
+            "{tag}: {err}"
+        );
+        assert!(!e.repo.join("note.txt").exists(), "{tag}");
+        said.push(o);
+        for o in &said {
+            let t = [&o.stdout[..], &o.stderr[..]].concat();
+            assert!(
+                !String::from_utf8_lossy(&t).contains(QWEN_KEY_VALUE),
+                "{tag}"
+            );
+        }
+        let mut stack = vec![e.repo.join(".collab"), e.work.join("codexhome")];
+        while let Some(d) = stack.pop() {
+            for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = x.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(b) = std::fs::read(&p) {
+                    let t = String::from_utf8_lossy(&b).into_owned();
+                    assert!(!t.contains(QWEN_KEY_VALUE), "{tag}: {}", p.display());
+                }
+            }
+        }
+    }
+}
+
+/// A qwen worker whose CLI ran another model than the requested one failed, whatever it reported.
+#[cfg(unix)]
+#[test]
+fn a_qwen_worker_on_another_model_is_not_done() {
+    let e = IsoEnv::new("qwen-model");
+    let bs = e.brief.to_string_lossy().to_string();
+    let body = r##"#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen3-coder","permission_mode":"default"}'
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"fine"}'
+"##;
+    let script = write_codex_script(&e.work, "fake-qwen", body);
+    let ss = script.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
+        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
+    ];
+    let args = [
+        "work",
+        "--task",
+        "tm",
+        "--brief",
+        &bs,
+        "--provider",
+        "alibaba",
+        "--isolate",
+    ];
+    let o = e.run_c3(&args, &env);
+    assert!(!o.status.success());
+    let dir = std::fs::read_dir(e.repo.join(".collab/tm/work"))
+        .unwrap()
+        .flatten()
+        .find(|d| d.path().is_dir())
+        .unwrap();
+    let rec: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run.json")).unwrap())
+            .unwrap();
+    assert_eq!(rec["status"], "died", "{rec:#}");
+    let why = rec["error"].as_str().unwrap();
+    assert!(
+        why.contains("`qwen3-coder`") && why.contains("`qwen4-max`"),
+        "{why}"
+    );
+}
+
 #[cfg(windows)]
 fn write_holding_codex_launcher(
     dir: &Path,

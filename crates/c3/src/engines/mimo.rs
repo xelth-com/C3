@@ -88,6 +88,8 @@ pub struct MimoEngine {
     pub launcher: String,
     /// The run's throwaway worktree (a linked worktree with a `.git` file); never the live checkout.
     pub cwd: PathBuf,
+    /// The reviewed project: C3's private home may not lie in it.
+    pub project: PathBuf,
     /// The primary turn's streams.
     pub primary: TurnFiles,
     /// The secondary turn's streams (format repair / timeout continuation / read-insist).
@@ -454,7 +456,7 @@ pub fn mimo_version(launcher: &str) -> Result<String, String> {
     if crate::budget::in_reading_child() {
         return Err("not run inside a C3 child".into());
     }
-    let home = mimo_home()?;
+    let home = mimo_home(None)?;
     let Some(_lock) = try_lock_home_now(&home)? else {
         return Err(MIMO_HOME_BUSY.to_string());
     };
@@ -599,12 +601,9 @@ pub fn mimo_credential(
 /// can open - private already, or created by C3 in one step, never adopted
 /// ([`private_or_created`]) - it holds the sessions (the reviewed code a turn read included).
 /// Stable across runs, so a session can be resumed and exported.
-pub fn mimo_home() -> Result<PathBuf, String> {
-    let codex_home = crate::providers::get_codex_home();
-    if codex_home.trim().is_empty() {
-        return Err("no Codex home (CODEX_HOME / ~/.codex) for the mimo home".to_string());
-    }
-    let home = Path::new(&codex_home).join("c3").join("mimo-home");
+/// Always an absolute path, and never inside the reviewed `project` (`None`: no review runs).
+pub fn mimo_home(project: Option<&Path>) -> Result<PathBuf, String> {
+    let home = crate::state_dir::engine_home("mimo-home", project)?;
     private_or_created(&home)?;
     Ok(home)
 }
@@ -1198,7 +1197,7 @@ pub fn mimo_login_providers(
     if crate::budget::in_reading_child() {
         return Err("not listed inside a C3 child".to_string());
     }
-    let home = mimo_home()?;
+    let home = mimo_home(None)?;
     let _lock = lock_home(&home, wait)?;
     // (0.2.17, F02-1 / F05-4) `data` and the redirect targets checked first: an anomaly stops the
     // listing
@@ -1282,7 +1281,7 @@ pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::C
                 .to_string(),
         );
     };
-    let home = match mimo_home() {
+    let home = match mimo_home(None) {
         Ok(h) => h,
         Err(why) => return CredentialResult::unknown(why),
     };
@@ -1637,7 +1636,7 @@ impl MimoEngine {
         }
         // `home`: C3's private folder (the lock, the local commands' output files, the run's
         // MIMOCODE_HOME - always: 0.2.17 has no turn in the operator's own mimo home)
-        let home = match mimo_home() {
+        let home = match mimo_home(Some(&self.project)) {
             Ok(h) => h,
             Err(e) => return Ok(Self::refuse("capability", e)),
         };

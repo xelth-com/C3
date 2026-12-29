@@ -386,6 +386,8 @@ struct Secondary {
     continue_ran: bool,
     /// The continuation turn was itself killed on its timeout.
     continue_killed: bool,
+    /// (qwen) The engine withheld the continuation: its stream is not read again.
+    continue_withheld: bool,
     /// (wave 27c, D2) the operator stopped the TIMEOUT CONTINUATION (-Kick): the timeout outcome
     /// and its salvage stay (never rewritten to an operator stop), and a warning is emitted.
     continue_kicked: bool,
@@ -5284,6 +5286,7 @@ fn run_primary_turn(
             let eng = crate::engines::mimo::MimoEngine {
                 launcher: ctx.engine_launcher.clone(),
                 cwd: ctx.engine_cwd(),
+                project: ctx.repo_root.clone(),
                 primary,
                 secondary: TurnFiles::default(),
                 stall_sec: ctx.stall_sec,
@@ -5308,6 +5311,7 @@ fn run_primary_turn(
             let eng = crate::engines::qwen::QwenEngine {
                 launcher: ctx.engine_launcher.clone(),
                 cwd: ctx.engine_cwd(),
+                project: ctx.repo_root.clone(),
                 primary,
                 secondary: TurnFiles::default(),
                 stall_sec: ctx.stall_sec,
@@ -6232,7 +6236,13 @@ fn finish(args: Finish) -> i32 {
             sec.claude_turns.push(cm);
         }
     }
-    let main_events_text = run_fs::read_to_string(&ctx.events_path).unwrap_or_default();
+    // (qwen) of a turn the engine withheld nothing is read again; why it was is a warning of the run
+    let main_events_text = if detail.withheld {
+        sec.engine_warnings.extend(detail.warnings.clone());
+        String::new()
+    } else {
+        run_fs::read_to_string(&ctx.events_path).unwrap_or_default()
+    };
     // (wave 26b, D15) a codex run that failed mid-run still emitted `thread.started`; take that
     // thread so the salvage footer can name it for a resume.
     if !is_engine && thread.is_empty() {

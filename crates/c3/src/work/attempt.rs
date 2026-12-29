@@ -70,6 +70,8 @@ pub(super) struct Captured {
     pub(super) stderr: String,
     /// The event stream for the record, when it is not the file's own bytes: without a key's value.
     redacted: Option<Vec<u8>>,
+    /// `redacted` is one line that stands for a stream C3 does not keep.
+    withheld: bool,
     /// The two files, events first, to be removed ([`cleanup`]) once the result is recorded.
     pub(super) files: [DeferredTemp; 2],
 }
@@ -119,10 +121,28 @@ impl Capture {
     ) -> Result<Captured, String> {
         let (events, events_file) = self.events.finish(&self.root)?;
         let (stderr, stderr_file) = self.stderr.finish(&self.root)?;
+        let Some(k) = scrub else {
+            return Ok(Captured {
+                events,
+                stderr,
+                redacted: None,
+                withheld: false,
+                files: [events_file, stderr_file],
+            });
+        };
+        let clean = k.clean_stream(&events);
+        // the file's own bytes where nothing but the value as written had to go
+        let bytes = k.apply_bytes(&events_file.bytes);
+        let redacted = if String::from_utf8_lossy(&bytes) == clean.published() {
+            bytes
+        } else {
+            clean.published().as_bytes().to_vec()
+        };
         Ok(Captured {
-            events: scrub.map_or_else(|| events.clone(), |k| k.apply(&events)),
-            stderr: scrub.map_or_else(|| stderr.clone(), |k| k.apply(&stderr)),
-            redacted: scrub.map(|k| k.apply_bytes(&events_file.bytes)),
+            withheld: clean.withheld.is_some(),
+            events: clean.text,
+            stderr: k.clean(&stderr),
+            redacted: Some(redacted),
             files: [events_file, stderr_file],
         })
     }
@@ -146,6 +166,16 @@ impl Captured {
     /// The event stream for the record: byte for byte, but for a key's value.
     pub(super) fn event_bytes(&self) -> &[u8] {
         self.redacted.as_deref().unwrap_or(&self.files[0].bytes)
+    }
+
+    /// The stream the run is judged by: `history`, the whole record with this attempt at its end -
+    /// with the attempt's own text where the record has only the line that stands for it.
+    pub(super) fn judged(&self, history: String) -> String {
+        let line = String::from_utf8_lossy(self.event_bytes());
+        match history.rfind(line.trim_end()) {
+            Some(i) if self.withheld => format!("{}{}", &history[..i], self.events),
+            _ => history,
+        }
     }
 }
 

@@ -29,6 +29,13 @@
 #   FAKE_QWEN_WRITE=<rel>          a rogue write into the working directory
 #   FAKE_QWEN_HANG=1               a new turn emits init + text, then hangs
 #   FAKE_QWEN_NO_INPUT=<n>         the first <n> turns miss the prompt on stdin (as measured), exit 1
+#   FAKE_QWEN_SPLIT_KEY=1          the answer holds the value of the entry's key variable, split over
+#                                  two text parts; the result event carries no answer
+#   FAKE_QWEN_ESCAPE_KEY=1         that value is written with JSON escapes wherever the stream has it
+#   FAKE_QWEN_EARLY_RESULT=1       a successful result with the answer comes before the init event
+#   FAKE_QWEN_INIT_NO_SESSION=1    the init event names no session (the other events do)
+#   FAKE_QWEN_RESUME_LOCK_DIR=<p>  a resumed turn makes that folder read-only
+#   FAKE_QWEN_RESUME_MOVE_DIR=<p>  a resumed turn renames that folder to <p>-moved
 #   FAKE_QWEN_RESUME_HANG=1        a resumed turn emits init + text, then hangs
 #   FAKE_QWEN_ECHO_HANG=1          a new turn emits init + a text with the value of the entry's key
 #                                  variable (on stderr too), then hangs
@@ -190,7 +197,15 @@ $n = 0
 function Uid { $script:n++; return [guid]::NewGuid().ToString() }
 $lines = New-Object System.Collections.Generic.List[string]
 function Emit { param($Obj) $lines.Add((J $Obj)) }
-function Flush-Lines { if ($lines.Count -gt 0) { Out-Bytes (($lines -join "`n") + "`n"); $lines.Clear() } }
+function Flush-Lines {
+    if ($lines.Count -eq 0) { return }
+    $out = ($lines -join "`n") + "`n"
+    if ($env:FAKE_QWEN_ESCAPE_KEY -eq '1') {
+        $kv = [Environment]::GetEnvironmentVariable($keyName)
+        $out = $out.Replace($kv, (-join ($kv.ToCharArray() | ForEach-Object { '\u{0:x4}' -f [int]$_ })))
+    }
+    Out-Bytes $out; $lines.Clear()
+}
 $zero = [ordered]@{ input_tokens = 0; output_tokens = 0 }
 
 # a missing key: no init event, one error result, exit 1 (measured)
@@ -214,6 +229,14 @@ function Assistant { param($Content, $Usage) return [ordered]@{ type = 'assistan
 function ToolResult { param([string]$Id, [bool]$IsError, [string]$Text) return [ordered]@{ type = 'user'; uuid = (Uid); session_id = $shownSid; parent_tool_use_id = $null; message = [ordered]@{ role = 'user'; content = @([ordered]@{ type = 'tool_result'; tool_use_id = $Id; is_error = $IsError; content = $Text }) } } }
 $u1 = [ordered]@{ input_tokens = 1000; output_tokens = 10; cache_read_input_tokens = 0; total_tokens = 1010 }
 
+if ($env:FAKE_QWEN_INIT_NO_SESSION -eq '1') { $init.Remove('session_id') }
+if ($env:FAKE_QWEN_EARLY_RESULT -eq '1') {
+    $early = if ($env:FAKE_QWEN_REPLY) { [IO.File]::ReadAllText($env:FAKE_QWEN_REPLY, $u8) } else { 'OK' }
+    Emit ([ordered]@{ type = 'result'; subtype = 'success'; uuid = (Uid); session_id = $shownSid; is_error = $false; num_turns = 1; result = $early; usage = $zero; permission_denials = @() })
+    Emit $init; Flush-Lines; Write-Log (Now-Ms); exit 0
+}
+if ($resumeArg -and $env:FAKE_QWEN_RESUME_LOCK_DIR) { & chmod 555 $env:FAKE_QWEN_RESUME_LOCK_DIR }
+if ($resumeArg -and $env:FAKE_QWEN_RESUME_MOVE_DIR) { [IO.Directory]::Move($env:FAKE_QWEN_RESUME_MOVE_DIR, $env:FAKE_QWEN_RESUME_MOVE_DIR + '-moved') }
 if ($env:FAKE_QWEN_NO_INIT -eq '1') {
     Emit (Assistant @([ordered]@{ type = 'text'; text = 'answer without init' }) $u1)
 } else {
@@ -278,7 +301,14 @@ for ($i = 1; $i -le $tc; $i++) {
     $turns++
 }
 $u2 = [ordered]@{ input_tokens = 1200; output_tokens = 30; cache_read_input_tokens = 800; total_tokens = 1230 }
-Emit (Assistant @([ordered]@{ type = 'text'; text = $replyText }) $u2)
+if ($env:FAKE_QWEN_SPLIT_KEY -eq '1') {
+    $kv = [Environment]::GetEnvironmentVariable($keyName); $half = [int]($kv.Length / 2)
+    Emit (Assistant @([ordered]@{ type = 'text'; text = 'The key is ' + $kv.Substring(0, $half) }) $zero)
+    Emit (Assistant @([ordered]@{ type = 'text'; text = $kv.Substring($half) + ' as printed.' }) $u2)
+    $replyText = ''
+} else {
+    Emit (Assistant @([ordered]@{ type = 'text'; text = $replyText }) $u2)
+}
 if ($env:FAKE_QWEN_SECOND_INIT -eq '1') { $init2 = [ordered]@{}; foreach ($k in $init.Keys) { $init2[$k] = $init[$k] }; $init2.tools = @($tools + 'run_shell_command'); Emit $init2 }
 $inTok = 1200 + 1000 * ($turns - 1); $outTok = 30 + 10 * ($turns - 1)
 Emit ([ordered]@{ type = 'result'; subtype = 'success'; uuid = (Uid); session_id = $shownSid; is_error = $false; duration_ms = 1500; duration_api_ms = 1200; num_turns = $turns; result = $replyText; usage = [ordered]@{ input_tokens = $inTok; output_tokens = $outTok; cache_read_input_tokens = 800; total_tokens = ($inTok + $outTok) }; permission_denials = $denials })

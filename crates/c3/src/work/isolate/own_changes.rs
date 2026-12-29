@@ -263,6 +263,7 @@ fn check_needed(row: &TrustedRunRecord) -> bool {
 fn eligible(row: &TrustedRunRecord) -> bool {
     row.isolated
         && row.outcome == "done"
+        && !row.key_in_changes
         && !tamper_blocks(row)
         && row.scope_violations.is_empty()
         && (row.check_cmd.trim().is_empty() || row.check_passed == Some(true))
