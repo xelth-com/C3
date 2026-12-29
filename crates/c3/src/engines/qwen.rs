@@ -2041,7 +2041,7 @@ pub struct QwenTurn {
     pub tool_calls: usize,
     pub review_guard_fired: bool,
     pub init_guard_fired: bool,
-    /// C3 must not use anything this turn produced ([`withhold`]).
+    /// C3 must not use anything this turn produced ([`withhold`], or the init guard stopped it).
     pub withheld: bool,
     pub warnings: Vec<String>,
     pub wall_seconds: f64,

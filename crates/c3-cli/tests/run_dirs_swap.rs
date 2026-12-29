@@ -582,7 +582,7 @@ fn a_wait_says_when_a_later_runs_record_is_gone() {
     let held = std::fs::read_to_string(&fake).unwrap().replace(
         "cat >/dev/null\n",
         &format!(
-            "cat >/dev/null\nwhile [ ! -e '{}' ]; do sleep 0.2; done\n",
+            "cat >/dev/null\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 600 ]; do sleep 0.2; i=$((i+1)); done\n",
             go.display()
         ),
     );

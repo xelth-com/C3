@@ -1438,7 +1438,11 @@ fn qwen_a_refused_continuation_leaves_nothing_to_salvage() {
         assert_eq!(stream.lines().count() == 1, refused, "{ends}: {stream}");
         let partial = task_files(&e, ".partial.md");
         assert!(partial.contains("partial review text"), "{ends}: {partial}");
-        assert_eq!(partial.contains("read_file"), !refused, "{ends}: {partial}");
+        assert_eq!(
+            partial.contains("Tool calls (2)"),
+            !refused,
+            "{ends}: {partial}"
+        );
     }
 }
 
