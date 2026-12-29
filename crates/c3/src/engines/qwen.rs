@@ -1560,9 +1560,12 @@ impl InitGuard {
 /// Whether a `result` event is an explicit failure that carries no answer.
 fn early_failure(obj: &Value) -> bool {
     let subtype = obj.get("subtype").and_then(Value::as_str).unwrap_or("");
-    let said = obj.get("is_error").and_then(Value::as_bool);
+    let failed = match obj.get("is_error") {
+        None => subtype.starts_with("error"),
+        Some(said) => said == &Value::Bool(true),
+    };
     !matches!(subtype, "" | "success")
-        && (said == Some(true) || said.is_none() && subtype.starts_with("error"))
+        && failed
         && match obj.get("result") {
             None | Some(Value::Null) => true,
             Some(Value::String(s)) => s.trim().is_empty(),
@@ -3881,6 +3884,7 @@ mod tests {
             result(r#""subtype":"success","is_error":false"#),
             result(r#""is_error":true"#),
             result(r#""subtype":"pending""#),
+            result(r#""subtype":"error_x","is_error":"no""#),
             result(r#""subtype":"error_x","is_error":true,"result":"early""#),
         ] {
             let e = read_qwen_events(&format!("{early}\n{}\n", named(S1)), M, false);
