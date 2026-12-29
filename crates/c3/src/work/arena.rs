@@ -655,6 +655,13 @@ fn escalation_reason(
     None
 }
 
+/// Whether `c3 work` can start a worker through `e`: a worker engine with the role; qwen only on the
+/// CLI's own sign-in.
+fn can_work(e: &RosterEntry) -> bool {
+    WorkerEngine::parse(&e.engine).is_some_and(|w| w != WorkerEngine::Qwen || e.endpoint.is_none())
+        && e.roles.iter().any(|r| r == "worker")
+}
+
 /// Recommend the cheapest healthy worker that has not hit anti-junk auto-escalation thresholds.
 /// Within one tier the worker whose allowance (`spare`) resets first goes first, at the same reset the
 /// one with the most left; workers without one keep the roster's order behind them.
@@ -679,9 +686,7 @@ pub fn recommend_worker(
 
     let mut worker_entries: Vec<(WorkerTier, Option<SpareAllowance>, &RosterEntry)> = roster
         .active_entries()
-        .filter(|e| {
-            WorkerEngine::parse(&e.engine).is_some() && e.roles.iter().any(|r| r == "worker")
-        })
+        .filter(|e| can_work(e))
         .map(|e| (classify_tier(e), spare(e), e))
         .collect();
     // a stable sort: whoever is equal keeps the roster's order
@@ -709,8 +714,7 @@ pub fn recommend_worker(
                 let (evaluated, rework, samples, survival, tampered, _) =
                     effective_stats_for_candidate(stats, kind_norm.as_deref());
                 classify_tier(e) == tier
-                    && WorkerEngine::parse(&e.engine).is_some()
-                    && e.roles.iter().any(|r| r == "worker")
+                    && can_work(e)
                     && !out_providers.contains(&e.provider)
                     && escalation_reason(evaluated, rework, samples, survival, tampered).is_none()
             })

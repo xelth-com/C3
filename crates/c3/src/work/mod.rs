@@ -778,23 +778,17 @@ fn engine_launch_guard(
             Ok(())
         }
         WorkerEngine::Qwen => {
-            let ep = entry.endpoint.as_ref();
-            if let Some((_, why)) =
-                crate::engines::qwen::route_problem(ep, model, entry.api_billing_accepted, true)
-            {
-                return Err(why);
+            // C3 cannot keep a key the worker holds out of what the worker writes
+            if entry.endpoint.is_some() {
+                return Err(format!(
+                    "the roster entry '{}' gives the qwen worker an endpoint key, and C3 cannot keep a key a worker holds out of what it writes; a qwen worker runs only on the CLI's own sign-in - sign in with `qwen` and use an entry without `endpoint`, or run the same plan through the `claude` engine",
+                    entry.provider
+                ));
             }
-            match ep.filter(|ep| {
-                std::env::var(&ep.env_key)
-                    .map(|v| v.trim().is_empty())
-                    .unwrap_or(true)
-            }) {
-                Some(ep) => Err(format!(
-                    "qwen endpoint env variable '{}' is not set",
-                    ep.env_key
-                )),
-                None => Ok(()),
-            }
+            crate::engines::qwen::route_problem(None, model, entry.api_billing_accepted, true)
+                .map_or(Ok(()), |(_, why)| {
+                    Err(format!("{why} (a qwen worker has no endpoint mode)"))
+                })
         }
         WorkerEngine::Codex
         | WorkerEngine::Vibe
@@ -968,12 +962,7 @@ fn worker_child_env(
         }
         WorkerEngine::Qwen => {
             engine_launch_guard(engine, entry, model)?;
-            let key_env = entry
-                .endpoint
-                .as_ref()
-                .map(|ep| ep.env_key.as_str())
-                .unwrap_or("");
-            let mut env = crate::engines::qwen::qwen_child_env(key_env);
+            let mut env = crate::engines::qwen::qwen_child_env("");
             env.extend(std::env::vars_os().filter_map(|(k, v)| {
                 let k = k.into_string().ok()?;
                 is_build_env(&k.to_uppercase()).then_some(())?;
@@ -1063,9 +1052,6 @@ struct PreparedRuntime {
     extra_env: Vec<(String, String)>,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
-    /// (qwen, auth endpoint) Takes the key's value out of what the attempt wrote: the worker's shell
-    /// has the variable and can print it.
-    key_scrub: Option<crate::engines::qwen::KeyScrub>,
     /// The private directories the engine is pointed at, held open for the launch
     /// ([`verify_runtime_before_spawn`]).
     runtime_dirs: Vec<crate::contain::Root>,
@@ -1120,7 +1106,6 @@ fn prepare_engine_runtime(
     let mut extra_env: Vec<(String, String)> = Vec::new();
     let mut zcode_guard = None;
     let mimo_dir = None;
-    let mut key_scrub = None;
     let mut runtime_dirs: Vec<crate::contain::Root> = Vec::new();
     match engine {
         WorkerEngine::Vibe => {
@@ -1218,16 +1203,13 @@ fn prepare_engine_runtime(
             // the run's storage lies in the Codex home too: never inside the project
             crate::state_dir::engine_home(crate::engines::qwen::QWEN_HOME_DIR, Some(repo_root))?;
             let qwen_root = private_dir("qwen-home")?;
-            let w = crate::engines::qwen::worker_runtime(
+            extra_env.extend(crate::engines::qwen::worker_runtime(
                 qwen_root.path(),
                 launcher,
-                entry.endpoint.as_ref(),
                 entry.api_billing_accepted,
                 model,
                 effort,
-            )?;
-            extra_env.extend(w.env);
-            key_scrub = w.scrub;
+            )?);
             runtime_dirs.push(qwen_root);
         }
         WorkerEngine::Claude
@@ -1243,7 +1225,6 @@ fn prepare_engine_runtime(
         extra_env,
         _zcode_guard: zcode_guard,
         _mimo_dir: mimo_dir,
-        key_scrub,
         runtime_dirs,
     })
 }
@@ -1646,7 +1627,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         ),
         WorkerEngine::Agy => engines::agy_work_args(&pre.model, effort.as_deref(), None),
     };
-    let mut rt = match prepare_engine_runtime(
+    let rt = match prepare_engine_runtime(
         pre.engine,
         &pre.entry,
         &pre.repo_root,
@@ -1774,7 +1755,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     };
     // (`F27-10`) The worker writes into the run's private storage; the record gets copies afterwards.
     let opened = isolate::open_capture_root(&run_key)
-        .and_then(|root| Capture::open(root, "0", rt.key_scrub.is_some()))
+        .and_then(|root| Capture::open(root, "0"))
         .map_err(|why| format!("could not make the output files of the worker ({why})"));
     let (capture, stdout_file, stderr_file) = match opened {
         Ok(x) => x,
@@ -1881,17 +1862,15 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_spawn: Some(&before_spawn_init),
         }),
     );
-    let key_scrub = rt.key_scrub.take();
     drop((rt, staged_prompt));
 
     // (`F25-16`, `F27-10`) Everything the run is judged by comes from the two private files this
     // attempt made. The record gets its copies before anything else is decided. A worker that was
     // not started wrote nothing, and nothing is published for it (`F29-2`).
     let output = if result.started {
-        capture.finish(key_scrub.as_ref()).and_then(|captured| {
+        capture.finish().and_then(|captured| {
             let text =
                 events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes())?;
-            let text = captured.judged(text);
             attempt::keep_public_copy(
                 &rec_root_handle,
                 std::ffi::OsStr::new(".stderr"),
@@ -1946,7 +1925,6 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     };
     let mut rec = match refresh_artifacts_for_run(
         pre.engine,
-        key_scrub.as_ref(),
         &events_text,
         &rec_root_handle,
         &pre.repo_root,
@@ -2108,7 +2086,6 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         let ctx = CheckCtx {
             engine: pre.engine,
             model: &pre.model,
-            key_scrub: key_scrub.as_ref(),
             repo_root: &pre.repo_root,
             collab_root: &pre.collab_root,
             work_root: &work_root_handle,
@@ -2356,9 +2333,6 @@ fn print_run_line(rec: &RunRecord) {
     );
     if !rec.scope_violations.is_empty() {
         println!("{TOOL}: OUT OF SCOPE: {}", rec.scope_violations.join(", "));
-    }
-    if rec.key_in_changes {
-        println!("{TOOL}: {}", isolate::KEY_IN_CHANGES);
     }
     for q in &rec.board_unposted {
         println!("{TOOL}: QUESTION NOT ON THE BOARD: {q}");
@@ -3092,7 +3066,6 @@ fn refresh_artifacts(
     let events_text = read_events_strict_in(&rec_root, std::ffi::OsStr::new("events.jsonl"))?;
     refresh_artifacts_for_run(
         engine,
-        None,
         &events_text,
         &rec_root,
         repo_root,
@@ -3122,12 +3095,9 @@ struct TrustedExecMeta<'a> {
     started: &'a str,
 }
 
-/// `scrub` takes the endpoint key's value out of every artifact; a run whose changes hold it is marked
-/// (`key_in_changes`), in the trusted ledger too, and `--apply` refuses it.
 #[allow(clippy::too_many_arguments)]
 fn refresh_artifacts_for_run(
     engine: WorkerEngine,
-    scrub: Option<&crate::engines::qwen::KeyScrub>,
     events_text: &str,
     rec_root: &crate::contain::Root,
     repo_root: &Path,
@@ -3140,12 +3110,8 @@ fn refresh_artifacts_for_run(
     trusted_meta: Option<TrustedExecMeta<'_>>,
 ) -> Result<RunRecord, String> {
     let rec_dir = rec_root.path();
-    let clean = |t: &str| match scrub {
-        Some(k) => sanitize(&k.clean(t)),
-        None => sanitize(t),
-    };
     let sum = engines::summarize(engine, events_text);
-    write_contained_file(rec_root, "report.md", clean(&sum.report).as_bytes())?;
+    write_contained_file(rec_root, "report.md", sanitize(&sum.report).as_bytes())?;
 
     let (after, stat) = if let Some(wt_root) = isolated_wt_root {
         (
@@ -3158,7 +3124,7 @@ fn refresh_artifacts_for_run(
     write_contained_file(
         rec_root,
         "diff.txt",
-        clean(&diff_text(before, &after, &stat)).as_bytes(),
+        sanitize(&diff_text(before, &after, &stat)).as_bytes(),
     )?;
 
     let mut rec = record::read_record_in(rec_root.dir(), rec_dir)?.ok_or_else(|| {
@@ -3263,62 +3229,11 @@ fn refresh_artifacts_for_run(
     } else {
         record::run_patch(repo_root, before_hashes, &changed)
     };
-    write_contained_file(rec_root, "patch.diff", clean(&patch_text).as_bytes())?;
+    write_contained_file(rec_root, "patch.diff", sanitize(&patch_text).as_bytes())?;
     rec.scope = authoritative_scope.to_vec();
     let scope_root = isolated_wt_root.map(|r| r.path()).unwrap_or(repo_root);
     rec.scope_violations =
         record::scope_violations(scope_root, authoritative_scope, &changed, &collab_rel);
-    rec.key_in_changes = false;
-    if let Some(k) = scrub {
-        // an untracked directory stands for the files in it
-        let files: Vec<String> = changed
-            .iter()
-            .flat_map(|p| record::expand_path(scope_root, p))
-            .collect();
-        let named = rec
-            .files_changed
-            .iter()
-            .chain(&rec.scope_violations)
-            .chain(&files)
-            .any(|p| k.holds(p));
-        rec.key_in_changes = named || k.holds(&patch_text);
-        // a binary file's content is not in the patch
-        if !rec.key_in_changes {
-            let root = crate::contain::Root::open(scope_root)
-                .map_err(|e| format!("{} {}", scope_root.display(), e.words()))?;
-            for p in &files {
-                rec.key_in_changes |= isolate::read_bytes_and_mode_under_root(&root, p)?
-                    .is_some_and(|(b, _)| k.holds(&String::from_utf8_lossy(&b)));
-            }
-        }
-        if named {
-            for p in rec
-                .files_changed
-                .iter_mut()
-                .chain(&mut rec.scope_violations)
-            {
-                *p = k.clean(p);
-            }
-            for m in [&mut rec.worker_end_hashes, &mut rec.worker_end_fingerprints] {
-                *m = std::mem::take(m)
-                    .into_iter()
-                    .map(|(p, h)| (k.clean(&p), h))
-                    .collect();
-            }
-        }
-        if rec.isolated {
-            isolate::set_trusted_key_in_changes(
-                &RunKey {
-                    repo_root,
-                    collab_root,
-                    task: &rec.task,
-                    run_id: &rec.id,
-                    generation: &rec.generation,
-                },
-                rec.key_in_changes,
-            )?;
-        }
-    }
     Ok(rec)
 }
 
@@ -3673,7 +3588,6 @@ struct ResumeEnv {
     window_sec: i64,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
-    key_scrub: Option<crate::engines::qwen::KeyScrub>,
     runtime_dirs: Vec<crate::contain::Root>,
     staged_prompt: Option<isolate::StagedPrompt>,
 }
@@ -3691,8 +3605,7 @@ impl ResumeEnv {
 
     /// The output files of the turn `turn`, in the run's private storage (`F27-10`).
     fn open_capture(&self, turn: &str) -> Result<(Capture, std::fs::File, std::fs::File), String> {
-        isolate::open_capture_root(&self.run_key())
-            .and_then(|root| Capture::open(root, turn, self.key_scrub.is_some()))
+        isolate::open_capture_root(&self.run_key()).and_then(|root| Capture::open(root, turn))
     }
 
     /// What happens right before the worker of a claimed turn is started, for a resume and a self-fix
@@ -4089,7 +4002,6 @@ fn resume_env_with_prompt(
         window_sec,
         _zcode_guard: rt._zcode_guard,
         _mimo_dir: rt._mimo_dir,
-        key_scrub: rt.key_scrub,
         runtime_dirs: rt.runtime_dirs,
         staged_prompt,
     })
@@ -4319,7 +4231,7 @@ fn resume_once(
     };
     // (`F25-16`, `F27-10`) The attempt is judged by the two private files it made, and by nothing
     // that took their names. Reading them closes the last handle into the private storage.
-    let captured = capture.finish(renv.key_scrub.as_ref());
+    let captured = capture.finish();
     if !committed.load(std::sync::atomic::Ordering::SeqCst) {
         let ce = commit_err
             .lock()
@@ -4352,7 +4264,7 @@ fn resume_once(
         Some(attempt_n),
         captured.event_bytes(),
     ) {
-        Ok(t) => captured.judged(t),
+        Ok(t) => t,
         Err(e) => {
             let _ = fail_attempt(&e);
             return Ok("artifact_error".to_string());
@@ -4380,7 +4292,6 @@ fn resume_once(
     });
     let mut nrec = match refresh_artifacts_for_run(
         renv.engine,
-        renv.key_scrub.as_ref(),
         &events_text,
         rec_root,
         &renv.repo_root,
@@ -4467,7 +4378,6 @@ fn resume_once(
         let ctx = CheckCtx {
             engine: renv.engine,
             model: &renv.model,
-            key_scrub: renv.key_scrub.as_ref(),
             repo_root: &renv.repo_root,
             collab_root: &renv.collab_root,
             work_root,
@@ -5890,7 +5800,6 @@ fn detect_test_weakening(prev_patch: &str, new_patch: &str) -> bool {
 struct CheckCtx<'a> {
     engine: WorkerEngine,
     model: &'a str,
-    key_scrub: Option<&'a crate::engines::qwen::KeyScrub>,
     repo_root: &'a Path,
     collab_root: &'a Path,
     work_root: &'a crate::contain::Root,
@@ -5923,17 +5832,8 @@ fn run_check_and_self_fix(
     deferred_temps: &mut Vec<DeferredTemp>,
 ) -> Result<bool, String> {
     let log_rel = "check.log".to_string();
-    // the check runs what the worker wrote, and may print it
-    let run_check = || {
-        let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
-        (
-            p,
-            ec,
-            ms,
-            ctx.key_scrub.map_or_else(|| out.clone(), |k| k.clean(&out)),
-        )
-    };
-    let (mut passed, mut exit_code, mut duration_ms, mut output) = run_check();
+    let (mut passed, mut exit_code, mut duration_ms, mut output) =
+        run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
     // what the check command itself said the last time it ran (a tamper stop overrides `passed`)
     let mut last_check_passed = passed;
     write_contained_file(ctx.rec_root, &log_rel, output.as_bytes())?;
@@ -6158,7 +6058,7 @@ fn run_check_and_self_fix(
                     );
                     break;
                 }
-                let captured = capture.finish(renv.key_scrub.as_ref());
+                let captured = capture.finish();
                 if !committed.load(std::sync::atomic::Ordering::SeqCst) {
                     drop(renv);
                     let ce = commit_err
@@ -6180,7 +6080,6 @@ fn run_check_and_self_fix(
                     Some(attempt_n),
                     captured.event_bytes(),
                 )?;
-                *events_text = captured.judged(std::mem::take(events_text));
                 let (att_ev, att_stderr) = (captured.events, captured.stderr);
                 deferred_temps.extend(captured.files);
 
@@ -6195,7 +6094,6 @@ fn run_check_and_self_fix(
                 });
                 let updated = refresh_artifacts_for_run(
                     ctx.engine,
-                    ctx.key_scrub,
                     events_text,
                     ctx.rec_root,
                     ctx.repo_root,
@@ -6217,7 +6115,6 @@ fn run_check_and_self_fix(
                 rec.worker_end_hashes = updated.worker_end_hashes;
                 rec.worker_end_fingerprints = updated.worker_end_fingerprints;
                 rec.scope_violations = updated.scope_violations;
-                rec.key_in_changes = updated.key_in_changes;
                 rec.usage = updated.usage;
 
                 if let Some(snap_before) = ctx.live_before {
@@ -6283,7 +6180,7 @@ fn run_check_and_self_fix(
                     break;
                 }
 
-                let (p, ec, ms, out) = run_check();
+                let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
                 passed = p;
                 last_check_passed = p;
                 exit_code = ec;
@@ -6347,7 +6244,6 @@ fn run_check_and_self_fix(
         });
         let updated = refresh_artifacts_for_run(
             ctx.engine,
-            ctx.key_scrub,
             events_text,
             ctx.rec_root,
             ctx.repo_root,
@@ -6363,7 +6259,6 @@ fn run_check_and_self_fix(
         rec.worker_end_hashes = updated.worker_end_hashes;
         rec.worker_end_fingerprints = updated.worker_end_fingerprints;
         rec.scope_violations = updated.scope_violations;
-        rec.key_in_changes = updated.key_in_changes;
     }
 
     rec.check = Some(record::CheckRecord {

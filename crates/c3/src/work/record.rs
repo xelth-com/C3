@@ -223,10 +223,6 @@ pub struct RunRecord {
     /// each with the reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub board_unposted: Vec<String>,
-    /// The run's changes hold the value of its endpoint's key variable: the record shows them without
-    /// it, and `--apply` refuses the run. A copy of what the trusted ledger keeps.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub key_in_changes: bool,
 }
 
 /// What the coordinator had to do with the result of a run (`--mark`).

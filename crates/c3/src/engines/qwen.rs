@@ -586,7 +586,7 @@ impl UserFileGuard {
 /// (F02-2 / F03-8) The value of the endpoint mode's key variable, held for one turn only to take it
 /// out of every text of the child before C3 records or prints it: the child writes into private
 /// files, and only their content with each occurrence replaced by `<redacted:NAME>` goes anywhere
-/// else ([`publish_scrubbed`]; a worker's: `work::attempt`, and what C3 derives from its changes).
+/// else ([`publish_scrubbed`]).
 /// Texts are judged as a reader gets them: with JSON escapes decoded ([`KeyScrub::clean`]) and with
 /// the parts of a stream joined ([`KeyScrub::clean_stream`]). A
 /// value shorter than [`KeyScrub::MIN_CHARS`] is not scrubbed (it would match ordinary text), so
@@ -2209,15 +2209,6 @@ pub fn route_problem(
     key_problem(&ep.env_key).map(|why| ("auth".into(), why))
 }
 
-/// What a `c3 work` launch on qwen gets ([`worker_runtime`]).
-#[derive(Debug, Default)]
-pub struct QwenWorker {
-    /// The forced variables ([`qwen_forced_env`]) plus the build tools' homes.
-    pub env: Vec<(String, String)>,
-    /// Auth endpoint: takes the key's value out of the worker's files (its shell can print it).
-    pub scrub: Option<KeyScrub>,
-}
-
 /// Why what a qwen worker's attempt wrote may not be recorded under `model`: an `init` event names
 /// another one (the CLI falls back without an error), or the attempt succeeded without naming any.
 pub fn worker_model_problem(events: &str, model: &str) -> Option<String> {
@@ -2244,23 +2235,23 @@ pub fn worker_model_problem(events: &str, model: &str) -> Option<String> {
         .then(|| format!("the qwen CLI did not say which model it ran (requested: `{model}`)"))
 }
 
-/// Prepare the private `home` of one worker run: the same route guard, version guard, settings
-/// layers, trusted-folders file and planted-layer check as a reviewer's turn - only the tools of the
-/// command line differ. The home belongs to the run, so its sessions survive a resume and no lock is
-/// taken. In login mode the user's settings file is the lowest layer here too, but a worker has a
-/// shell: C3 does not hold the file or compare it (docs/work-mode.md).
+/// Prepare the private `home` of one worker run and return its forced variables ([`qwen_forced_env`])
+/// plus the build tools' homes. A worker runs only on the CLI's own sign-in: the route guard, version
+/// guard, settings layers, trusted-folders file and planted-layer check of a reviewer's login turn -
+/// only the tools of the command line differ. The home belongs to the run, so its sessions survive a
+/// resume and no lock is taken. The user's settings file is the lowest layer here too, but a worker
+/// has a shell: C3 does not hold the file or compare it (docs/work-mode.md).
 ///
 /// `HOME` is the private home, so the build tools would look for their own homes in it: `CARGO_HOME`
 /// and `RUSTUP_HOME` are set to the user's when they exist and the parent names no others.
 pub fn worker_runtime(
     home: &Path,
     launcher: &str,
-    endpoint: Option<&ClaudeEndpoint>,
     api_billing_accepted: bool,
     model: &str,
     effort: Option<&str>,
-) -> Result<QwenWorker, String> {
-    if let Some((_, why)) = route_problem(endpoint, model, api_billing_accepted, true) {
+) -> Result<Vec<(String, String)>, String> {
+    if let Some((_, why)) = route_problem(None, model, api_billing_accepted, true) {
         return Err(why);
     }
     let why = c3_core::qwen::effort_problem(effort.unwrap_or(""));
@@ -2268,30 +2259,18 @@ pub fn worker_runtime(
         return Err(why);
     }
     qwen_home_ready(home)?;
-    let (settings, defaults, scrub) = match endpoint {
-        Some(ep) => (
-            qwen_settings_json(Some((&ep.base_url, &ep.env_key)), model, effort),
-            home.join(QWEN_SYSTEM_DEFAULTS_FILE),
-            KeyScrub::from_env(&ep.env_key),
+    let why = match qwen_version_in(launcher, home) {
+        Ok(v) => c3_core::qwen::login_version_problem(&v),
+        Err(e) => format!(
+            "{} (`qwen --version` did not run: {e})",
+            c3_core::qwen::login_version_problem("")
         ),
-        None => {
-            let why = match qwen_version_in(launcher, home) {
-                Ok(v) => c3_core::qwen::login_version_problem(&v),
-                Err(e) => format!(
-                    "{} (`qwen --version` did not run: {e})",
-                    c3_core::qwen::login_version_problem("")
-                ),
-            };
-            if !why.is_empty() {
-                return Err(why);
-            }
-            (
-                qwen_settings_json(None, model, effort),
-                qwen_user_settings_path()?,
-                None,
-            )
-        }
     };
+    if !why.is_empty() {
+        return Err(format!("{why} (a qwen worker has no endpoint mode)"));
+    }
+    let settings = qwen_settings_json(None, model, effort);
+    let defaults = qwen_user_settings_path()?;
     write_home_files(home, &settings)?;
     let mut env = qwen_forced_env(home, &defaults);
     let real_home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
@@ -2308,7 +2287,7 @@ pub fn worker_runtime(
             env.push((name.to_string(), p.to_string_lossy().into_owned()));
         }
     }
-    Ok(QwenWorker { env, scrub })
+    Ok(env)
 }
 
 impl QwenEngine {

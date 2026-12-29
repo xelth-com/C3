@@ -12,9 +12,10 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
-const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","engine":"codex","model":"gpt-6.1-sol","roles":["worker"]},{"provider":"meta","engine":"muse","model":"muse-spark-1.3-contributor","roles":["worker"]},{"provider":"mistral","engine":"vibe","model":"devstral-2","roles":["worker"]},{"provider":"zai","engine":"zcode","model":"glm-5.4","roles":["worker"]},{"provider":"minimax","engine":"mcode","model":"MiniMax-M4","roles":["worker"]},{"provider":"xiaomi","engine":"mimo","model":"mimo-v2.6-pro","roles":["worker"]},{"provider":"moonshot","engine":"kimi","model":"k3.1-pro","roles":["worker"]},{"provider":"xai","engine":"grok","model":"grok-4.7","roles":["worker"]},{"provider":"google","engine":"agy","model":"gemini-3.8-flash","roles":["worker"]},{"provider":"alibaba","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"QWEN_TEST_KEY_VAR"},"roles":["worker"]}]}"#;
-/// The dummy value of the qwen worker's key variable - never in a record C3 writes.
-const QWEN_KEY_VALUE: &str = "dummy-qwen-test-value";
+const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","engine":"codex","model":"gpt-6.1-sol","roles":["worker"]},{"provider":"meta","engine":"muse","model":"muse-spark-1.3-contributor","roles":["worker"]},{"provider":"mistral","engine":"vibe","model":"devstral-2","roles":["worker"]},{"provider":"zai","engine":"zcode","model":"glm-5.4","roles":["worker"]},{"provider":"minimax","engine":"mcode","model":"MiniMax-M4","roles":["worker"]},{"provider":"xiaomi","engine":"mimo","model":"mimo-v2.6-pro","roles":["worker"]},{"provider":"moonshot","engine":"kimi","model":"k3.1-pro","roles":["worker"]},{"provider":"xai","engine":"grok","model":"grok-4.7","roles":["worker"]},{"provider":"google","engine":"agy","model":"gemini-3.8-flash","roles":["worker"]},{"provider":"alibaba","engine":"qwen","model":"qwen4-max","roles":["worker"]}]}"#;
+/// The qwen CLI's own sign-in as the user has it: a dummy, and its key is in no record C3 writes.
+const QWEN_SIGN_IN: &str = r#"{"$version":4,"env":{"BAILIAN_TOKEN_PLAN_API_KEY":"dummy-qwen-file-value"},"security":{"auth":{"selectedType":"openai"}},"modelProviders":{"openai":[{"id":"qwen4-max","name":"Qwen","baseUrl":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","envKey":"BAILIAN_TOKEN_PLAN_API_KEY"}]}}"#;
+const QWEN_FILE_VALUE: &str = "dummy-qwen-file-value";
 
 fn c3_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_c3"))
@@ -86,6 +87,9 @@ impl IsoEnv {
         let brief = work.join("brief.md");
         std::fs::write(&brief, "Implement requested edit carefully.").unwrap();
         std::fs::write(work.join("roster.json"), ROSTER).unwrap();
+        let qwen = work.join("userhome").join(".qwen");
+        std::fs::create_dir_all(&qwen).unwrap();
+        std::fs::write(qwen.join("settings.json"), QWEN_SIGN_IN).unwrap();
         Self { work, repo, brief }
     }
 
@@ -113,8 +117,7 @@ impl IsoEnv {
                 || ku.starts_with("MISTRAL_")
                 || ku.starts_with("MINIMAX_")
                 || ku.starts_with("OPENAI_")
-                || ku == "QWEN_CODE"
-                || ku.starts_with("QWEN_CODE_")
+                || ku.starts_with("QWEN_")
                 || c3_core::host::is_host_marker(&k)
             {
                 cmd.env_remove(&k);
@@ -798,7 +801,10 @@ fn write_engine_stream_launcher(
     out_file: &str,
     json_lines: &[&str],
 ) -> PathBuf {
-    let mut s = format!("@echo off\r\necho ok>{out_file}\r\n");
+    // C3 asks the qwen CLI for its version before a worker starts
+    let mut s = format!(
+        "@echo off\r\nif \"%~1\"==\"--version\" (echo 0.31.0& exit /b 0)\r\necho ok>{out_file}\r\n"
+    );
     for line in json_lines {
         s.push_str(&format!("@echo {line}\r\n"));
     }
@@ -813,7 +819,10 @@ fn write_engine_stream_launcher(
     out_file: &str,
     json_lines: &[&str],
 ) -> PathBuf {
-    let mut s = format!("#!/bin/sh\ncat >/dev/null\necho ok > {out_file}\n");
+    // C3 asks the qwen CLI for its version before a worker starts
+    let mut s = format!(
+        "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 0.31.0; exit 0; }}\ncat >/dev/null\necho ok > {out_file}\n"
+    );
     for line in json_lines {
         s.push_str(&format!("printf '%s\\n' '{line}'\n"));
     }
@@ -950,7 +959,7 @@ fn eight_new_cli_engines_require_isolation_and_run_isolated() {
                 provider,
                 "--isolate",
             ],
-            &[(exe_env, &ss), ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE)],
+            &[(exe_env, &ss)],
         );
         assert!(
             out.status.success(),
@@ -995,11 +1004,11 @@ fn eight_new_cli_engines_require_isolation_and_run_isolated() {
 }
 
 /// A qwen worker through a usage limit: the run's own private home with C3's settings layer (the
-/// effort in it, the key's NAME only), the plan's own reset time, a resume of the same session with
-/// the same home - and a CLI that prints the key leaves only its redacted form in every record.
+/// effort in it, no provider) over the user's own sign-in, no key variable, a resume of the same
+/// session with the same home - and nothing of the sign-in's key in a record.
 #[cfg(unix)]
 #[test]
-fn a_qwen_worker_resumes_its_session_and_its_key_stays_out_of_the_records() {
+fn a_qwen_worker_resumes_its_session_on_the_users_own_sign_in() {
     let e = IsoEnv::new("qwen-quota");
     let bs = e.brief.to_string_lossy().to_string();
     let log = e.work.join("qwen-log.txt");
@@ -1007,16 +1016,17 @@ fn a_qwen_worker_resumes_its_session_and_its_key_stays_out_of_the_records() {
     let sid = "aaaaaa10-1111-4111-8111-111111111111";
     let body = format!(
         r##"#!/bin/sh
+[ "$1" = --version ] && {{ echo 0.31.0; exit 0; }}
 cat >/dev/null
 {{
   echo "ARGS $*"
   echo "HOME_IS $HOME"
   echo "QWEN_HOME_IS $QWEN_HOME"
-  echo "KEY_SET ${{QWEN_TEST_KEY_VAR:+yes}}"
+  echo "KEY_SET ${{BAILIAN_TOKEN_PLAN_API_KEY:-none}}"
+  echo "SIGN_IN $QWEN_CODE_SYSTEM_DEFAULTS_PATH"
   echo "FOREIGN ${{DASHSCOPE_API_KEY:-none}}"
   tr -d '\n ' < "$QWEN_CODE_SYSTEM_SETTINGS_PATH"; echo
 }} >> '{log}'
-echo "key $QWEN_TEST_KEY_VAR" >&2
 printf '%s\n' '{{"type":"system","subtype":"init","session_id":"{sid}","tools":["write_file"],"mcp_servers":[],"model":"qwen4-max","permission_mode":"default"}}'
 if [ ! -f '{flag}' ]; then
   touch '{flag}'
@@ -1025,7 +1035,7 @@ if [ ! -f '{flag}' ]; then
   exit 1
 fi
 cat "$QWEN_HOME/session" > qwen-out.txt
-printf '%s\n' "{{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{sid}\",\"is_error\":false,\"result\":\"done with $QWEN_TEST_KEY_VAR\"}}"
+printf '%s\n' '{{"type":"result","subtype":"success","session_id":"{sid}","is_error":false,"result":"done at last"}}'
 "##,
         log = log.display(),
         flag = flag.display(),
@@ -1034,7 +1044,7 @@ printf '%s\n' "{{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{s
     let ss = script.to_string_lossy().to_string();
     let env = [
         ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
-        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
+        ("BAILIAN_TOKEN_PLAN_API_KEY", "must-not-reach-the-worker"),
         ("DASHSCOPE_API_KEY", "must-not-reach-the-worker"),
     ];
     let first = e.run_c3(
@@ -1085,15 +1095,17 @@ printf '%s\n' "{{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{s
     assert_eq!(homes, lines("HOME_IS "), "{seen}");
     assert_eq!(homes[0], homes[1], "{seen}");
     assert!(homes[0].ends_with("qwen-home"), "{seen}");
-    assert_eq!(lines("KEY_SET "), ["yes", "yes"], "{seen}");
+    assert_eq!(lines("KEY_SET "), ["none", "none"], "{seen}");
+    for file in lines("SIGN_IN ") {
+        assert!(file.ends_with("userhome/.qwen/settings.json"), "{seen}");
+    }
     assert_eq!(lines("FOREIGN "), ["none", "none"], "{seen}");
     assert_eq!(
         seen.matches(r#""reasoningEffort":"high""#).count(),
         2,
         "{seen}"
     );
-    assert!(seen.contains(r#""envKey":"QWEN_TEST_KEY_VAR""#), "{seen}");
-    assert!(!seen.contains(QWEN_KEY_VALUE), "{seen}");
+    assert!(!seen.contains("modelProviders"), "{seen}");
 
     // no record holds the value
     let mut all = String::new();
@@ -1108,32 +1120,27 @@ printf '%s\n' "{{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{s
             }
         }
     }
-    assert!(!all.contains(QWEN_KEY_VALUE), "the key reached a record");
-    assert!(
-        all.contains("done with <redacted:QWEN_TEST_KEY_VAR>"),
-        "{all}"
-    );
+    assert!(!all.contains(QWEN_FILE_VALUE), "the key reached a record");
+    assert!(all.contains("done at last"), "{all}");
 }
 
-/// What a qwen worker wrote before C3 was killed may hold the key's value: it is not copied into the
-/// record. And `--model` is what the launch guard judges.
+/// What a qwen worker wrote before C3 was killed is kept with the run's record. And `--model` is what
+/// the launch guard judges.
 #[cfg(unix)]
 #[test]
-fn a_killed_qwen_workers_output_stays_private_and_the_guard_judges_the_given_model() {
+fn a_killed_qwen_workers_output_is_kept_and_the_guard_judges_the_given_model() {
     let e = IsoEnv::new("qwen-killed");
     let bs = e.brief.to_string_lossy().to_string();
     let body = r##"#!/bin/sh
+[ "$1" = --version ] && { echo 0.31.0; exit 0; }
 cat >/dev/null
-echo "key $QWEN_TEST_KEY_VAR"
-echo "key $QWEN_TEST_KEY_VAR" >&2
+echo "half an answer"
+echo "half a complaint" >&2
 kill -9 $PPID
 "##;
     let script = write_codex_script(&e.work, "fake-qwen", body);
     let ss = script.to_string_lossy().to_string();
-    let env = [
-        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
-        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
-    ];
+    let env = [("CODEX_CONSULT_QWEN_EXE", ss.as_str())];
     let base = [
         "work",
         "--task",
@@ -1164,7 +1171,6 @@ kill -9 $PPID
         .file_name()
         .to_string_lossy()
         .into_owned();
-    let mut said = String::new();
     for args in [
         vec!["work", "--task", "tk", "--id", &id, "--reconcile"],
         vec![
@@ -1179,199 +1185,112 @@ kill -9 $PPID
         ],
     ] {
         let o = e.run_c3(&args, &env);
-        said.push_str(&String::from_utf8_lossy(&o.stdout));
-        said.push_str(&String::from_utf8_lossy(&o.stderr));
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
-    assert!(
-        said.contains("may hold the value of the worker's key"),
-        "{said}"
-    );
-    let mut stack = vec![e.repo.join(".collab")];
+    let mut kept = String::new();
+    let mut stack = vec![runs];
     while let Some(d) = stack.pop() {
         for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             let p = x.path();
             if p.is_dir() {
                 stack.push(p);
             } else if let Ok(b) = std::fs::read(&p) {
-                assert!(
-                    !String::from_utf8_lossy(&b).contains(QWEN_KEY_VALUE),
-                    "{}",
-                    p.display()
-                );
+                kept.push_str(&String::from_utf8_lossy(&b));
             }
         }
     }
+    assert!(
+        kept.contains("half an answer") && kept.contains("half a complaint"),
+        "{kept}"
+    );
 }
 
-/// The key's value in what a qwen worker changed - on the first attempt, a resumed one and a self-fix:
-/// no artifact has it, the run is marked, and `--apply` refuses it.
+/// A qwen worker never gets a key from C3: an entry with an endpoint is refused before there is a
+/// record, a worktree or a process, and so is the resume of a run whose entry has got one since.
 #[cfg(unix)]
 #[test]
-fn a_qwen_workers_change_that_holds_its_key_is_marked_and_not_applied() {
-    let init = r#"{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen4-max","permission_mode":"default"}"#;
-    // $N is the number of the attempt; each leaks in the one the case is about
-    for (tag, leak_at, check) in [
-        ("first", 1, false),
-        ("resumed", 2, false),
-        ("selffix", 2, true),
-    ] {
-        let e = IsoEnv::new(&format!("qwen-leak-{tag}"));
-        let bs = e.brief.to_string_lossy().to_string();
-        let body = format!(
-            r##"#!/bin/sh
+fn a_qwen_worker_with_an_endpoint_is_refused() {
+    const KEY: &str = "dummy-qwen-endpoint-value";
+    let e = IsoEnv::new("qwen-endpoint");
+    let bs = e.brief.to_string_lossy().to_string();
+    let log = e.work.join("started");
+    let body = format!(
+        r##"#!/bin/sh
+echo "$*" >> '{log}'
+[ "$1" = --version ] && {{ echo 0.31.0; exit 0; }}
 cat >/dev/null
-echo x >> '{log}'
-N=$(wc -l < '{log}')
-printf '%s\n' '{init}'
-echo "attempt $N" > "try-$N.txt"
-if [ "$N" -eq {leak_at} ]; then
-  echo "use $QWEN_TEST_KEY_VAR here" > note.txt
-  head=$(printf '%s' "$QWEN_TEST_KEY_VAR" | cut -c1-9); tail=$(printf '%s' "$QWEN_TEST_KEY_VAR" | cut -c10-)
-  printf '%s\n' "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"wrote $head\"}}]}}}}"
-  printf '%s\n' "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"$tail down\"}}]}}}}"
-elif [ '{tag}' = resumed ]; then
-  printf '%s\n' '{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"Quota exhausted: Your token-plan 1-month quota has been exhausted."}}}}'
-  exit 1
-fi
-printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":""}}'
+printf '%s\n' '{{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen4-max","permission_mode":"default"}}'
+printf '%s\n' '{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"Quota exhausted: Your token-plan 1-month quota has been exhausted."}}}}'
+exit 1
 "##,
-            log = e.work.join("n.txt").display(),
-        );
-        let script = write_codex_script(&e.work, "fake-qwen", &body);
-        let ss = script.to_string_lossy().to_string();
-        let env = [
-            ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
-            ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
-        ];
-        let mut args = vec![
+        log = log.display(),
+    );
+    let script = write_codex_script(&e.work, "fake-qwen", &body);
+    let ss = script.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
+        ("QWEN_TEST_KEY_VAR", KEY),
+    ];
+    let start = |task: &str, how: &[&str]| {
+        let args = [
             "work",
             "--task",
-            "tl",
+            task,
             "--brief",
             &bs,
             "--provider",
             "alibaba",
+            "--isolate",
         ];
-        args.push("--isolate");
-        if check {
-            // green on the baseline, red after the first attempt, and it prints what the second wrote
-            let cmd = "test ! -f try-1.txt || cat note.txt";
-            args.extend(["--check", cmd, "--max-self-fix", "1"]);
-        }
-        let mut said = Vec::new();
-        said.push(e.run_c3(&args, &env));
-        if tag == "resumed" {
-            said.push(e.run_c3(&["work", "--task", "tl", "--resume"], &env));
-        }
-        let dir = std::fs::read_dir(e.repo.join(".collab/tl/work"))
-            .unwrap()
-            .flatten()
-            .find(|d| d.path().is_dir())
-            .unwrap();
-        let read = |n: &str| std::fs::read_to_string(dir.path().join(n)).unwrap();
-        let rec: Value = serde_json::from_str(&read("run.json")).unwrap();
-        assert_eq!(rec["status"], "done", "{tag}: {rec:#}");
-        assert_eq!(rec["key_in_changes"], true, "{tag}: {rec:#}");
-        let marker = "<redacted:QWEN_TEST_KEY_VAR>";
-        assert!(read("patch.diff").contains(marker), "{tag}");
+        e.run_c3(&[&args[..], how].concat(), &env)
+    };
+    let refused = |o: Output| {
+        let said = String::from_utf8_lossy(&[&o.stdout[..], &o.stderr[..]].concat()).into_owned();
+        assert!(!o.status.success(), "{said}");
         assert!(
-            read("report.md").contains(&format!("wrote {marker} down")),
-            "{tag}"
+            said.contains("runs only on the CLI's own sign-in")
+                && said.contains("an entry without `endpoint`")
+                && said.contains("through the `claude` engine"),
+            "{said}"
         );
-        assert!(read("events.jsonl").contains("\"withheld\""), "{tag}");
-        if check {
-            assert!(read("check.log").contains(marker), "{tag}");
-        }
-        let id = dir.file_name().to_string_lossy().into_owned();
-        let o = e.run_c3(&["work", "--task", "tl", "--id", &id, "--apply"], &env);
-        let err = String::from_utf8_lossy(&o.stderr).to_string();
-        assert!(!o.status.success(), "{tag}: {err}");
-        assert!(
-            err.contains("hold the value of the endpoint's key"),
-            "{tag}: {err}"
-        );
-        assert!(!e.repo.join("note.txt").exists(), "{tag}");
-        said.push(o);
-        for o in &said {
-            let t = [&o.stdout[..], &o.stderr[..]].concat();
-            assert!(
-                !String::from_utf8_lossy(&t).contains(QWEN_KEY_VALUE),
-                "{tag}"
-            );
-        }
-        let mut stack = vec![e.repo.join(".collab"), e.work.join("codexhome")];
-        while let Some(d) = stack.pop() {
-            for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-                let p = x.path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if let Ok(b) = std::fs::read(&p) {
-                    let t = String::from_utf8_lossy(&b).into_owned();
-                    assert!(!t.contains(QWEN_KEY_VALUE), "{tag}: {}", p.display());
-                }
-            }
-        }
-    }
-}
+        assert!(!said.contains(KEY), "{said}");
+    };
+    let started = || std::fs::read_to_string(&log).unwrap_or_default();
 
-/// The key's value in the name of a file in a new directory: git names only the directory, the scope
-/// check names the file, and no record holds the value.
-#[cfg(unix)]
-#[test]
-fn a_qwen_workers_new_directory_does_not_carry_its_key_into_the_record() {
-    let e = IsoEnv::new("qwen-leak-name");
-    let bs = e.brief.to_string_lossy().to_string();
-    let body = r##"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen4-max","permission_mode":"default"}'
-mkdir out && echo x > "out/$QWEN_TEST_KEY_VAR.txt"
-printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
-"##;
-    let script = write_codex_script(&e.work, "fake-qwen", body);
-    let ss = script.to_string_lossy().to_string();
-    let env = [
-        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
-        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
-    ];
-    let args = [
-        "work",
-        "--task",
-        "tn",
-        "--brief",
-        &bs,
-        "--provider",
-        "alibaba",
-        "--unrestricted",
-        "--scope",
-        "src/**",
-    ];
-    let o = e.run_c3(&args, &env);
-    let said = String::from_utf8_lossy(&[&o.stdout[..], &o.stderr[..]].concat()).into_owned();
-    assert!(!said.contains(QWEN_KEY_VALUE), "{said}");
-    let dir = std::fs::read_dir(e.repo.join(".collab/tn/work"))
+    // a run started on the sign-in and parked on its quota
+    let o = start("tr", &[]);
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let before = started();
+    assert!(!before.is_empty());
+    let dir = std::fs::read_dir(e.repo.join(".collab/tr/work"))
         .unwrap()
         .flatten()
         .find(|d| d.path().is_dir())
         .unwrap();
-    let rec = std::fs::read_to_string(dir.path().join("run.json")).unwrap();
-    let v: Value = serde_json::from_str(&rec).unwrap();
-    assert_eq!(v["key_in_changes"], true, "{rec}");
-    assert_eq!(
-        v["scope_violations"][0], "out/<redacted:QWEN_TEST_KEY_VAR>.txt",
-        "{rec}"
+    let record = || std::fs::read_to_string(dir.path().join("run.json")).unwrap();
+    let parked = record();
+    let worktrees = || std::fs::read_dir(e.repo.join(".git/worktrees")).map_or(0, |d| d.count());
+    let trees = worktrees();
+
+    let with_endpoint = ROSTER.replace(
+        r#""model":"qwen4-max""#,
+        r#""model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"QWEN_TEST_KEY_VAR"}"#,
     );
-    let mut stack = vec![e.repo.join(".collab"), e.work.join("codexhome")];
-    while let Some(d) = stack.pop() {
-        for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            let p = x.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if let Ok(b) = std::fs::read(&p) {
-                let t = String::from_utf8_lossy(&b).into_owned();
-                assert!(!t.contains(QWEN_KEY_VALUE), "{}", p.display());
-            }
-        }
+    assert_ne!(with_endpoint, ROSTER);
+    std::fs::write(e.work.join("roster.json"), with_endpoint).unwrap();
+    refused(e.run_c3(&["work", "--task", "tr", "--resume"], &env));
+    assert_eq!(record(), parked);
+    for how in [&[][..], &["--detach"], &["--unrestricted"]] {
+        refused(start("te", how));
     }
+    assert!(!e.repo.join(".collab/te").exists());
+    assert_eq!(worktrees(), trees);
+    assert_eq!(started(), before, "a CLI was started");
 }
 
 /// A qwen worker whose CLI ran another model than the requested one failed, whatever it reported.
@@ -1381,16 +1300,14 @@ fn a_qwen_worker_on_another_model_is_not_done() {
     let e = IsoEnv::new("qwen-model");
     let bs = e.brief.to_string_lossy().to_string();
     let body = r##"#!/bin/sh
+[ "$1" = --version ] && { echo 0.31.0; exit 0; }
 cat >/dev/null
 printf '%s\n' '{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen3-coder","permission_mode":"default"}'
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"fine"}'
 "##;
     let script = write_codex_script(&e.work, "fake-qwen", body);
     let ss = script.to_string_lossy().to_string();
-    let env = [
-        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
-        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
-    ];
+    let env = [("CODEX_CONSULT_QWEN_EXE", ss.as_str())];
     let args = [
         "work",
         "--task",
