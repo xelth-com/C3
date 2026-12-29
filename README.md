@@ -138,7 +138,7 @@ keep the tree still during a review is the skill `coordinate`.
 | `mcode` | MiniMax Code | MiniMax plan | needs `--isolate` |
 | `zcode` | Z Code: GLM | GLM Coding Plan | needs `--isolate` |
 | `mimo` | Xiaomi MiMo Code CLI | MiMo Token Plan | needs `--isolate` |
-| `qwen` | Alibaba Qwen Code CLI: Qwen, and the other models its plan offers | Alibaba Token Plan or Coding Plan | needs `--isolate` |
+| `qwen` | Alibaba Qwen Code CLI: Qwen, and the other models its plan offers | Alibaba Token Plan or Coding Plan | needs `--isolate`, and the CLI's own sign-in |
 | `http` | OpenRouter or any OpenAI-compatible endpoint | a key variable | no (it gets a pack, no tools) |
 
 "Needs `--isolate`" can be lifted by `--unrestricted`, which lets the worker write without containment.
@@ -315,7 +315,8 @@ The model is REQUIRED (`qwen4-max`, `qwen3.8-flash`, or another id the plan serv
 - **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in the
   roster (or `--base-url` + `--key-env`): one provider entry in c3's own settings layer that names the
   key's variable. No default region. The CLI's output stays in c3's private home until the
-  key's value is taken out of it; in login mode c3 never has the key and cannot do that.
+  key's value is taken out of it; in login mode c3 never has the key and cannot do that. For reviewers
+  only: a worker on such an entry is refused.
 - **Billing guard.** Both routes run only on the Token Plan and Coding Plan hosts the CLI itself knows,
   unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`.
 - **Read-only.** The model is offered `read_file`, `grep_search`, `glob` and `list_directory`; every

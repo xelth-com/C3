@@ -689,9 +689,6 @@ pub struct TrustedRunRecord {
     pub coordinator_mark: Option<super::record::CoordinatorMark>,
     #[serde(default)]
     pub scope_violations: Vec<String>,
-    /// The run's changes hold the value of its endpoint's key variable: never applied.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub key_in_changes: bool,
     #[serde(default)]
     pub tx_plan: Option<TrustedTxPlan>,
     #[serde(default)]
@@ -1577,35 +1574,6 @@ pub(crate) fn rollback_trusted_resume_claim_locked(
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
-/// What is said of a run whose changes hold its key's value.
-pub(crate) const KEY_IN_CHANGES: &str = "the changes hold the value of the endpoint's key variable; the record shows them without it, and --apply is refused";
-
-/// Write into the trusted ledger whether the changes of `run` hold its key's value.
-pub(crate) fn set_trusted_key_in_changes(
-    run: &events::RunKey<'_>,
-    held: bool,
-) -> Result<(), String> {
-    let _repo_lock = repo_mutation_lock(run.repo_root)?;
-    let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
-    let mut ledger = read_trusted_ledger(&ledger_path)?;
-    let cid = collab_identity(run.repo_root, run.collab_root);
-    let row = ledger
-        .runs
-        .iter_mut()
-        .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
-        .ok_or_else(|| {
-            format!(
-                "trusted run record missing for {}/{} while recording its changes",
-                run.task, run.run_id
-            )
-        })?;
-    if row.key_in_changes == held {
-        return Ok(());
-    }
-    row.key_in_changes = held;
-    write_trusted_ledger(&ledger_path, &ledger)
-}
-
 /// Promote `apply_eligible = true` under the held repository lock ONLY AFTER final `run.json`
 /// persistence has succeeded (`F14-14`).
 pub(crate) fn promote_trusted_apply_eligible_locked(
@@ -1634,7 +1602,6 @@ pub(crate) fn promote_trusted_apply_eligible_locked(
         })?;
     row.apply_eligible = row.isolated
         && row.outcome == "done"
-        && !row.key_in_changes
         && !tamper_blocks(row)
         && row.scope_violations.is_empty()
         && row.check_passed.unwrap_or(true);
@@ -2303,10 +2270,7 @@ type BytesAndMode = (Vec<u8>, Option<u32>);
 
 /// Read exact bytes and Unix mode (`mode & 0o7777`) from a single open non-link file handle
 /// (`F10-6`, `F10-12`). Returns `Ok(None)` if parent or leaf is absent.
-pub(crate) fn read_bytes_and_mode_under_root(
-    root: &Root,
-    rel: &str,
-) -> Result<Option<BytesAndMode>, String> {
+fn read_bytes_and_mode_under_root(root: &Root, rel: &str) -> Result<Option<BytesAndMode>, String> {
     let (dir, leaf) = match root.open_parent(Path::new(rel), false) {
         Ok(pair) => pair,
         Err(e) if matches!(e.why, crate::contain::Step::Missing) => return Ok(None),
@@ -5225,9 +5189,6 @@ pub fn apply_run(
             "work run {} was not started with --isolate",
             rec.id
         ));
-    }
-    if rec.key_in_changes || trusted.key_in_changes {
-        return Err(format!("work run {}: {KEY_IN_CHANGES}", rec.id));
     }
     if rec.tampered && !trusted.tampered {
         return Err(format!(

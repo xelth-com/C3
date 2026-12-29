@@ -292,7 +292,8 @@ Coding Plan. As a worker (`c3 work`) it needs `"roles": ["worker"]` on its entry
 4. **With a key variable instead** (explicit only): `{ "provider": "qwen", "engine": "qwen", "model":
    "qwen4-max", "plan": "alibaba", "auth": "endpoint", "endpoint": { "base_url":
    "https://token-plan.<region>.maas.aliyuncs.com/compatible-mode/v1", "env_key": "<NAME>" } }` - the
-   USER sets the variable; the region is his plan's, there is no default.
+   USER sets the variable; the region is his plan's, there is no default. For a reviewer only: `c3 work`
+   refuses a qwen worker on such an entry.
 5. **Billing guard (automatic).** A host that is not a Token Plan or Coding Plan host bills per token and
    is REFUSED unless the entry says `"ext": {"c3": {"api_billing": "accepted"}}`.
 6. **Check:** `c3 providers` shows the row `engine qwen` with `ok: signed in: model qwen4-max on a plan
