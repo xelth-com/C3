@@ -1749,4 +1749,8 @@ fn qwen_a_relative_codex_home_is_made_absolute_and_never_lies_in_the_project() {
     assert!(!o.status.success(), "{t}");
     assert!(t.contains("inside the reviewed project"), "{t}");
     assert_eq!(e.turns().len(), before, "a turn started");
+    assert!(
+        !inside.join("c3").join("qwen-home").exists(),
+        "a probe used the home"
+    );
 }

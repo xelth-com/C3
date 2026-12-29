@@ -2042,6 +2042,16 @@ pub fn query(o: &Options) -> i32 {
             let watch = Instant::now();
             loop {
                 runs = select(&want);
+                if let Some(gone) = waiting_ids
+                    .iter()
+                    .find(|w| !runs.iter().any(|r| r.id8 == **w))
+                {
+                    println!(
+                        "{TOOL}: the record of run {gone} is not in {} any more; stopped waiting, the run was not touched.",
+                        task_dir.display()
+                    );
+                    return 1;
+                }
                 let still: Vec<&RunEntry> = runs
                     .iter()
                     .filter(|r| waiting_ids.contains(&r.id8) && is_open(r))
@@ -2056,27 +2066,13 @@ pub fn query(o: &Options) -> i32 {
                 }
                 let ms = (left * 1000.0).clamp(100.0, 2000.0) as u64;
                 let pause = std::time::Duration::from_millis(ms);
-                if !cfg!(windows) {
-                    std::thread::sleep(pause);
-                    continue;
-                }
-                // (Windows) a held directory cannot be renamed: it is let go while this waits, and
-                // what is there afterwards must be the same directory
-                let id = || {
-                    let dir = run_fs::held_at(&task_dir).ok().flatten()?;
-                    crate::contain::dir_id(&dir).ok()
+                held = match crate::state_dir::pause_held(held, &hold, &[&task_dir], pause) {
+                    Ok(h) => h,
+                    Err(why) => {
+                        println!("{TOOL}: {why}.");
+                        return 1;
+                    }
                 };
-                let before = id();
-                drop(held);
-                std::thread::sleep(pause);
-                held = hold();
-                if before.is_some() && id() != before {
-                    println!(
-                        "{TOOL}: {} is not the directory this wait began with any more; stopped waiting, the run was not touched.",
-                        task_dir.display()
-                    );
-                    return 1;
-                }
             }
         }
     }

@@ -1939,6 +1939,38 @@ pub fn hold_task(collab_root: &Path, task: &str, dirs: &[&str]) -> Held {
     held
 }
 
+/// Wait for `pause` with the directories of [`hold_task`] held. Windows lets nobody rename a held
+/// directory, so there they are let go meanwhile and taken again (`hold`); `Err`: one of `dirs` is
+/// not the directory it was before.
+pub(crate) fn pause_held(
+    held: Held,
+    hold: &dyn Fn() -> Held,
+    dirs: &[&Path],
+    pause: std::time::Duration,
+) -> Result<Held, String> {
+    if !cfg!(windows) {
+        std::thread::sleep(pause);
+        return Ok(held);
+    }
+    let id = |d: &Path| {
+        let dir = run_fs::held_at(d).ok().flatten()?;
+        contain::dir_id(&dir).ok()
+    };
+    let before: Vec<_> = dirs.iter().map(|d| id(d)).collect();
+    drop(held);
+    std::thread::sleep(pause);
+    let held = hold();
+    for (d, was) in dirs.iter().zip(before) {
+        if was.is_some() && id(d) != was {
+            return Err(format!(
+                "{} is not the directory this wait began with any more; stopped waiting, no run was touched",
+                d.display()
+            ));
+        }
+    }
+    Ok(held)
+}
+
 /// One directory of [`run_dirs`]: the last name of its path `p` in `parent`, created when missing and
 /// `create`, opened without following it.
 fn run_dir(repo_root: &Path, parent: &Dir, p: &Path, create: bool) -> Result<Dir, String> {
@@ -2768,6 +2800,15 @@ pub fn is_private_dir(dir: &Path) -> std::io::Result<bool> {
     private::is_private(dir)
 }
 
+/// The project this process reviews ([`set_reviewed_project`]).
+static REVIEWED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// A consultation names the project it reviews before anything is probed: no probe of an engine's CLI
+/// puts C3's private home into it either ([`engine_home`]).
+pub(crate) fn set_reviewed_project(repo_root: &Path) {
+    *REVIEWED.lock().unwrap_or_else(|p| p.into_inner()) = Some(repo_root.to_path_buf());
+}
+
 /// The private home of a reviewer engine, `<codex home>/c3/<name>`, as an absolute path: the engine's
 /// CLI runs in another directory than C3, so a relative `CODEX_HOME` would name another place there.
 /// A home inside `project` is refused - the reviewer reads the project, and C3 keeps there what it
@@ -2783,6 +2824,8 @@ pub fn engine_home(name: &str, project: Option<&Path>) -> Result<PathBuf, String
         .map_err(|e| format!("cannot make the Codex home {codex_home} absolute: {e}"))?
         .join("c3")
         .join(name);
+    let reviewed = REVIEWED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let project = project.or(reviewed.as_deref());
     if let Some(p) = project.filter(|p| real_path(&home).starts_with(real_path(p))) {
         return Err(format!(
             "C3's private home {} lies inside the reviewed project {}; set CODEX_HOME to a folder outside it",

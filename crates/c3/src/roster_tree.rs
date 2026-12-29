@@ -931,7 +931,8 @@ pub fn switch(item: &str, kind: Option<Kind>, why: Option<&str>) -> Result<Strin
 /// every rule of the loader, or nothing is returned.
 ///
 /// `on` after `off` gives the bytes back: a member that `off` had to add goes again when nothing is
-/// left in it (`ext` and `c3` too) - also one that stood there empty before. A list with plain strings of an older c3 stays, empty.
+/// left in it (`ext` and `c3` too) - also one that stood there empty before, and a
+/// leftover record of an item that was not off is replaced by the new one. A list with plain strings of an older c3 stays, empty.
 fn edit(
     path: &str,
     basis: &str,

@@ -497,8 +497,9 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   the plan is over is yours to say. What is off is off for every launcher, `c3 maintain`'s smoke included,
   and so is a provider of the Codex config without an active entry that reaches the same endpoint (one whose
   endpoint C3 cannot read, for example without a `base_url`, is not judged by it). `on` after `off` gives the
-  same bytes, except that an empty list or object that stood there before is dropped and a hand-formatted
-  `inactive_meta` is written compactly. It reads files
+  same bytes, except that an empty list or object that stood there before is dropped, a hand-formatted
+  `inactive_meta` is written compactly, and a leftover record in it of an item that was not off is replaced
+  by the new one and goes with it. It reads files
   only and changes nothing; what it cannot read it calls unknown. The session start says in one line what
   is off, and `c3 doctor` warns of a codex or claude route that carries the bare name of another lab.
 - **Protected and on-request reviewers (`ext.reserve_percent`, `ext.on_request`)**: two settings

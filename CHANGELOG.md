@@ -57,8 +57,8 @@ directories its start checked, and the roster as a tree with a switch.
   `c3 roster off --plan <p> | --label <l> --why "<text>"` and `c3 roster on ...` switch a plan or a label without
   editing the file by hand: only `ext.c3.inactive` (still an array of strings) and its new sibling
   `ext.c3.inactive_meta` change, positions stay, a backup is kept, `on` after `off` gives the same bytes,
-  except that an empty list or object that stood there before is dropped and a hand-formatted `inactive_meta` is
-  written compactly, and of two writes that read the same roster one is refused. Inside a C3 child only the view runs.
+  except that an empty list or object that stood there before is dropped, a hand-formatted `inactive_meta` is
+  written compactly and a leftover record in it of an item that was not off goes, and of two writes that read the same roster one is refused. Inside a C3 child only the view runs.
 - `c3 roster` also names what the roster lacks: engines installed and signed in without an entry, models of a plan's
   list without an entry (as `c3 maintain` last read it), and plans whose newest recorded failure says in words that
   there is no access or no balance: those words with their date, and the command that would switch the plan off. A

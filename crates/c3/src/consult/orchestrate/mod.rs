@@ -1433,6 +1433,8 @@ fn run_normal(mut o: Options, votes: Votes) -> i32 {
     };
     r.apply_companions(&mut o);
     let (dry_run, task, collab_dir) = (o.dry_run, o.task.clone(), o.collab_dir.clone());
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    crate::state_dir::set_reviewed_project(&providers::resolve_repo_root(&cwd));
     let code = if o.panel || o.panel_all {
         apply_panel_default_mode(&mut o);
         crate::panel::run::run(o, r, home.as_deref(), votes.allowed())
@@ -1668,6 +1670,7 @@ fn build_context(
     let o_telemetry = o.telemetry; // captured before `o` moves into the Context
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
+    crate::state_dir::set_reviewed_project(&repo_root);
     // (0.2.5, S2 F36-4) only a real consultation's start may move C3's project folder for a
     // `.c3/...` collab path - never a dry run, a panel member or a detached background
     let collab_root = if !o.dry_run && member.is_none() && o.detach_id.is_empty() {

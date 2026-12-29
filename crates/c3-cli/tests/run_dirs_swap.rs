@@ -534,3 +534,39 @@ fn a_work_run_keeps_its_record_when_a_directory_is_swapped() {
         }
     }
 }
+
+/// `c3 work --wait` keeps looking into the directory it began with: when `work/` is renamed away
+/// while it waits, it still sees the run end there.
+#[test]
+fn a_wait_for_a_work_run_keeps_its_directory() {
+    let e = setup("wait");
+    let fake = e.work.join("fake-claude.sh");
+    let slow = std::fs::read_to_string(&fake)
+        .unwrap()
+        .replace("cat >/dev/null\n", "cat >/dev/null\nsleep 5\n");
+    script(&fake, &slow);
+    let brief = e.work.join("brief.md").to_string_lossy().to_string();
+    let args = [
+        "work",
+        "--task",
+        "t",
+        "--brief",
+        &brief,
+        "--provider",
+        "ZAI-claude",
+        "--detach",
+    ];
+    let o = e.c3(&args, "work", "no-point");
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let work = e.dir("work");
+    let args = ["work", "--task", "t", "--wait", "--id", "01-"];
+    let waited = std::thread::scope(|s| {
+        let w = s.spawn(|| e.c3(&args, "work", "no-point"));
+        std::thread::sleep(Duration::from_millis(1500));
+        std::fs::rename(&work, e.checked("work", "work")).unwrap();
+        w.join().unwrap()
+    });
+    let said = text(&waited);
+    assert_eq!(waited.status.code(), Some(0), "{said}");
+    assert!(said.contains("01-") && said.contains("done"), "{said}");
+}

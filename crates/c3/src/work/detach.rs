@@ -494,6 +494,12 @@ pub fn query(o: &Options) -> i32 {
         let watch = std::time::Instant::now();
         loop {
             runs = select(&want);
+            if let Some(gone) = waiting.iter().find(|w| !runs.iter().any(|r| r.id == **w)) {
+                return refuse(&format!(
+                    "the record of run {gone} is not in {} any more; stopped waiting, the run was not touched",
+                    work_root.display()
+                ));
+            }
             let still = runs.iter().any(|r| {
                 r.record
                     .as_ref()
@@ -503,10 +509,12 @@ pub fn query(o: &Options) -> i32 {
             if !still || watch.elapsed().as_secs() >= limit as u64 {
                 break;
             }
-            // (Windows) a held directory cannot be renamed: it is let go while this waits
-            drop(held);
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            held = hold();
+            let pause = std::time::Duration::from_secs(2);
+            held = match crate::state_dir::pause_held(held, &hold, &[&task_dir, &work_root], pause)
+            {
+                Ok(h) => h,
+                Err(why) => return refuse(&why),
+            };
         }
     }
     // a mark that has not reached run.json is read from the ledger

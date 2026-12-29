@@ -853,14 +853,45 @@ impl CleanStream {
     pub fn published(&self) -> &str {
         self.withheld.as_deref().unwrap_or(&self.text)
     }
+
+    /// [`CleanStream::published`] of the turn `read` from [`CleanStream::text`]. Beside the line that
+    /// stands for a stream it has the init event and the turn's cleaned text, so that what a killed
+    /// turn had written can still be salvaged from the record.
+    fn record(&self, read: &QwenEvents) -> String {
+        let Some(line) = &self.withheld else {
+            return self.text.clone();
+        };
+        let is_init = |l: &&str| match stream_line(l) {
+            StreamLine::Record(v) => v["type"] == "system" && v["subtype"] == "init",
+            _ => false,
+        };
+        let init = stream_lines(&self.text).into_iter().find(is_init);
+        match init {
+            Some(init) if read.guard.is_none() && !read.text.trim().is_empty() => {
+                let text = serde_json::json!({
+                    "type": "assistant",
+                    "message": {"content": [{"type": "text", "text": read.text}]},
+                });
+                format!("{init}\n{line}{text}\n")
+            }
+            _ => line.clone(),
+        }
+    }
 }
 
-/// Every string in `v`, in order, with the names of the fields it lies in.
+/// Every string in `v`, in order, with the names of the fields it lies in. A part of a list is named
+/// by its `type` too: a reader joins the parts of one type and passes over the others between them.
 fn each_text(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
     fn walk(v: &mut Value, field: &str, f: &mut dyn FnMut(&str, &mut String)) {
         match v {
             Value::String(s) => f(field, s),
-            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, field, f)),
+            Value::Array(a) => a.iter_mut().for_each(|x| {
+                let part = match x.get("type").and_then(Value::as_str) {
+                    Some(t) => format!("{field}#{t}"),
+                    None => field.to_string(),
+                };
+                walk(x, &part, f)
+            }),
             Value::Object(o) => o
                 .iter_mut()
                 .for_each(|(k, x)| walk(x, &format!("{field}/{k}"), f)),
@@ -996,10 +1027,18 @@ fn raw_turn_files(home: &Path) -> TurnFiles {
 
 /// Write the child's private stream files (`raw`) to the turn's own (`to`) without the key's value,
 /// and remove them. Returns the event stream the turn is read from. `Err`: a file could not be read
-/// or written - the turn has no record of its stream then, and its reply is withheld.
-fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<String, String> {
+/// or written, or the turn read from the stream (of `model`) would still show the value - the turn
+/// has no record of its stream then (what this call wrote is removed again, nothing else is), and its
+/// reply is withheld.
+fn publish_scrubbed(
+    k: &KeyScrub,
+    raw: &TurnFiles,
+    to: &TurnFiles,
+    model: &str,
+) -> Result<String, String> {
     let mut events = CleanStream::default();
     let mut done = Ok(());
+    let mut wrote = Vec::new();
     for (from, to) in [(&raw.events, &to.events), (&raw.stderr, &to.stderr)] {
         let written = match std::fs::read(from) {
             Ok(mut bytes) => {
@@ -1007,9 +1046,17 @@ fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<Str
                 wipe(&mut bytes);
                 if from == &raw.events {
                     events = k.clean_stream(&text);
-                    c3_core::run_fs::write(to, events.published())
+                    let read = read_qwen_events(&events.text, model, true);
+                    if [&read.text, &read.result_text, &read.error]
+                        .iter()
+                        .any(|t| k.holds(t))
+                    {
+                        Err(std::io::Error::other("its text still shows the value"))
+                    } else {
+                        c3_core::run_fs::write(to, events.record(&read)).map(|()| wrote.push(to))
+                    }
                 } else {
-                    c3_core::run_fs::write(to, k.clean(&text))
+                    c3_core::run_fs::write(to, k.clean(&text)).map(|()| wrote.push(to))
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1024,7 +1071,23 @@ fn publish_scrubbed(k: &KeyScrub, raw: &TurnFiles, to: &TurnFiles) -> Result<Str
             ));
         }
     }
+    if done.is_err() {
+        for f in wrote {
+            remove_withheld(f);
+        }
+    }
     done.map(|()| events.text)
+}
+
+/// Remove a file this turn wrote and must not keep.
+fn remove_withheld(f: &Path) {
+    match c3_core::run_fs::remove_file(f) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => println!(
+            "WARNING: {} of the withheld turn could not be removed ({e})",
+            f.display()
+        ),
+        _ => {}
+    }
 }
 
 /// `hay` with every `needle` replaced by `with`; `None` when it holds none.
@@ -1487,8 +1550,9 @@ impl InitGuard {
 /// Whether a `result` event is an explicit failure that carries no answer.
 fn early_failure(obj: &Value) -> bool {
     let subtype = obj.get("subtype").and_then(Value::as_str).unwrap_or("");
+    let said = obj.get("is_error").and_then(Value::as_bool);
     !matches!(subtype, "" | "success")
-        && obj.get("is_error").and_then(Value::as_bool) != Some(false)
+        && (said == Some(true) || said.is_none() && subtype.starts_with("error"))
         && match obj.get("result") {
             None | Some(Value::Null) => true,
             Some(Value::String(s)) => s.trim().is_empty(),
@@ -2528,7 +2592,7 @@ impl QwenEngine {
                 result.stderr = k.clean(&result.stderr);
                 result.guard = result.guard.as_deref().map(|g| k.clean(g));
                 result.error = result.error.as_deref().map(|e| k.clean(e));
-                match publish_scrubbed(k, raw, files) {
+                match publish_scrubbed(k, raw, files, &model) {
                     Ok(text) => (text, None),
                     Err(why) => (String::new(), Some(why)),
                 }
@@ -2541,15 +2605,10 @@ impl QwenEngine {
         drop(user_guard);
         if let Some(why) = &withheld {
             println!("WARNING: {why}");
-            // what was written of a withheld turn goes too
-            for f in [&files.events, &files.stderr] {
-                match c3_core::run_fs::remove_file(f) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => println!(
-                        "WARNING: {} of the withheld turn could not be removed ({e})",
-                        f.display()
-                    ),
-                    _ => {}
-                }
+            // the files the CLI itself wrote (no scrub: a signed-in turn) go too
+            if scrub.is_none() && result.started {
+                remove_withheld(&files.events);
+                remove_withheld(&files.stderr);
             }
         }
         let run = self.turn_result(
@@ -2560,10 +2619,14 @@ impl QwenEngine {
             is_primary,
             &result,
         );
-        Ok(match withheld {
+        let mut run = match withheld {
             Some(why) => withhold(run, &why),
             None => run,
-        })
+        };
+        if let Some(k) = key {
+            clean_run(k, &mut run);
+        }
+        Ok(run)
     }
 
     /// The outcome of a turn that ran (`result`), its texts already scrubbed.
@@ -2704,6 +2767,29 @@ impl QwenEngine {
             exit_code,
         );
         QwenRun { outcome, turn: t }
+    }
+}
+
+/// Take the key's value out of every text a turn hands to the orchestrator, as it stands there.
+fn clean_run(k: &KeyScrub, run: &mut QwenRun) {
+    let each = |s: &mut String| *s = k.clean(s);
+    let t = &mut run.turn;
+    [&mut t.outcome, &mut t.code, &mut t.reply]
+        .into_iter()
+        .chain(&mut t.texts)
+        .chain(&mut t.warnings)
+        .for_each(each);
+    match &mut run.outcome {
+        AttemptOutcome::Completed(r) => each(&mut r.raw_text),
+        AttemptOutcome::TimedOut { partial, .. } | AttemptOutcome::Stopped { partial, .. } => {
+            partial.iter_mut().for_each(each)
+        }
+        AttemptOutcome::LaunchFailed { message, .. } => each(message),
+        AttemptOutcome::ProviderFailure { failure, .. } => {
+            each(&mut failure.code);
+            each(&mut failure.message);
+        }
+        AttemptOutcome::Cancelled => {}
     }
 }
 
@@ -3635,7 +3721,7 @@ mod tests {
         std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
         std::fs::write(&raw.stderr, "plain").unwrap();
         assert_eq!(
-            publish_scrubbed(&k, &raw, &to).unwrap(),
+            publish_scrubbed(&k, &raw, &to, "m").unwrap(),
             "a <redacted:K_NAME> b"
         );
         assert_eq!(read_text(&to.events), "a <redacted:K_NAME> b");
@@ -3645,12 +3731,41 @@ mod tests {
         std::fs::remove_file(&to.events).unwrap();
         std::fs::create_dir(&to.events).unwrap();
         std::fs::write(&raw.events, "a secret-value-1 b").unwrap();
-        let why = publish_scrubbed(&k, &raw, &to).unwrap_err();
+        std::fs::write(&raw.stderr, "plain").unwrap();
+        let why = publish_scrubbed(&k, &raw, &to, "m").unwrap_err();
         assert!(
             why.contains("withheld") && !why.contains("secret-value"),
             "{why}"
         );
         assert!(!raw.events.exists());
+        assert!(to.events.is_dir(), "what the turn did not write stays");
+        assert!(!to.stderr.exists(), "what it wrote goes");
+        std::fs::remove_dir(&to.events).unwrap();
+
+        // a stream the record cannot have still says what the turn had written
+        let sid = "aaaaaa10-1111-4111-8111-111111111111";
+        let part = |t: &str| {
+            format!(
+                r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"{t}"}}]}}}}"#
+            )
+        };
+        let stream = format!(
+            "{}\n{}\n{}\n",
+            format_args!(
+                r#"{{"type":"system","subtype":"init","session_id":"{sid}","tools":[],"mcp_servers":[],"model":"m","permission_mode":"plan"}}"#
+            ),
+            part("found: secret-"),
+            part("value-1 in a file")
+        );
+        std::fs::write(&raw.events, stream).unwrap();
+        publish_scrubbed(&k, &raw, &to, "m").unwrap();
+        let kept = read_text(&to.events);
+        assert!(kept.contains("withheld") && !k.holds(&kept), "{kept}");
+        assert_eq!(
+            qwen_salvage(&kept, "m").as_deref(),
+            Some("found: <redacted:K_NAME> in a file")
+        );
+        assert!(!qwen_turn_salvage(&kept, "m").items.is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -3701,6 +3816,19 @@ mod tests {
         assert_eq!(c.published().lines().count(), 1, "{}", c.published());
         assert!(c.published().contains("withheld"));
         assert!(qwen_salvage(c.published(), "m").is_none());
+        // a part of another type between the halves: the reader passes over it
+        let other =
+            r#"{"type":"assistant","message":{"content":[{"type":"thinking","text":"-"}]}}"#;
+        let c = k.clean_stream(&format!(
+            "{}\n{other}\n{}\n",
+            part("a secret/va"),
+            part("lue-1 b")
+        ));
+        assert!(c.withheld.is_some());
+        assert_eq!(
+            read_qwen_events(&c.text, "m", false).text,
+            format!("a {m} b")
+        );
         // split in the middle of its escapes: no place in the parts, the last one has the text
         let c = k.clean_stream(&format!(
             "{}\n{}\n",
@@ -3736,6 +3864,7 @@ mod tests {
             ok.clone(),
             result(r#""subtype":"success","is_error":false"#),
             result(r#""is_error":true"#),
+            result(r#""subtype":"pending""#),
             result(r#""subtype":"error_x","is_error":true,"result":"early""#),
         ] {
             let e = read_qwen_events(&format!("{early}\n{}\n", named(S1)), M, false);
