@@ -570,3 +570,58 @@ fn a_wait_for_a_work_run_keeps_its_directory() {
     assert_eq!(waited.status.code(), Some(0), "{said}");
     assert!(said.contains("01-") && said.contains("done"), "{said}");
 }
+
+/// A run that starts while `c3 work --wait` waits is waited for too, and when its record goes away
+/// the wait ends with an error, not with the good end of the first run.
+#[test]
+fn a_wait_says_when_a_later_runs_record_is_gone() {
+    let e = setup("wait-later");
+    let fake = e.work.join("fake-claude.sh");
+    let quick = std::fs::read_to_string(&fake).unwrap();
+    let sleeps = |sec: u32| {
+        let slow = quick.replace(
+            "cat >/dev/null\n",
+            &format!("cat >/dev/null\nsleep {sec}\n"),
+        );
+        std::fs::remove_file(&fake).unwrap();
+        script(&fake, &slow);
+    };
+    let brief = e.work.join("brief.md").to_string_lossy().to_string();
+    let start = |scope: &str| {
+        let args = [
+            "work",
+            "--task",
+            "t",
+            "--brief",
+            &brief,
+            "--provider",
+            "ZAI-claude",
+            "--detach",
+            "--isolate",
+            "--scope",
+            scope,
+        ];
+        let o = e.c3(&args, "", "none");
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    };
+    sleeps(6);
+    start("a/**");
+    let work = e.dir("work");
+    let args = ["work", "--task", "t", "--wait"];
+    let waited = std::thread::scope(|s| {
+        let w = s.spawn(|| e.c3(&args, "", "none"));
+        std::thread::sleep(Duration::from_millis(500));
+        sleeps(20);
+        start("b/**");
+        std::thread::sleep(Duration::from_millis(3000));
+        let later = names(&work)
+            .into_iter()
+            .find(|n| n.starts_with("02-"))
+            .unwrap();
+        std::fs::rename(work.join(&later), e.work.join("moved-away")).unwrap();
+        w.join().unwrap()
+    });
+    let said = text(&waited);
+    assert_eq!(waited.status.code(), Some(1), "{said}");
+    assert!(said.contains("02-") && said.contains("not in"), "{said}");
+}

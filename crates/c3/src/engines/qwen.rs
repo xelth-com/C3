@@ -741,11 +741,11 @@ impl KeyScrub {
             .collect();
         // the answer as the reader joins it first, then every other text by its field
         let answer = self.clean_joined(&mut records, &answer_texts);
-        let other = self.clean_joined(&mut records, &each_text);
-        if !answer && !other {
+        let split = answer.max(self.clean_joined(&mut records, &each_text));
+        if split == Split::None {
             return CleanStream {
                 text: lines.concat(),
-                withheld: None,
+                ..CleanStream::default()
             };
         }
         for (i, v) in &records {
@@ -759,21 +759,21 @@ impl KeyScrub {
         CleanStream {
             text: lines.concat(),
             withheld: Some(format!("{line}\n")),
+            unplaced: split == Split::Unplaced,
         }
     }
 
-    /// Take the value out of the texts `visit` shows, joined per name over all `records`; whether it was
-    /// split over some.
-    fn clean_joined(&self, records: &mut [(usize, Value)], visit: Visit) -> bool {
+    /// Take the value out of the texts `visit` shows, joined per name over all `records`.
+    fn clean_joined(&self, records: &mut [(usize, Value)], visit: Visit) -> Split {
         let mut fields: HashMap<String, Vec<String>> = HashMap::new();
         for (_, v) in records.iter_mut() {
             visit(v, &mut |field, s| {
                 fields.entry(field.to_string()).or_default().push(s.clone())
             });
         }
-        let mut split = false;
+        let mut split = Split::None;
         for parts in fields.values_mut() {
-            split |= self.clean_parts(parts);
+            split = split.max(self.clean_parts(parts));
         }
         let mut fields: HashMap<String, std::vec::IntoIter<String>> = fields
             .into_iter()
@@ -789,13 +789,13 @@ impl KeyScrub {
         split
     }
 
-    /// Take the value out of the text `parts` make when joined; whether it was there. The marker
-    /// goes where the value starts. A value the joined text holds only behind escapes has no place
-    /// in the parts: the last one gets the whole cleaned text then.
-    fn clean_parts(&self, parts: &mut [String]) -> bool {
+    /// Take the value out of the text `parts` make when joined. The marker goes where the value starts,
+    /// and no text changes its part: a value the joined text holds only behind escapes has no place in
+    /// them, and nothing of the parts is left then.
+    fn clean_parts(&self, parts: &mut [String]) -> Split {
         let joined = parts.concat();
         if !self.holds(&joined) {
-            return false;
+            return Split::None;
         }
         for f in &self.forms {
             let joined = parts.concat();
@@ -813,15 +813,11 @@ impl KeyScrub {
                 }
             }
         }
-        let joined = parts.concat();
-        if self.holds(&joined) {
-            let clean = self.clean(&joined);
+        if self.holds(&parts.concat()) {
             parts.iter_mut().for_each(String::clear);
-            if let Some(last) = parts.last_mut() {
-                *last = clean;
-            }
+            return Split::Unplaced;
         }
-        true
+        Split::Cleaned
     }
 
     /// `text` with every occurrence of the value replaced as it is written ([`KeyScrub::clean`]
@@ -845,6 +841,16 @@ pub struct CleanStream {
     /// The line that stands for the stream in a record ([`CleanStream::record`]): the value was split
     /// over its parts.
     pub withheld: Option<String>,
+    /// The value lay where it could not be taken out: the turn is not used.
+    pub unplaced: bool,
+}
+
+/// How the parts of a joined text held the value ([`KeyScrub::clean_parts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Split {
+    None,
+    Cleaned,
+    Unplaced,
 }
 
 impl CleanStream {
@@ -867,7 +873,7 @@ impl CleanStream {
         };
         let init = stream_lines(&self.text).into_iter().find(is_init);
         match init {
-            Some(init) if read.guard.is_none() && !read.text.trim().is_empty() => {
+            Some(init) if read.guard.is_none() => {
                 let text = |t: &str| serde_json::json!({"type": "text", "text": t});
                 let mut parts = Vec::new();
                 if read.saw_tool {
@@ -881,6 +887,9 @@ impl CleanStream {
                     parts.push(text(&read.text));
                 }
                 parts.retain(|p| p["text"] != "");
+                if parts.is_empty() {
+                    return format!("{init}\n{line}");
+                }
                 let text = serde_json::json!({"type": "assistant", "message": {"content": parts}});
                 format!("{init}\n{line}{text}\n")
             }
@@ -1069,7 +1078,14 @@ fn publish_scrubbed(
 ) -> Result<String, String> {
     let mut events = CleanStream::default();
     let mut done = Ok(());
-    let mut wrote = Vec::new();
+    use std::io::Write;
+    let mut made = Vec::new();
+    // a file is this turn's from the moment it was opened, whole or not
+    let mut write = |to: &PathBuf, text: &str| {
+        let mut f = c3_core::run_fs::create(to)?;
+        made.push(to.clone());
+        f.write_all(text.as_bytes())
+    };
     for (from, to) in [(&raw.events, &to.events), (&raw.stderr, &to.stderr)] {
         let written = match std::fs::read(from) {
             Ok(mut bytes) => {
@@ -1078,16 +1094,16 @@ fn publish_scrubbed(
                 if from == &raw.events {
                     events = k.clean_stream(&text);
                     let read = read_qwen_events(&events.text, model, true);
-                    if [&read.text, &read.result_text, &read.error]
-                        .iter()
-                        .any(|t| k.holds(t))
-                    {
-                        Err(std::io::Error::other("its text still shows the value"))
+                    let shown = [&read.text, &read.result_text, &read.error];
+                    if events.unplaced || shown.iter().any(|t| k.holds(t)) {
+                        Err(std::io::Error::other(
+                            "the value lies where it cannot be taken out",
+                        ))
                     } else {
-                        c3_core::run_fs::write(to, events.record(&read)).map(|()| wrote.push(to))
+                        write(to, &events.record(&read))
                     }
                 } else {
-                    c3_core::run_fs::write(to, k.clean(&text)).map(|()| wrote.push(to))
+                    write(to, &k.clean(&text))
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1103,7 +1119,7 @@ fn publish_scrubbed(
         }
     }
     if done.is_err() {
-        for f in wrote {
+        for f in &made {
             remove_withheld(f);
         }
     }
@@ -3763,8 +3779,25 @@ mod tests {
             Some("found: <redacted:K_NAME> in a file")
         );
         assert!(!qwen_turn_salvage(&kept, "m").items.is_empty());
-        // text before a tool call is no answer in the record either
+        // no text at all: the init event and the tool calls stay
+        let result = |t: &str| {
+            format!(
+                r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"c","content":"{t}"}}]}}}}"#
+            )
+        };
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c","name":"read_file","input":{}}]}}"#;
+        let init = stream.lines().next().unwrap();
+        let quiet = [init, tool, &result("secret-"), tool, &result("value-1")].join("\n");
+        std::fs::write(&raw.events, quiet + "\n").unwrap();
+        publish_scrubbed(&k, &raw, &to, "m").unwrap();
+        let kept = read_text(&to.events);
+        assert!(kept.contains("withheld") && !k.holds(&kept), "{kept}");
+        assert_eq!(read_qwen_events(&kept, "m", true).tools.len(), 2, "{kept}");
+        // the value behind escapes that are split has no place: the turn is not used
+        let far = [init, &part(r"a \\u00"), &part(r"73ecret-value-1")].join("\n");
+        std::fs::write(&raw.events, far).unwrap();
+        assert!(publish_scrubbed(&k, &raw, &to, "m").is_err());
+        // text before a tool call is no answer in the record either
         std::fs::write(&raw.events, format!("{stream}{tool}\n")).unwrap();
         publish_scrubbed(&k, &raw, &to, "m").unwrap();
         let kept = read_text(&to.events);
@@ -3848,14 +3881,16 @@ mod tests {
             let said: String = said.into_iter().map(|i| i.text).collect();
             assert!(!k.holds(&said), "{said}");
         }
-        // split in the middle of its escapes: no place in the parts, the last one has the text
+        assert!(!c.unplaced);
+        // split in the middle of its escapes: no place in the parts, so nothing of them is used, and
+        // a draft before a tool call never moves behind it
         let c = k.clean_stream(&format!(
             "{}\n{}\n",
             part(r"a \\u00"),
-            part(r"73ecret\/value-1 b")
+            format_args!("{}\n{tool}\n{}", part(r"73ecret\/value-1 b"), part(" "))
         ));
-        assert!(c.withheld.is_some());
-        assert!(!k.holds(&read_qwen_events(&c.text, "m", false).text));
+        assert!(c.withheld.is_some() && c.unplaced);
+        assert_eq!(read_qwen_events(&c.text, "m", false).text, "");
         // records a lone carriage return separates are read as lines, so they are cleaned as lines
         let c = k.clean_stream(&stream.trim_end().replace('\n', "\r"));
         assert!(c.withheld.is_some());

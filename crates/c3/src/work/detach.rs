@@ -482,7 +482,7 @@ pub fn query(o: &Options) -> i32 {
                 .filter(|t| *t > 0)
                 .unwrap_or(3600)
         };
-        let waiting: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
+        let mut waiting: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
         if !o.json {
             println!(
                 "{TOOL}: waiting for {} work run{} of task '{}' - up to {limit} s, checking every 2 s",
@@ -500,12 +500,17 @@ pub fn query(o: &Options) -> i32 {
                     work_root.display()
                 ));
             }
-            let still = runs.iter().any(|r| {
-                r.record
-                    .as_ref()
-                    .map(|x| super::record::is_pending(&x.status))
-                    .unwrap_or(false)
-            });
+            // a run that started meanwhile is waited for like the first ones
+            let mut still = false;
+            for r in &runs {
+                let status = r.record.as_ref().map(|x| x.status.as_str());
+                if status.is_some_and(super::record::is_pending) {
+                    still = true;
+                    if !waiting.contains(&r.id) {
+                        waiting.push(r.id.clone());
+                    }
+                }
+            }
             if !still || watch.elapsed().as_secs() >= limit as u64 {
                 break;
             }
