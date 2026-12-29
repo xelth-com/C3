@@ -1433,8 +1433,6 @@ fn run_normal(mut o: Options, votes: Votes) -> i32 {
     };
     r.apply_companions(&mut o);
     let (dry_run, task, collab_dir) = (o.dry_run, o.task.clone(), o.collab_dir.clone());
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    crate::state_dir::set_reviewed_project(&providers::resolve_repo_root(&cwd));
     let code = if o.panel || o.panel_all {
         apply_panel_default_mode(&mut o);
         crate::panel::run::run(o, r, home.as_deref(), votes.allowed())

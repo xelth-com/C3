@@ -739,32 +739,16 @@ impl KeyScrub {
                 _ => None,
             })
             .collect();
-        let mut fields: HashMap<String, Vec<String>> = HashMap::new();
-        for (_, v) in records.iter_mut() {
-            each_text(v, &mut |field, s| {
-                fields.entry(field.to_string()).or_default().push(s.clone())
-            });
-        }
-        let mut split = false;
-        for parts in fields.values_mut() {
-            split |= self.clean_parts(parts);
-        }
-        if !split {
+        // the answer as the reader joins it first, then every other text by its field
+        let answer = self.clean_joined(&mut records, &answer_texts);
+        let other = self.clean_joined(&mut records, &each_text);
+        if !answer && !other {
             return CleanStream {
                 text: lines.concat(),
                 withheld: None,
             };
         }
-        let mut fields: HashMap<String, std::vec::IntoIter<String>> = fields
-            .into_iter()
-            .map(|(k, v)| (k, v.into_iter()))
-            .collect();
-        for (i, v) in records.iter_mut() {
-            each_text(v, &mut |field, s| {
-                if let Some(next) = fields.get_mut(field).and_then(Iterator::next) {
-                    *s = next;
-                }
-            });
+        for (i, v) in &records {
             lines[*i] = format!("{v}\n");
         }
         let line = serde_json::json!({
@@ -776,6 +760,33 @@ impl KeyScrub {
             text: lines.concat(),
             withheld: Some(format!("{line}\n")),
         }
+    }
+
+    /// Take the value out of the texts `visit` shows, joined per name over all `records`; whether it was
+    /// split over some.
+    fn clean_joined(&self, records: &mut [(usize, Value)], visit: Visit) -> bool {
+        let mut fields: HashMap<String, Vec<String>> = HashMap::new();
+        for (_, v) in records.iter_mut() {
+            visit(v, &mut |field, s| {
+                fields.entry(field.to_string()).or_default().push(s.clone())
+            });
+        }
+        let mut split = false;
+        for parts in fields.values_mut() {
+            split |= self.clean_parts(parts);
+        }
+        let mut fields: HashMap<String, std::vec::IntoIter<String>> = fields
+            .into_iter()
+            .map(|(k, v)| (k, v.into_iter()))
+            .collect();
+        for (_, v) in records.iter_mut() {
+            visit(v, &mut |field, s| {
+                if let Some(next) = fields.get_mut(field).and_then(Iterator::next) {
+                    *s = next;
+                }
+            });
+        }
+        split
     }
 
     /// Take the value out of the text `parts` make when joined; whether it was there. The marker
@@ -831,7 +842,8 @@ impl KeyScrub {
 pub struct CleanStream {
     /// The stream C3 reads the turn from.
     pub text: String,
-    /// The one line that stands for the stream in a record: the value was split over its parts.
+    /// The line that stands for the stream in a record ([`CleanStream::record`]): the value was split
+    /// over its parts.
     pub withheld: Option<String>,
 }
 
@@ -842,7 +854,8 @@ impl CleanStream {
     }
 
     /// [`CleanStream::published`] of the turn `read` from [`CleanStream::text`]. Beside the line that
-    /// stands for a stream it has the init event and the turn's cleaned text, so that what a killed
+    /// stands for a stream it has the init event, the turn's cleaned text and the names of its tool
+    /// calls, so that what a killed
     /// turn had written can still be salvaged from the record.
     fn record(&self, read: &QwenEvents) -> String {
         let Some(line) = &self.withheld else {
@@ -855,10 +868,20 @@ impl CleanStream {
         let init = stream_lines(&self.text).into_iter().find(is_init);
         match init {
             Some(init) if read.guard.is_none() && !read.text.trim().is_empty() => {
-                let text = serde_json::json!({
-                    "type": "assistant",
-                    "message": {"content": [{"type": "text", "text": read.text}]},
-                });
+                let text = |t: &str| serde_json::json!({"type": "text", "text": t});
+                let mut parts = Vec::new();
+                if read.saw_tool {
+                    let before = read.text.strip_suffix(read.final_text.as_str());
+                    parts.push(text(before.unwrap_or_default()));
+                    parts.extend(read.tools.iter().enumerate().map(|(i, name)| {
+                        serde_json::json!({"type": "tool_use", "id": format!("c3-{i}"), "name": name, "input": {}})
+                    }));
+                    parts.push(text(&read.final_text));
+                } else {
+                    parts.push(text(&read.text));
+                }
+                parts.retain(|p| p["text"] != "");
+                let text = serde_json::json!({"type": "assistant", "message": {"content": parts}});
                 format!("{init}\n{line}{text}\n")
             }
             _ => line.clone(),
@@ -866,8 +889,29 @@ impl CleanStream {
     }
 }
 
+/// Shows the strings of a record, each under a name.
+type Visit<'a> = &'a dyn Fn(&mut Value, &mut dyn FnMut(&str, &mut String));
+
+/// The texts of `v` the readers of a stream take as the answer, in order: the `text` parts of an
+/// `assistant` event ([`read_qwen_events`], [`qwen_turn_salvage`]), and nothing between them.
+fn answer_texts(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
+    if v.get("type").and_then(Value::as_str) != Some("assistant") {
+        return;
+    }
+    let parts = v
+        .pointer_mut("/message/content")
+        .and_then(Value::as_array_mut);
+    for part in parts.into_iter().flatten() {
+        if part.get("type").and_then(Value::as_str) == Some("text") {
+            if let Some(Value::String(s)) = part.get_mut("text") {
+                f("answer", s);
+            }
+        }
+    }
+}
+
 /// Every string in `v`, in order, with the names of the fields it lies in. A part of a list is named
-/// by its `type` too: a reader joins the parts of one type and passes over the others between them.
+/// by its `type` too.
 fn each_text(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
     fn walk(v: &mut Value, field: &str, f: &mut dyn FnMut(&str, &mut String)) {
         match v {
@@ -2725,7 +2769,13 @@ fn clean_run(k: &KeyScrub, run: &mut QwenRun) {
         .chain(&mut t.warnings)
         .for_each(each);
     match &mut run.outcome {
-        AttemptOutcome::Completed(r) => each(&mut r.raw_text),
+        AttemptOutcome::Completed(r) => {
+            let clean = k.clean(&r.raw_text);
+            if clean != r.raw_text {
+                r.structured = parse_structured(&clean);
+                r.raw_text = clean;
+            }
+        }
         AttemptOutcome::TimedOut { partial, .. } | AttemptOutcome::Stopped { partial, .. } => {
             partial.iter_mut().for_each(each)
         }
@@ -3701,7 +3751,7 @@ mod tests {
             part("found: secret-"),
             part("value-1 in a file")
         );
-        std::fs::write(&raw.events, stream).unwrap();
+        std::fs::write(&raw.events, &stream).unwrap();
         publish_scrubbed(&k, &raw, &to, "m").unwrap();
         let kept = read_text(&to.events);
         assert!(kept.contains("withheld") && !k.holds(&kept), "{kept}");
@@ -3710,6 +3760,13 @@ mod tests {
             Some("found: <redacted:K_NAME> in a file")
         );
         assert!(!qwen_turn_salvage(&kept, "m").items.is_empty());
+        // text before a tool call is no answer in the record either
+        let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c","name":"read_file","input":{}}]}}"#;
+        std::fs::write(&raw.events, format!("{stream}{tool}\n")).unwrap();
+        publish_scrubbed(&k, &raw, &to, "m").unwrap();
+        let kept = read_text(&to.events);
+        assert!(qwen_salvage(&kept, "m").is_none(), "{kept}");
+        assert_eq!(qwen_turn_salvage(&kept, "m").tools.len(), 1, "{kept}");
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -3773,6 +3830,21 @@ mod tests {
             read_qwen_events(&c.text, "m", false).text,
             format!("a {m} b")
         );
+        // nor does any other shape between the halves hide them
+        for other in [
+            r#"{"type":"assistant","message":{"content":[[{"type":"text","text":"-"}]]}}"#,
+            r#"{"type":"assistant","message":{"content#text":{"text":"-"}}}"#,
+        ] {
+            let c = k.clean_stream(&format!(
+                "{}\n{other}\n{}\n{{\"type\":\"c3\",\"subtype\":\"resume\"}}\n",
+                part("a secret/va"),
+                part("lue-1 b")
+            ));
+            assert!(c.withheld.is_some(), "{other}");
+            let said = qwen_turn_salvage(&c.text, "m").items;
+            let said: String = said.into_iter().map(|i| i.text).collect();
+            assert!(!k.holds(&said), "{said}");
+        }
         // split in the middle of its escapes: no place in the parts, the last one has the text
         let c = k.clean_stream(&format!(
             "{}\n{}\n",

@@ -276,6 +276,7 @@ pub(crate) fn fill_arena_ratings(
 fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
+    crate::state_dir::set_reviewed_project(&repo_root);
     // (0.2.5, S2 F36-4) only a real panel's start may move C3's project folder for a `.c3/...`
     // collab path, never a dry run
     let collab_root = if o.dry_run {
