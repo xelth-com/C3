@@ -1,0 +1,375 @@
+{
+    "task_id":  "qwen-030-delta",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2156
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1187
+                                           }
+                                       ],
+                         "claim":  "A kick that lands during the first start of a turn whose prompt the CLI missed is taken as late (acknowledged, the kick file removed), and the second start then runs a whole new turn with the full timeout that no kick file stops: the operator\u0027s stop is lost.",
+                         "trigger":  "A reviewer turn (either mode) on a loaded machine: the CLI exits 1 with \u0027No input provided via stdin\u0027 while the run\u0027s kick file is written during that first start (about 0.5-2 s).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1184-1191, 500-504",
+                                              "observation":  "after a child\u0027s own exit an existing kick file sets kick_late, and confirm_kick(.., \u0027late\u0027) writes the ack and removes the file"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2154-2159",
+                                              "observation":  "the second start is decided on exit_code, guard.seen_init and stderr only; result.kick_late and the kick path are not looked at, and the first result is replaced"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2158",
+                                              "observation":  "the second run_turn_guarded finds no kick file and returns the outcome the run keeps"
+                                          }
+                                      ],
+                         "verification":  "With the setup of qwen_engine.rs:1510 (FAKE_QWEN_NO_INPUT=1), write the run\u0027s kick file while the first start runs: the fake\u0027s log shows two turns and c3 exits 0.",
+                         "remedy":  "Start again only when !result.kick_late and the kick path does not exist; otherwise keep the first result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_efcda522-4919-4dea-9bf9-3906a410996b",
+                                        "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                        "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T21:21:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                             "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2158
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2036
+                                           }
+                                       ],
+                         "claim":  "One run_detailed can last home_wait (up to 60 s) plus two full turn timeouts: the wait for the home and the first start are not taken from the turn\u0027s time, and the recorded wall_seconds is that of the second start alone.",
+                         "trigger":  "A missed prompt on a turn of --timeout-sec T, with or without another C3 process holding the qwen home.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2121-2145, 2158",
+                                              "observation":  "the same SpawnRequest, carrying the whole timeout, is run twice"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2033-2036",
+                                              "observation":  "lock_home waits before the turn\u0027s clock starts; nothing is subtracted"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:916, 1192",
+                                              "observation":  "wall_seconds is measured per run_turn_guarded call"
+                                          }
+                                      ],
+                         "verification":  "Hold c3-run.lock for 5 s from another process, run the fake with FAKE_QWEN_NO_INPUT=1 and FAKE_QWEN_DELAY_MS=5000 under --timeout-sec 6: the turn succeeds after about 10 s.",
+                         "remedy":  "Hand the second start the time left after the first start and the lock wait, or say so in the CHANGELOG beside \u0027once more\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_efcda522-4919-4dea-9bf9-3906a410996b",
+                                        "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                        "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T21:21:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                             "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  27
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2110
+                                           }
+                                       ],
+                         "claim":  "\u0027(the next turn removes it)\u0027 is kept only by the next endpoint turn whose key gives a scrub: raw_turn_files runs only when KeyScrub::from_env is Some, so a login turn leaves a leftover c3-turn-*.out, possibly with the key\u0027s value, in the home.",
+                         "trigger":  "C3 is killed during an endpoint turn; the next turns run in login mode.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2110-2116",
+                                              "observation":  "raw_turn_files is called only in the Some branch of KeyScrub::from_env(key_env)"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:688-706",
+                                              "observation":  "the removal of c3-turn-* is the first act of raw_turn_files"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:27",
+                                              "observation":  "the sentence says the next turn removes the leftover"
+                                          }
+                                      ],
+                         "verification":  "Kill c3 during the FAKE_QWEN_ECHO_HANG turn, run one login-mode consult, then list c3-turn-* in the qwen home: the file is still there.",
+                         "remedy":  "Move the removal of c3-turn-* out of raw_turn_files and run it on every turn under the home lock (before qwen_home_ready), or write \u0027the next endpoint turn\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_efcda522-4919-4dea-9bf9-3906a410996b",
+                                        "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                        "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T21:21:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                             "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  14
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2119
+                                           }
+                                       ],
+                         "claim":  "\u0027The CLI\u0027s output stays in C3\u0027s private home until the value is taken out of it\u0027 is not kept for an endpoint key under KeyScrub::MIN_CHARS (8) or not UTF-8: KeyScrub::from_env is None, so streams = files and the CLI writes straight into the project\u0027s files, unscrubbed.",
+                         "trigger":  "--key-env names a variable whose value has fewer than 8 characters.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:616-651",
+                                              "observation":  "from_env returns None for a short or non-UTF-8 value; MIN_CHARS is referenced nowhere else, so nothing refuses such a key"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2110-2119",
+                                              "observation":  "with scrub None the child\u0027s events_path and stderr_path are the turn\u0027s own files"
+                                          }
+                                      ],
+                         "verification":  "An endpoint consult with a 5-character key and FAKE_QWEN_ECHO_HANG=1: the value appears under .collab while the turn hangs.",
+                         "remedy":  "Refuse an endpoint key shorter than MIN_CHARS in launch_problem, or use the private files whenever key_env is not empty.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_efcda522-4919-4dea-9bf9-3906a410996b",
+                                        "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                        "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T21:21:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                             "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2237
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/qwen_engine.rs",
+                                               "line":  1375
+                                           }
+                                       ],
+                         "claim":  "The condition events.session == expect_thread of the continuation candidate has no test: the delta\u0027s test covers a clean init (continued) and no init (not continued) only, although the fixture FAKE_QWEN_OTHER_SESSION exists for it.",
+                         "trigger":  "A killed turn whose init event names another session id than the one C3 passed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2235-2242",
+                                              "observation":  "three conditions gate the candidate"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch, crates/c3-cli/tests/qwen_engine.rs, qwen_a_timeout_is_continued_only_after_a_clean_init",
+                                              "observation":  "two cases: FAKE_QWEN_HANG and FAKE_QWEN_DELAY_MS=60000"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch, crates/c3-cli/tests/fixtures/fake-qwen.ps1, FAKE_QWEN_OTHER_SESSION",
+                                              "observation":  "the fixture makes the init name another session id"
+                                          }
+                                      ],
+                         "verification":  "Add a case with FAKE_QWEN_HANG=1 and FAKE_QWEN_OTHER_SESSION=1 to that test: no turn has a resume.",
+                         "remedy":  "Add the case.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_efcda522-4919-4dea-9bf9-3906a410996b",
+                                        "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                        "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T21:21:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                             "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  523
+                                           }
+                                       ],
+                         "claim":  "The doc of UserFileGuard still says layer 1 (the version and $version checks) is \u0027checked before this guard is made\u0027, while run_detailed now takes the guard first and validates after it, the order the delta introduced.",
+                         "trigger":  "Reading the doc against run_detailed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:523-524",
+                                              "observation":  "the bullet names the old order"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2013-2024",
+                                              "observation":  "UserFileGuard::take runs before launch_problem"
+                                          }
+                                      ],
+                         "verification":  "Read the two places side by side.",
+                         "remedy":  "Reword the bullet: the file is marked first, then validated, then marked again before the spawn.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_efcda522-4919-4dea-9bf9-3906a410996b",
+                                        "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                        "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T21:21:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2492a77ce9d9fc2650939eb590a097ae0c4785ed",
+                                             "tree_sha256":  "e300324b74df668a467a33dac53baf696be9af338a7d638b28716608f1c93609",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

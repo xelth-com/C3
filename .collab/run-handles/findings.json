@@ -1,0 +1,390 @@
+{
+    "task_id":  "run-handles",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/member.rs",
+                                               "line":  45
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/member.rs",
+                                               "line":  162
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/member.rs",
+                                               "line":  180
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4378
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  352
+                                           }
+                                       ],
+                         "claim":  "A panel member\u0027s first record write - the rewrite of its reserved recovery record in `member_early_accept`, and its removal when the parent is gone - runs before the member\u0027s `run_dirs` check with no directory held, so it goes by path. With the task directory exchanged for a link after the panel\u0027s start, that write follows the link and lands in a directory that was never checked: the changelog\u0027s \u0027a directory exchanged for a link while the run writes redirects nothing\u0027 is false for this write, and \u0027each panel member check the directories again when they start\u0027 describes its second step, not its first.",
+                         "trigger":  "`c3 consult --panel` starts and writes the reserved records; before member NN starts, the task directory is copied to `elsewhere/` and `\u003ccollab\u003e/t` is replaced by a link to it (or one matching `.consult.pending-NN.json` is planted there). The member reads the copy through the link, it matches its spec, `store.write_pending` rewrites `elsewhere/.consult.pending-NN.json` with the member\u0027s pid; `run_live` then refuses the link.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/member.rs:15-54",
+                                              "observation":  "`run_member` calls `member_early_accept` at line 45; no `run_dirs`/`hold_task` before it (the crate-wide search of those call sites lists none in member.rs)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/member.rs:60-193",
+                                              "observation":  "`run_fs::metadata`, `run_fs::read`, `store.write_pending` (line 162) and `run_fs::remove_file` (line 180) on `\u003ccollab\u003e/t/.consult.pending-NN.json`, with nothing held in this process."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:136-141",
+                                              "observation":  "`held_above` returns `None` when nothing is held, and every function then calls `std::fs`, which follows a link."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:4375-4387",
+                                              "observation":  "the member\u0027s `run_dirs` is in `run_live`, i.e. after the early accept."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-cli/tests/run_dirs_swap.rs:352-365",
+                                              "observation":  "`a_panel_swapped_before_its_members_start_refuses_them` asserts nothing at the link\u0027s target and passes only because the target holds no record (\u0027does not exist\u0027 path, member.rs:78-83)."
+                                          }
+                                      ],
+                         "verification":  "Linux, workspace-write: a unit test beside `member_early_accept` - make `\u003ccollab\u003e/t` a symlink to a copy that holds a reserved record matching a `MemberSpec`, call `member_early_accept(\u0026mo, \u0026spec)`. The copy\u0027s record rewritten with this process\u0027s pid confirms the claim.",
+                         "remedy":  "In `run_member` (member.rs:44) call `crate::state_dir::run_dirs(\u0026repo_root, \u0026collab_root, \u0026mo.task, \u0026[\"handoffs\"])` before `member_early_accept`, keep the returned `Held` alive until `run_member` returns, refuse on `Err` (\u0027nothing was started\u0027); add the planted-record case to `a_panel_swapped_before_its_members_start_refuses_them`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_5801f1a8-20d5-4c6a-bd33-16e1c06a90e5",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:35:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  586
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  588
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  594
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  2855
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  945
+                                           }
+                                       ],
+                         "claim":  "When `checkout_in` fails, `remove_worktree_dir(repo, \u0026path, Some(root), ..)` runs while the claim handle - a second open handle to the worktree directory - is still alive; `remove_root` drops only its own two handles before `remove_dir`. On Windows, where by the code\u0027s own rule a held handle refuses the removal, the directory is not removed, and because `remove_worktree_dir` returns before `git worktree prune`, the registration stays too; the error suffix blames the removal. The two older removal arms run after `drop(claim)`; this new one does not.",
+                         "trigger":  "Windows; `git checkout` fails in `create_inner_with_prefix` (a missing object, a full disk, an unwritable directory).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:586-590",
+                                              "observation":  "the `checkout_in` error arm calls `remove_worktree_dir(.., Some(root), ..)`; `drop(claim)` and `drop(temp)` follow only at lines 594-595."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:321-323",
+                                              "observation":  "comment \u0027(Windows) a held handle refuses the removal: both are released first\u0027 in `remove_claimed`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:2854-2861",
+                                              "observation":  "`remove_root` drops `again` and `root` only, then `parent_dir.remove_dir(name)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:943-945",
+                                              "observation":  "`git worktree prune` runs only after `remove_root` returned `Ok`."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "Windows RemoveDirectory semantics",
+                                              "observation":  "not checked on this machine; taken from the code\u0027s own comment."
+                                          }
+                                      ],
+                         "verification":  "Windows, workspace-write: a unit test in `engines/worktree.rs` that makes `git checkout` fail (for example `interleave_hook::at(\"worktree-verified\", ..)` denying writes to the claimed directory); observe the removal error, the left directory and `git worktree list`.",
+                         "remedy":  "`drop(claim); drop(temp);` before the `remove_worktree_dir` call in the `checkout_in` error arm (the function returns there, so nothing later needs either).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_5801f1a8-20d5-4c6a-bd33-16e1c06a90e5",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:35:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  1863
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  1870
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/run_fs.rs",
+                                               "line":  216
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/kick.rs",
+                                               "line":  72
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  412
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  23
+                                           }
+                                       ],
+                         "claim":  "A command that is not a run holds the real task directory (`hold_task`) but skips a linked `handoffs/`/`work/`; every path below the held task directory then goes through `walk`, which refuses the link. `--kick` cannot deliver its kick file, `c3 findings` cannot list handoffs, `--status` reads no events - they worked by path before. The `hold_task` doc (\u0027is a link, is not held and goes by path\u0027), the `run_fs` module doc and the changelog\u0027s out-of-scope sentence (\u0027goes by path as before\u0027) all say the opposite of what happens.",
+                         "trigger":  "`ln -s /elsewhere .collab/t/handoffs` with a real `.collab/t`, then `c3 consult --kick --task t --handoff 01-x` against a live run: `\u003c...\u003e/handoffs/01-x.kick.tmp-\u003cpid\u003e is a link - C3 never goes through a link ...`, the kick fails.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:1863-1889",
+                                              "observation":  "`hold_task` holds the task directory when it is a real directory and silently skips a linked one; its doc promises \u0027goes by path\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:216-250",
+                                              "observation":  "`walk` refuses a link component below a held directory (`link_refusal`), it never falls back to the path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/kick.rs:72,166-178 and crates/c3/src/engines/subprocess.rs:409-412",
+                                              "observation":  "`--kick` holds the task dir only; `write_kick_atomic` writes its temp file with `run_fs::write` under `handoffs/` and any error ends in `fail`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:23",
+                                              "observation":  "out of scope: \u0027what was a link or missing when a command that is not a run (--status, --kick, c3 findings) started, where it goes by path as before\u0027."
+                                          }
+                                      ],
+                         "verification":  "Linux: with `.collab/t/handoffs` a symlink and a live run, run `c3 consult --kick --task t --handoff \u003cnn\u003e` and read the exit line; compare with the build before this change.",
+                         "remedy":  "Either make the changelog and the `hold_task`/`run_fs` docs say that a link below the held task directory refuses in these commands too, or keep the documented behaviour: `hold_task` returns an empty `Held` when any name of `dirs` is a link, so the whole command goes by path.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_5801f1a8-20d5-4c6a-bd33-16e1c06a90e5",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:35:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  398
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4194
+                                           }
+                                       ],
+                         "claim":  "`checkout_in` runs `git checkout` as a direct child with the process environment inherited: it sets only `GIT_DIR` and `GIT_WORK_TREE` (the builder adds `GIT_OPTIONAL_LOCKS`), so `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and `GIT_COMMON_DIR` pass through. The internal reset of `git worktree add` ran with git\u0027s repository variables cleared. From inside a hook that exports `GIT_INDEX_FILE` (for example `pre-commit` during `git commit -a`), the worktree\u0027s index is written into the main repository\u0027s temporary index and the worktree is left without one.",
+                         "trigger":  "C3 creates a throwaway worktree while `GIT_INDEX_FILE` is set in its environment.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4163-4199",
+                                              "observation":  "`build_git_cmd_in_root` scrubs no variable; it sets `GIT_OPTIONAL_LOCKS` only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:388-406",
+                                              "observation":  "`checkout_in` sets `GIT_DIR=.git` and `GIT_WORK_TREE=.` and nothing else."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "git (builtin/worktree.c, run_commit_hook)",
+                                              "observation":  "from knowledge, not checked here: `worktree add` runs its inner `reset --hard` with `local_repo_env` cleared, and `git commit` exports `GIT_INDEX_FILE` to `pre-commit` when it uses a temporary index."
+                                          }
+                                      ],
+                         "verification":  "A scratch repo: `GIT_INDEX_FILE=$PWD/.git/other git worktree add --no-checkout --detach wt HEAD`, then inside `wt` the same checkout with `GIT_INDEX_FILE=../.git/other`; see whether `.git/other` is written and `.git/worktrees/wt/index` is missing.",
+                         "remedy":  "`.env_remove(\"GIT_INDEX_FILE\")` (and the other repository variables) on the command in `checkout_in`, or scrub them once in `build_git_cmd_in_root`, which the staging commands share.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_5801f1a8-20d5-4c6a-bd33-16e1c06a90e5",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:35:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir/tests.rs",
+                                               "line":  1548
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir/tests.rs",
+                                               "line":  1605
+                                           }
+                                       ],
+                         "claim":  "The guard cannot see: a `Dir` opened ambient by path and written through its handle (any line containing `cap_std::fs::` is exempt); `File::open` followed by `set_len`/`set_permissions`; `fs::symlink`/`soft_link`; the `tempfile` crate; `use std::fs as \u003calias\u003e`. It also skips every file whose path contains the substring `tests` (today only test files). No unlisted by-path writer exists now, so this is a limit of the guard, not a miss.",
+                         "trigger":  "A future writer of one of these shapes in run code passes `a_run_writes_through_its_held_directories_only`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir/tests.rs:1548-1574",
+                                              "observation":  "the regex alternatives and the two line filters (`run_fs::` removed, `cap_std::fs::` exempt)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir/tests.rs:1605",
+                                              "observation":  "`if rel.contains(\"tests\") { continue; }` - a file such as `latest.rs` would be skipped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "searches over crates/c3/src for File::open, remove_dir_all, rename, symlink, tempfile, and over crates/c3-core/src for by-path writers",
+                                              "observation":  "non-test hits in run code are the ten listed files; c3-core\u0027s remaining writers are health.rs (machine-wide health file) and the tests of store.rs."
+                                          }
+                                      ],
+                         "verification":  "Add `std::fs::soft_link(a, b);` to a non-test part of a run file and confirm the guard still passes.",
+                         "remedy":  "Add `soft_link|symlink|File::open|set_len` to the regex, drop the `cap_std::fs::` line exemption, and match `tests.rs`, `_tests.rs` and `tests/` instead of the substring.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_5801f1a8-20d5-4c6a-bd33-16e1c06a90e5",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:35:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

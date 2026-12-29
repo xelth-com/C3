@@ -1,0 +1,138 @@
+{
+  "schema_version": "1",
+  "verdict": "ACCEPT",
+  "verdict_reason": "No ruling promise (R1-R7, A1-A5) was found false and no ordinary use broken in what I read; the defects found are minor truth and hygiene gaps in the new view and write path, listed as findings #1-#8 with the shared-endpoint refusal (finding #3) flagged for confirmation.",
+  "reply_markdown": "Verdict: ACCEPT. I read the brief, the full patch (3924 lines, every hunk) and the worktree code behind the hunks.\n\n**1. Off is off for every launcher.** I found no way that still starts something switched off. `build_context` re-reads the roster inside every process (orchestrate/mod.rs:1688) and refuses an inactive entry or an off config-only provider (2105-2115); panel members are separate `c3 consult` children (panel/run.rs:2274-2289), so planned and queued members re-check at spawn; the walk, the acceptor draw and `walk_gate_at` iterate `active_entries` (providers.rs:911, 938); an inactive primary releases its stand-in (providers.rs:863-870) and an off stand-in is never seated; `c3 work` filters inactive in `select_worker`, re-reads the roster on resume (work/mod.rs:3696) and recommends from `active_entries` (work/arena.rs:596); the smoke checks the override, the config targets and the seats, and re-checks at smoke time (smoke.rs:188, 245, 387-395); MCP refuses off/on inside a child. One refused-by-mistake candidate: finding #3.\n\n**2. Writing the roster.** Unknown items, ambiguous names and a non-object `inactive_meta` are refused unwritten; `set_json_member` edits in place and a parsed-JSON equality gate refuses anything beyond the two keys; two writers take an OS lock plus a basis re-check (models.rs:1248, 1267), tested; a failed write leaves the old file (temp + atomic exchange). Gaps: off then on leaves `\"inactive_meta\": {}` behind, so the file is not byte-identical (finding #1); the once-per-day backup is written before the lock (finding #4); an empty object loses interior whitespace (finding #5).\n\n**3. The view tells the truth.** Roles, stand-in marks (\"stands in for #N, which is off\"), per-native sign-in states, unreadable sources called unknown, a broken roster refused with exit 1, old plain-string entries shown without since/why — all as ruled. Gaps: a plan-only off item whose entries are gone vanishes from the view and the session-start count (finding #2); the unknown-engine reason is hidden when a list item also matches (finding #7).\n\n**4. Vendor and roster text.** Every name goes through `shown()` except the maintain state file's model ids, printed raw (finding #8) — upstream collection guards them with `valid_model_id` (ASCII shape, at most 100 chars, version.rs:218-234), so this is defense-in-depth, not an open hole. Vendor failure words are quoted, dated, capped at 100 chars and framed \"whether it is over is yours to say\"; no cancellation is inferred from a code or timeout alone. Lengths are capped (6 ids plus count, 160-char hook names).\n\n**5. Session start.** One line, names capped at 160 chars with \"N more\", silent when the roster does not load, files only, no network; a child's hook stays silent; tested end to end.\n\n**6. Old rosters and commands.** `inactive` stays an array of strings; only known `ext.c3` keys are validated (c3-core/src/roster.rs:1367-1401), so the sibling `inactive_meta` is invisible to older builds; plain-string items keep the old hide-both semantics and `on` invents no record; a missing roster still smokes config providers as before, a broken one now smokes nothing (documented).\n\n**Not read:** panel/plan.rs and `lab_of_host` internals, `publish_exchange` internals, host-specific hook renderers, every maintain collection path (sampled models.rs/web.rs only), the 0.2.28 binary's actual behavior, Windows lock/exchange behavior, and file regions outside the diff hunks.\n\n## Requested checks\n- RC1 (finding #3): in a scratch dir, CODEX_HOME with config providers \"proxy-a\"/\"proxy-b\" on one host and a roster holding an active entry and an inactive entry that both reach that host; run `c3 consult --provider proxy-b --model m --dry-run` and `c3 maintain --smoke --engine codex --dry-run`. Workspace-write (scratch only). Observation: whether proxy-b is refused although an active entry reaches the same host. Budget: 10 min.\n- RC2 (finding #1): scratch roster without `ext`; `c3 roster off --plan p --why x` then `c3 roster on --plan p`; diff against the original. Workspace-write (scratch). Observation: the residual `\"inactive_meta\": {}`. Budget: 5 min.\n- RC3 (Q6): run the 0.2.28 c3 binary with CODEX_CONSULT_ROSTER at a roster carrying `ext.c3.inactive_meta` after a `c3 roster off`. Read-only plus a scratch HOME. Observation: the old build loads it and hides the same entries. Budget: 15 min.\n- RC4 (A3): panel dry run where the primary is off and the stand-in is itself on_request/reserve-held. Workspace-write (scratch). Observation: no row says \"it runs when #N is out\" while #N is off. Budget: 10 min.\n- RC5 (finding #8): craft a maintain state.json whose SourceList ids contain U+2028 and run `c3 roster`. Workspace-write (scratch). Observation: raw separator bytes in the text output. Budget: 5 min.",
+  "findings": [
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/roster_tree.rs", "line": 1005 },
+        { "path": "crates/c3/src/roster_tree.rs", "line": 1150 }
+      ],
+      "claim": "`c3 roster off` followed by `c3 roster on` does not give back the same file: when the roster had no `ext.c3.inactive_meta` before, an empty `\"inactive_meta\": {}` member remains after the round trip, because the meta key is written whenever it existed on entry (`stays || had_meta.is_some()`).",
+      "trigger": "A roster without ext.c3.inactive_meta; run `c3 roster off --plan p --why x` then `c3 roster on --plan p`; compare the file with the original.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:1150-1157", "observation": "The unit test off_and_on_change_two_keys_and_no_other_byte asserts the round-tripped text equals the original with `\"inactive_meta\": {}` added, i.e. the residue is expected behavior." },
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:1005-1007", "observation": "edit() writes the inactive_meta member whenever `stays || had_meta.is_some()`, even when the record map is now empty." }
+      ],
+      "verification": "RC2: run off then on on a scratch roster without ext and diff against the original file.",
+      "remedy": "Drop the inactive_meta member when the record map becomes empty and C3 wrote it (or document the residue in README/CHANGELOG so the round trip is not expected to be byte-identical).",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/roster_tree.rs", "line": 197 }
+      ],
+      "claim": "An item on ext.c3.inactive whose inactive_meta record narrows it to plan-only and whose entries have all been removed is omitted from `c3 roster`'s off line and from the session-start line's count, although it is still on the list and can still be removed with `c3 roster on`.",
+      "trigger": "inactive [\"x\"] with inactive_meta {\"x\":{\"plan\":{...}}} and no entry whose plan is x: off_items pushes nothing (as_plan && plans>0 fails; as_label is false).",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:197-202", "observation": "off_items pushes Kind::Plan only when plans>0 and Kind::Label only when as_label; a plan-only record item with zero entries satisfies neither." },
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:1028-1030", "observation": "hook_line builds its count and names from off_items, so the session-start line undercounts too." }
+      ],
+      "verification": "Unit-test off_items/hook_text with a roster whose inactive list holds a record-narrowed plan-only item with no matching entries.",
+      "remedy": "Push Kind::Plan with 0 entries when as_plan && plans==0 && !as_label (the comment already promises a name no entry carries is listed), or count roster.inactive.len() in hook_text.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/providers.rs", "line": 3906 }
+      ],
+      "claim": "off_in_roster's endpoint refusal searches only INACTIVE entries for a host match and never checks whether an ACTIVE entry reaches the same host, so a config-only provider is refused whenever any inactive entry shares its host — even when an active entry under another label reaches that same endpoint and pays there (shared proxy or single-endpoint catalog setups). The message 'no active entry names it' is true by label but the endpoint may be actively paid; this is the one 'thing switched on refused by mistake' candidate in question 1.",
+      "trigger": "Codex config provider P (no roster entry, not on the inactive list) with base_url host H; roster has an inactive entry reaching H and an active entry (different label) also reaching H; run `c3 consult --provider P --dry-run` or the maintain smoke.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/providers.rs:3906-3916", "observation": "The find runs over roster.entries.iter().filter(|e| e.inactive) only; no active-entry host check exists anywhere in off_in_roster." },
+        { "kind": "read-code", "reference": "CHANGELOG.md (patch hunk)", "observation": "The changelog documents the conservative rule ('refused until an active entry names it, because C3 cannot tell which plan pays there'), so this matches the written rule but its shared-host consequence is untested." }
+      ],
+      "verification": "RC1: scratch config+roster with an active and an inactive entry on one host and a config-only provider on that host; observe whether the provider is refused.",
+      "remedy": "Either also allow the provider when an active entry reaches the same host, or confirm the conservative reading of A1 is intended and document the shared-endpoint consequence in README.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/maintain/models.rs", "line": 1230 },
+        { "path": "crates/c3/src/maintain/models.rs", "line": 1248 }
+      ],
+      "claim": "The once-per-day roster backup is written before the roster lock is taken, so two concurrent first-writers of the day race on the backup file and the kept backup can be the older of the two read bases rather than the day's first version.",
+      "trigger": "Two `c3 roster off` (or maintain swap) processes starting on the same roster on a day with no backup yet, interleaved so both see the backup as absent.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/maintain/models.rs:1229-1233 vs 1248", "observation": "The backup existence check and write precede `let _lock = lock_roster(&real)?;` by ~15 lines; the lock protects only the compare-and-publish that follows." }
+      ],
+      "verification": "Stress two writers on a fresh scratch roster (no backup present) and inspect which basis the .bak-roster-<date> file holds.",
+      "remedy": "Take the roster lock before the backup existence check and write.",
+      "supersedes": []
+    },
+    {
+      "severity": "note",
+      "locations": [
+        { "path": "crates/c3/src/maintain/models.rs", "line": 1431 },
+        { "path": "crates/c3/src/roster_tree.rs", "line": 890 }
+      ],
+      "claim": "set_json_member's empty-object branch slices text[..at+1] and text[end-1..], dropping any interior whitespace of an empty object on the edited path (e.g. `\"ext\": { }` becomes `\"ext\": {\"c3\": ...}`), so edit()'s documented 'every other byte stays' is violated in that edge; the parsed-JSON equality gate cannot see byte-level changes.",
+      "trigger": "A roster whose ext (or c3) object is empty but contains interior whitespace, then `c3 roster off` adds a member inside it.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/maintain/models.rs:1431-1432", "observation": "The members.last() None branch re-joins the text around the braces, discarding everything between them." },
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:890-891", "observation": "edit()'s doc comment promises only the two keys change and every other byte stays; the after != expected check compares parsed Values, not bytes." }
+      ],
+      "verification": "Unit-test set_json_member(\"{\\\"a\\\": { }}\", [\"a\",\"b\"], \"1\") and observe the lost space.",
+      "remedy": "Preserve text[at+1..end-1] when inserting into an empty object.",
+      "supersedes": []
+    },
+    {
+      "severity": "note",
+      "locations": [
+        { "path": "crates/c3/src/work/board.rs", "line": 875 }
+      ],
+      "claim": "harvest_worker_directives no longer stops at the first failed board post: the old `Err(_) => break` became `Err(why) => unposted.extend(...)` with no break, so after any post failure — not only the round cap — the remaining directives are still attempted, a behavior change beyond A4's scope.",
+      "trigger": "A worker report with several pending directives where post_message fails for a non-cap reason (e.g. a disk error) on the first one.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/work/board.rs:873-876", "observation": "The Err arm records unposted questions and continues the loop; the patch context shows the removed `break`." }
+      ],
+      "verification": "Test harvest with a post_message that fails for a non-cap reason and two pending directives; observe whether the second is attempted.",
+      "remedy": "Restore the break for non-cap errors (keep collecting only for the round-cap case), or state the continue-on-error intent in the doc comment.",
+      "supersedes": []
+    },
+    {
+      "severity": "note",
+      "locations": [
+        { "path": "crates/c3/src/roster_tree.rs", "line": 229 }
+      ],
+      "claim": "off_text shows 'OFF (its engine is unknown to this c3)' only when no inactive-list item matches the entry; an entry that is off both by the list and by an unknown engine displays only the list reason, hiding the engine problem from the view.",
+      "trigger": "A roster entry whose engine this build does not know and whose plan or label is also on ext.c3.inactive; run `c3 roster <lab>`.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:229-233", "observation": "The unknown-engine text is the by.is_empty() branch; a non-empty by list suppresses it." }
+      ],
+      "verification": "View a lab containing such an entry and check the OFF text.",
+      "remedy": "Append the unknown-engine reason alongside the list reasons instead of only when the list is empty.",
+      "supersedes": []
+    },
+    {
+      "severity": "note",
+      "locations": [
+        { "path": "crates/c3/src/roster_tree.rs", "line": 572 },
+        { "path": "crates/c3/src/maintain/version.rs", "line": 223 }
+      ],
+      "claim": "The `c3 roster` text view prints the maintain state file's model ids without shown(), unlike every other name in the same output; upstream collection guards ids with valid_model_id (ASCII alphanumeric plus . _ : / -, at most 100 chars, control characters dropped), so vendor-sourced ids are safe today, but the view trusts state.json as-is and a hand-edited or foreign state file would print raw control characters — inconsistent trust treatment within one output.",
+      "trigger": "A maintain state.json (hand-edited or written by another tool) whose SourceList ids contain a control or format character; run `c3 roster`.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/roster_tree.rs:572", "observation": "report_lines joins ids[..] raw; shown() is applied to the plan name but not the ids, in the same format! call." },
+        { "kind": "read-code", "reference": "crates/c3/src/maintain/version.rs:218-234 and models.rs:239,254,300 / web.rs:504,518,542", "observation": "valid_model_id documents and enforces the strict id shape at every sampled collection path, which is why this is defense-in-depth rather than an open injection hole." }
+      ],
+      "verification": "RC5: crafted state.json with a U+2028 id; observe the raw bytes in `c3 roster` output.",
+      "remedy": "Wrap the ids in shown() (and optionally re-check valid_model_id) in report_lines.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "Whether every maintain collection path (including engine `grok models`/`agy models` output parsing) filters ids through valid_model_id; I sampled models.rs and web.rs only.",
+    "How a 0.2.28 binary actually behaves when reading a roster that carries ext.c3.inactive_meta; inferred from this build's lenient ext.c3 validation (only known keys checked), the old binary was not run.",
+    "The panel dry-run row wording when the primary is off and the stand-in is itself held by on_request/reserve (A3's 'never says it runs when #N is out while #N is off'); the view side was verified, the panel row text for that combination was not.",
+    "Windows behavior of the new file try_lock and of the atomic exchange used by commit_roster.",
+    "Internals of panel/plan.rs (lab_named_by, member_lab), c3_core::claude::lab_of_host and contain::publish_exchange, which the new code calls but I did not read."
+  ],
+  "first_run_checklist": []
+}

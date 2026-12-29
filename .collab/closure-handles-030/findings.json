@@ -1,0 +1,310 @@
+{
+    "task_id":  "closure-handles-030",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1886
+                                           }
+                                       ],
+                         "claim":  "The qwen branch of the re-ask salvage reads the engine\u0027s events file in `handoffs/` by path (`std::fs::read_to_string`); its five sibling branches use `run_fs::read_to_string`. A link at that file, or a `handoffs/` exchanged for a link while the run writes, is followed: the salvage text that goes into the dead-review reply can come from elsewhere, and \u0027a file below them that is a link refuses\u0027 (CHANGELOG 85) does not hold for this read.",
+                         "trigger":  "A qwen run dies in a re-ask while `\u003ctask\u003e/handoffs/\u003cevents file\u003e`, or `handoffs/` itself, has been replaced by a link.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/secondary.rs:1870-1890",
+                                              "observation":  "grok, vibe, mcode, zcode and mimo: run_fs::read_to_string(ctx.hpath(\u0026suffix)); qwen at 1886: std::fs::read_to_string(ctx.hpath(\u0026suffix)). The file\u0027s test module starts at 2230, so 1886 is run code."
+                                          }
+                                      ],
+                         "verification":  "`grep -n \u0027std::fs::read\u0027 crates/c3/src/consult/orchestrate/secondary.rs` prints line 1886 today and nothing after the change.",
+                         "remedy":  "Use `run_fs::read_to_string(ctx.hpath(\u0026suffix))` at secondary.rs:1886, as the sibling branches do.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-diff-review.md",
+                                        "thread":  "sess_76d62754-f696-4b6a-a545-1170578b039e",
+                                        "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                        "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T22:32:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                             "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir/tests.rs",
+                                               "line":  1590
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  3384
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  81
+                                           }
+                                       ],
+                         "claim":  "The source scan behind \u0027a test reads the sources and fails on a new by-path writer\u0027 (CHANGELOG 92) matches writers only: `fs::read`, `fs::read_to_string`, `fs::read_dir` and `fs::metadata` are not in its pattern, and it reads `c3/src` plus `c3-core/src/store.rs` only. By-path reads of files below a run\u0027s held directories exist in run code - the brief (orchestrate/mod.rs:2997, 3170, 3384), every task\u0027s `findings.json` in a panel run (panel/routing.rs:64-81), finding 1 - so CHANGELOG 85 is wider than the code for inputs, and a reader like finding 1 passes the test.",
+                         "trigger":  "A link planted at one of these input paths during a run; or any new by-path reader of a run\u0027s file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir/tests.rs:1585-1613",
+                                              "observation":  "The writer regex names write, rename, copy, create_dir(_all), remove_*, hard_link, set_permissions, File::create|create_new|options|open, OpenOptions::new, DirBuilder::new, soft_link, symlink_*, open_ambient, `fs as`, tempfile; no read form."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir/tests.rs:1638-1672",
+                                              "observation":  "Files under crates/c3/src and ../c3-core/src/store.rs are scanned."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:3384",
+                                              "observation":  "std::fs::read_to_string(bp) reads the brief by path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:64-81",
+                                              "observation":  "std::fs::read_dir(collab_root), then std::fs::read(\u0026fpath) of each task\u0027s findings.json."
+                                          }
+                                      ],
+                         "verification":  "Add `read_to_string` to the pattern\u0027s first alternation in a scratch copy and run the test: secondary.rs:1886, consult/orchestrate/mod.rs and panel/routing.rs are reported.",
+                         "remedy":  "Route reads of a run\u0027s own directories through `run_fs` (finding 1, the routing record), add the read forms to the scan with an allow-list for operator-named inputs (the brief, artifacts), or else narrow CHANGELOG 85 to writes and the stores read back.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-diff-review.md",
+                                        "thread":  "sess_76d62754-f696-4b6a-a545-1170578b039e",
+                                        "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                        "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T22:32:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                             "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/run_fs.rs",
+                                               "line":  127
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  1882
+                                           }
+                                       ],
+                         "claim":  "Two blind spots of the guard are in neither the module doc nor the CHANGELOG: names are compared case-folded only on Windows (`same`), so on a case-insensitive macOS volume a path spelled with another case than at hold time is not recognised and goes by path; and `hold_task` registers one spelling of a directory where `hold_run_dirs` registers two.",
+                         "trigger":  "A run\u0027s code spells the task directory with another case, or by a route other than the one `hold_task` received, while it is held.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:127-135",
+                                              "observation":  "`same(a, b)` is `a == b`, or under cfg!(windows) only a case-folded repo_relative; `starts_with` compares through `same`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:20-24 and 86-89",
+                                              "observation":  "The documented limits name the non-run commands, the collab root and `..` by text; not case."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:1845-1854 and 1880-1887",
+                                              "observation":  "hold_run_dirs holds `at` and `name`; hold_task holds task_path.join(d) and task_path only."
+                                          }
+                                      ],
+                         "verification":  "On macOS with a case-insensitive volume: hold `\u003ccollab\u003e/T`, then ask `run_fs::dir_of(collab.join(\u0027t\u0027))`; None shows the blind spot.",
+                         "remedy":  "Say both in the \u0027out of scope\u0027 paragraph of the module doc, or fold case in `same` on case-insensitive volumes and hold both spellings in `hold_task`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-diff-review.md",
+                                        "thread":  "sess_76d62754-f696-4b6a-a545-1170578b039e",
+                                        "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                        "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T22:32:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                             "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  415
+                                           }
+                                       ],
+                         "claim":  "`checkout_cmd` removes eight repository variables but not `GIT_ATTR_SOURCE` (nor `GIT_REPLACE_REF_BASE`): a hook or wrapper that exports it decides which `.gitattributes` (eol, filters) the checkout applies in the reviewer\u0027s worktree.",
+                         "trigger":  "C3 is started from an environment where `GIT_ATTR_SOURCE` is set and a throwaway worktree is created.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:413-429",
+                                              "observation":  "The removed names are GIT_INDEX_FILE, GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_SHALLOW_FILE, GIT_GRAFT_FILE, GIT_NAMESPACE, GIT_PREFIX; GIT_DIR and GIT_WORK_TREE are set."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "https://git-scm.com/docs/git (the `--attr-source` option)",
+                                              "observation":  "git(1) documents the option as equivalent to setting GIT_ATTR_SOURCE; that `git checkout` honours the variable was not verified here."
+                                          }
+                                      ],
+                         "verification":  "In a scratch repository whose HEAD has `* -text` and another commit has `* text eol=crlf`: create a worktree with C3 under `GIT_ATTR_SOURCE=\u003cother commit\u003e` and run `git ls-files --eol` in it; converted line endings settle it.",
+                         "remedy":  "Add `GIT_ATTR_SOURCE` to the removed names (it is not the user\u0027s configuration), or say in the comment why it stays.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-diff-review.md",
+                                        "thread":  "sess_76d62754-f696-4b6a-a545-1170578b039e",
+                                        "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                        "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T22:32:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                             "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  1936
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  656
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4788
+                                           }
+                                       ],
+                         "claim":  "Commands that are not a run now hold the task directory (and `handoffs/` or `work/`) for as long as they run. On Windows, where CHANGELOG 84 says a held handle refuses the exchange, a mover, compaction or `c3 doctor --fix` that renames or removes that task directory meanwhile fails with a sharing violation - a failure these commands could not cause before.",
+                         "trigger":  "`--status` or `--wait` (which can wait long), `c3 findings` or a work status, while a mover or `c3 doctor --fix` handles the same task on Windows.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/kick.rs:72, consult/detach.rs:1936, findings_tool/mod.rs:656, work/mod.rs:4788, work/detach.rs:440; crates/c3/src/state_dir.rs:1871-1889",
+                                              "observation":  "A Held is kept for the whole command; every open error in hold_task yields Held::default() without a message."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "CHANGELOG.md:84 and crates/c3-core/src/run_fs.rs:682-703",
+                                              "observation":  "\u0027on Windows the held handle refuses the exchange\u0027, and a #[cfg(windows)] test for it; nothing was run on Windows here."
+                                          }
+                                      ],
+                         "verification":  "On Windows: start `c3 consult -Status -Wait` on a running task and, while it waits, let the archiving step of `c3 doctor --fix` rename that task; a sharing violation in the mover\u0027s output confirms it.",
+                         "remedy":  "Accept and say it in the CHANGELOG if movers retry; otherwise let a command that goes on to wait drop its hold before waiting.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-diff-review.md",
+                                        "thread":  "sess_76d62754-f696-4b6a-a545-1170578b039e",
+                                        "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                        "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T22:32:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                             "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,247 @@
+{
+    "task_id":  "answers5-030",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  3803
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/qwen_engine.rs",
+                                               "line":  1420
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2679
+                                           }
+                                       ],
+                         "claim":  "The tests prove `record` honours a `refused` passed by hand and, only where `pwsh` exists, the continuation path. Nothing tests that a guard stop sets `turn.withheld` for the main turn (`mod.rs:6241`) or the read-insist re-ask (`secondary.rs:1880`), and the one test that proves the live wiring (`stop == Guard` to a one-line record) is skipped silently where `pwsh` is absent.",
+                         "trigger":  "A host or CI image without `pwsh`, or a later regression in the main-turn or re-ask reader.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/qwen_engine.rs:69-79, 1420",
+                                              "observation":  "`no_powershell()` returns true and the test returns without failing when no `pwsh` is on PATH."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:3802-3805",
+                                              "observation":  "The unit test calls `publish_scrubbed(.., true)` with the flag as a literal; the wiring at 2605 (`result.stop == Guard`) is not exercised there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/fixtures/fake-qwen.ps1:264-272",
+                                              "observation":  "`FAKE_QWEN_RESUME_SPLIT_TOOLS` acts only on a resumed turn, so the e2e refusal is the continuation\u0027s alone."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 on a host with `pwsh` and confirm the `skipped` line is absent; the main-turn and re-ask readers remain proven by reading only.",
+                         "remedy":  "Add a library test that feeds `turn_result` a `TurnResult` with `stop == Guard` and asserts `turn.withheld`; optionally report a `pwsh`-skipped qwen test as ignored rather than passed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_7401940e-d881-4cad-a279-b2a62bde55b8",
+                                        "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                        "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T22:43:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                             "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  623
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  631
+                                           }
+                                       ],
+                         "claim":  "The rewritten test now waits for both workers to publish a final `run.json` status, one of them in a folder the test renamed away. By reading this holds (the worker publishes through an open directory handle, which a rename does not break), but the test is not among those the brief says ran, and a worker whose folder is renamed before it opened its handle would leave `running` and trip the 60 s `a worker did not end` assertion.",
+                         "trigger":  "A slow machine on which the `02-` folder exists but its worker has not yet opened `rec_root_handle` five seconds after `start(\"b/**\")`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:418-465",
+                                              "observation":  "`write_record_in` publishes `run.json` through the open `cap_std::fs::Dir` handle, not through the display path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1395, 1718, 2019, 2065, 2215",
+                                              "observation":  "The worker opens `rec_root_handle` once and every status write, the `refuse` and `finalize_attempt_error` paths included, goes through it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/run_dirs_swap.rs:608-634",
+                                              "observation":  "Rename at 620, `go` written at 623 after the waiter returns, the 60 s loop at 630-634 over `01-` and `moved-away`."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "brief section \u0027What ran\u0027",
+                                              "observation":  "Clippy, the library tests and the qwen end-to-end tests are named; this integration test is not."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and see the test pass without `a worker did not end`.",
+                         "remedy":  "Run it (RC1). If it flakes, rename only after the `02-` record reads `running` with a pid, or wait for the moved run\u0027s worker pid to be gone instead of a final status.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_7401940e-d881-4cad-a279-b2a62bde55b8",
+                                        "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                        "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T22:43:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                             "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2044
+                                           }
+                                       ],
+                         "claim":  "Doc drift: `QwenTurn.withheld` is documented as set by `withhold` alone, but `turn_result` now sets it for a guard stop too; a reader may assume a withheld turn always carries `withhold()`\u0027s cleared thread and reply.",
+                         "trigger":  "None at runtime; documentation only.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2044-2045, 2679",
+                                              "observation":  "The field doc names `withhold` only; the guard-stop branch sets the flag directly."
+                                          }
+                                      ],
+                         "verification":  "Read the two lines side by side.",
+                         "remedy":  "Extend the doc: set by `withhold`, or by a stop of the init guard in `turn_result`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_7401940e-d881-4cad-a279-b2a62bde55b8",
+                                        "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                        "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T22:43:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                             "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  7513
+                                           }
+                                       ],
+                         "claim":  "Older, not this patch: a detached run whose timeout continuation the guard refuses names `continue.events.jsonl` in its death record with the hint that it may hold a usable reply, although the file is the one-line withholding record. Harmless (no data), misleading to a person.",
+                         "trigger":  "A detached qwen run whose continuation is refused by the init guard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:7490-7514",
+                                              "observation":  "The hint text is fixed for whichever stream file exists; `continue_withheld` is not consulted."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:877, 897",
+                                              "observation":  "With `refused` the record is the withholding line alone."
+                                          }
+                                      ],
+                         "verification":  "In such a run, read the death record\u0027s `events_abs` hint.",
+                         "remedy":  "When `sec.continue_withheld`, word the hint as a stream the init guard withheld.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_7401940e-d881-4cad-a279-b2a62bde55b8",
+                                        "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                        "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T22:43:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                             "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

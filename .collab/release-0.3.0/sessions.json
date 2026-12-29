@@ -1,0 +1,1895 @@
+{
+    "task_id":  "release-0.3.0",
+    "cwd":  "/home/radxa/C3-hosts/review-final",
+    "codex":  {
+                  "tool":  "codex-cli 0.180.0",
+                  "consults":  [
+                                   {
+                                       "n":  1,
+                                       "when":  "2026-12-27T22:21:13+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "45fd0008-e8ef-4b92-b769-3cf7dce2c46f",
+                                       "consult_ref":  "ef0782b7-47d0-4f5e-87ec-c0d41303ddff",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2b961-07fb-74d2-afb0-f89a0bb76c07",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-216f8f81f696409398f4fdd6699074e5.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/01-claude-acceptance.md",
+                                       "range":  null,
+                                       "prompt_chars":  4873,
+                                       "reply":  "handoffs/02-codex-acceptance.md",
+                                       "reply_json":  "handoffs/02-codex-acceptance.reply.json",
+                                       "events":  "handoffs/02-codex-acceptance.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "openai",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-27T22:21:12+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "2effa45781f4b5bd6e614fc779e09f563c02705f",
+                                       "reviewed_revision":  "2effa45",
+                                       "tree_sha256":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                       "tree_sha256_after":  "e356270c269f834b91fac7b3882db1727708376c2deaae418bfd5ebef3e4ed12",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "0d6f595eaf58e5ac6b7d1c68eb691e3988ef228b38e5e1a780bc540e67cfac87",
+                                       "brief_sha256_after":  "0d6f595eaf58e5ac6b7d1c68eb691e3988ef228b38e5e1a780bc540e67cfac87",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (7 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "The combination still permits endpoint values to reach C3 records, changes the directory binding during a run, and allows launches on switched-off routes.",
+                                       "findings":  {
+                                                        "blocker":  5,
+                                                        "major":  8,
+                                                        "minor":  3,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+                                                           "F02-1",
+                                                           "F02-2",
+                                                           "F02-3",
+                                                           "F02-4",
+                                                           "F02-5",
+                                                           "F02-6",
+                                                           "F02-7",
+                                                           "F02-8",
+                                                           "F02-9",
+                                                           "F02-10",
+                                                           "F02-11",
+                                                           "F02-12",
+                                                           "F02-13",
+                                                           "F02-14",
+                                                           "F02-15",
+                                                           "F02-16"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  8215943,
+                                                     "cached_input_tokens":  7855078,
+                                                     "output_tokens":  25038,
+                                                     "reasoning_output_tokens":  5351
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  780.8,
+                                       "finished_at":  "2026-12-27T22:34:14+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  42,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-28T03:21:19+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  45,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-03T07:06:49+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-27T22:34:13+01:00",
+                                                     "primary_observed_at":  "2026-12-27T22:34:13.714+01:00",
+                                                     "secondary_observed_at":  "2026-12-27T22:34:13.714+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  8215943,
+                                                      "cached":  7855078,
+                                                      "output":  25038,
+                                                      "thread_input":  8215943,
+                                                      "calls":  80,
+                                                      "max_input":  245100,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  false,
+                                                      "used_percent":  null,
+                                                      "resets_at":  null
+                                                  },
+                                       "diff":  {
+                                                    "range":  "71a945f",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/01-claude-acceptance.8bb7a78c1fb0795517fd0d282bc6821aab1af9429c1f3a03ead6179f3733cdc9.patch",
+                                                    "sha256":  "8bb7a78c1fb0795517fd0d282bc6821aab1af9429c1f3a03ead6179f3733cdc9",
+                                                    "files":  137,
+                                                    "bytes":  1057962,
+                                                    "redactions":  2
+                                                },
+                                       "arena":  "647669f8d3fd1c1f54063d6fe538186a"
+                                   },
+                                   {
+                                       "n":  2,
+                                       "when":  "2026-12-29T14:47:24+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "0ff2c034-77f2-437b-824d-2dfdb616b46d",
+                                       "consult_ref":  "4c105fc5-a0ca-49c4-994d-6bab6fc400a9",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2c20e-43d0-73e3-b434-f9d3b9524abb",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-021a7799f12745e99d55b7442a8ce426.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/03-claude-closure.md",
+                                       "range":  null,
+                                       "prompt_chars":  18759,
+                                       "reply":  "handoffs/04-codex-reply.md",
+                                       "reply_json":  "handoffs/04-codex-reply.reply.json",
+                                       "events":  "handoffs/04-codex-reply.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-29T14:47:24+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "06107e57ba97ea0476ed8f1ec0300cb4d98b16a3",
+                                       "reviewed_revision":  "06107e5",
+                                       "tree_sha256":  "7bec457987811c981859eeed3558a49483d1edbfd2d6d64fb4026bd76e254175",
+                                       "tree_sha256_after":  "7bec457987811c981859eeed3558a49483d1edbfd2d6d64fb4026bd76e254175",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "7b16d944ab1aeb7cc323e1181ccadc069532c088a3e13c0d66edd667ddf260b0",
+                                       "brief_sha256_after":  "7b16d944ab1aeb7cc323e1181ccadc069532c088a3e13c0d66edd667ddf260b0",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (45 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "The patch fixes the original fixtures, but endpoint values can still reach published records, a resumed run can lose its apply prohibition, and directory and partial-reply handling have regressions.",
+                                       "findings":  {
+                                                        "blocker":  4,
+                                                        "major":  4,
+                                                        "minor":  2,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+                                                           "F04-1",
+                                                           "F04-2",
+                                                           "F04-3",
+                                                           "F04-4",
+                                                           "F04-5",
+                                                           "F04-6",
+                                                           "F04-7",
+                                                           "F04-8",
+                                                           "F04-9",
+                                                           "F04-10"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F02-1",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-2",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-10",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-11",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-12",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-13",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-14",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-15",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-16",
+                                                                  "status":  "fixed"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  14899407,
+                                                     "cached_input_tokens":  14671757,
+                                                     "output_tokens":  24897,
+                                                     "reasoning_output_tokens":  8741
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  783.3,
+                                       "finished_at":  "2026-12-29T15:00:27+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  84,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-29T17:15:12+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  13,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-05T12:15:12+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-29T15:00:27+01:00",
+                                                     "primary_observed_at":  "2026-12-29T15:00:27.009+01:00",
+                                                     "secondary_observed_at":  "2026-12-29T15:00:27.009+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  14899407,
+                                                      "cached":  14671757,
+                                                      "output":  24897,
+                                                      "thread_input":  14899407,
+                                                      "calls":  118,
+                                                      "max_input":  227299,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  false,
+                                                      "used_percent":  null,
+                                                      "resets_at":  null
+                                                  },
+                                       "diff":  {
+                                                    "range":  "2effa45",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/03-claude-closure.e1edd71e23f0c044dbae49d590228bcdf5900471d46ef5deeaf2438cc211035d.patch",
+                                                    "sha256":  "e1edd71e23f0c044dbae49d590228bcdf5900471d46ef5deeaf2438cc211035d",
+                                                    "files":  29,
+                                                    "bytes":  158324,
+                                                    "redactions":  0
+                                                },
+                                       "arena":  "a7fe78379999490ec8363f20a93134ac"
+                                   },
+                                   {
+                                       "n":  3,
+                                       "when":  "2026-12-29T15:41:11+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "9313bcbb-21b1-4404-ac32-65c9c080c00f",
+                                       "consult_ref":  "336d47d7-6a69-491a-afb2-0c1efbfcef6c",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2c23f-8377-74b1-999c-aedadf3574c7",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-6a5ed6aa0c7248e48d2617e9097d5992.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/05-claude-closure.md",
+                                       "range":  null,
+                                       "prompt_chars":  28391,
+                                       "reply":  "handoffs/06-codex-reply.md",
+                                       "reply_json":  "",
+                                       "events":  "handoffs/06-codex-reply.events.jsonl",
+                                       "partial_reply":  "handoffs/06-codex-reply.partial.md",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-29T15:41:11+01:00",
+                                       "structured":  false,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  true,
+                                       "base_commit":  "ee8d845a989837449c416aeb7fea4b390a4277ea",
+                                       "reviewed_revision":  "ee8d845",
+                                       "tree_sha256":  "00e3a39c98d4e3253046215b02c8ce7aea47dc04213f64cd3efb6092bf04a2bd",
+                                       "tree_sha256_after":  "00e3a39c98d4e3253046215b02c8ce7aea47dc04213f64cd3efb6092bf04a2bd",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "a2f937b7bc8c79f0790f9cb445dca5478ce2bd889af51f654a9c4cbec002d1b2",
+                                       "brief_sha256_after":  "a2f937b7bc8c79f0790f9cb445dca5478ce2bd889af51f654a9c4cbec002d1b2",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (70 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "failed: stopped at the quota budget: 5-hour window 90 % used, resets 17:15; the partial is kept",
+                                       "provider_failure":  {
+                                                                "class":  "operator",
+                                                                "code":  "",
+                                                                "message":  "stopped at the quota budget: 5-hour window 90 % used, resets 17:15; the partial is kept",
+                                                                "when":  "",
+                                                                "retry_after":  null,
+                                                                "hint":  "stopped at the quota budget: 5-hour window 90 % used, resets 17:15; the partial is kept - continue after the reset, or raise -Budget"
+                                                            },
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  60.2,
+                                       "finished_at":  "2026-12-29T15:42:12+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  90,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-29T17:15:12+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  14,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-05T12:15:12+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-29T15:42:11+01:00",
+                                                     "primary_observed_at":  "2026-12-29T15:42:11.111+01:00",
+                                                     "secondary_observed_at":  "2026-12-29T15:42:11.111+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  375176,
+                                                      "cached":  325969,
+                                                      "output":  1317,
+                                                      "thread_input":  375176,
+                                                      "calls":  12,
+                                                      "max_input":  49174,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  true,
+                                                      "used_percent":  90,
+                                                      "resets_at":  "2026-12-29T17:15:12+01:00"
+                                                  },
+                                       "diff":  {
+                                                    "range":  "06107e5",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/05-claude-closure.85deefdcc56f302dc0509674dff1cee17886996f42d908c2f4542bb25699a208.patch",
+                                                    "sha256":  "85deefdcc56f302dc0509674dff1cee17886996f42d908c2f4542bb25699a208",
+                                                    "files":  22,
+                                                    "bytes":  107966,
+                                                    "redactions":  0
+                                                },
+                                       "reply_kept":  "partial",
+                                       "arena":  "47f90c7e1fa5cde1fef40fe8bfffc79a"
+                                   },
+                                   {
+                                       "n":  4,
+                                       "when":  "2026-12-29T17:16:02+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "ed0705b2-3201-408f-bc51-e9b7d4917506",
+                                       "consult_ref":  "4054c308-ee8d-426c-9190-b65273aa375b",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2c296-583f-7030-9f94-2e15730e16b9",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-758eff5e546d4910aaa15b4b9164aa6e.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/07-claude-closure.md",
+                                       "range":  null,
+                                       "prompt_chars":  28391,
+                                       "reply":  "handoffs/08-codex-reply.md",
+                                       "reply_json":  "handoffs/08-codex-reply.reply.json",
+                                       "events":  "handoffs/08-codex-reply.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-29T17:16:02+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "1738d089bbabe18c0c8836f268188868302ca9f0",
+                                       "reviewed_revision":  "1738d08",
+                                       "tree_sha256":  "750c1a91dade98a2970d0149929220d4fd8bda2b1b61a9e276665074f72ecf06",
+                                       "tree_sha256_after":  "750c1a91dade98a2970d0149929220d4fd8bda2b1b61a9e276665074f72ecf06",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "9a7369e39029fd81e1d188ec84b676edea53e5121f9f2c6618079494cc01c088",
+                                       "brief_sha256_after":  "9a7369e39029fd81e1d188ec84b676edea53e5121f9f2c6618079494cc01c088",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (93 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "The revised scrubber can promote an interim answer past a tool call, failed publication can retain a partial event file, and recovery can publish private data retained by the reviewed base build.",
+                                       "findings":  {
+                                                        "blocker":  3,
+                                                        "major":  3,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+                                                           "F08-1",
+                                                           "F08-2",
+                                                           "F08-3",
+                                                           "F08-4",
+                                                           "F08-5",
+                                                           "F08-6"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F02-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-10",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-11",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-12",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-13",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-14",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-15",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-16",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-10",
+                                                                  "status":  "fixed"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  5608593,
+                                                     "cached_input_tokens":  5429287,
+                                                     "output_tokens":  20841,
+                                                     "reasoning_output_tokens":  8154
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  535.2,
+                                       "finished_at":  "2026-12-29T17:24:57+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  50,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-29T22:15:53+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  22,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-05T12:15:12+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-29T17:24:56+01:00",
+                                                     "primary_observed_at":  "2026-12-29T17:24:56.707+01:00",
+                                                     "secondary_observed_at":  "2026-12-29T17:24:56.707+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  5608593,
+                                                      "cached":  5429287,
+                                                      "output":  20841,
+                                                      "thread_input":  5608593,
+                                                      "calls":  57,
+                                                      "max_input":  179138,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  false,
+                                                      "used_percent":  null,
+                                                      "resets_at":  null
+                                                  },
+                                       "diff":  {
+                                                    "range":  "06107e5",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/07-claude-closure.84c14504f23accbda5dae0bca7a492e39cd73838cf3cded8e1dedb5fbf2ae19a.patch",
+                                                    "sha256":  "84c14504f23accbda5dae0bca7a492e39cd73838cf3cded8e1dedb5fbf2ae19a",
+                                                    "files":  22,
+                                                    "bytes":  108070,
+                                                    "redactions":  0
+                                                },
+                                       "arena":  "0d95bf69251e1ca9b8181b4bce209716"
+                                   },
+                                   {
+                                       "n":  5,
+                                       "when":  "2026-12-29T17:53:26+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "a7ddcf3e-737e-4466-b09e-c9614a5ee10d",
+                                       "consult_ref":  "b5ff5658-78bd-4795-a15c-9a289bd445f6",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2c2b8-97c4-7bb0-bf0e-f89d9dccf262",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-aa157e2f228e4023964364ea944df3a2.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/09-claude-closure.md",
+                                       "range":  null,
+                                       "prompt_chars":  35173,
+                                       "reply":  "handoffs/10-codex-reply.md",
+                                       "reply_json":  "",
+                                       "events":  "handoffs/10-codex-reply.events.jsonl",
+                                       "partial_reply":  "handoffs/10-codex-reply.partial.md",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-29T17:53:26+01:00",
+                                       "structured":  false,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  true,
+                                       "base_commit":  "872d2a0bfcaabbd7817c759cc18ba930ad871399",
+                                       "reviewed_revision":  "872d2a0",
+                                       "tree_sha256":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215",
+                                       "tree_sha256_after":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "dae2fc9e1136859f9b735a73e19fc42bbcd0c12540bf163c72b93573ef09c465",
+                                       "brief_sha256_after":  "dae2fc9e1136859f9b735a73e19fc42bbcd0c12540bf163c72b93573ef09c465",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (120 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "failed: stopped at the quota budget: 5-hour window 90 % used, resets 22:15; the partial is kept",
+                                       "provider_failure":  {
+                                                                "class":  "operator",
+                                                                "code":  "",
+                                                                "message":  "stopped at the quota budget: 5-hour window 90 % used, resets 22:15; the partial is kept",
+                                                                "when":  "",
+                                                                "retry_after":  null,
+                                                                "hint":  "stopped at the quota budget: 5-hour window 90 % used, resets 22:15; the partial is kept - continue after the reset, or raise -Budget"
+                                                            },
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  165.4,
+                                       "finished_at":  "2026-12-29T17:56:12+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  90,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-29T22:15:53+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  28,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-05T12:15:12+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-29T17:56:09+01:00",
+                                                     "primary_observed_at":  "2026-12-29T17:56:09.409+01:00",
+                                                     "secondary_observed_at":  "2026-12-29T17:56:09.409+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  1412153,
+                                                      "cached":  1313730,
+                                                      "output":  5075,
+                                                      "thread_input":  1412153,
+                                                      "calls":  26,
+                                                      "max_input":  98348,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  true,
+                                                      "used_percent":  90,
+                                                      "resets_at":  "2026-12-29T22:15:53+01:00"
+                                                  },
+                                       "diff":  {
+                                                    "range":  "1738d08",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/09-claude-closure.1681dca12af6bf54904c4f0718d14fdc552620ed9b2a772a0b2a8e88f8304abc.patch",
+                                                    "sha256":  "1681dca12af6bf54904c4f0718d14fdc552620ed9b2a772a0b2a8e88f8304abc",
+                                                    "files":  4,
+                                                    "bytes":  19405,
+                                                    "redactions":  0
+                                                },
+                                       "reply_kept":  "partial",
+                                       "arena":  "401f7cff9a1e447258b8dea1b8e89e18"
+                                   },
+                                   {
+                                       "n":  6,
+                                       "when":  "2026-12-29T22:16:03+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "39babde5-f253-4627-b173-ef3d8b22b972",
+                                       "consult_ref":  "5703169c-f693-479b-b9c4-ba0b993207cb",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  null,
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "inferred",
+                                                           "in_roster":  null,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2c3a9-0575-7af3-b011-620ade8dad0b",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-2b224587e81544ed96fbbeb65a297e97.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/09-claude-closure.md",
+                                       "range":  null,
+                                       "prompt_chars":  35173,
+                                       "reply":  "handoffs/11-codex-reply.md",
+                                       "reply_json":  "handoffs/11-codex-reply.reply.json",
+                                       "events":  "handoffs/11-codex-reply.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-29T22:16:03+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "872d2a0bfcaabbd7817c759cc18ba930ad871399",
+                                       "reviewed_revision":  "872d2a0",
+                                       "tree_sha256":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215",
+                                       "tree_sha256_after":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "dae2fc9e1136859f9b735a73e19fc42bbcd0c12540bf163c72b93573ef09c465",
+                                       "brief_sha256_after":  "dae2fc9e1136859f9b735a73e19fc42bbcd0c12540bf163c72b93573ef09c465",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (131 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "Ruling 5 remains incomplete because a stream refused by the live guard can acquire an init event and tool calls in its reduced public record.",
+                                       "findings":  {
+                                                        "blocker":  1,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  1
+                                                    },
+                                       "finding_ids":  [
+                                                           "F11-1",
+                                                           "F11-2"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F02-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-10",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-11",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-12",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-13",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-14",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-15",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-16",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-10",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-3",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-4",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-6",
+                                                                  "status":  "fixed"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  3899666,
+                                                     "cached_input_tokens":  3752720,
+                                                     "output_tokens":  17073,
+                                                     "reasoning_output_tokens":  6706
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  437.4,
+                                       "finished_at":  "2026-12-29T22:23:20+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  18,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-30T03:16:12+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  31,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-05T12:15:12+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-29T22:23:19+01:00",
+                                                     "primary_observed_at":  "2026-12-29T22:23:19.789+01:00",
+                                                     "secondary_observed_at":  "2026-12-29T22:23:19.789+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  3899666,
+                                                      "cached":  3752720,
+                                                      "output":  17073,
+                                                      "thread_input":  3899666,
+                                                      "calls":  50,
+                                                      "max_input":  146799,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  false,
+                                                      "used_percent":  null,
+                                                      "resets_at":  null
+                                                  },
+                                       "diff":  {
+                                                    "range":  "1738d08",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/09-claude-closure.1681dca12af6bf54904c4f0718d14fdc552620ed9b2a772a0b2a8e88f8304abc.patch",
+                                                    "sha256":  "1681dca12af6bf54904c4f0718d14fdc552620ed9b2a772a0b2a8e88f8304abc",
+                                                    "files":  4,
+                                                    "bytes":  19405,
+                                                    "redactions":  0
+                                                },
+                                       "arena":  "6dd0c6f919bd237a4bfa188d95edf35c"
+                                   },
+                                   {
+                                       "n":  7,
+                                       "when":  "2026-12-29T22:56:22+01:00",
+                                       "purpose":  "acceptance",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "fd715220-4671-4ac5-95a5-cdce43eefd16",
+                                       "consult_ref":  "dd796e22-3e71-415e-b25e-a9a2eab7b6a7",
+                                       "reviewer":  {
+                                                        "provider":  "openai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gpt-6.3-astra",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "codex",
+                                                        "harness":  "codex-cli 0.180.0",
+                                                        "provider_fingerprint":  "56d97b6ece36e75295a290d931ca6bbe2dd0b1f0807454b21a63a6fd17b32d7c",
+                                                        "provider_config":  {
+                                                                                "builtin":  "openai"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "openai :: gpt-6.3-astra",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: Logged in using ChatGPT",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  2,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a2c3cd-eebe-77e3-b6a3-5f97347f305a",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "codex exec --sandbox read-only --color never --json -m gpt-6.3-astra -c features.multi_agent=false -c agents.enabled=false -c features.plugins=false -c skills.include_instructions=false -c model_reasoning_effort=\"max\" -c model_provider=\"openai\" -o /tmp/codex-consult-last-25a7ece562fc4cd69b1e26f261cbd315.md --output-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.3.0/handoffs/12-claude-closure.md",
+                                       "range":  null,
+                                       "prompt_chars":  37270,
+                                       "reply":  "handoffs/13-codex-reply.md",
+                                       "reply_json":  "handoffs/13-codex-reply.reply.json",
+                                       "events":  "handoffs/13-codex-reply.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gpt-6.3-astra",
+                                       "effort":  "max",
+                                       "effort_requested":  "max",
+                                       "effort_sent":  "max",
+                                       "effort_mapping":  "native",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  900,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-29T22:56:22+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "output-schema",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "verdict ACCEPT contradicts still-open prior blocker F08-3",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "c4f04e69fcdf4fcdae2efcc841afbad671ca74d7",
+                                       "reviewed_revision":  "c4f04e6",
+                                       "tree_sha256":  "683ba4e1f1db0336d1e8d933b68c296011cefddc5b109eb415b35bbdaa19702f",
+                                       "tree_sha256_after":  "683ba4e1f1db0336d1e8d933b68c296011cefddc5b109eb415b35bbdaa19702f",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "3bae789f38101bf6d240beaea5cd73ae1125139903f9544bdd53f43e40d24580",
+                                       "brief_sha256_after":  "3bae789f38101bf6d240beaea5cd73ae1125139903f9544bdd53f43e40d24580",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (155 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  null,
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "The patch closes the reported F11-1 failure across publication and salvage, and I found no new release-blocking regression within the closure brief.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  2
+                                                    },
+                                       "finding_ids":  [
+                                                           "F13-1",
+                                                           "F13-2"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F02-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-10",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-11",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-12",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-13",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-14",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-15",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-16",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F04-10",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-3",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-4",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F11-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F11-2",
+                                                                  "status":  "fixed"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  2921082,
+                                                     "cached_input_tokens":  2790697,
+                                                     "output_tokens":  15601,
+                                                     "reasoning_output_tokens":  6543
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  null,
+                                       "wall_seconds":  387.7,
+                                       "finished_at":  "2026-12-29T23:02:50+01:00",
+                                       "commit_wait_ms":  0,
+                                       "quota":  {
+                                                     "primary":  {
+                                                                     "used_percent":  34,
+                                                                     "window_minutes":  300,
+                                                                     "resets_at":  "2026-12-30T03:16:12+01:00"
+                                                                 },
+                                                     "secondary":  {
+                                                                       "used_percent":  34,
+                                                                       "window_minutes":  10080,
+                                                                       "resets_at":  "2027-01-05T12:15:12+01:00"
+                                                                   },
+                                                     "observed_at":  "2026-12-29T23:02:49+01:00",
+                                                     "primary_observed_at":  "2026-12-29T23:02:49.506+01:00",
+                                                     "secondary_observed_at":  "2026-12-29T23:02:49.506+01:00"
+                                                 },
+                                       "tokens":  {
+                                                      "input":  2921082,
+                                                      "cached":  2790697,
+                                                      "output":  15601,
+                                                      "thread_input":  2921082,
+                                                      "calls":  40,
+                                                      "max_input":  130268,
+                                                      "context_window":  258400,
+                                                      "subagents":  {
+                                                                        "count":  0,
+                                                                        "input":  0,
+                                                                        "calls":  0
+                                                                    }
+                                                  },
+                                       "subagents_allowed":  false,
+                                       "budget":  {
+                                                      "percent":  90,
+                                                      "source":  "default",
+                                                      "stopped":  false,
+                                                      "used_percent":  null,
+                                                      "resets_at":  null
+                                                  },
+                                       "diff":  {
+                                                    "range":  "872d2a0",
+                                                    "patch":  ".collab/release-0.3.0/handoffs/12-claude-closure.fbf5a81dcfd95834a45d2f3955db0ea28bb76db056b61d823d5724c7d1de2739.patch",
+                                                    "sha256":  "fbf5a81dcfd95834a45d2f3955db0ea28bb76db056b61d823d5724c7d1de2739",
+                                                    "files":  4,
+                                                    "bytes":  14219,
+                                                    "redactions":  0
+                                                },
+                                       "arena":  "9dd7b30e8e53e9463a737d340c94859d"
+                                   }
+                               ]
+              }
+}

@@ -1,0 +1,113 @@
+{
+    "task_id":  "answers4-030-neon",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1089
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1113
+                                           }
+                                       ],
+                         "claim":  "In publish_scrubbed, when the raw.events iteration fails (for example due to events.unplaced or a partial write error), the second loop iteration still scrubs and writes to.stderr before remove_withheld deletes it, and a second error writing to.stderr overwrites the raw.events error in done.",
+                         "trigger":  "An endpoint qwen turn whose raw.events fails withholding (e.g., split JSON escapes) while raw.stderr exists and to.stderr either succeeds (unnecessary create+unlink) or also fails (masking the events error).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1089-1125",
+                                              "observation":  "The loop over [(\u0026raw.events, \u0026to.events), (\u0026raw.stderr, \u0026to.stderr)] runs write(to, \u0026k.clean(\u0026text)) on the second iteration even when done is already Err, pushes to.stderr to made, overwrites done if written is Err, and then deletes all entries in made after the loop."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in crates/c3/src/engines/qwen.rs with events.unplaced == true and an unwritable to.stderr, asserting that the returned error still reports the events withholding reason and to.stderr is not created when writable.",
+                         "remedy":  "When done is already Err before the raw.stderr iteration, remove raw.stderr without creating to.stderr, and preserve the first error in done.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply.md",
+                                        "thread":  "faa9a974-6b4d-40a9-b8f8-c41e04be13dc",
+                                        "base_commit":  "872d2a0bfcaabbd7817c759cc18ba930ad871399",
+                                        "tree_sha256":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T19:09:24+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "872d2a0bfcaabbd7817c759cc18ba930ad871399",
+                                             "tree_sha256":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  576
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  612
+                                           }
+                                       ],
+                         "claim":  "The new regression test a_wait_says_when_a_later_runs_record_is_gone relies on fixed wall-clock sleeps (1500 ms and 5000 ms against 12 s and 20 s detached workers) and exits while both detached --isolate workers are still sleeping, leaving their temp worktrees un-discarded and creating potential CI timing sensitivity under load.",
+                         "trigger":  "Running crates/c3-cli/tests/run_dirs_swap.rs on a heavily loaded Linux host where c3 work --wait startup exceeds 1500 ms or 02- registration exceeds 5000 ms.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/run_dirs_swap.rs:576-628",
+                                              "observation":  "The test sleeps 1500 ms after spawning c3 work --wait before starting the 02- run, sleeps 5000 ms before moving 02- away, asserts waiting for 1 work run, and drops Env (removing only e.work) without waiting for or discarding the two sleeping isolated workers."
+                                          }
+                                      ],
+                         "verification":  "Run cargo test -p c3-cli --test run_dirs_swap a_wait_says_when_a_later_runs_record_is_gone repeatedly under CPU load and check temp for leftover c3-work-wt-* directories.",
+                         "remedy":  "Synchronize test transitions on observable state (e.g., waiting until --wait prints its initial line and until 02- has been observed across a poll) and keep worker sleeps minimal or clean up their retained worktrees after the wait exits.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply.md",
+                                        "thread":  "faa9a974-6b4d-40a9-b8f8-c41e04be13dc",
+                                        "base_commit":  "872d2a0bfcaabbd7817c759cc18ba930ad871399",
+                                        "tree_sha256":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T19:09:24+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "872d2a0bfcaabbd7817c759cc18ba930ad871399",
+                                             "tree_sha256":  "ae48b202dca08512b085a54fbd58bc33aeac72cf52d87fe082f8468429734215",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

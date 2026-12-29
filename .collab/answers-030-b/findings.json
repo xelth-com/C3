@@ -1,0 +1,145 @@
+{
+    "task_id":  "answers-030-b",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  726
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1639
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/stream.rs",
+                                               "line":  84
+                                           }
+                                       ],
+                         "claim":  "KeyScrub::clean_stream splits lines only on \u0027\\n\u0027, whereas read_qwen_events splits lines on \u0027\\n\u0027, \u0027\\r\\n\u0027, and lone \u0027\\r\u0027 via stream_lines, allowing an endpoint key value split across two \u0027\\r\u0027-separated JSON records to bypass both scrubbing and stream withholding and appear unredacted in the published event stream, decoded reply, and worker report.",
+                         "trigger":  "An endpoint-mode Qwen review or worker turn emits a valid \u0027\\n\u0027-terminated system/init (and a tool call for review purposes), then emits two assistant text records separated by a lone \u0027\\r\u0027 on one \u0027\\n\u0027-line carrying the two halves of the endpoint key value, followed by a \u0027\\n\u0027-terminated success result with an empty result string.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1383-1403",
+                                              "observation":  "Once seen_init is true, InitGuard::judge returns None on non-JSON \u0027\\n\u0027-lines that carry no init marker and are not \u003e1 MiB system events, so two \u0027\\r\u0027-joined assistant objects pass the live stream guard (and workers do not run InitGuard)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:725-771",
+                                              "observation":  "KeyScrub::clean_stream splits raw with split_inclusive(\u0027\\n\u0027); clean() finds no contiguous or escaped key in the combined chunk because JSON framing separates the halves, and stream_line() returns StreamLine::Damaged on two \u0027\\r\u0027-separated JSON objects, so both records are omitted from cross-part joining and published unwithheld."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1639 and crates/c3/src/engines/stream.rs:84-87",
+                                              "observation":  "read_qwen_events iterates stream_lines(events_text), which splits on lone \u0027\\r\u0027, parses both assistant records cleanly, and concatenates their text parts into the unredacted endpoint key value."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in crates/c3/src/engines/qwen.rs passing two \u0027\\r\u0027-separated assistant text events holding halves of KeyScrub\u0027s secret to clean_stream() followed by read_qwen_events(), and confirm that neither CleanStream::published() nor read_qwen_events().text contains the raw secret.",
+                         "remedy":  "Split raw in KeyScrub::clean_stream on lone \u0027\\r\u0027 as well as \u0027\\n\u0027 and \u0027\\r\\n\u0027 (matching stream_lines) so every record parsed by read_qwen_events goes through clean() and clean_parts().",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply.md",
+                                        "thread":  "d8c27861-b215-41ff-aee1-e70bcd66c46c",
+                                        "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                        "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T14:29:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                             "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3260
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3274
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  1070
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  1388
+                                           }
+                                       ],
+                         "claim":  "In refresh_artifacts_for_run, scrubbing of rec.files_changed and rec.scope_violations only runs when unexpanded non-collab changed paths satisfy k.holds(p); in --unrestricted mode git status --short reports new untracked directories as \u0027dir/\u0027 while record::scope_violations expands them via expand_path, leaving an endpoint key value in a nested out-of-scope filename (or a non-ignored collab-dir filename in files_changed) unredacted in run.json, the trusted ledger, stdout, and stderr.",
+                         "trigger":  "Run c3 work --unrestricted --scope \u0027src/**\u0027 on an endpoint-mode Qwen worker that creates a new untracked directory out/ containing out/\u003cKEY_VALUE\u003e.txt.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:1070,1208-1225,1277-1286,1385-1396",
+                                              "observation":  "status_short runs \u0027git status --short\u0027 (without -uall), producing \u0027?? out/\u0027 in files_changed, whereas scope_violations calls expand_path (\u0027git ls-files --others --exclude-standard -- out/\u0027) and records \u0027out/\u003cKEY_VALUE\u003e.txt\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3223-3228,3255-3287",
+                                              "observation":  "changed filters out collab_rel and keeps \u0027out/\u0027 unexpanded; line 3260 computes named = changed.iter().any(|p| k.holds(p)), which evaluates to false and skips the line 3274 loop that scrubs rec.files_changed and rec.scope_violations."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2183,2227,2317,2346",
+                                              "observation":  "rec.scope_violations and rec.files_changed are persisted directly to the trusted ledger and run.json (without KeyScrub) and printed to stdout and stderr."
+                                          }
+                                      ],
+                         "verification":  "Run an integration test with an endpoint-mode Qwen worker using --unrestricted --scope \u0027src/**\u0027 where the fake worker writes out/$QWEN_TEST_KEY_VAR.txt, and check run.json scope_violations, stdout, and stderr for the raw key value.",
+                         "remedy":  "Compute named across expanded paths as well as rec.files_changed and rec.scope_violations (e.g. checking rec.files_changed.iter().chain(\u0026rec.scope_violations).any(|p| k.holds(p))), or unconditionally clean those path lists and map keys whenever scrub is Some(k).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply.md",
+                                        "thread":  "d8c27861-b215-41ff-aee1-e70bcd66c46c",
+                                        "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                        "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T14:29:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                             "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

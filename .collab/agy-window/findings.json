@@ -1,0 +1,241 @@
+{
+    "task_id":  "agy-window",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5069
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/mark.rs",
+                                               "line":  63
+                                           }
+                                       ],
+                         "claim":  "`--mark` ignores the directory handle matched from `--id` and opens the run directory named by `rec.id` from `run.json`, so a run.json whose `id` field does not match its directory name causes `--mark` to mark a different run (or fail on case mismatch).",
+                         "trigger":  "Run directory `01-a` contains a tampered or mismatched `run.json` with `\"id\": \"02-b\"` where directory `02-b` (with `status: \"done\"` and matching `id`/`task`) exists; coordinator runs `c3 work --task tm --mark redone --reason x --id 01-a`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5068-5070 and :5129",
+                                              "observation":  "`run_mark` discards `pick_run_matching`\u0027s `Root` (`|(_, rec)|`) and passes `\u0026rec.id`; `run_isolation_tx` instead derives `run_id` from `rec_root.path().file_name()`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:780-784",
+                                              "observation":  "`scan_run_dirs_in` pushes `(seq, name, rec_root, rec)` without verifying `rec.id == name`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/mark.rs:62-71, 115-123",
+                                              "observation":  "`mark_run` opens `work_root.open_child_root(Path::new(run_id))`, checks that directory\u0027s own `rec.id == run_id`, and writes both its ledger row and `run.json` — all matching the redirected run `02-b`."
+                                          }
+                                      ],
+                         "verification":  "In a temp repo create `work/01-a/run.json` and `work/02-b/run.json` with `status` `done` and `01-a`\u0027s `id` set to `\"02-b\"`; run `c3 work --task tm --mark redone --reason x --id 01-a` and inspect both `run.json` files.",
+                         "remedy":  "In `run_mark` pass the matched `rec_root` (or its directory `file_name()`) to `mark_run` and use that already-opened handle for `read_record_for_root` and `write_record_in`, rather than reopening a child root named by `rec.id`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-review.md",
+                                        "thread":  "session_01d05306-241a-4d53-a311-757b5f2a8b65",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:56:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/mark.rs",
+                                               "line":  121
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  597
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  397
+                                           }
+                                       ],
+                         "claim":  "After a crash or I/O failure between the ledger write and the `run.json` write, the mark exists only in the trusted ledger and is never shown by `--status` or counted by `--record` until a manual re-mark, because no read path reconciles the ledger\u0027s `coordinator_mark` into `run.json`.",
+                         "trigger":  "`write_trusted_ledger` succeeds and `write_record_in` fails (or the process crashes between them); coordinator then runs `c3 work --status` or `c3 work --record` without immediately re-marking.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/mark.rs:115-123",
+                                              "observation":  "Writes ledger first and `run.json` second; on `run.json` failure returns an error advising to mark again, with no persisted dirty/sync flag for the mark."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Grep `coordinator_mark` across `crates` plus `detach.rs:597` and `arena.rs:397`",
+                                              "observation":  "`--status` and `aggregate_arena` read `rec.coordinator_mark` from `run.json` only; the sole ledger-to-record copies are `mark_run` itself and `discard_trusted_only` (which overwrites `synth.coordinator_mark` even when `trusted.coordinator_mark` is `None`)."
+                                          }
+                                      ],
+                         "verification":  "Inject a failure on `write_record_in` (or simulate ledger-written/run.json-unwritten state), then run `--status` and `--record` and observe that neither reports the ledger\u0027s mark.",
+                         "remedy":  "Surface `trusted.coordinator_mark` in `--status` (falling back or preferring the ledger copy when it is newer), or perform the owed public-record sync of the mark under the repo/admission locks; avoid unconditionally overwriting a present `run.json` mark with `None` in `discard_trusted_only`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-review.md",
+                                        "thread":  "session_01d05306-241a-4d53-a311-757b5f2a8b65",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:56:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  297
+                                           }
+                                       ],
+                         "claim":  "`spare_windows` uses `is_long()` (period \u003e= 24 h), so 24-hour/daily windows qualify for `unspent:` lines and `--recommend` preference, contradicting the weekly-or-monthly-only promise in CHANGELOG.md, README.md and docs/work-mode.md.",
+                         "trigger":  "A budget group\u0027s cached/recorded windows contain a non-snapshot, non-stale window with `period_secs` of 24 h (for example a codex quota window with `window_minutes: 1440`, named `24h`) and `used_ratio \u003c 0.5`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:151-157, 297, 315",
+                                              "observation":  "`is_long()` is `period_secs \u003e= LONG_WINDOW_SECS` (86400 - 1); `spare_windows` relies on it alone for window kind, and `unspent_window`\u0027s 24 h reset filter is satisfied by every 24-hour window."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/quota.rs:1493-1499 and crates/c3/src/budget/mod.rs:1017-1018, 1038",
+                                              "observation":  "`window_minutes` of 1440 yields `period_secs = 86400` and short name `\"24h\"`, so `spare_window_text` prints `24h \u003cn\u003e % used` in a line documented as `wk`/`mo`."
+                                          }
+                                      ],
+                         "verification":  "Call `unspent_window` with a non-stale vendor-source window `name: \"24h\"`, `period_secs: 86400.0`, `used_ratio: 0.1` and reset 5 hours ahead; it returns `Some`.",
+                         "remedy":  "Filter `spare_windows` to weekly/monthly windows specifically (e.g. `period_secs \u003e= 2.0 * 86_400.0` or explicit week/month names) rather than `is_long()`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-review.md",
+                                        "thread":  "session_01d05306-241a-4d53-a311-757b5f2a8b65",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:56:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  776
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  681
+                                           }
+                                       ],
+                         "claim":  "`--recommend` can print `first of its tier because its allowance would expire soonest` when the chosen worker\u0027s allowance is not the soonest-resetting one in its tier and the tie-break was not why it was chosen.",
+                         "trigger":  "Two healthy non-out workers share a tier: worker A has `spare` resetting in 1 h but is skipped via `escalation_reason` (rework/tamper), and worker B has `spare` resetting in 20 h and is selected.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:681-685, 726-757, 775-779",
+                                              "observation":  "`healthy_in` counts workers regardless of escalation (`!out_providers` only), so `healthy_in(tier) \u003e 1` holds, and B gets the \"expires soonest\" suffix despite A having an earlier reset."
+                                          }
+                                      ],
+                         "verification":  "Unit-test `recommend_worker` with peer A escalated (`rework` or `tampered` seeded runs) and an earlier-reset `SpareAllowance` than chosen peer B, and inspect B\u0027s `reason`.",
+                         "remedy":  "Compute whether B has the earliest `resets_at` among healthy non-escalated same-tier candidates (or among all candidates with `spare`), and phrase the suffix accordingly (e.g. omit it or state that the expiring-allowance peer escalated).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-review.md",
+                                        "thread":  "session_01d05306-241a-4d53-a311-757b5f2a8b65",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:56:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

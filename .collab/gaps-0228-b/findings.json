@@ -1,0 +1,408 @@
+{
+    "task_id":  "gaps-0228-b",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/.claude-plugin/plugin.json",
+                                               "line":  13
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/hooks.json",
+                                               "line":  3
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/claude-confirm.json",
+                                               "line":  2
+                                           }
+                                       ],
+                         "claim":  "Declaring `\"hooks\": \"./hooks/claude-confirm.json\"` in the Claude Code manifest may replace the default `hooks/hooks.json`, dropping the SessionStart hook (waiting rule + the new go-ahead rule) for every Claude Code session. claude-confirm.json contains only PreToolUse, so if the manifest path is authoritative the SessionStart group is lost.",
+                         "trigger":  "Install/load the plugin in Claude Code and start a session; if Claude Code uses the manifest hooks path instead of merging hooks/hooks.json, no SessionStart context is injected.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/.claude-plugin/plugin.json:13",
+                                              "observation":  "manifest now sets hooks to ./hooks/claude-confirm.json (previously absent, so hooks/hooks.json was the default)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/claude-confirm.json:2-27",
+                                              "observation":  "the file declares only PreToolUse (Bash, PowerShell); no SessionStart."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/hooks.json:3-15",
+                                              "observation":  "the SessionStart waiting-rule hook lives only here."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:81,89,350",
+                                              "observation":  "docs treat the manifest hooks path as authoritative (\u0027whatever the manifest declares\u0027; \u0027if a build loads only hooks/hooks.json and ignores the manifest\u0027s hooks path\u0027), implying the two are alternative sources, not necessarily merged."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Claude Code plugin reference (hooks field defaults to hooks/hooks.json)",
+                                              "observation":  "a \u0027defaults to\u0027 field is typically replaced when set; whether Claude Code merges is not verified here."
+                                          }
+                                      ],
+                         "verification":  "RC1: in a live Claude Code session with the plugin installed, confirm the SessionStart waiting rule and go-ahead rule still appear in context (and that the suggest ask fires).",
+                         "remedy":  "Verify Claude Code merges convention + manifest hooks; if it replaces, put the SessionStart group into claude-confirm.json (or point the manifest at a file holding both events) so the waiting/go-ahead rules survive.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-review.md",
+                                        "thread":  "b2911b82-3fdb-4fc3-95a6-3fe5966fd134",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:24:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/hooks/claude-confirm.json",
+                                               "line":  9
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/claude-confirm.json",
+                                               "line":  21
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/claude-confirm.json",
+                                               "line":  22
+                                           }
+                                       ],
+                         "claim":  "`if` and `shell` are not documented Claude Code hook fields. If `shell` is ignored, the PowerShell-syntax command may run under the host\u0027s default shell (cmd.exe on Windows) and fail, so the ask never fires there; if `if` is unsupported the hook may run on every command or be rejected. The tests invoke pwsh/sh explicitly, not Claude Code\u0027s actual shell selection.",
+                         "trigger":  "A PowerShell-tool `c3 suggest --yes` command on Windows in a live session where Claude Code does not honour `shell: powershell`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/claude-confirm.json:9,20,21,22",
+                                              "observation":  "handlers carry `if` globs and the PowerShell handler carries `shell: powershell` plus an inline PowerShell command."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/hook_scripts.rs:108-116",
+                                              "observation":  "the test runs the hook via `sh -c` / `pwsh -Command` directly, bypassing Claude Code\u0027s shell choice and field validation."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "docs/hosts.md:78",
+                                              "observation":  "the authors themselves note the live question was not tried and bypassPermissions behaviour is undocumented."
+                                          }
+                                      ],
+                         "verification":  "RC2: on Windows, fire a PowerShell-tool suggest command in a live session and check /hooks diagnostics for unknown-field errors and whether the ask appears.",
+                         "remedy":  "Confirm `if`/`shell` are supported in the target Claude Code build; if `shell` is ignored, ship a .ps1 file invoked the same way as the Bash .sh (or a cross-shell wrapper) so the gate runs under the right interpreter.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-review.md",
+                                        "thread":  "b2911b82-3fdb-4fc3-95a6-3fe5966fd134",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:24:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  747
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  809
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  850
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  894
+                                           }
+                                       ],
+                         "claim":  "On the hook-failure paths of run_grok, run_vibe, run_qwen and run_mcode the waiting rule is printed without GO_AHEAD_RULE, contradicting the CHANGELOG promise that every host\u0027s session start says the go-ahead rule \u0027in one line before the waiting rule\u0027. The Claude Code .ps1 catch path was updated to include it; these Rust failure paths were not.",
+                         "trigger":  "Invalid hook stdin or a workspace-entry failure on grok/vibe/qwen-code/mcode (the `c3: hook check failed` branch).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:747-750,809-812,850-853,894-897",
+                                              "observation":  "each Failed branch formats only the failure line + the host WAITING_RULE; no GO_AHEAD_RULE."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/c3-hook.ps1:107-114 (diff)",
+                                              "observation":  "the catch path explicitly adds $GoRule before $WaitRule, showing the intended parity."
+                                          }
+                                      ],
+                         "verification":  "Add/extend a hook test that feeds invalid input to each of the four hosts and asserts GO_AHEAD_RULE precedes the waiting rule on the failure output.",
+                         "remedy":  "Push GO_AHEAD_RULE before the waiting rule in those four Failed branches (as the normal path and the .ps1 catch path do).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-review.md",
+                                        "thread":  "b2911b82-3fdb-4fc3-95a6-3fe5966fd134",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:24:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "tests/shim/codex-telemetry.ps1",
+                                               "line":  92
+                                           },
+                                           {
+                                               "path":  "tests/shim/codex-telemetry.ps1",
+                                               "line":  93
+                                           },
+                                           {
+                                               "path":  "tests/shim/codex-telemetry.ps1",
+                                               "line":  94
+                                           }
+                                       ],
+                         "claim":  "The shim\u0027s -Yes path runs c3 once without --yes to harvest the code, then again with --yes. At a terminal the first run prompts \u0027Send? [y/N]\u0027 (consent Ask) and the code line is never printed; the second run then uses a bare --yes, which at a terminal auto-sends. Result: answering \u0027n\u0027 still sends, and answering \u0027y\u0027 sends twice.",
+                         "trigger":  "Running `codex-telemetry.ps1 -Complain \"t\" -Yes` interactively (stdin is a terminal).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "tests/shim/codex-telemetry.ps1:92-96",
+                                              "observation":  "first run has no --yes; $code is taken only from a \u0027Code of this payload\u0027 line; if absent it adds bare --yes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:385-392,265-275",
+                                              "observation":  "the code line is printed only when !terminal; at a terminal a bare --yes is Consent::Send, and None is Ask (prompt)."
+                                          }
+                                      ],
+                         "verification":  "RC3: run the shim with -Yes at a terminal against a local listener, answer \u0027n\u0027, and observe whether a POST still arrives (and whether \u0027y\u0027 produces two).",
+                         "remedy":  "Harvest the code from a guaranteed non-terminal run (pipe stdin / redirect) and never fall back to a bare --yes at a terminal; abort if no code was captured.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-review.md",
+                                        "thread":  "b2911b82-3fdb-4fc3-95a6-3fe5966fd134",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:24:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/pack/redact.rs",
+                                               "line":  329
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/redact.rs",
+                                               "line":  192
+                                           }
+                                       ],
+                         "claim":  "The named-value rule can destroy ordinary code: a 20+ char identifier with an 8+ mixed-alnum run and entropy \u003e= 3 assigned to token/secret/api_key/access_key, not followed by ( [ { : \u003c $ %, is redacted. Counts, hashes, uuids, test names, paths and placeholders are safe; this is the residual false-positive class.",
+                         "trigger":  "`let token = buildToken2026010112;` (or `secret: someIdentifier2026abcd,`) — value passes has_random_run(8) and entropy \u003e= 3.0, next char \u0027;\u0027 / \u0027,\u0027 is not rejected.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/redact.rs:329,192-203",
+                                              "observation":  "value class [a-z0-9._~+/=|-]{19,} with (?i); filter rejects only specific next chars and placeholder words, then requires has_random_run(8) \u0026\u0026 entropy\u003e=3.0."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "traced filter on the example",
+                                              "observation":  "\u0027buildToken2026010112\u0027 is a 20-char mixed run, entropy ~3.6, next \u0027;\u0027 not rejected → redacted."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test pinning redact(\"let token = buildToken2026010112;\") to document/confirm the behaviour.",
+                         "remedy":  "Accept as a documented residual or tighten (e.g. require a vendor-ish shape / higher entropy); at minimum pin it with a test so the destruction is intentional.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-review.md",
+                                        "thread":  "b2911b82-3fdb-4fc3-95a6-3fe5966fd134",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:24:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  23
+                                           },
+                                           {
+                                               "path":  "crates/c3/templates/01-c3-protocol.md",
+                                               "line":  14
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  30
+                                           }
+                                       ],
+                         "claim":  "The go-ahead one-liner, the template line and the coordinate skill\u0027s full rule bound re-asking by exceptions (irreversible / leaves-machine / operator-reserved / real-fork) but never state that a yes covers only the action asked, not a later or larger reversible local one. Q4\u0027s explicit scope clause is absent.",
+                         "trigger":  "An operator yes to a small reversible local step is read as covering a larger reversible local step that is not a \u0027real fork\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:23",
+                                              "observation":  "GO_AHEAD_RULE lists ask-exceptions only; no \u0027only what was asked\u0027 clause."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:30-34",
+                                              "observation":  "the full invariant has the same exception list, no explicit scope limitation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/init.rs:30-38",
+                                              "observation":  "template written only when missing; existing files kept (matches the CHANGELOG)."
+                                          }
+                                      ],
+                         "verification":  "Read the three texts together and decide whether the intended scope (\u0027a yes covers only what was asked\u0027) needs an explicit clause.",
+                         "remedy":  "If that scope is intended, add \u0027a yes covers only what was asked, not a later or larger action\u0027 to the rule and template; otherwise leave as is (telemetry already always asks because it leaves the machine).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-claudecode-review.md",
+                                        "thread":  "b2911b82-3fdb-4fc3-95a6-3fe5966fd134",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:24:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

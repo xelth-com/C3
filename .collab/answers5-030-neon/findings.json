@@ -1,0 +1,64 @@
+{
+    "task_id":  "answers5-030-neon",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  584
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  623
+                                           }
+                                       ],
+                         "claim":  "In a_wait_says_when_a_later_runs_record_is_gone, the detached fake-claude.sh workers wait unboundedly on the go file, which is only created after std::thread::scope returns; a test panic before line 623 leaves the detached worker(s) running until the default 3600 s c3 work timeout.",
+                         "trigger":  "Any assertion or unwrap panic inside a_wait_says_when_a_later_runs_record_is_gone between start(\"a/**\") (line 608) and std::fs::write(\u0026go, \"\") (line 623).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/run_dirs_swap.rs:581-623",
+                                              "observation":  "fake-claude.sh loops `while [ ! -e \u0027\u003cgo\u003e\u0027 ]; do sleep 0.2; done` with no iteration cap, and `std::fs::write(\u0026go, \"\")` runs inline at line 623 with no Drop guard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:274-281",
+                                              "observation":  "spawn_background places the detached background in its own process group (`process_group(0)`) with a default 3600 s timeout, so it outlives a panicking test thread/process."
+                                          }
+                                      ],
+                         "verification":  "Inspect crates/c3-cli/tests/run_dirs_swap.rs:581-623 or inject an early panic after start(\"a/**\") and check with `ps` whether fake-claude.sh remains alive after the test fails.",
+                         "remedy":  "Create a small Drop guard for `go` before starting the workers so `go` is written even on panic (and/or pass a bounded `--timeout-sec` in `start`).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply.md",
+                                        "thread":  "2b6a363c-43c2-4af8-afda-f7b70f99e13f",
+                                        "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                        "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T22:40:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4e50be396e3258987bd090f3c2de2fde847c3dc2",
+                                             "tree_sha256":  "a9e07b098b2cf5807b69454f3b06cd9bf1c2d1415d203add8c9ce44ef0097f84",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

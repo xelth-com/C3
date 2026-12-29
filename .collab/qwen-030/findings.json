@@ -1,0 +1,289 @@
+{
+    "task_id":  "qwen-030",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1937
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  735
+                                           }
+                                       ],
+                         "claim":  "The qwen home lock is waited for up to the turn\u0027s whole timeout before the child spawns: the wait prints nothing, on_running has not fired, the kick file is not read (the kick check lives in the poll loop), and the turn then gets its full timeout again - a second qwen consult from another C3 process can sit silent for up to twice its wall-clock and honours a kick only after the first turn ends.",
+                         "trigger":  "Two `c3 consult --engine qwen` processes on one account (two coordinators, or a detached panel beside a direct run); the first holds the home lock for its whole turn.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1937",
+                                              "observation":  "lock_home(\u0026home, timeout.max(1 s)): the wait bound is the turn\u0027s own timeout_sec"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:735",
+                                              "observation":  "lock_home loops on try_lock with a growing sleep; it reads neither the kick file nor any other deadline"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs (run_turn_inner)",
+                                              "observation":  "the kick, stall and timeout checks live in the poll loop, which starts only after the spawn at qwen.rs:2045"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:651-661",
+                                              "observation":  "qwen members of one panel share the scheduling group engine:qwen, so the wait arises across processes only"
+                                          }
+                                      ],
+                         "verification":  "Workspace-write, 3 min: start two detached qwen consults with the fake (FAKE_QWEN_HANG=1, --timeout-sec 60); touch the second\u0027s kick file after 5 s; observe that it ends only when the first turn ends, and that its wall_seconds is about the wait plus its own turn.",
+                         "remedy":  "Bound the wait by a short fixed budget (for example min(timeout, 60 s)) and refuse as home busy after it - one panel is already serialized by its scheduling group - or poll the kick file inside lock_home; count the wait against the turn\u0027s timeout.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_b637976b-5a78-48a0-b49f-e1be650c9e3e",
+                                        "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                        "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:38:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                             "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1924
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2002
+                                           }
+                                       ],
+                         "claim":  "In login mode the user\u0027s settings file is validated (route_problem to login_problem: sign-in type, model entry, billing host) before the home lock and the version probe, but marked by UserFileGuard::take - the mark compared after the turn - only after them: a change of the sign-in inside that window (the user re-running /auth to a per-token key, OAuth or another host) runs the turn unchecked and is not noticed afterwards.",
+                         "trigger":  "Login mode; the user\u0027s qwen settings file is rewritten between launch_problem and UserFileGuard::take (a window of the lock wait plus the qwen --version probe).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1912",
+                                              "observation":  "launch_problem calls route_problem, which reads and validates the user\u0027s settings, before the lock"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:787",
+                                              "observation":  "qwen_version_in starts a child (the probe) between the validation and the mark"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2002",
+                                              "observation":  "UserFileGuard::take marks the file only after the probe; changed() compares against that later mark"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1924-2002",
+                                              "observation":  "a file rewritten between the validation and the mark is neither re-validated nor noticed"
+                                          }
+                                      ],
+                         "verification":  "Workspace-write, 3 min: wrap the fake so that a --version call rewrites the fabricated user\u0027s settings file to a per-token host and selectedType openai; run a login-mode consult whose roster entry did not accept api_billing; the turn running and passing confirms it.",
+                         "remedy":  "Take the FileMark before route_problem, or re-read and re-validate the file right after UserFileGuard::take under the lock, so a change between check and mark fails the turn.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_b637976b-5a78-48a0-b49f-e1be650c9e3e",
+                                        "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                        "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:38:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                             "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2045
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  2050
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  2894
+                                           }
+                                       ],
+                         "claim":  "In endpoint mode the child\u0027s stdout and stderr are the turn\u0027s files under the collaboration root from the first byte; KeyScrub::scrub_file rewrites them only after run_turn_guarded returns. A CLI text that carries the key sits in handoffs/\u003cNN\u003e-qwen-\u003cslug\u003e.events.jsonl for the whole turn, and for good when C3 dies before the scrub (SIGKILL, power loss, a watchdog); nothing scrubs a stale file at the next start.",
+                         "trigger":  "Endpoint mode, a CLI that echoes the key (the suite\u0027s echo-key case models it), C3 killed before the scrub at qwen.rs:2050.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2045-2057",
+                                              "observation":  "the spawn uses events_path/stderr_path of the turn\u0027s files; scrub_file runs only after the runner returns"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:2894",
+                                              "observation":  "that events path is handoffs/\u003cstem\u003e.events.jsonl under the collaboration root"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs (run_detailed)",
+                                              "observation":  "no other call scrubs these files; an unfinished turn\u0027s files are left as they are"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2045-2057",
+                                              "observation":  "a C3 killed before the scrub leaves whatever the child wrote"
+                                          }
+                                      ],
+                         "verification":  "Workspace-write, 3 min: a fake knob that echoes the key then sleeps; kill -9 the detached consult in endpoint mode after 3 s; grep the handoffs events and stderr files for the dummy key - a hit confirms it.",
+                         "remedy":  "Let the child write its raw streams into the private qwen home (0700) and copy the scrubbed text into the handoffs file after the turn, as the worker\u0027s Capture does; or scrub the stale events and stderr files of an unfinished qwen turn at the next start.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_b637976b-5a78-48a0-b49f-e1be650c9e3e",
+                                        "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                        "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:38:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                             "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  14
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  25
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  57
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG presents the user\u0027s settings file as the lowest layer for the sign-in and the model entries, and its Known limits say only the user\u0027s proxy setting and the entry\u0027s request options still apply; the code hands the CLI the whole file, and the module doc says every variable of its env that C3 does not fix (QWEN_FIXED_ENV) is set in the CLI\u0027s process.",
+                         "trigger":  "Login mode with a user\u0027s settings file whose env holds more than the key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:14",
+                                              "observation":  "nothing of ~/.qwen is loaded as configuration except the settings file for the sign-in and the model entries"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:25",
+                                              "observation":  "only the proxy setting and the request options are named as still applying"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:57-58",
+                                              "observation":  "module doc: any variable of its env that C3 does not set still applies"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1971",
+                                              "observation":  "QWEN_CODE_SYSTEM_DEFAULTS_PATH is the user\u0027s file itself in login mode"
+                                          }
+                                      ],
+                         "verification":  "Put a harmless extra variable (NODE_OPTIONS=--trace-warnings) in the fabricated user\u0027s env, run a login-mode turn and read /proc/\u003cpid\u003e/environ of the CLI child: the variable present confirms it.",
+                         "remedy":  "Say it in the Known limits (and any other variable of its env that C3 does not set).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-review.md",
+                                        "thread":  "sess_b637976b-5a78-48a0-b49f-e1be650c9e3e",
+                                        "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                        "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T19:38:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                             "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,119 @@
+{
+    "task_id":  "answers4-030",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  766
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1100
+                                           }
+                                       ],
+                         "claim":  "A key value split behind JSON escapes across two different field paths in two different records (e.g. an assistant text part and an unread string field) lies in no single per-field join, so clean_stream returns Split::None and both halves stay in the published record; publish_scrubbed checks holds() only on the reader joins read.text, read.result_text and read.error. This is a residual gap of the scrubber as a whole, not introduced by this patch (the old code grouped per field the same way), so it is a tech-debt note, not a regression of the answers.",
+                         "trigger":  "An endpoint stream where the escaped value\u0027s two halves sit in different field groups (different field paths) across records, so no per-field joined group holds the value and no reader join holds it either.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:766-826 (clean_joined, each_text, clean_parts)",
+                                              "observation":  "clean_joined groups strings by exact field path (each_text) or by the single name \u0027answer\u0027 (answer_texts); a value split across two different paths is in no group, so clean_parts never sees it and Split stays None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1097-1103 (publish_scrubbed)",
+                                              "observation":  "the publication-time check is events.unplaced or holds() over [\u0026read.text, \u0026read.result_text, \u0026read.error] only; the whole cleaned stream is not re-checked, and when split == None the record is the full text (record(), qwen.rs:905)"
+                                          }
+                                      ],
+                         "verification":  "RC4 plus a crafted stream: two records, one holding \u0027a \\\\u00\u0027 in an assistant text part and another holding \u002773ecret-value-1\u0027 in an unrelated string field; run clean_stream and confirm whether published() retains both halves (then confirm with holds() over the full published text).",
+                         "remedy":  "After the per-field passes, run holds() over the whole cleaned stream (or treat any residue behind escapes that no group claimed as Split::Unplaced) so a cross-field escaped split withholds the turn like finding 1\u0027s ruling.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-reply.md",
+                                        "thread":  "fb2041b7-8c5d-505f-5e9f-58e4fb373f0d",
+                                        "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                        "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T17:41:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                             "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  575
+                                           }
+                                       ],
+                         "claim":  "The new regression test for finding 6 depends on wall-clock sleeps (500 ms before starting run 02-, 3000 ms before renaming its record away) against the waiter\u0027s fixed 2 s poll; on a loaded CI the rename can happen before the waiter ever polls 02- as pending, so \u002702-\u0027 never enters waiting, no disappearance is detected, and the test would see exit 0 instead of the asserted exit 1. The production code is correct; only the test\u0027s timing margin is thin.",
+                         "trigger":  "A slow or heavily loaded CI machine where the first poll that could observe 02- pending happens after the 3000 ms rename.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/run_dirs_swap.rs:575-627",
+                                              "observation":  "thread::sleep(500ms) then start(\u0027b/**\u0027), then sleep(3000ms) then rename of the 02- directory; the waiter polls every 2 s (detach.rs:514) and only adds an id to waiting when it observes it pending (detach.rs:503-513)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:497-513",
+                                              "observation":  "the disappearance check covers only ids already in waiting, so a run renamed away before its first observed poll is invisible to it."
+                                          }
+                                      ],
+                         "verification":  "Run `cargo test -p c3-cli --test run_dirs_swap a_wait_says_when_a_later_runs_record_is_gone` 20 times under CPU load (e.g. with `stress-ng` or parallel cargo jobs); any failure mode is the rename landing before the first pending poll of 02-.",
+                         "remedy":  "Make the test deterministic: instead of a fixed 3000 ms sleep, wait until the waiter\u0027s output (or the record of 02-) shows it was observed pending, or poll the work directory until 02- exists and one full poll interval has passed before renaming.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-reply.md",
+                                        "thread":  "fb2041b7-8c5d-505f-5e9f-58e4fb373f0d",
+                                        "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                        "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T17:41:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                             "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

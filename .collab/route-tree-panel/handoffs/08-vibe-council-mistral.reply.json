@@ -1,0 +1,125 @@
+{
+  "schema_version": "1",
+  "verdict": "ADVISE",
+  "verdict_reason": "The proposal is directionally right (a view, not a new store; vocabulary, not transport) but P2, P4 and P5 each need the specific changes above before 0.3.0, and the operator's automation and context-economy wishes are largely unaddressed by any of P1-P6.",
+  "reply_markdown": "**P1 names — KEEP.** A doctor warning is cheap; labels are load-bearing (require matchers, parallel keys, ext.c3.inactive items, --provider in notes) and only positions (#6) survive a rename. Counterexample: roster.rs already refuses one label across two engines, so the convention is half-enforced; and doctor --fix already rewrites stale pins, so no-rename-by-C3 is policy, not capability. Without a rename command updating every reference, the operator's wish stays manual.\n\n**P2 tree as a view — CHANGE.** Flat file, stable positions: right. (a) Keep ext.c3.inactive a string array — any non-string item today refuses the whole roster, so date/reason inside the items makes a half-upgraded 0.2.28 binary refuse every consult; put since/why in a sibling key old builds ignore. (b) A tombstone printed only by c3 roster never reaches the model: inactive entries are invisible to listing (active_entries) and the SessionStart line is built from active entries only. Add the tombstone line to the session-start output, or 'after a restart the model only knows that something was there' is unmet.\n\n**P3 discovery — CHANGE.** Report-only is right; reuse maintain's catalogs (it already collects model ids per source, reports new ids, and swap-seats successors). A second prober double-reports and can prompt for sign-in inside a read path that providers.rs keeps network-free. Defer c3 roster add past 0.3.0.\n\n**P4 native first — CHANGE.** The mechanism exists per entry: ext.c3.stands_in_for seats a fallback only while its primary is out, and primary_outage never releases a stand-in for a primary kept out by policy (reserve, on_request, coordinator lab, inactive). A new lab-level 'native is out' predicate will disagree with those gates. Declare the native entry as the fallback's primary instead of adding a lab-to-engine map, and state whether 'drawn' means printed or seated.\n\n**P5 MCP — CHANGE.** Confirmed in code: initialize echoes the client's version and only initialize/ping/tools/list/tools/call exist, so server/discover gets -32601. But a DiscoverResult commits a dual-era client to the modern path, which then requires per-request _meta versions, resultType on every result and ttlMs/cacheScope on lists — none of which P5 mentions. Half-modern is worse than the legacy server modern clients currently fall back from: go full dual-era per connection or stay legacy and say so. Classify the new c3_roster tool for child contexts (CHILD_READ_ONLY_TOOLS) or it repeats the 0.2.16 recursion class.\n\n**P6 A2A — KEEP.** Vocabulary only, no transport, fits one-machine CLI agents. The board already harvests INPUT_REQUIRED: as a question (work/board.rs); what is missing is the run parking — and reviewers still have no board channel at all.\n\n**A.** IN 0.3.0: P1, P2 with both changes (the operator's core wish), P3 report-only on maintain's data. After: P4's selection logic, c3 roster add, P5's modern era unless a host in live use probes 2026-07-28, P6 beyond vocabulary. The release already carries the Qwen engine and directory-handle writes; every added mechanism is new acceptance surface.\n\n**B.** Feared most: a fallback seated while its native route is policy-held, not out — P4's 'native is out' and the code's 'primary is out' are different predicates, and the difference spends quota the operator meant to protect. Test: fixture roster with native N (reserve_percent set, non-standing purpose) and fallback F standing in for N; assert the walk and a panel skip F with the reserve reason, then c3 roster off N's plan and assert F is seated. A seat of F in the first case is the bug.\n\n**C.** Quietly left out: (1) the automation itself — 'the orchestrator pulls it into the tree' and deactivation when payment stops; every add/off in P2/P3 stays a human command and no signal (new subscription, repeated outage verdicts) ever proposes one. (2) Context economy — no P reduces what enters the model's context; ~20 flat tool schemas still load and P5 adds one more. (3) 'Work only through native engines' is selection, not display; 'drawn' is ambiguous. (4) The rename itself has no migration aid. (5) Reviewers have no board channel; the 'simpler direct way' is unaddressed for consults.\n\n## Requested checks\n- RC1 (finding #2): fixture roster whose ext.c3.inactive items are objects; run CODEX_CONSULT_ROSTER=<fixture> c3 providers --short with the 0.2.28 binary (repo root; workspace-write for the fixture; 2 min). Whole-roster refusal vs silent accept settles the blast radius.\n- RC2 (finding #4): log the first JSON-RPC method each installed host CLI sends to c3 mcp (read-only; 15 min). Any server/discover probe settles whether the modern era is needed in 0.3.0.\n- RC3 (finding #1): the B fixture as a unit test over walk_full_ctx / panel_members (workspace-write; one cargo test). F skipped with the reserve reason confirms the gate order.",
+  "findings": [
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/providers.rs", "line": null },
+        { "path": "crates/c3-core/src/roster.rs", "line": null }
+      ],
+      "claim": "P4's lab-level 'native route is out' rule would be a second source of truth beside the existing per-entry ext.c3.stands_in_for mechanism (0.2.19); the two can disagree on whether a fallback route may be seated, because the code deliberately distinguishes a primary that is OUT (releases its stand-in) from one kept out by policy (never releases it).",
+      "trigger": "A lab whose native entry is held by policy (reserve hold, on_request, coordinator-lab rule, inactive) while a fallback entry stands in for it: a native-first rule that treats 'not usable' as 'out' seats the fallback and spends quota the operator meant to protect.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/providers.rs (walk_gate, primary_outage, apply_stand_in_rule)", "observation": "primary_outage returns None when the primary is inactive or kept out by a policy gate, with the doc comment that a policy-kept-out primary 'never releases its stand-in'; walk_gate applies the stand-in rule last, after the on_request, reserve, context, launch-block and coordinator-lab gates." },
+        { "kind": "read-code", "reference": "crates/c3-core/src/roster.rs (ext.c3.stands_in_for parsing, resolve_stand_ins)", "observation": "0.2.19 already resolves a per-entry primary matcher that must name exactly one other entry; a stand-in is seated only while that primary is out." }
+      ],
+      "verification": "Add the question-B fixture (native N reserve-held on a non-standing purpose, fallback F with stands_in_for N) as a unit test over walk_full_ctx and panel_members and assert F is skipped with the reserve reason, not seated.",
+      "remedy": "Implement P4 by declaring the native entry as the fallback's ext.c3.stands_in_for primary (extending the existing mechanism and its documented gate order), not by a new lab-to-engine map; state explicitly whether 'drawn' means printed in c3 roster or seated by the walk/panel.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3-core/src/roster.rs", "line": null }
+      ],
+      "claim": "Writing date and reason into ext.c3.inactive items changes their shape from strings; the current parser refuses any non-string item and fails the entire roster load, so a half-upgraded 0.2.28 binary would refuse every consult on a roster written by the new build (fail-closed but availability-destroying), and a lenient reimplementation would instead silently reactivate entries.",
+      "trigger": "c3 roster off writes objects (or any non-string item) into ext.c3.inactive; an older c3 binary then loads that roster file.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3-core/src/roster.rs, ext.c3.inactive parse block in validate_roster", "observation": "a non-string or empty item sets why to 'ext.c3.inactive must be an array of non-empty plan or provider names' and the function returns with r.error = roster_refusal(...): the whole roster is refused, not just the item." },
+        { "kind": "read-code", "reference": "crates/c3-core/src/roster.rs, ext.c3 sub-key parsing", "observation": "only named keys under ext.c3 are read (plan_caps, reset_hint, api_billing, login_provider, acceptor, stands_in_for, arena, inactive); unknown sibling keys are not refused, so a parallel metadata key would be ignored by old builds." }
+      ],
+      "verification": "RC1: load a fixture roster whose ext.c3.inactive items are objects through the 0.2.28 binary (CODEX_CONSULT_ROSTER=<fixture> c3 providers --short) and observe whole-roster refusal versus silent accept.",
+      "remedy": "Keep ext.c3.inactive a string array as the selection truth; store since/why in a sibling key (e.g. ext.c3.inactive_meta keyed by the same item) that old builds ignore, and have c3 roster off/on write both atomically with a backup.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3-core/src/roster.rs", "line": null },
+        { "path": "crates/c3/src/providers.rs", "line": null }
+      ],
+      "claim": "P2 as proposed prints tombstones only in c3 roster output, but inactive entries are invisible to every listing surface and the session-start line is computed from active entries only, so after a restart the model learns nothing about what was deactivated — the exact wish the operator stated.",
+      "trigger": "The operator runs c3 roster off <plan>; the next session starts and the SessionStart/availability line prints only who is out among active entries, with no trace of the deactivated plan.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3-core/src/roster.rs, Roster::active_entries doc comment", "observation": "active_entries is 'the choke point every surface that selects, schedules, probes or lists reviewers/workers iterates', so an inactive entry is 'invisible to selection, scheduling, probing and listing' while its position stays stable." },
+        { "kind": "read-code", "reference": "crates/c3/src/providers.rs (short_line, format_availability_line, prepare)", "observation": "the SessionStart line is the availability line computed from availability records built over active entries; no tombstone input exists anywhere in the print path." }
+      ],
+      "verification": "Run c3 roster off on a fixture plan, then exercise the session-start path (c3 hook / providers --short) and check whether any output line names the deactivated plan with its date and reason.",
+      "remedy": "Extend the session-start/availability line (or the hook that prints it) with one tombstone line per inactive item carrying what, since when and why, sourced from the sibling metadata key of finding #2.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/mcp/mod.rs", "line": null },
+        { "path": ".collab/route-tree/context/mcp-digest.md", "line": null }
+      ],
+      "claim": "P5's 'answer both eras' is under-specified: answering server/discover makes a dual-era client treat the server as modern, which then requires per-request _meta protocol versions, resultType on every result and ttlMs/cacheScope on list results; a server that answers discover but keeps legacy behavior is worse than today's legacy-only server, which modern clients currently fall back from.",
+      "trigger": "A modern-era client (OpenCode probes 2026-07-28 by default per the digest) sends server/discover to c3 mcp after a partial P5 ships, then speaks the modern era against a server that still depends on initialize state.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/mcp/mod.rs, handle_message_with_child", "observation": "the method match has only initialize (echoing the client's protocolVersion, default 2025-06-18), ping, tools/list and tools/call; every other method gets -32601, so server/discover is unknown today and no instructions are sent." },
+        { "kind": "read-code", "reference": ".collab/route-tree/context/mcp-digest.md, sections 2 and stdio compatibility", "observation": "'A DiscoverResult or a modern error = modern server'; the stated minimum for modern clients includes reading version/capabilities from per-request _meta, adding resultType to results, and list results requiring ttlMs and cacheScope with deterministic order SHOULD." }
+      ],
+      "verification": "RC2 plus a protocol probe: send server/discover followed by a modern-style tools/call without initialize and check whether the reply carries resultType and whether list results carry ttlMs/cacheScope.",
+      "remedy": "Either implement the full dual-era behavior per connection (discover plus _meta versioning, resultType on every result, ttlMs/cacheScope and deterministic order on lists, short server instructions) or explicitly stay legacy-only in 0.3.0 and document that modern clients fall back to initialize.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/mcp/mod.rs", "line": null }
+      ],
+      "claim": "The new c3_roster tool must be deliberately classified for child contexts: tools are filtered through tool_defs_for(child) and CHILD_READ_ONLY_TOOLS, so an unclassified tool either vanishes for children or widens what a reviewer child can invoke — the 0.2.16 recursion class of problem.",
+      "trigger": "c3 mcp runs inside a C3 child (C3_CHILD set, or cwd inside a throwaway reviewer worktree) after P5 ships.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/mcp/mod.rs, CHILD_READ_ONLY_TOOLS, child_tool_argv, tool_defs_for(child.is_some())", "observation": "children are offered only the ten listed read-only tools, and the same list gates the CLI argv a child may run; the header cites the 0.2.16 F04 recursion finding as the reason." }
+      ],
+      "verification": "Drive serve() with a child context and assert the tools/list answer includes c3_roster and nothing beyond the read-only set.",
+      "remedy": "Add c3_roster to CHILD_READ_ONLY_TOOLS (it is read-only) with a test pinning the exact child tool list.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/maintain/mod.rs", "line": null },
+        { "path": "crates/c3/src/providers.rs", "line": null }
+      ],
+      "claim": "P3's discovery report overlaps c3 maintain, which already collects model ids per source, reports new ids and swap-seats successors by itself; a second prober double-reports and risks sign-in prompts inside read paths that providers.rs deliberately keeps network-free.",
+      "trigger": "c3 roster and c3 maintain both run on the same machine and print overlapping 'new model id' findings, or the discovery probes a CLI sign-in from inside a reviewer child.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3/src/maintain/mod.rs module header and State struct", "observation": "the pass 'collects the model ids per source and, in swap mode, seats a seated id's successor after the same smoke'; model_findings/model_notes record new ids per family and list." },
+        { "kind": "read-code", "reference": "crates/c3/src/providers.rs, Ctx construction (no_network, in_reading_child)", "observation": "no_network is forced on inside reading children so read paths start no sign-in probe; engine_credential returns 'sign-in not checked' rather than probing." }
+      ],
+      "verification": "Run c3 maintain and the proposed c3 roster discovery over the same fixture and diff the reported new ids; run the discovery inside a child context and assert no launcher is spawned.",
+      "remedy": "Build the P3 report on maintain's existing catalogs and state; draw the written line that maintain swap updates seated model ids while only c3 roster add creates roster entries.",
+      "supersedes": []
+    },
+    {
+      "severity": "note",
+      "locations": [
+        { "path": "crates/c3/src/cli/doctor.rs", "line": null },
+        { "path": "crates/c3-core/src/roster.rs", "line": null }
+      ],
+      "claim": "P1 provides no migration aid for the operator's rename request: require matchers and parallel keys are validated against labels at load (a hand rename fails the roster), and a renamed label that sits on ext.c3.inactive matches nothing, silently reactivating its entries.",
+      "trigger": "The operator renames a label by hand in the roster file, e.g. minimax to minimax-codex, without updating require, parallel, ext.c3.inactive or stands_in_for references.",
+      "evidence": [
+        { "kind": "read-code", "reference": "crates/c3-core/src/roster.rs (require and parallel validation, apply_inactive, is_item_inactive)", "observation": "every require matcher must name an entry at load or the roster is unusable, and parallel keys must name a used label; apply_inactive matches items by string equality, so a stale item matches nothing and the entry stays active." },
+        { "kind": "read-code", "reference": "crates/c3/src/cli/doctor.rs header", "observation": "doctor --fix already rewrites stale agent model pins to the successor alias, so a rename helper would not be unprecedented in this codebase." }
+      ],
+      "verification": "Rename one label in a fixture roster without updating its references and load it; observe the require/parallel refusal and, separately, that a stale ext.c3.inactive item silently matches nothing.",
+      "remedy": "Add c3 roster rename <old> <new> that rewrites the label across entries, require, parallel, ext.c3.inactive and stands_in_for atomically with a backup, or explicitly document that renames are manual and list every reference to update.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "Whether any host CLI the operator actually runs probes server/discover today; the digest is documentation-based and no live probe was possible in this read-only consultation (RC2).",
+    "That the PowerShell plugin validator tolerates a new sibling key under ext.c3; inferred from code comments that ext is validated as an object only, never executed.",
+    "c3 maintain swap-mode behavior on the live machine; only the module header and state struct were read.",
+    "Exact line numbers for the cited functions; findings cite files because single lines could not be pinned without search tooling."
+  ],
+  "first_run_checklist": []
+}

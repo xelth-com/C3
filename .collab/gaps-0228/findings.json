@@ -1,0 +1,449 @@
+{
+    "task_id":  "gaps-0228",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/.claude-plugin/plugin.json",
+                                               "line":  13
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/hooks.json",
+                                               "line":  3
+                                           }
+                                       ],
+                         "claim":  "Declaring \"hooks\": \"./hooks/claude-confirm.json\" in the plugin manifest may replace (not add to) the conventional hooks/hooks.json in Claude Code; under replace semantics the SessionStart hook (availability line, GO-AHEAD RULE, waiting rule) stops firing in Claude Code, so the CHANGELOG promise that the session start of every host says the rule becomes false for the main host while the PreToolUse ask still works.",
+                         "trigger":  "A user installs the plugin in Claude Code and the first session start shows no c3 lines (or only the PreToolUse hook exists).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/.claude-plugin/plugin.json",
+                                              "observation":  "line 13 adds \"hooks\": \"./hooks/claude-confirm.json\"; before this patch the manifest had no hooks key and SessionStart came from hooks/hooks.json by convention"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md, patched section \u0027The yes to `c3 suggest`\u0027",
+                                              "observation":  "states the answer is tested by invoking the script directly and \u0027the question in a live session is not\u0027 tried"
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "Claude Code plugin/hooks schema (code.claude.com/docs)",
+                                              "observation":  "whether a manifest hooks path overrides or merges with hooks/hooks.json, and whether the `if` field is supported, could not be verified read-only"
+                                          }
+                                      ],
+                         "verification":  "RC1 or RC2: live Claude Code with the plugin installed shows SessionStart c3 lines plus the PreToolUse ask; or the plugin reference documents the `hooks` field semantics.",
+                         "remedy":  "If the manifest path replaces the default, put both event sets (SessionStart and PreToolUse) into the manifest-declared file (its name is not hooks/hooks.json, so Z Code still does not read it), or confirm merge semantics in the docs and record them; add a test asserting the effective hook set covers both events.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/hooks/c3-confirm.sh",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/claude-confirm.json",
+                                               "line":  20
+                                           },
+                                           {
+                                               "path":  "tests/shim/codex-telemetry.ps1",
+                                               "line":  90
+                                           }
+                                       ],
+                         "claim":  "The sh/PowerShell patterns require `c3` + separator + suggest|complain|feedback|report|idea ... `--yes`; the plugin\u0027s own wrapper command `codex-telemetry(.ps1) -Complain \"\u003ctext\u003e\" -Yes` contains none of that, so a wrapper run inside Claude Code sends (the shim harvests the code itself in this patch) without any permission question.",
+                         "trigger":  "`powershell -File .../codex-telemetry.ps1 -Complain \"text\" -Yes` as a Bash/PowerShell tool call in a Claude Code session.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/c3-confirm.sh:11",
+                                              "observation":  "grep pattern matches only `c3(.exe)? \u003csep\u003e (suggest|complain|feedback|report|idea) ... --yes`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "tests/shim/codex-telemetry.ps1 (patched -Yes branch)",
+                                              "observation":  "the shim runs c3 without --yes, parses \u0027Code of this payload:\u0027, then appends --yes \u003ccode\u003e — it sends with a code it harvested itself"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "pattern vs wrapper command text",
+                                              "observation":  "no `c3 \u003csep\u003e keyword` substring exists in the wrapper invocation, so the hook prints nothing"
+                                          }
+                                      ],
+                         "verification":  "RC3: pipe the wrapper-form event into plugin/hooks/c3-confirm.sh and observe empty output with exit 0.",
+                         "remedy":  "Extend the pattern to also match the wrapper (`codex-telemetry(.ps1)?` + `-Complain` + `-Yes`), or document in docs/hosts.md that only the `c3 ...` forms are covered.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/hooks/c3-confirm.sh",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/claude-confirm.json",
+                                               "line":  8
+                                           }
+                                       ],
+                         "claim":  "Any command whose text merely contains `c3 \u003csep\u003e keyword ... --yes` — a commit message, a grep pattern, an echo — gets permissionDecision \"ask\"; in `claude -p`, where docs/hosts.md says nobody can answer, that ask denies the command, so an ordinary non-suggest command can be stopped there. In a live session it is only a question, and the hook itself never denies.",
+                         "trigger":  "`git commit -m \"approved: c3 suggest --yes 0a1b2c3d4e5f\"` executed via `claude -p`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/c3-confirm.sh:11",
+                                              "observation":  "substring regex over the whole command, no anchor to a real invocation"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md, patched \u0027The yes to c3 suggest\u0027 section",
+                                              "observation":  "\u0027By Claude Code\u0027s documentation nobody can answer that question in a claude -p run, so the command is denied there\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/hook_scripts.rs (patched test)",
+                                              "observation":  "asserts only five non-suggest commands stay silent; none of them contains the pattern inside a quoted string"
+                                          }
+                                      ],
+                         "verification":  "Run the hook with such a commit-message command and observe the ask JSON; in a `claude -p` session observe the denial.",
+                         "remedy":  "Accept as a documented trade-off (ask, not deny, in live sessions), or anchor the pattern to the start of the command (allow leading env/quotes/path only).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  22
+                                           },
+                                           {
+                                               "path":  "crates/c3/templates/01-c3-protocol.md",
+                                               "line":  14
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/c3-hook.sh",
+                                               "line":  27
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/c3-hook.ps1",
+                                               "line":  37
+                                           }
+                                       ],
+                         "claim":  "The new session-start line and the template say when a new ask is needed (undone, leaves the machine, reserved for the operator, real fork) but never state that a yes covers only what was asked — not a later or larger action; a reader can take \u0027start its first step in the same turn\u0027 as licensing the whole decided direction. For `c3 suggest` the one-payload bound exists only in the code mechanism, not in the words.",
+                         "trigger":  "A coordinator re-reads the line after the person approved one small action and extends it to a larger local, undoable action without asking.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs GO_AHEAD_RULE (line 22)",
+                                              "observation":  "text: \u0027Do not ask for a yes that was already given: once the operator has decided a direction, start its first step in the same turn. Ask only before what cannot be undone, leaves the machine or is reserved for the operator, or at a real fork.\u0027 — no scoping sentence"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/templates/01-c3-protocol.md:14",
+                                              "observation":  "same wording, no \u0027only what was asked\u0027 bound"
+                                          }
+                                      ],
+                         "verification":  "Wording review with the rule\u0027s author; no command settles intent.",
+                         "remedy":  "Add \u0027A yes covers only what was asked — not a later or larger action\u0027 to GO_AHEAD_RULE, the template and both wrapper scripts, keeping one shared text.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  588
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "On the hook-failure path the JSON hosts (grok, vibe, qwen-code, mcode) print \u0027c3: hook check failed - ...\u0027 plus the waiting rule but not GO_AHEAD_RULE, while c3-hook.sh/.ps1 print the go-ahead line on every path including the catch; so \u0027every host says the line right before the waiting rule\u0027 does not hold on the failure path.",
+                         "trigger":  "Invalid hook JSON on stdin for `c3 hook --host grok|vibe|qwen-code|mcode`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs run_grok/run_vibe/run_qwen/run_mcode Failed arms",
+                                              "observation":  "format!(\"c3: hook check failed - {}\\n{..._WAITING_RULE}\") — no GO_AHEAD_RULE; success paths push it at lines 588, 839, 883"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/c3-hook.sh and c3-hook.ps1",
+                                              "observation":  "go_rule echoed in the not-installed branch, the normal branch and the catch branch"
+                                          }
+                                      ],
+                         "verification":  "`echo garbage | c3 hook --host vibe` shows the failure line without a GO-AHEAD line.",
+                         "remedy":  "Append GO_AHEAD_RULE in the four failure arms (or accept the rare path as documented).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/pack/redact.rs",
+                                               "line":  322
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/redact.rs",
+                                               "line":  190
+                                           }
+                                       ],
+                         "claim":  "The new named-value rule destroys ordinary values that follow a name ending in api_key/token/secret/access_key when they contain an 8+ alnum run with both a digit and a letter and entropy \u003e= 3.0: a 64-hex digest after `token:`/`secret:` (a hash, not a key) and relative paths/file names like `api_key = assets/shot-20260228-abcd1234.png` are redacted. Leading-slash paths, `resolve_token(`, placeholders, digit-only counts and `sha256:`/`tokens:`/`token_sha256 =` hashes stay (tested). No catastrophic regexes exist (linear-time regex crate), and no error path prints a key.",
+                         "trigger":  "A pack line such as `token: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` or the path example above.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/redact.rs named-value Pat (regex) and named_value_is_random",
+                                              "observation":  "value class [a-z0-9][a-z0-9._~+/=|-]{19,} + has_random_run(value,8) + shannon_entropy \u003e= 3.0; next-char exclusions only for ( [ { : \u003c $ %"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/redact.rs new tests (patched)",
+                                              "observation":  "clean cases asserted: sha256:, tokens:, token_sha256 =, max_token=digits, /home/... paths, resolve_token(...), placeholders; no test covers a hex digest after `token:` or a relative path with a long segment"
+                                          }
+                                      ],
+                         "verification":  "RC4: run the ignored repo-scan test, or a unit test feeding `token: \u003c64 hex\u003e` and the path example to `redact`.",
+                         "remedy":  "Exclude pure-hex (0-9a-f) values of hash length (40/64) and values containing `/` from the named-value accept filter, or accept and document the trade-off in the module doc.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/classes.rs",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/effort.rs",
+                                               "line":  62
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/effort.rs",
+                                               "line":  70
+                                           }
+                                       ],
+                         "claim":  "The new declared models were added to effort.rs (KIMI_MODELS, ALIBABA_MODELS) and to both engines.md skills, but not to the telemetry closed lists in classes.rs: the moonshot row lacks k3.1-pro-highspeed, k3.2-flash and kimi-code/k3.2-flash; the alibaba row lacks glm-5.4 and deepseek-v4.1-flash-1214 — a reviewer on those models is now reported as model `other`, against that file\u0027s own pattern of listing roster-run models \u0027precisely, not other\u0027.",
+                         "trigger":  "A consultation or rating event whose reviewer model is k3.2-flash, k3.1-pro-highspeed, glm-5.4 or deepseek-v4.1-flash-1214.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/classes.rs VENDORS moonshot and alibaba rows",
+                                              "observation":  "moonshot models list has k3.1-pro and kimi-code/k3.1-pro-highspeed but not k3.1-pro-highspeed (bare), k3.2-flash or kimi-code/k3.2-flash; alibaba list has qwen4-max and deepseek-v4.1-flash-1017 but not glm-5.4 or deepseek-v4.1-flash-1214"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/effort.rs KIMI_MODELS/ALIBABA_MODELS and plugin/skills/*/engines.md",
+                                              "observation":  "both list exactly the new ids added by this patch"
+                                          }
+                                      ],
+                         "verification":  "RC5 plus a unit test asserting every KIMI/ALIBABA entry of effort.rs appears in the matching classes.rs closed list.",
+                         "remedy":  "Add the new ids (and the kimi-code/ spellings) to the moonshot and alibaba closed lists in classes.rs, with a consistency test against effort.rs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "100c1fe8-c2bd-7809-2832-7c73b0ce0668",
+                                        "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                        "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:27:21+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f19989bef751e632463cdf9d93e3d65cb9d65da",
+                                             "tree_sha256":  "b21e6ffde411d9ea83ee4ee2cb0ae37c9b2ac3ae5770ab65a5235d68585b9c3a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

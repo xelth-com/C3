@@ -1,0 +1,197 @@
+{
+    "task_id":  "answers2-030",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  51
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  862
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG still says a value split over several parts leaves \u0027one line instead of the stream\u0027 in the record; since the F04-7 answer the record holds the init event, that line, and the turn\u0027s cleaned text.",
+                         "trigger":  "Read the 0.3.0 qwen entry beside a record of a withheld stream.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:51",
+                                              "observation":  "The sentence \u0027the record has one line instead of the stream\u0027 is unchanged by the patch."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:847-866",
+                                              "observation":  "CleanStream::record returns `{init}\\n{line}{text}\\n` when the init event exists and the read text is not empty."
+                                          }
+                                      ],
+                         "verification":  "In the unit test at qwen.rs:3683-3692 (the split-value stream) count the lines of the written events file: it is three, not one.",
+                         "remedy":  "Reword: the reply has the marker, and the record has the init event, one line that says so, and the turn\u0027s cleaned text instead of the stream.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_6746d996-b783-46b2-9b8a-0599475290c8",
+                                        "base_commit":  "46837a46618be139dedc5eb7f858c77d9fd7580b",
+                                        "tree_sha256":  "c896ec1a6f9686377f56b39ca6be32eb848062ea6f6611632f37e24d90df6bf7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T15:31:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "46837a46618be139dedc5eb7f858c77d9fd7580b",
+                                             "tree_sha256":  "c896ec1a6f9686377f56b39ca6be32eb848062ea6f6611632f37e24d90df6bf7",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  949
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1191
+                                           }
+                                       ],
+                         "claim":  "A mimo worker on an entry with `endpoint` still gets the key\u0027s variable and an endpoint config, and nothing scrubs what it writes: the class F04-2..4 removes for qwen stays open for mimo. Older than 0.3.0 (mimo is a worker since 0.2.24), so a tech-debt note.",
+                         "trigger":  "`c3 work --isolate` on a mimo endpoint entry whose worker prints its key or writes it into a change.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:947-954",
+                                              "observation":  "key_env is taken from entry.endpoint and passed to mimo_child_env."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1191-1194",
+                                              "observation":  "MIMOCODE_CONFIG_CONTENT carries ep.base_url and ep.env_key for the worker\u0027s home."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "grep KeyScrub over crates/**/*.rs",
+                                              "observation":  "Only engines/qwen.rs mentions KeyScrub."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:326",
+                                              "observation":  "mimo is a worker with `c3 work --isolate` since the 0.2.24 entry."
+                                          }
+                                      ],
+                         "verification":  "Port the deleted test a_qwen_workers_change_that_holds_its_key_is_marked_and_not_applied to a mimo endpoint entry in a scratch copy and grep run.json and patch.diff for the value.",
+                         "remedy":  "Tech-debt entry: give mimo the same refusal or a scrubber; until then state the limit in docs/work-mode.md.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_6746d996-b783-46b2-9b8a-0599475290c8",
+                                        "base_commit":  "46837a46618be139dedc5eb7f858c77d9fd7580b",
+                                        "tree_sha256":  "c896ec1a6f9686377f56b39ca6be32eb848062ea6f6611632f37e24d90df6bf7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T15:31:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "46837a46618be139dedc5eb7f858c77d9fd7580b",
+                                             "tree_sha256":  "c896ec1a6f9686377f56b39ca6be32eb848062ea6f6611632f37e24d90df6bf7",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  591
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  40
+                                           }
+                                       ],
+                         "claim":  "A run.json or trusted-ledger row written by the unreleased endpoint-worker build still carries `key_in_changes: true`, which the new structs ignore: such a run\u0027s changes, which hold the key, become applicable again. Dev-only state; no released user has it.",
+                         "trigger":  "`--apply` of such a run with this build.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:591, crates/c3/src/work/record.rs:40",
+                                              "observation":  "Plain Deserialize derives; an unknown field is ignored."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "grep deny_unknown_fields under crates/c3/src/work",
+                                              "observation":  "No match."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "the patch, crates/c3/src/work/isolate.rs apply_run and own_changes.rs eligible()",
+                                              "observation":  "The key_in_changes refusal in apply_run and in eligible() is removed with the field."
+                                          }
+                                      ],
+                         "verification":  "In a scratch repo, apply a run marked by the previous build: the command now proceeds where the previous build refused.",
+                         "remedy":  "Tech-debt note; optionally refuse `--apply` for a record that still carries the field, or drop such dev runs before the release.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_6746d996-b783-46b2-9b8a-0599475290c8",
+                                        "base_commit":  "46837a46618be139dedc5eb7f858c77d9fd7580b",
+                                        "tree_sha256":  "c896ec1a6f9686377f56b39ca6be32eb848062ea6f6611632f37e24d90df6bf7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T15:31:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "46837a46618be139dedc5eb7f858c77d9fd7580b",
+                                             "tree_sha256":  "c896ec1a6f9686377f56b39ca6be32eb848062ea6f6611632f37e24d90df6bf7",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

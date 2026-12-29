@@ -1,0 +1,232 @@
+{
+    "task_id":  "answers4-030-b",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  613
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/run_dirs_swap.rs",
+                                               "line":  577
+                                           }
+                                       ],
+                         "claim":  "The regression for finding 6 proves the new path only when run B\u0027s record appears after the waiter\u0027s first selection; otherwise B is in the initial `waiting`, which the old code checks the same way, and the test passes without exercising the fix. B\u0027s record lives about 3 s against a 2 s poll, and B goes on running for about 20 s after the test ends.",
+                         "trigger":  "A board where the waiter\u0027s first poll comes after B\u0027s record exists (slow start), or a poll gap over 3 s.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/run_dirs_swap.rs:577-625",
+                                              "observation":  "B is started 500 ms after the waiter and its directory is renamed away 3000 ms later; nothing ties B\u0027s record to a poll the waiter has already made, and the output is not checked for the count of the first selection."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:485-502",
+                                              "observation":  "The initial `waiting` holds every run selected before the first poll, and a missing one of those ends with exit 1 exactly as before the patch."
+                                          }
+                                      ],
+                         "verification":  "Add the assertion of the remedy and run the test ten times under load: a slow start fails it instead of passing silently.",
+                         "remedy":  "Assert that the waiter\u0027s first line says `waiting for 1 work run` (the initial set was run A alone), and stop run B at the end of the test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_0a8a91f8-4e6e-45e9-b4e0-97c4428a49fc",
+                                        "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                        "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T17:48:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                             "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1085
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  3745
+                                           }
+                                       ],
+                         "claim":  "No test exercises the trigger of finding 2 of the third pass, a write that fails after the destination was opened; the only failure test refuses the open. The fix is right by reading, but the removal of a partially written file is unproven.",
+                         "trigger":  "ENOSPC or a file-size limit after a prefix of the event record was written.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:3743-3755",
+                                              "observation":  "`to.events` is made a directory so `create` is refused; no case opens the destination and fails afterwards."
+                                          }
+                                      ],
+                         "verification":  "RC1.",
+                         "remedy":  "A test that runs the publish from a child under a file-size limit (`ulimit -f 1`) and asserts `Err` and that the destination is gone.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_0a8a91f8-4e6e-45e9-b4e0-97c4428a49fc",
+                                        "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                        "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T17:48:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                             "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  1098
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  3799
+                                           }
+                                       ],
+                         "claim":  "An unplaced turn fails before `to.events` is opened, so whatever lay there under the same `TurnFiles` stays; `secondary` is one `TurnFiles` for format repair, timeout continuation and read-insist. The turn\u0027s own text is not used (the caller blanks the stream) and the older content was scrubbed, so this is not a leak; but the new test asserts only `is_err()` and leaves the previous record in place unchecked.",
+                         "trigger":  "A withheld secondary turn after a secondary turn that published under the same engine.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:1098-1104",
+                                              "observation":  "The `Err` returns before `write`, so `made` stays empty and nothing is removed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:124-127",
+                                              "observation":  "`secondary` is shared by several secondary turn kinds."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:3790-3799",
+                                              "observation":  "`to.events` still holds the `quiet` record written at :3792 after the unplaced publish fails; nothing asserts otherwise."
+                                          }
+                                      ],
+                         "verification":  "RC4.",
+                         "remedy":  "Hardening beyond the ruling: on any `Err` also remove the turn\u0027s destinations that this call did not make, and assert in the test that neither destination exists afterwards.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_0a8a91f8-4e6e-45e9-b4e0-97c4428a49fc",
+                                        "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                        "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T17:48:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                             "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/qwen.rs",
+                                               "line":  810
+                                           }
+                                       ],
+                         "claim":  "`clean_parts` applies the hits of one form last-first on parts that earlier replacements have already changed. For a periodic value long enough to overlap itself, the offsets of an earlier hit can fall inside a multibyte character and `replace_range` panics. The loop is unchanged by this patch, a real key is not periodic, and the cost is a failed turn, not a leak.",
+                         "trigger":  "A periodic value (for example `ab` repeated twenty times) straddling two text parts, followed by multibyte text.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:802-814",
+                                              "observation":  "`hits` are offsets into the join taken before the loop; `rev()` keeps earlier offsets valid only for hits that do not overlap, and the marker\u0027s length differs from the form\u0027s."
+                                          }
+                                      ],
+                         "verification":  "A unit test with `KeyScrub::new` on that periodic value and the two parts, under `catch_unwind`.",
+                         "remedy":  "Replace one hit at a time on the current join (recompute `match_indices` after each replacement), or replace non-overlapping hits only.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_0a8a91f8-4e6e-45e9-b4e0-97c4428a49fc",
+                                        "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                        "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T17:48:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bffa8a662992041c6e2d88707bb75429881103ec",
+                                             "tree_sha256":  "768cd62484b4e86c2b4738b3c412217ef5155acc17578ceeb6c1d697de73f7c4",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,1227 @@
+{
+    "task_id":  "route-tree",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/maintain/smoke.rs",
+                                               "line":  184
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/smoke.rs",
+                                               "line":  223
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/smoke.rs",
+                                               "line":  244
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/smoke.rs",
+                                               "line":  365
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/smoke.rs",
+                                               "line":  576
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  937
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  1931
+                                           }
+                                       ],
+                         "claim":  "Automatic Codex maintenance can spend through an inactive, on-request or reserve-protected route because custom configuration targets bypass roster eligibility and outrank roster seats.",
+                         "trigger":  "A Codex custom provider remains configured and usable after its provider label or differently named plan is disabled in the roster.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/smoke.rs:184-225,244-280",
+                                              "observation":  "Roster targets use active_entries and protection checks. Independently enumerated configuration targets enter at rank -1 without those checks."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/smoke.rs:345-365,574-600",
+                                              "observation":  "Bind::CodexConfig has no bound roster and sets CODEX_CONSULT_ROSTER to none for the consultation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:937-948,1931-1958",
+                                              "observation":  "Both scheduled updates and smoke-only mode use this target picker. Smoke-only mode also substitutes an empty roster on a load error."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/effort.rs:108-112",
+                                              "observation":  "api.z.ai has a declared model list, so it can produce a configuration-only smoke candidate."
+                                          }
+                                      ],
+                         "verification":  "In a temporary CODEX_HOME with a fake Codex launcher, one api.z.ai custom provider named zai-codex, inactive plan zai covering that provider and no other eligible Codex seat or smoke override, run `c3 maintain --smoke --engine codex --dry-run` and check for the forbidden target.",
+                         "remedy":  "Match configuration candidates against the complete roster and effective plan before ranking, honor all protections, refuse ambiguous or unreadable policy, and recheck eligibility against current state immediately before each smoke.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1857
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1905
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1934
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3841
+                                           }
+                                       ],
+                         "claim":  "A consultation resumed by thread alone can recover an inactive roster entry without the explicit-provider inactivity refusal.",
+                         "trigger":  "A previously valid thread belongs to a route disabled since the preceding consultation, and the coordinator resumes it without specifying a provider.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1852-1865,1905-1935,2102-2127",
+                                              "observation":  "The explicit-provider branch rejects inactive entries. The separate thread branch resolves the previous identity and continues into common entry handling without that guard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3837-3854",
+                                              "observation":  "find_roster_entry searches all roster entries, including inactive entries."
+                                          }
+                                      ],
+                         "verification":  "Create a verified thread with a fake engine, disable its plan, then resume by thread alone and assert an inactive refusal before any engine invocation.",
+                         "remedy":  "Apply one common inactivity check to every resolved roster entry before entry settings, preflight or launch, including thread resumes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1818
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1823
+                                           }
+                                       ],
+                         "claim":  "A queued panel member can pass the roster-change check after its route has been deactivated.",
+                         "trigger":  "The coordinator disables a route between panel selection and construction of that member\u0027s consultation while its position, provider, model and engine remain unchanged.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1814-1851",
+                                              "observation":  "The member is recovered from roster.entries by position. The identity comparison covers provider, model and engine and omits the inactive flag."
+                                          }
+                                      ],
+                         "verification":  "Pause a fake panel between selection and member construction, disable the selected member\u0027s plan, then release the barrier and assert that the member never starts.",
+                         "remedy":  "Revalidate effective eligibility for each queued member against the freshly loaded roster and refuse a member whose route is now inactive.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/roster_ext.rs",
+                                               "line":  808
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3659
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  393
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  1404
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  827
+                                           }
+                                       ],
+                         "claim":  "Appending a CLI reviewer shifts every HTTP reviewer position and can silently retarget numeric selection and stand-in references even when the new roster validates.",
+                         "trigger":  "A roster contains five CLI entries and an HTTP reviewer at #6, then roster add appends a sixth CLI entry.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster_ext.rs:808",
+                                              "observation":  "HTTP positions are computed as plugin_count plus the HTTP entry index plus one."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3659-3676",
+                                              "observation":  "The loader appends HTTP entries after ordinary reviewers and resolves stand-ins against the combined list."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:393-404,1404-1441",
+                                              "observation":  "Numeric matchers resolve by current position. Unique resolution does not establish that the previously selected identity was preserved."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:827-850",
+                                              "observation":  "Panel requirements also resolve against the combined roster positions."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "target/debug/deps/c3_core-03263ebe145c44e4 --test-threads=1 --exact roster::tests::stands_in_for_resolves_across_the_http_reviewers",
+                                              "observation":  "The existing cross-HTTP stand-in resolution test passed."
+                                          }
+                                      ],
+                         "verification":  "Load the five-CLI/one-HTTP fixture before and after a proposed CLI append and compare the identities selected by #6 and a stand-in targeting #6.",
+                         "remedy":  "Validate the complete before/after roster, compare every existing position and matcher binding, and reject any addition that moves or retargets an existing seat until a stable-ID migration exists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  1286
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  1934
+                                           }
+                                       ],
+                         "claim":  "Putting dated tombstone objects directly into ext.c3.inactive would invalidate the roster for existing readers.",
+                         "trigger":  "The proposed off command replaces or augments a string item with an object containing a name, date and reason.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:1281-1308",
+                                              "observation":  "The validator accepts only an array of nonempty strings and refuses any other item shape."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "target/debug/deps/c3_core-03263ebe145c44e4 --test-threads=1 --exact roster::tests::inactive_bad_shapes_are_refused_and_empty_is_accepted",
+                                              "observation":  "The current shape-refusal test passed."
+                                          }
+                                      ],
+                         "verification":  "Round-trip an old string-only roster and a roster with sibling inactivity metadata through the 0.2.28 loader and the proposed loader, checking identical effective flags.",
+                         "remedy":  "Keep inactive as the authoritative string array and store optional bounded, sanitized metadata keyed by the same strings in ext.c3.inactive_meta. Treat missing historical dates and reasons as unknown.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  216
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  1959
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  832
+                                           }
+                                       ],
+                         "claim":  "The proposed unqualified off/on target can disable unintended seats or report successful reactivation while an overlapping inactivity rule still applies.",
+                         "trigger":  "A token is both a plan and a provider label covering different entries, or a provider remains disabled by its plan after its label is removed from inactive.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:213-221",
+                                              "observation":  "An entry is inactive when either its plan or provider matches an inactive string, or its engine is unknown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:1959-1978",
+                                              "observation":  "An inactive entry remains a valid target for persisted require and parallel configuration."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:832-850",
+                                              "observation":  "A requirement matching only inactive entries subsequently refuses the panel."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "target/debug/deps/c3_core-03263ebe145c44e4 --test-threads=1 --exact roster::tests::inactive_marks_entries_by_plan_or_label_keeping_positions roster::tests::parallel_and_require_may_name_an_inactive_plan",
+                                              "observation":  "Both existing tests passed."
+                                          }
+                                      ],
+                         "verification":  "Exercise off/on against a fixture with a colliding label and plan, overlapping inactive rules and a required seat, and compare the reported affected positions with the reloaded effective flags.",
+                         "remedy":  "Preview exact affected positions and dependent requirements. Reject ambiguous unrepresentable changes, make repeated commands idempotent and report remaining disabling causes after on.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  658
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  1168
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  1178
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  1195
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  1215
+                                           }
+                                       ],
+                         "claim":  "A separate roster writer using only backup and atomic replacement can overwrite a concurrent maintenance model change or deactivation. The existing maintenance backup also precedes directory-handle anchoring.",
+                         "trigger":  "Maintenance and roster off/add derive edits from the same file snapshot and publish competing updates, or the backup directory changes during publication.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:658-672",
+                                              "observation":  "Maintenance serializes its own non-dry-run passes with a lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/models.rs:1158-1226",
+                                              "observation":  "The model writer compares the basis and uses publish_exchange with a directory handle, but creates its backup by pathname before opening the anchor."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/route-tree/handoffs/01-claude-council.md:34-37",
+                                              "observation":  "The proposed independent writer specifies an atomic write and backup without defining coordination with maintenance."
+                                          }
+                                      ],
+                         "verification":  "Run a barrier-controlled concurrent model swap and off operation from the same basis and assert that both changes survive or one writer explicitly reports a conflict without losing the other edit.",
+                         "remedy":  "Share a short publication lock and a common writer across mutations, use handle-relative backup creation and publication, compare the original bytes at commit, validate the full combined roster and surface displaced edits.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-8",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  172
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  212
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  2188
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  2225
+                                           }
+                                       ],
+                         "claim":  "The full provider listing can expose and evaluate a disabled Codex route when its plan slug differs from its configuration label.",
+                         "trigger":  "Plan zai is inactive and the configured provider zai-codex has no active roster seats.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:172-176,199-212",
+                                              "observation":  "Codex names originate in configuration and are removed only when the literal name is an inactive item."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:2188-2203,2225",
+                                              "observation":  "The row\u0027s anonymous-auth lookup, plan lookup and positions use all entries."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:208-220",
+                                              "observation":  "Literal is_item_inactive and effective entry inactivity have different semantics."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 providers --json --no-network` against a fixture where only the differently named plan is inactive and inspect whether its configured provider and roster positions remain visible.",
+                         "remedy":  "Resolve configuration labels against effective active entries while retaining the complete roster solely for coverage and tombstone accounting. Keep truly unrostered candidates separate.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-9",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  849
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  883
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  1306
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/verdict.rs",
+                                               "line":  226
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3993
+                                           }
+                                       ],
+                         "claim":  "Reusing the existing stand-in outage predicate as the native-first rule would automatically release fallbacks while the native engine is installed, including when its status is merely unknown.",
+                         "trigger":  "An installed native engine\u0027s credential check times out, a quota window is exhausted or launch is refused for a reason other than absence.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:844-883,1291-1310",
+                                              "observation":  "The walk releases on launch refusal or any verdict other than available. The panel releases on refused or unavailable classification."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/verdict.rs:226-236",
+                                              "observation":  "An inconclusive credential check yields unknown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3988-3995",
+                                              "observation":  "An agy models timeout produces an unknown credential result."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "target/debug/deps/c3-a529b512c0776d6a --test-threads=1 --exact providers::roster_walk_tests::a_stand_in_runs_when_its_primary_is_out_by_quota providers::roster_walk_tests::a_policy_hold_of_the_primary_does_not_release_its_stand_in",
+                                              "observation":  "Existing tests passed for quota release and policy holds, confirming the broader behavior."
+                                          }
+                                      ],
+                         "verification":  "Run the same paired-route fixture through bare selection and panel selection with native statuses absent, available, unknown, quota-limited and policy-held, checking strict release only for confirmed absence.",
+                         "remedy":  "Distinguish confirmed launcher absence from unknown, unavailable and policy-held states. Preserve existing outage-based stand-ins as explicit opt-in relationships and exact named exceptions subject to hard eligibility checks.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-10",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  185
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  1404
+                                           },
+                                           {
+                                               "path":  ".c3/ROADMAP.md",
+                                               "line":  80
+                                           },
+                                           {
+                                               "path":  ".c3/ROADMAP.md",
+                                               "line":  390
+                                           }
+                                       ],
+                         "claim":  "Lab-wide native suppression can remove non-equivalent models or capabilities from automatic selection.",
+                         "trigger":  "A native Claude subscription has Opus while Antigravity carries both Opus and Sonnet, or another plan serves a foreign lab\u0027s model.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:182-214",
+                                              "observation":  "Lab resolution explicitly accounts for DeepSeek models served through a MiniMax endpoint."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".c3/ROADMAP.md:80,390",
+                                              "observation":  "The recorded roster includes native Opus and Antigravity Opus and Sonnet, plus GLM stand-ins on another plan."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:1398-1439",
+                                              "observation":  "Existing stand-in relationships resolve to exactly one other entry and reject chains."
+                                          }
+                                      ],
+                         "verification":  "Build a native-Opus and routed-Opus/Sonnet fixture with distinct roles, then check that native Opus suppresses only its declared equivalent and leaves the Sonnet capability available.",
+                         "remedy":  "Use lab for presentation and diversity. Establish fallback equivalence through explicit seat relationships covering compatible model capability and role, while evaluating plan limits independently.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-11",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  595
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  621
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  640
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  459
+                                           }
+                                       ],
+                         "claim":  "Worker recommendations can prefer a fallback while its native primary is healthy because their candidate ranking does not apply the reviewer stand-in rule.",
+                         "trigger":  "A fallback worker is cheaper or appears earlier within the same tier than its eligible native counterpart.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:595-603,621-640,671-700",
+                                              "observation":  "Candidate selection filters active worker roles, sorts by tier and roster order, then considers passive outage and history without testing primary relationships."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:459-466",
+                                              "observation":  "Worker execution selects the explicitly supplied provider, making the recommendation an important source of automatic preference."
+                                          }
+                                      ],
+                         "verification":  "Recommend a worker from a fixture placing a same-tier fallback before a healthy primary and compare the result with reviewer selection for that pair.",
+                         "remedy":  "Apply the shared effective preference predicate before ranking worker candidates and explain withheld fallbacks while preserving deliberately named worker choices.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-12",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  140
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  194
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/engine.rs",
+                                               "line":  40
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  2067
+                                           }
+                                       ],
+                         "claim":  "Reusing existing maintenance collection alone cannot discover a first subscription or an installed engine with no active roster seat.",
+                         "trigger":  "The operator installs and signs into a supported CLI absent from the roster, or starts with no roster at all.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/models.rs:138-153,190-220",
+                                              "observation":  "Model collection iterates active entries and recognizes Grok, Antigravity and supported endpoint sources. Missing and failed lists are omitted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/engine.rs:39-42,83-88",
+                                              "observation":  "A separate engine inventory and launcher resolver already exist."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:2064-2077",
+                                              "observation":  "The recurring hook skips detached maintenance when no roster exists."
+                                          }
+                                      ],
+                         "verification":  "Give an isolated fixture a fake installed CLI with a declared model and no roster entry, then check that discovery reports it once and that disabling an existing matching seat does not make it appear new.",
+                         "remedy":  "Enumerate supported launchers independently, including Qwen when shipped. Cache source-scoped candidate observations and compare them against all durable seats, with a coordinator-visible refresh path that also works before the first roster exists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-13",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  4337
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3993
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/models.rs",
+                                               "line":  217
+                                           }
+                                       ],
+                         "claim":  "Existing authentication and model-discovery signals cannot establish that a subscription was purchased, renewed or cancelled.",
+                         "trigger":  "A stale but parseable authentication file remains after expiry, or a temporary CLI failure returns no model list.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:4337-4347",
+                                              "observation":  "MiniMax Code treats any nonempty parseable JSON authentication file as signed in, including an empty object."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3988-3995",
+                                              "observation":  "A timeout can leave credential status unknown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/models.rs:190-220",
+                                              "observation":  "The collector records only nonempty model lists and ignores failures."
+                                          }
+                                      ],
+                         "verification":  "Feed discovery a parseable empty authentication object, a timed-out model command and a previously valid cached catalogue, then assert that no entitlement or durable off/on transition is inferred.",
+                         "remedy":  "Record evidence source, freshness and separate installation, authentication and entitlement states. Require coordinator confirmation for durable changes until an authoritative entitlement source and explicit automation policy exist.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-14",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  1094
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  554
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  2058
+                                           }
+                                       ],
+                         "claim":  "Adding a roster command alone leaves the restart experience dependent on Codex availability and existing maintenance output that can include individual model names.",
+                         "trigger":  "The coordinator restarts on a native-only machine without Codex, or a pending maintenance report includes several newly observed model IDs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:1088-1105",
+                                              "observation":  "The availability path returns CODEX_MISSING before obtaining the short roster summary."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:550-597,2057-2062",
+                                              "observation":  "The stored report includes up to five new model IDs and the hook returns that report once."
+                                          }
+                                      ],
+                         "verification":  "Render the startup hook with Codex absent, inactive native entries and a pending catalogue change, then assert one bounded inventory summary with counts and a lookup command without hidden route details.",
+                         "remedy":  "Compute the cached roster summary independently of the Codex launcher, collapse pending discovery details to counts, and expose names, reasons and dates through explicit expansion.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-15",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/lineage.rs",
+                                               "line":  666
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/lineage.rs",
+                                               "line":  890
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/lineage.rs",
+                                               "line":  921
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/roster.rs",
+                                               "line":  1045
+                                           }
+                                       ],
+                         "claim":  "A doctor warning based solely on a bare lab label and Codex or Claude engine would flag legitimate native routes and could encourage breaking provider identifiers.",
+                         "trigger":  "A roster uses built-in openai or a native Anthropic subscription, or an operator follows a warning by changing only a configuration-bound roster label.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/lineage.rs:665-672,890-923",
+                                              "observation":  "Codex is omitted from the formatted engine suffix, provider names select configuration tables, and openai has built-in behavior."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:1042-1049",
+                                              "observation":  "Claude defaults to subscription authentication."
+                                          }
+                                      ],
+                         "verification":  "Exercise naming diagnostics against built-in openai, subscription anthropic, endpoint-backed minimax through Claude and a routed model through Antigravity, checking that only confirmed indirect routes receive suggestions.",
+                         "remedy":  "Resolve native status from lab, engine and authentication or endpoint evidence. Show a qualified display name alongside the actual provider identifier and defer any coordinated migration of references.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-16",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  191
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  206
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  223
+                                           },
+                                           {
+                                               "path":  ".collab/route-tree/context/mcp-digest.md",
+                                               "line":  15
+                                           },
+                                           {
+                                               "path":  ".collab/route-tree/context/mcp-digest.md",
+                                               "line":  30
+                                           }
+                                       ],
+                         "claim":  "The current MCP server advertises arbitrary requested versions, and adding discovery alone could strand dual-era clients on an incompletely implemented modern protocol.",
+                         "trigger":  "A client requests an unsupported revision or interprets a successful server/discover response as proof that subsequent modern list and call requests are supported.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:180-231",
+                                              "observation":  "Initialize echoes the supplied version, tools/list returns only tools, and tools/call returns content and isError without revision-specific handling."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "target/release/c3 mcp with JSON-RPC server/discover, initialize and tools/list requests over stdin",
+                                              "observation":  "The release binary returned -32601 for discovery, echoed 2099-01-01 on initialize, and returned only tools for a list carrying modern metadata."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/route-tree/context/mcp-digest.md:15-21,29-33,40",
+                                              "observation":  "The supplied protocol digest describes per-request metadata, required result and cache fields, unsupported-version errors, optional client discovery and dual-client fallback behavior."
+                                          }
+                                      ],
+                         "verification":  "Run a transcript matrix covering supported and unsupported legacy initialization, discovery-first modern calls, direct modern calls without discovery and child-filtered tool lists, asserting revision-specific response shapes and errors.",
+                         "remedy":  "Negotiate only supported legacy versions now and expose the small read-only tool through existing guards. Implement discovery and complete modern request and response processing together in a separately tested change.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-17",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/board.rs",
+                                               "line":  820
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/board.rs",
+                                               "line":  850
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/board.rs",
+                                               "line":  863
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/board.rs",
+                                               "line":  872
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/engine.rs",
+                                               "line":  834
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/prompt.rs",
+                                               "line":  520
+                                           }
+                                       ],
+                         "claim":  "The existing board does not provide durable direct reviewer questions or a parked INPUT_REQUIRED lifecycle, and the reviewer reply schema has no dedicated open-questions field.",
+                         "trigger":  "A worker needs an answer before completing, a board post exceeds its cap, or a reviewer needs a structured question answered within the same run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/board.rs:820-875",
+                                              "observation":  "The board harvests directives from finished reports, converts INPUT_REQUIRED to a question addressed to all, and stops posting on error."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:831-842",
+                                              "observation":  "StructuredReply includes reply_markdown and unproven but no open_questions field."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/prompt.rs:520-533",
+                                              "observation":  "The reviewer contract places requested checks inside the Markdown answer."
+                                          }
+                                      ],
+                         "verification":  "Run a fake worker returning INPUT_REQUIRED against a board at its round cap and inspect whether any durable waiting state and resumable question remain.",
+                         "remedy":  "Document coordinator-mediated, best-effort questions for 0.3.0. If blocking dialogue is later required, add durable question IDs, recipient and reply links, explicit waiting/resume transitions and visible delivery failure without introducing a network mesh.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-council-astra.md",
+                                        "thread":  "01a2b857-f7d1-7d10-918a-3621c4ce06ca",
+                                        "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                        "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T17:41:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "71a945f344780382b7c1ffe14130b628a7122cbf",
+                                             "tree_sha256":  "c67a1a1f2cdf9e45b152f9d26d212a95b2ba46b7f39ae20961f0614e694dddd1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

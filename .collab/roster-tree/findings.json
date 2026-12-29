@@ -1,0 +1,487 @@
+{
+    "task_id":  "roster-tree",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  571
+                                           }
+                                       ],
+                         "claim":  "Collected model ids are printed raw into the `c3 roster` text view, so a control character, newline or bidi override in a plan\u0027s model list breaks the line structure and can inject spoofed lines into the terminal and the coordinator\u0027s context (including via MCP c3_roster).",
+                         "trigger":  "A plan list recorded by `c3 maintain` contains an id with \u0027\\n\u0027 or U+202E; run `c3 roster` (text form).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/roster_tree.rs:571",
+                                              "observation":  "report_lines formats `shown(name)` but `ids[..].join(\", \")` without shown(), unlike every neighbouring field."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test calling report_lines with an id containing \u0027\\n\u0027 and assert the output stays one line.",
+                         "remedy":  "Wrap each id in shown(), e.g. map ids through shown() before joining.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  277
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  289
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/doctor.rs",
+                                               "line":  372
+                                           }
+                                       ],
+                         "claim":  "Roster-controlled plan names, panel strings (`marks()`) and the doctor bare-label warning are printed without the shown() escaping the rest of the view applies, so control characters from the roster reach the terminal raw.",
+                         "trigger":  "A roster entry with plan or panel containing \u0027\\n\u0027/controls; run `c3 roster \u003clab\u003e`; or a bare-label provider with controls; run `c3 doctor`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/roster_tree.rs:277,289",
+                                              "observation":  "marks() interpolates e.plan and e.panel directly; no shown() call."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/doctor.rs:372",
+                                              "observation":  "The warn line interpolates {label} directly."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 roster \u003clab\u003e` and `c3 doctor` on a scratch roster whose plan is \u0027a\\nb\u0027 and check for a line break.",
+                         "remedy":  "Pass e.plan, e.panel and the doctor label through shown().",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  1003
+                                           }
+                                       ],
+                         "claim":  "`off` then `on` does not restore the original file bytes: after the last item is switched back on, an empty `\"inactive_meta\": {}` member remains where the basis had none.",
+                         "trigger":  "Roster without ext.c3: `c3 roster off --plan p --why w` then `c3 roster on --plan p`; diff the file against the original.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/roster_tree.rs:1003",
+                                              "observation":  "`if stays || had_meta.is_some()` writes inactive_meta whenever the read basis had the key, even when the resulting map is empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch test off_and_on_change_two_keys_and_no_other_byte",
+                                              "observation":  "The test itself expects the residue: back == ROSTER with `\"inactive_meta\": {}` added."
+                                          }
+                                      ],
+                         "verification":  "Run the off/on sequence on a scratch roster and diff before/after.",
+                         "remedy":  "When the resulting meta map is empty, omit the member if the basis lacked it (extend set_json_member with member removal, or document the residue as intended).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1857
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  2105
+                                           }
+                                       ],
+                         "claim":  "With two roster entries sharing one provider label, a direct `--provider`/`--thread` request is refused as inactive when the first match is off even if a later same-label entry is active, because only the first match\u0027s flag is checked while off_in_roster (any-active-answers) is consulted solely when no entry matched.",
+                         "trigger":  "Entries #1 (provider dup, plan p, p off) and #2 (provider dup, active); run `c3 consult --provider dup ...`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1857",
+                                              "observation":  "Provider branch refuses when the single find_roster_entry result is inactive."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:2105},{",
+                                              "observation":  "Final gate matches Some(e) inactive without considering sibling same-label entries; None arm alone calls off_in_roster."
+                                          }
+                                      ],
+                         "verification":  "Dry-run a consult with such a scratch roster and observe the inactive refusal despite the active entry.",
+                         "remedy":  "Before refusing, check whether any same-provider (and engine) entry is active and use it, mirroring off_in_roster\u0027s any-active rule.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  1068
+                                           }
+                                       ],
+                         "claim":  "`bare_labels_of` classifies labs from the unresolved `e.model` while the tree view uses the resolved identity model, so a codex/claude entry with an empty model, no declared lab, and a config-resolved foreign model escapes the R6 doctor warning.",
+                         "trigger":  "Entry {provider deepseek, engine codex, model \u0027\u0027} with config model resolving to a DeepSeek id; run `c3 doctor`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/roster_tree.rs:1068",
+                                              "observation":  "bare_labels_of calls lab_of(e, \u0026e.model); show() calls lab_of via ctx.identity_of(e).model."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:185",
+                                              "observation":  "member_lab with empty model and no declared lab/endpoint-lab falls to Singleton, which bare_labels_of filters out."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 doctor` on a scratch roster with that entry and confirm no warning.",
+                         "remedy":  "Resolve the model for bare-label classification the same way show() does, or document the empty-model blind spot.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3883
+                                           }
+                                       ],
+                         "claim":  "off_in_roster uses the coarse is_item_inactive(provider) and ignores the plan/label narrowing that off_as provides, so a name switched off only as a plan still refuses a same-named config-only provider on another engine whose label is on.",
+                         "trigger":  "Name n off as plan only (record narrows it) while an active entry carries n as label on engine claude; consult `--provider n --engine codex` with codex-config provider n.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3883",
+                                              "observation":  "`listed` is set from is_item_inactive(provider) with no off_as consultation."
+                                          }
+                                      ],
+                         "verification":  "Exercise off_in_roster with that roster/config combination and observe Some(..) instead of None.",
+                         "remedy":  "Narrow `listed` with roster.off_as(provider): only the label kind refuses a provider lookup.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-7",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3902
+                                           }
+                                       ],
+                         "claim":  "The endpoint match silently allows config-only providers whose host cannot be read (no base_url, built-in openai, env overrides), so a provider reaching an off plan\u0027s default endpoint is used despite the refuse-on-uncertainty rationale applied to readable hosts.",
+                         "trigger":  "Off entry on built-in provider openai; consult `--provider myopenai` where myopenai has no base_url and defaults to api.openai.com.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3902",
+                                              "observation":  "Empty host returns None (allowed) before any comparison."
+                                          }
+                                      ],
+                         "verification":  "Dry-run the consult above on a scratch home and confirm it is not refused.",
+                         "remedy":  "Document that unreadable endpoints are out of the guarantee, or refuse config-only providers with no readable host when any off entry also has none.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-8",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  362
+                                           }
+                                       ],
+                         "claim":  "The top-view `off:` line (and the models/unknown report lines) have no length cap, unlike the hook line and the 100-char no-access quotes, so a roster with many off items emits one arbitrarily long line into the terminal and coordinator context.",
+                         "trigger":  "Roster with dozens of items on the inactive list; run `c3 roster`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/roster_tree.rs:362",
+                                              "observation":  "off_line joins all names with no truncation; hook_text caps at HOOK_NAMES_CHARS."
+                                          }
+                                      ],
+                         "verification":  "Render off_line with 60 off items and measure the line length.",
+                         "remedy":  "Cap names like hook_text (\u0027N more\u0027) and truncate long model ids per id.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-9",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  500
+                                           }
+                                       ],
+                         "claim":  "MCP c3_roster with action `on` plus a `why` argument silently drops `why` instead of refusing it, while action `view` refuses misplaced keys; a coordinator gets no signal the reason was ignored.",
+                         "trigger":  "tools/call c3_roster {action on, item p, why w}.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:500",
+                                              "observation":  "Only the off branch pushes --why; the on branch ignores args.why with no error, unlike the view branch which errors on misplaced keys."
+                                          }
+                                      ],
+                         "verification":  "Call build_argv for that input and confirm Ok without why in argv.",
+                         "remedy":  "Return an error like the view branch (\u0027why goes with action off\u0027).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-review2.md",
+                                        "thread":  "01a2b8fe-601f-7510-8f74-e5036bca1b47",
+                                        "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                        "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:37:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ed67f797e8479f6e4cb87fdf81899d7d726a00e",
+                                             "tree_sha256":  "f6593e064f0d70546cf0b31ff09eb9cdbb8e2b16767d14272f40eea0fb40a2b6",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,309 @@
+{
+    "task_id":  "agy-window-b",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/mark.rs",
+                                               "line":  118
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/mark.rs",
+                                               "line":  121
+                                           }
+                                       ],
+                         "claim":  "If the process dies between the ledger write and the run.json write, the mark exists only in the trusted ledger; `--status` and `--record` read run.json and will not show it until the operator marks again (which the error message at mark.rs:122 instructs and which is idempotent, keeping marked_at). The run is never left unusable: both writes are atomic tmp+rename and the lock order (repo mutation lock, then task admission lock) matches every other transactional path, so no deadlock and no torn run.json.",
+                         "trigger":  "A crash or a failed `write_record_in` after `write_trusted_ledger` succeeded in `mark_run`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/mark.rs:117-123",
+                                              "observation":  "Ledger written first (line 118), run.json second (line 121) with an error message that says the ledger has the mark and to mark again; both write helpers are atomic publishes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1900,2101,2469,4393; crates/c3/src/work/isolate/reconcile.rs:413-414; crates/c3/src/work/isolate.rs:5131,5863,6516",
+                                              "observation":  "Every combined path takes repo_mutation_lock before admission_lock_in; mark.rs:60-61 does the same, so no lock-order inversion exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:332-400",
+                                              "observation":  "aggregate_arena (used by --record) reads run.json files only, so a ledger-only mark is invisible until re-marked."
+                                          }
+                                      ],
+                         "verification":  "Run RC1/RC2 (cargo test); the unit test `a_mark_stands_in_the_ledger_and_in_run_json` covers the success path, and re-marking after a simulated second-write failure should keep marked_at (covered by `marking_again_replaces_the_mark_and_keeps_its_time`).",
+                         "remedy":  "No fix required; optionally sync the ledger\u0027s coordinator_mark into run.json on read (like discard_trusted_only does at isolate.rs:6421) or name the divergence in docs/work-mode.md.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "f5e213d9-a4d1-1819-ae47-549f1ad4e7df",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:06:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  1627
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  2235
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  30
+                                           }
+                                       ],
+                         "claim":  "Keeping the empty-reset agy line (parse_agy:1627) changes `c3 router explain`\u0027s BUDGET cell for a plan whose only window is an unstarted agy window: budget_multiplier now returns governing Some(\"week\") with multiplier 1.0 where it returned (1.0, None) before, so explain_budget_cell (budget/mod.rs:2235) prints `week 0%/0%` instead of `-`. CHANGELOG\u0027s Fixed entry names only the QUOTA column of `c3 providers`; this second visible change is not named.",
+                         "trigger":  "`c3 router explain` (or any consumer of budget_multiplier\u0027s governing label) for the agy-claude-gpt / agy-gemini group before the first use of a window.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:115-133",
+                                              "observation":  "budget_multiplier iterates non-stale windows; the kept epoch window (used 0, elapsed 0) gives h=1.0, so m=1.0 and governing=Some(\"week\") instead of (1.0, None)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:2235-2247",
+                                              "observation":  "explain_budget_cell formats the governing window as `week 0%/0%` when governing is Some, `-` when None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:30-34",
+                                              "observation":  "The Fixed entry mentions only the QUOTA column showing `5h 0%; wk 0%`."
+                                          }
+                                      ],
+                         "verification":  "With a cache file containing only empty-reset agy lines, run `c3 router explain` and observe the BUDGET cell for the agy plan.",
+                         "remedy":  "Add half a sentence to the CHANGELOG Fixed entry naming the explain cell, or accept it as part of \"the Claude windows are read\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "f5e213d9-a4d1-1819-ae47-549f1ad4e7df",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:06:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  265
+                                           }
+                                       ],
+                         "claim":  "live_window_low (budget/mod.rs:265-275) counts reset-unknown windows (`reset_unknown(w) || w.resets_at \u003e now`), so the newly kept empty-reset agy window at \u003e= 80 % used would add a `low quota: weekly window N %` verdict note with no `until`, where before this change such a line was dropped entirely. It cannot block (live_window_block excludes reset_unknown), only annotate.",
+                         "trigger":  "agy 1.6.4 printing a partial remaining percentage together with an empty reset for the same window (not in the test fixture; assumed possible).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:265-275",
+                                              "observation":  "live_window_low\u0027s filter includes `reset_unknown(w) || w.resets_at \u003e now` and used \u003e= QUOTA_WARN_PERCENT; live_low_note omits `until` for reset_unknown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1627-1635",
+                                              "observation":  "parse_agy now maps an empty reset to UNIX_EPOCH instead of dropping the line, so such a window reaches live_window_low with its percentage kept."
+                                          }
+                                      ],
+                         "verification":  "Feed parse_agy a line `Claude and GPT models\\tWeekly Limit Remaining\\t10%\\t` and check live_window_low/live_low_note output in a unit test.",
+                         "remedy":  "Either exclude reset_unknown from live_window_low for agy-sourced windows, or document that an unstarted window at \u003e= 80 % is a real low-quota signal (W2b-6 already kept epoch-0 percentages this way for older agy versions, so this is consistent with 0.2.16 behaviour).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "f5e213d9-a4d1-1819-ae47-549f1ad4e7df",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:06:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  681
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  777
+                                           }
+                                       ],
+                         "claim":  "The recommend reason `first of its tier because its allowance would expire soonest: …` is appended whenever the chosen candidate has an allowance and `healthy_in(tier) \u003e 1`, but `healthy_in` (arena.rs:681-686) counts every non-OUT worker in the tier including escalated ones — so the phrase can appear when the chosen worker was in fact the only healthy candidate in its tier and no healthy tie was broken. The ordering itself is correct (stable sort by tier, then allowance reset).",
+                         "trigger":  "`c3 work --recommend` where a tier has one healthy worker with an expiring allowance and one escalated worker.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:681-686",
+                                              "observation":  "healthy_in counts entries with `*t == tier \u0026\u0026 !out_providers.contains(...)` — escalated workers included."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:775-780",
+                                              "observation":  "The reason is extended when `healthy_in(tier) \u003e 1` and the chosen candidate has an allowance."
+                                          }
+                                      ],
+                         "verification":  "Unit-test a tier with one escalated worker plus one healthy worker with an allowance and inspect the reason string.",
+                         "remedy":  "Count only non-escalated, non-out workers in the `\u003e 1` condition, or soften the wording to \"its allowance would expire soonest among its tier\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "f5e213d9-a4d1-1819-ae47-549f1ad4e7df",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:06:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  1096
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  897
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  15
+                                           }
+                                       ],
+                         "claim":  "CHANGELOG says the session start adds the unspent plans \"while that stays under 400 characters\", but the code admits a line of exactly 400 characters (`l.chars().count() \u003c= MAX_LINE_CHARS` with MAX_LINE_CHARS = 400). Off-by-one in the doc wording only; the cap itself holds and capped_line would truncate beyond it anyway.",
+                         "trigger":  "An availability line plus unspent plans totalling exactly 400 chars.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:897,1090-1098",
+                                              "observation":  "MAX_LINE_CHARS = 400; with_unspent\u0027s find accepts \u003c= 400; the hook test even asserts a 400-char result."
+                                          }
+                                      ],
+                         "verification":  "The unit test `the_unspent_plans_join_the_line_only_while_there_is_room` asserts `full.chars().count() == MAX_LINE_CHARS` is accepted.",
+                         "remedy":  "Write \"at most 400 characters\" in CHANGELOG/README, or change the check to `\u003c MAX_LINE_CHARS`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-review.md",
+                                        "thread":  "f5e213d9-a4d1-1819-ae47-549f1ad4e7df",
+                                        "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                        "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:06:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "879672d924c5784c71589a5f3b0e6898c14fdf7c",
+                                             "tree_sha256":  "5b0146eee92d1a37928a7d0aa7435adb5c04ac15fc7bf4ca063af502c3a27a1c",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,228 @@
+{
+    "task_id":  "answers-030",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  2059
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  507
+                                           }
+                                       ],
+                         "claim":  "The wait loop of `--status --wait` releases its held task directories during every sleep on every platform. A task directory exchanged in that window is accepted as it is after the re-hold (a link: nothing held, by path; another directory: held), and the death record `query` writes after the wait follows it. Before this patch the hold lasted the whole wait.",
+                         "trigger":  "Start `c3 consult --task t --status --wait` on a running detached run; while it sleeps, rename `.collab/t` away and plant a link `.collab/t -\u003e elsewhere/`; let the run die.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:2057-2061",
+                                              "observation":  "drop(held); sleep; held = hold(), with a comment that names Windows only as the reason."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:2078-2085",
+                                              "observation":  "After the loop, ensure_reader_death_record writes a status record through run_fs for every run judged dead."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:1922-1940",
+                                              "observation":  "hold_task creates nothing and refuses nothing: a link at or below the task directory yields an empty Held, so later reads and writes go by path."
+                                          }
+                                      ],
+                         "verification":  "RC2: run the status wait on a detached run, exchange the task directory for a link during a sleep, and look for the death record in the link\u0027s target.",
+                         "remedy":  "Release the handles only under cfg!(windows), or after the sleep compare the identity of the re-held directory with the first one and stop waiting with one line when it changed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_f4983781-fa74-41a6-b92f-4c9e230cc483",
+                                        "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                        "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T14:21:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                             "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  300
+                                           }
+                                       ],
+                         "claim":  "The printed resend command wraps `--collab-dir` in double quotes without escaping a quote or backslash in the value, and prints it for spellings equal to the default such as `./.collab`.",
+                         "trigger":  "Run `c3 suggest` with `--collab-dir` whose value holds a double quote; the printed command does not parse in a shell.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:298-301",
+                                              "observation":  "format!(\" --collab-dir \\\"{}\\\"\", args.collab_dir) with a comparison against the literal .collab."
+                                          }
+                                      ],
+                         "verification":  "Unit-test command_with_code with a value that holds a double quote.",
+                         "remedy":  "Escape the value for the shell (single quotes with the usual escaping) and compare against the resolved default.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_f4983781-fa74-41a6-b92f-4c9e230cc483",
+                                        "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                        "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T14:21:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                             "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/roster_tree.rs",
+                                               "line":  933
+                                           }
+                                       ],
+                         "claim":  "The user-facing promise is narrowed in CHANGELOG and README, but the doc comment of `edit` still says that `on` after `off` gives the bytes back without the exception.",
+                         "trigger":  "Reading the code doc.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/roster_tree.rs:929-934",
+                                              "observation":  "The doc comment states the unqualified promise."
+                                          }
+                                      ],
+                         "verification":  "Read the doc comment after the fix.",
+                         "remedy":  "Repeat the exception of CHANGELOG.md:59-60 in the doc comment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_f4983781-fa74-41a6-b92f-4c9e230cc483",
+                                        "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                        "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T14:21:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                             "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  305
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  319
+                                           }
+                                       ],
+                         "claim":  "Beyond the ruling of F02-4: a `--model` override naming a model whose only entries are switched off under ANOTHER label is not an exact match, so it starts through the requested label\u0027s active entry; in qwen login mode the CLI then resolves that model\u0027s own host, the one that is off.",
+                         "trigger":  "Roster: label L1 (qwen login, m1, plan p1, on) and label L2 (qwen login, m2, plan p2, off). Run `c3 work --provider L1 --model m2`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:299-321",
+                                              "observation":  "named(e) requires the same label; with no exact match the first active entry of the label is returned."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/qwen.rs:2264-2286",
+                                              "observation":  "In login mode the worker gets C3\u0027s settings layer naming the requested model; the CLI resolves the provider entry of that model, as the original finding\u0027s third bullet says."
+                                          }
+                                      ],
+                         "verification":  "With such a roster, run the command above and read which host the CLI\u0027s init reports.",
+                         "remedy":  "For a qwen login worker, refuse a requested model whose entries are all off under any label, or compare the model\u0027s settings host with off_endpoint as the reviewer path does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-zcode-reply.md",
+                                        "thread":  "sess_f4983781-fa74-41a6-b92f-4c9e230cc483",
+                                        "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                        "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-29T14:21:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "52228042668d068c2a7e63c21083692bd2ac878f",
+                                             "tree_sha256":  "5df26ba2194525b7acb1315d94bf78a856344d29ed4596f2b6a62a94f32cd264",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

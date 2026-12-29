@@ -1,0 +1,324 @@
+{
+    "task_id":  "run-handles-b",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  588
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  594
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  2857
+                                           }
+                                       ],
+                         "claim":  "On Windows the new checkout-failure cleanup in create_inner_with_prefix calls remove_worktree_dir while the `claim` handle (a second cap-std directory handle on the same worktree, opened without FILE_SHARE_DELETE) is still open; remove_root drops only `again` and `root`, so the final parent_dir.remove_dir hits a sharing violation, leaving the emptied worktree (with .git) and its git registration; a later resume at the same path is then refused as Occupied.",
+                         "trigger":  "Windows: checkout_in fails (failing LFS/smudge filter, disk full, corrupt object) after a successful `git worktree add --no-checkout` and identity check.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:586-594",
+                                              "observation":  "the checkout-failure branch (586-589) runs remove_worktree_dir(..., Some(root), ...) before drop(claim) at 594; the later failure branches (601, 613) run after drop(claim)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:2828-2861",
+                                              "observation":  "remove_root drops `again` and `root` then parent_dir.remove_dir(name); it cannot know about the caller\u0027s `claim` handle on the same directory."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:321-323",
+                                              "observation":  "remove_claimed carries the author\u0027s own comment \u0027(Windows) a held handle refuses the removal: both are released first\u0027 and drops again+claim before remove_dir — the mechanism the new path misses."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:32-35",
+                                              "observation":  "module doc: cap-std opens every directory WITHOUT FILE_SHARE_DELETE, so a held directory (and its ancestors) cannot be renamed or deleted."
+                                          }
+                                      ],
+                         "verification":  "RC1: on Windows force a checkout failure via a failing smudge filter and observe the sharing-violation removal wording plus the leftover worktree and `git worktree list` entry.",
+                         "remedy":  "In the checkout-failure branch, drop(claim) (and drop(temp)) before calling remove_worktree_dir, mirroring remove_claimed; remove_root\u0027s own identity re-check still guards the removal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-review2.md",
+                                        "thread":  "c9c9242e-fb73-44df-933b-e89a3cee114d",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:48:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  393
+                                           }
+                                       ],
+                         "claim":  "checkout_in passes --no-recurse-submodules explicitly, overriding submodule.recurse=true; the old `git worktree add` checkout honored that config, so users with it set now get empty submodule directories in reviewer/worker worktrees — an undisclosed behavior change (Q6) that can break their worker builds.",
+                         "trigger":  "git config --global submodule.recurse true (or per-repo), a repository with submodules, any consult/work run that creates a throwaway or worker worktree.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:388-396",
+                                              "observation":  "checkout_in args include --no-recurse-submodules; the pre-patch code ran a single `git worktree add --detach \u003cpath\u003e \u003csha\u003e` whose internal checkout passes no such flag."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "git checkout / worktree add config semantics",
+                                              "observation":  "submodule.recurse=true makes checkout recurse unless --no-recurse-submodules overrides it; worktree add\u0027s internal checkout inherits the config."
+                                          }
+                                      ],
+                         "verification":  "RC2: compare submodule population of wt-old (plain worktree add) vs wt-new (add --no-checkout + checkout --no-recurse-submodules) with submodule.recurse=true.",
+                         "remedy":  "Drop --no-recurse-submodules so the user\u0027s config decides as before, or disclose the override in the CHANGELOG entry.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-review2.md",
+                                        "thread":  "c9c9242e-fb73-44df-933b-e89a3cee114d",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:48:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  241
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  244
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detached.rs",
+                                               "line":  320
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/run_fs.rs",
+                                               "line":  22
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  24
+                                           }
+                                       ],
+                         "claim":  "Non-run commands (c3 findings, --status, --kick, resume) hold the task directory via hold_task, so linked FILES under it are refused — contradicting the changelog\u0027s out-of-scope clause and run_fs\u0027s doc that such a command \u0027refuses nothing ... goes by path for the rest\u0027. A symlinked findings.json makes `c3 findings` error (\u0027restore it\u0027) where it previously read the target; a symlinked status file reads as absent (never-started).",
+                         "trigger":  "findings.json (or a detached status file) is a symlink to elsewhere while the task directory itself is a real directory; run `c3 findings --task t` or `consult --status`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:240-247",
+                                              "observation":  "std path.exists() follows the link (true), then run_fs::read_to_string refuses it → empty text → the \u0027existing store is never replaced\u0027 error."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:1870-1886",
+                                              "observation":  "hold_task holds the real task directory for non-run commands, so run_fs reads of files under it go through the handle and refuse links."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:20-23",
+                                              "observation":  "doc claims non-run commands refuse nothing and go by path for the rest; CHANGELOG.md:24 repeats it."
+                                          }
+                                      ],
+                         "verification":  "In a scratch task, `ln -s elsewhere/findings.json .collab/t/findings.json` and run `c3 findings --task t`; observe the refusal vs the pre-patch read of the target.",
+                         "remedy":  "Correct the doc/changelog wording (non-run commands also refuse linked files under directories they hold), or make hold_task\u0027s holds read-only-by-path for file reads; the refusal itself is defensible.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-review2.md",
+                                        "thread":  "c9c9242e-fb73-44df-933b-e89a3cee114d",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:48:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir/tests.rs",
+                                               "line":  1553
+                                           }
+                                       ],
+                         "claim":  "The guard test\u0027s promise (\u0027fails on a new by-path writer in a run\u0027s code\u0027) holds for ordinary spellings but is evadable: an aliased import (use std::fs::write as put), a single line mixing cap_std::fs:: with a by-path writer (the whole line is skipped), a file whose name contains \u0027tests\u0027, or a new by-path writer in a c3-core module other than store.rs all pass.",
+                         "trigger":  "A future change writes a run record via an aliased std::fs function, on a cap_std-mixed line, in a *tests* file, or in c3-core (e.g. a new ledger helper).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir/tests.rs:1548-1632",
+                                              "observation":  "by_path_writers filters comment lines, strips run_fs::, skips any line containing cap_std::fs::, cuts at the test module; the scan skips rel.contains(\u0027tests\u0027) and checks only c3-core/src/store.rs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/schema.rs:36-41 and health.rs:1902-2843",
+                                              "observation":  "existing c3-core by-path writers outside the guard write under CODEX_HOME / machine-wide health paths, not task records — coverage gap is currently benign."
+                                          }
+                                      ],
+                         "verification":  "Add `use std::fs::write as put; put(p, b\"x\");` to a RUN_CODE file and run the guard test; observe it passes.",
+                         "remedy":  "Extend the regex to aliased/bare calls or scan c3-core\u0027s task-writing modules too; at minimum document the guard\u0027s limits beside the promise.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-review2.md",
+                                        "thread":  "c9c9242e-fb73-44df-933b-e89a3cee114d",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:48:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/run_fs.rs",
+                                               "line":  97
+                                           }
+                                       ],
+                         "claim":  "names() resolves `..` textually, which differs from OS resolution when a symlinked component precedes it; a path the OS would resolve inside a held directory can normalize outside the held names and fall back to by-path std::fs (following links), degrading the promise for that write.",
+                         "trigger":  "Held /c/task; /c/alias is a symlink to /c/task/sub; a writer passes /c/alias/../../task/x — OS resolves /c/task/x (held), names() yields /task/x (not held) → by-path write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:87-105",
+                                              "observation":  "Component::ParentDir pops the previous component textually, without resolving symlinks."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:299-312",
+                                              "observation":  "open_with falls back to plain std::fs (follows links) when held_above returns None."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "POSIX path resolution",
+                                              "observation":  "the kernel resolves `..` after following the symlink, so the textual and OS results diverge; run writers normally join paths and never produce such spellings."
+                                          }
+                                      ],
+                         "verification":  "Unit test: hold task, create alias→task/sub, write via alias/../../task/x and observe where the file lands.",
+                         "remedy":  "Resolve `..` against canonicalized ancestors in the fallback, or refuse paths whose textual normalization crosses a symlinked component above the held root; low priority given run writers\u0027 path construction.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-review2.md",
+                                        "thread":  "c9c9242e-fb73-44df-933b-e89a3cee114d",
+                                        "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                        "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-27T20:48:13+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5e877d352b6f03001547ce350fc79ce62d82bd65",
+                                             "tree_sha256":  "1ec2db169ffd72db06127a875f925de39819c6e09cf11e3ee6c6bc2897250011",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

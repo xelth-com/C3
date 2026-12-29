@@ -1,0 +1,200 @@
+{
+    "task_id":  "qwen-030b",
+    "cwd":  "/home/radxa/C3-hosts/review-qwen",
+    "codex":  {
+                  "tool":  "codex-cli 0.180.0",
+                  "consults":  [
+                                   {
+                                       "n":  1,
+                                       "when":  "2026-12-27T19:22:08+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "34f7187f-e9f1-4bc0-a512-107f049e2a07",
+                                       "consult_ref":  "5b60ee5f-151e-4b49-969c-52fe2cc62a60",
+                                       "reviewer":  {
+                                                        "provider":  "gemini",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gemini-4-carbon-high",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "agy",
+                                                        "harness":  "agy-cli (version unknown)",
+                                                        "provider_fingerprint":  "a612ba12e63ee09c058d51bdf7586dd99369594db20091637bc6dbe86c9d376c",
+                                                        "provider_config":  {
+                                                                                "engine":  "agy",
+                                                                                "launcher":  "/home/radxa/.local/bin/agy"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "gemini :: gemini-4-carbon-high",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-opus-5-6",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  true,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (23 models)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "/home/radxa/.codex/codex-consult-roster.json",
+                                                      "position":  6,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "8b8f63d5-0e36-48ae-b2d9-512df1479bbd",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "agy -p= --input-format stream-json --output-format stream-json --model gemini-4-carbon-high --json-schema /home/radxa/.codex/c3/schemas/consult-reply.v1.json --print-timeout 0 --sandbox --disable-slash-commands",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/qwen-030b/handoffs/01-claude-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  5099,
+                                       "reply":  "handoffs/02-agy-review.md",
+                                       "reply_json":  "handoffs/02-agy-review.reply.json",
+                                       "events":  "handoffs/02-agy-review.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gemini-4-carbon-high",
+                                       "effort":  null,
+                                       "effort_requested":  "max",
+                                       "effort_sent":  null,
+                                       "effort_mapping":  "model-tier",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  3600,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-27T19:21:54+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "native",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                       "reviewed_revision":  "dc75bdd",
+                                       "tree_sha256":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121",
+                                       "tree_sha256_after":  "5ca66efdd2eb1c9a07dd55a14f9ce4a70e792f7bf2276cdb24733b9e32f71121",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "e87980f16416fc67045b692f58e98ced2975c78d121b42370485a9072a59a097",
+                                       "brief_sha256_after":  "e87980f16416fc67045b692f58e98ced2975c78d121b42370485a9072a59a097",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (7 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "Hold until the login-mode relative settings-path and URL-host billing-guard bypasses, fail-open endpoint key scrubbing, unreachable qwen timeout continuation, and untracked read-insist guard kills are fixed.",
+                                       "findings":  {
+                                                        "blocker":  2,
+                                                        "major":  3,
+                                                        "minor":  3,
+                                                        "note":  1
+                                                    },
+                                       "finding_ids":  [
+                                                           "F02-1",
+                                                           "F02-2",
+                                                           "F02-3",
+                                                           "F02-4",
+                                                           "F02-5",
+                                                           "F02-6",
+                                                           "F02-7",
+                                                           "F02-8",
+                                                           "F02-9"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  485829,
+                                                     "cached_input_tokens":  11172708,
+                                                     "output_tokens":  83872,
+                                                     "reasoning_output_tokens":  66500,
+                                                     "total_tokens":  569701
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  995.3,
+                                       "finished_at":  "2026-12-27T19:38:50+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "dc75bdd3aba27dc85d59ed8f0a2ae6a1d98f51ba",
+                                                        "path":  "/tmp/c3-kimi-wt-87fd28b15a094ed9a652a1c338040d9d"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "main",
+                                                    "patch":  ".collab/qwen-030b/handoffs/01-claude-diff-review.65e4554de76d7f63117da118651bfb7b447bd876778fe8bdbb2a695ee1aa8a1c.patch",
+                                                    "sha256":  "65e4554de76d7f63117da118651bfb7b447bd876778fe8bdbb2a695ee1aa8a1c",
+                                                    "files":  60,
+                                                    "bytes":  460685,
+                                                    "redactions":  0
+                                                },
+                                       "arena":  "c59fc0793fac003b86338f8df4106945"
+                                   }
+                               ]
+              }
+}
