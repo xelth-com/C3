@@ -15,6 +15,7 @@ use serde_json::Value;
 const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","engine":"codex","model":"gpt-6.1-sol","roles":["worker"]},{"provider":"meta","engine":"muse","model":"muse-spark-1.3-contributor","roles":["worker"]},{"provider":"mistral","engine":"vibe","model":"devstral-2","roles":["worker"]},{"provider":"zai","engine":"zcode","model":"glm-5.4","roles":["worker"]},{"provider":"minimax","engine":"mcode","model":"MiniMax-M4","roles":["worker"]},{"provider":"xiaomi","engine":"mimo","model":"mimo-v2.6-pro","roles":["worker"]},{"provider":"moonshot","engine":"kimi","model":"k3.1-pro","roles":["worker"]},{"provider":"xai","engine":"grok","model":"grok-4.7","roles":["worker"]},{"provider":"google","engine":"agy","model":"gemini-3.8-flash","roles":["worker"]},{"provider":"alibaba","engine":"qwen","model":"qwen4-max","roles":["worker"]}]}"#;
 /// The qwen CLI's own sign-in as the user has it: a dummy, and its key is in no record C3 writes.
 const QWEN_SIGN_IN: &str = r#"{"$version":4,"env":{"BAILIAN_TOKEN_PLAN_API_KEY":"dummy-qwen-file-value"},"security":{"auth":{"selectedType":"openai"}},"modelProviders":{"openai":[{"id":"qwen4-max","name":"Qwen","baseUrl":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","envKey":"BAILIAN_TOKEN_PLAN_API_KEY"}]}}"#;
+#[cfg(unix)]
 const QWEN_FILE_VALUE: &str = "dummy-qwen-file-value";
 
 fn c3_bin() -> PathBuf {
