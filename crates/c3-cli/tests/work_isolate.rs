@@ -1314,6 +1314,66 @@ printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"
     }
 }
 
+/// The key's value in the name of a file in a new directory: git names only the directory, the scope
+/// check names the file, and no record holds the value.
+#[cfg(unix)]
+#[test]
+fn a_qwen_workers_new_directory_does_not_carry_its_key_into_the_record() {
+    let e = IsoEnv::new("qwen-leak-name");
+    let bs = e.brief.to_string_lossy().to_string();
+    let body = r##"#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"aaaaaa10-1111-4111-8111-111111111111","tools":[],"mcp_servers":[],"model":"qwen4-max","permission_mode":"default"}'
+mkdir out && echo x > "out/$QWEN_TEST_KEY_VAR.txt"
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+"##;
+    let script = write_codex_script(&e.work, "fake-qwen", body);
+    let ss = script.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_QWEN_EXE", ss.as_str()),
+        ("QWEN_TEST_KEY_VAR", QWEN_KEY_VALUE),
+    ];
+    let args = [
+        "work",
+        "--task",
+        "tn",
+        "--brief",
+        &bs,
+        "--provider",
+        "alibaba",
+        "--unrestricted",
+        "--scope",
+        "src/**",
+    ];
+    let o = e.run_c3(&args, &env);
+    let said = String::from_utf8_lossy(&[&o.stdout[..], &o.stderr[..]].concat()).into_owned();
+    assert!(!said.contains(QWEN_KEY_VALUE), "{said}");
+    let dir = std::fs::read_dir(e.repo.join(".collab/tn/work"))
+        .unwrap()
+        .flatten()
+        .find(|d| d.path().is_dir())
+        .unwrap();
+    let rec = std::fs::read_to_string(dir.path().join("run.json")).unwrap();
+    let v: Value = serde_json::from_str(&rec).unwrap();
+    assert_eq!(v["key_in_changes"], true, "{rec}");
+    assert_eq!(
+        v["scope_violations"][0], "out/<redacted:QWEN_TEST_KEY_VAR>.txt",
+        "{rec}"
+    );
+    let mut stack = vec![e.repo.join(".collab"), e.work.join("codexhome")];
+    while let Some(d) = stack.pop() {
+        for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = x.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(b) = std::fs::read(&p) {
+                let t = String::from_utf8_lossy(&b).into_owned();
+                assert!(!t.contains(QWEN_KEY_VALUE), "{}", p.display());
+            }
+        }
+    }
+}
+
 /// A qwen worker whose CLI ran another model than the requested one failed, whatever it reported.
 #[cfg(unix)]
 #[test]

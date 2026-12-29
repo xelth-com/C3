@@ -646,6 +646,48 @@ fn an_off_qwen_sign_in_is_known_by_the_host_of_its_settings() {
     assert!(!consult(&["ali"]).contains(OFF));
 }
 
+/// A worker of a label that is on, asked for a model whose sign-in leads to the endpoint of another
+/// label's entry that is off, is not started.
+#[test]
+fn a_qwen_worker_does_not_reach_an_off_endpoint_through_another_label() {
+    let text = r#"{"roster_version":1,"reviewers":[
+        {"provider":"one","engine":"qwen","model":"m1","plan":"p1","roles":["worker"]},
+        {"provider":"two","engine":"qwen","model":"m2","plan":"p2","roles":["worker"]}
+    ],"ext":{"c3":{"inactive":["p2"]}}}"#;
+    let f = Fixture::new("qwen-worker", text, 9);
+    let settings = f.user.join(".qwen").join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let work = |host_of_m2: &str| {
+        let v = serde_json::json!({
+            "$version": 4,
+            "security": {"auth": {"selectedType": "openai"}},
+            "modelProviders": {"openai": [
+                {"id": "m1", "baseUrl": CODING_PLAN, "envKey": "BAILIAN_TOKEN_PLAN_API_KEY"},
+                {"id": "m2", "baseUrl": host_of_m2, "envKey": "BAILIAN_TOKEN_PLAN_API_KEY"}
+            ]}
+        });
+        std::fs::write(&settings, v.to_string()).unwrap();
+        let brief = f.user.join("brief.md");
+        std::fs::write(&brief, "x").unwrap();
+        let brief = brief.to_string_lossy().into_owned();
+        let args = ["work", "--task", "t", "--provider", "one", "--model", "m2"];
+        // no CLI is there: a run that is let through ends at its launcher
+        let (_, out, err) = texts(
+            f.cmd(&[&args[..], &["--isolate", "--brief", &brief]].concat())
+                .env("CODEX_CONSULT_QWEN_EXE", f.user.join("no-qwen"))
+                .output()
+                .unwrap(),
+        );
+        format!("{out}{err}")
+    };
+    const OFF: &str = "the endpoint of roster entry #2, which is switched off";
+    let said = work(TOKEN_PLAN);
+    assert!(said.contains(OFF), "{said}");
+    // the same host as the label's own entry: that plan is on
+    let said = work(CODING_PLAN);
+    assert!(!said.contains("switched off"), "{said}");
+}
+
 fn files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()

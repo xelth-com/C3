@@ -350,6 +350,17 @@ fn select_worker(
     ))
 }
 
+/// Refuses a worker whose CLI reaches a switched-off endpoint through its own sign-in: the qwen CLI
+/// takes the host from its settings by `model`, whatever label the run was asked for under.
+fn off_sign_in(roster: &Roster, entry: &RosterEntry, model: &str) -> Result<(), String> {
+    if entry.engine != "qwen" || entry.endpoint.is_some() {
+        return Ok(());
+    }
+    let config = providers::read_codex_config(&providers::get_codex_config_path());
+    let host = providers::qwen_login_host(model);
+    providers::off_endpoint(roster, &config, &entry.provider, &host).map_or(Ok(()), Err)
+}
+
 /// The entry a resumed or self-fixing run goes on with: the trusted route, judged again by the roster
 /// as it is now. A plan switched off since the launch refuses, and so does another engine under the
 /// label.
@@ -521,6 +532,7 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
     } else {
         o.model.trim().to_string()
     };
+    off_sign_in(&roster, &entry, &model)?;
 
     // (0.2.4, F89-4) Unrestricted execution is an explicit operator opt-in: the `--unrestricted`
     // flag, or the roster entry's `ext.unrestricted: true`.
@@ -3258,17 +3270,24 @@ fn refresh_artifacts_for_run(
         record::scope_violations(scope_root, authoritative_scope, &changed, &collab_rel);
     rec.key_in_changes = false;
     if let Some(k) = scrub {
-        let named = changed.iter().any(|p| k.holds(p));
+        // an untracked directory stands for the files in it
+        let files: Vec<String> = changed
+            .iter()
+            .flat_map(|p| record::expand_path(scope_root, p))
+            .collect();
+        let named = rec
+            .files_changed
+            .iter()
+            .chain(&rec.scope_violations)
+            .chain(&files)
+            .any(|p| k.holds(p));
         rec.key_in_changes = named || k.holds(&patch_text);
         // a binary file's content is not in the patch
         if !rec.key_in_changes {
             let root = crate::contain::Root::open(scope_root)
                 .map_err(|e| format!("{} {}", scope_root.display(), e.words()))?;
-            for p in changed
-                .iter()
-                .flat_map(|p| record::expand_path(scope_root, p))
-            {
-                rec.key_in_changes |= isolate::read_bytes_and_mode_under_root(&root, &p)?
+            for p in &files {
+                rec.key_in_changes |= isolate::read_bytes_and_mode_under_root(&root, p)?
                     .is_some_and(|(b, _)| k.holds(&String::from_utf8_lossy(&b)));
             }
         }
@@ -3899,6 +3918,7 @@ fn resume_env_with_prompt(
     let overlay_fingerprints = trusted.overlay_fingerprints.clone();
     let roster = providers::read_reviewer_roster()?;
     let entry = resume_worker(&roster, &trusted)?;
+    off_sign_in(&roster, &entry, &trusted.model)?;
     let (env, _scrubbed) = worker_child_env(engine, &entry, &trusted.model)?;
     let launcher = resolve_worker_launcher(engine)?;
     let session_id = if !trusted.session_id.trim().is_empty() {

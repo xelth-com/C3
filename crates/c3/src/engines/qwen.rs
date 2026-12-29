@@ -723,7 +723,14 @@ impl KeyScrub {
     /// An event stream without the value: every line cleaned, and the texts a reader joins (the same
     /// field of the same kind of event, in order) free of a value split over them.
     pub fn clean_stream(&self, raw: &str) -> CleanStream {
-        let mut lines: Vec<String> = raw.split_inclusive('\n').map(|l| self.clean(l)).collect();
+        // the lines of `stream_lines` (a lone `\r` ends one too), each with its own end
+        let mut lines: Vec<String> = raw
+            .split_inclusive(['\n', '\r'])
+            .map(|l| {
+                let body = l.trim_end_matches(['\n', '\r']);
+                self.clean(body) + &l[body.len()..]
+            })
+            .collect();
         let mut records: Vec<(usize, Value)> = lines
             .iter()
             .enumerate()
@@ -3700,6 +3707,10 @@ mod tests {
             part(r"a \\u00"),
             part(r"73ecret\/value-1 b")
         ));
+        assert!(c.withheld.is_some());
+        assert!(!k.holds(&read_qwen_events(&c.text, "m", false).text));
+        // records a lone carriage return separates are read as lines, so they are cleaned as lines
+        let c = k.clean_stream(&stream.trim_end().replace('\n', "\r"));
         assert!(c.withheld.is_some());
         assert!(!k.holds(&read_qwen_events(&c.text, "m", false).text));
         // nothing is withheld without a split
