@@ -14,7 +14,8 @@ use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
-use super::record::{read_for_display, read_record, run_dirs, write_record, RunRecord};
+use super::isolate::LedgerGenerations;
+use super::record::{read_for_display, read_record, run_dirs, write_own_record, RunRecord};
 use super::{Options, Prepared};
 
 const TOOL: &str = "c3 work";
@@ -328,7 +329,7 @@ pub fn background(o: &Options) -> i32 {
         Err(e) => {
             rec.status = "refused".into();
             rec.ended = Some(iso_now());
-            let _ = write_record(&rec_dir, &rec);
+            let _ = write_own_record(&rec_dir, &rec, "");
             return refuse(&format!(
                 "the work run's recorded arguments are unusable: {e}"
             ));
@@ -341,7 +342,7 @@ pub fn background(o: &Options) -> i32 {
     if let Err(e) = super::claim_start(&opts, &work_root, &rec_dir) {
         rec.status = "refused".into();
         rec.ended = Some(iso_now());
-        let _ = write_record(&rec_dir, &rec);
+        let _ = write_own_record(&rec_dir, &rec, "");
         return refuse(&format!("the detached work run could not be claimed: {e}"));
     }
     println!(
@@ -367,7 +368,7 @@ struct WorkRun {
     error: String,
 }
 
-fn read_runs(work_root: &Path) -> Vec<WorkRun> {
+fn read_runs(work_root: &Path, ledger: &LedgerGenerations) -> Vec<WorkRun> {
     // Status/--wait is a read-only listing (not the admission boundary): an enumeration failure
     // shows nothing, while a per-record inspection error is surfaced as that run's `error`.
     run_dirs(work_root)
@@ -375,7 +376,7 @@ fn read_runs(work_root: &Path) -> Vec<WorkRun> {
         .into_iter()
         .map(|(_, dir)| {
             // (0.2.4, F93-1) the display path persists a dead owner's `died` only under the lock.
-            let (record, error) = match read_for_display(work_root, &dir) {
+            let (record, error) = match read_for_display(work_root, &dir, ledger) {
                 Ok(r) => (r, String::new()),
                 Err(e) => (None, e),
             };
@@ -451,15 +452,19 @@ pub fn query(o: &Options) -> i32 {
     let mut held = hold();
     let want = o.id.trim().to_lowercase();
     let work_root = task_dir.join("work");
+    let ledger = LedgerGenerations::read(&repo_root, &collab_root);
     let select = |want: &str| -> Vec<WorkRun> {
-        read_runs(&work_root)
+        read_runs(&work_root, &ledger)
             .into_iter()
             .filter(|r| want.is_empty() || r.id.to_lowercase().starts_with(want))
             .collect()
     };
     let mut runs = select(&want);
     if !want.is_empty() && runs.is_empty() {
-        let known: Vec<String> = read_runs(&work_root).into_iter().map(|r| r.id).collect();
+        let known: Vec<String> = read_runs(&work_root, &ledger)
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
         return refuse(&format!(
             "no work run of task '{}' has an id starting with '{want}' ({}).",
             o.task,
@@ -831,6 +836,7 @@ fn print_death_block(d: &crate::consult::detached::DeathRecord) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::record::write_record;
     use super::*;
 
     fn run(id: &str, status: &str) -> WorkRun {

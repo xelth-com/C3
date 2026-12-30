@@ -4,6 +4,7 @@
 use super::events::{append_attempt, read_history, RunKey};
 use super::tests_r10::{marked_process, stop, Fx, DEAD_PID, DEAD_START, TASK};
 use super::*;
+use crate::work::record::write_record_in;
 use c3_core::test_hooks::set_thread_hook;
 
 pub(super) fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {

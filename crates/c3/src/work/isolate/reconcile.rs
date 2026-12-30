@@ -332,37 +332,24 @@ fn why_absence_is_unproven(
 }
 
 /// Bring the public `run.json` of a run that was closed as `died` in line with the ledger. No
-/// readable record of it: there is nothing to bring in line.
-fn sync_public_died(rec_root: Option<&Root>, task: &str, run_id: &str) -> Result<(), String> {
+/// readable record of it: there is nothing to bring in line. `false`: the one there belongs to another
+/// run; it is left as it is, and that is said.
+fn sync_public_died(rec_root: Option<&Root>, row: &TrustedRunRecord) -> Result<bool, String> {
     let Some(root) = rec_root else {
-        return Ok(());
+        return Ok(true);
     };
-    let Some(mut rec) = read_record_for_root(root, task, run_id)? else {
-        return Ok(());
+    if let Some(foreign) = foreign_record_in(root, &row.task, &row.run_id, &row.generation) {
+        say_foreign_left(&row.run_id, &foreign);
+        return Ok(false);
+    }
+    let Some(mut rec) = read_record_for_root(root, &row.task, &row.run_id)? else {
+        return Ok(true);
     };
     rec.status = "died".to_string();
     rec.ended.get_or_insert_with(super::super::iso_now);
     rec.args = None;
     rec.error = "the launch was interrupted; `c3 work --reconcile` closed the run".to_string();
-    write_record_in(root.dir(), root.path(), &rec)
-}
-
-/// Refuse a record directory whose `run.json` is another run's: nothing of this one is put into it. A
-/// record that is missing or cannot be read says nothing against it.
-fn refuse_foreign_record(rec_root: &Root, row: &TrustedRunRecord) -> Result<(), String> {
-    match super::super::record::read_record_in(rec_root.dir(), rec_root.path()) {
-        Ok(Some(rec))
-            if rec.task != row.task
-                || rec.id != row.run_id
-                || (!rec.generation.is_empty() && rec.generation != row.generation) =>
-        {
-            Err(format!(
-                "the run.json in {} is another run's",
-                rec_root.path().display()
-            ))
-        }
-        _ => Ok(()),
-    }
+    write_own_record_in(root.dir(), root.path(), &rec, &row.generation).map(|()| true)
 }
 
 /// Copy what the worker of a run in the live checkout had written into the run's record, before its
@@ -378,8 +365,7 @@ fn keep_output_of_live_run(
         return Ok(());
     }
     if let Some(root) = rec_root {
-        refuse_foreign_record(root, row)?;
-        return runtime::copy_captures(&left, root);
+        return runtime::keep_leftover_captures(ledger_path, row, root);
     }
     let made = work_root
         .open_child_root(Path::new(&row.run_id), true)
@@ -402,6 +388,8 @@ pub(crate) enum Reconciled {
     /// The run had been closed, but its public `run.json` could not be written then: it is now
     /// (`F27-13`).
     PublicRecordSynced,
+    /// The same, but the `run.json` there belongs to another run and was left as it is.
+    ForeignRecordLeft,
     /// The run had finished its work, but C3 ended before `run.json` and the eligibility for `--apply`
     /// were written: both are now.
     Completed,
@@ -459,24 +447,30 @@ pub(crate) fn reconcile_run(
         Err(e) => Err(format!("cannot inspect work run `{run_id}` ({e})")),
     };
 
-    let mut synced = false;
+    let mut synced = None;
     if ledger.runs[idx].public_sync_pending {
         // (a run discarded since then has its closing record already)
         if ledger.runs[idx].lifecycle != "discarded" {
-            sync_public_died(open_rec_root()?.as_ref(), task, run_id).map_err(|why| {
-                format!("work run {run_id} is closed, but its run.json still is not: {why}")
-            })?;
+            let own =
+                sync_public_died(open_rec_root()?.as_ref(), &ledger.runs[idx]).map_err(|why| {
+                    format!("work run {run_id} is closed, but its run.json still is not: {why}")
+                })?;
+            synced = Some(if own {
+                Reconciled::PublicRecordSynced
+            } else {
+                Reconciled::ForeignRecordLeft
+            });
         }
+        synced.get_or_insert(Reconciled::PublicRecordSynced);
         ledger.runs[idx].public_sync_pending = false;
         write_trusted_ledger(&ledger_path, &ledger)?;
-        synced = true;
     }
 
     let row = &mut ledger.runs[idx];
     if runtime::runtime_no_longer_needed(row) {
         if !row.runtime_cleanup_pending {
-            if synced {
-                return Ok(Reconciled::PublicRecordSynced);
+            if let Some(synced) = synced {
+                return Ok(synced);
             }
             return Err(format!(
                 "work run {run_id} is finished (lifecycle '{}'); there is nothing to reconcile",
@@ -497,8 +491,8 @@ pub(crate) fn reconcile_run(
         write_trusted_ledger(&ledger_path, &ledger)?;
         return retired.map(|()| Reconciled::RuntimeRetired);
     }
-    if synced {
-        return Ok(Reconciled::PublicRecordSynced);
+    if let Some(synced) = synced {
+        return Ok(synced);
     }
     if row.outcome == "claiming" && !launch_is_uncertain(row) {
         return Err(format!(
@@ -513,7 +507,11 @@ pub(crate) fn reconcile_run(
     }
 
     let rec_root = open_rec_root()?;
-    let public = match rec_root.as_ref() {
+    let foreign = rec_root
+        .as_ref()
+        .and_then(|r| foreign_record_in(r, task, run_id, &row.generation));
+    // (another run's record says nothing about this one)
+    let public = match rec_root.as_ref().filter(|_| foreign.is_none()) {
         Some(r) => read_record_for_root(r, task, run_id)?,
         None => None,
     };
@@ -571,16 +569,19 @@ pub(crate) fn reconcile_run(
 
     // (`F27-10`, `F30-8`) What the worker had written is copied before anything changes. The storage
     // of a run in the live checkout is removed below, so there a copy that fails closes nothing; the
-    // storage of an isolated run stays until `--discard`, which copies it or refuses.
-    if !row.isolated {
+    // storage of an isolated run stays until `--discard`, which copies it or refuses. Beside another
+    // run's record nothing is put: the copy stays owed, and with it the storage.
+    if !row.isolated && foreign.is_some() {
+        row.captures_owed = !runtime::leftover_captures(&ledger_path, row)
+            .map_err(|why| format!("work run {run_id} is left as it is: {why}"))?
+            .is_empty();
+    } else if !row.isolated {
         keep_output_of_live_run(&ledger_path, row, &work_root, rec_root.as_ref())
             .map_err(|why| format!("work run {run_id} is left as it is: {why}"))?;
         // copied: the storage may go with the write that closes the run
         row.captures_owed = false;
     } else if let Some(root) = rec_root.as_ref() {
-        let kept = refuse_foreign_record(root, row)
-            .and_then(|()| runtime::keep_leftover_captures(&ledger_path, row, root));
-        if let Err(why) = kept {
+        if let Err(why) = runtime::keep_leftover_captures(&ledger_path, row, root) {
             eprintln!(
                 "{}: the output of the worker of {run_id} was not copied into its record, it stays in the run's private storage: {why}",
                 crate::work::TOOL
@@ -603,7 +604,7 @@ pub(crate) fn reconcile_run(
     }
     write_trusted_ledger(&ledger_path, &ledger)?;
     contain::race_point("work-reconcile-closed");
-    sync_public_died(rec_root.as_ref(), task, run_id).map_err(|why| {
+    sync_public_died(rec_root.as_ref(), &ledger.runs[idx]).map_err(|why| {
         format!(
             "work run {run_id} is closed, but its run.json could not be brought in line ({why}); `--reconcile` again finishes that"
         )

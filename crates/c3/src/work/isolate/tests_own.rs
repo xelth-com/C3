@@ -8,6 +8,7 @@ use super::own_changes::{
 use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
 use super::tests_r11::public_record;
 use super::*;
+use crate::work::record::write_record_in;
 use crate::work::record::OwnChanges;
 
 const CLI: &str = "c3 work --task t10";

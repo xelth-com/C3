@@ -71,6 +71,67 @@ impl LedgerMarks {
     }
 }
 
+/// Which generation the trusted ledger knows under each run id of one collaboration folder: whose a
+/// `run.json` is that a reader wants to write into. Reads only.
+pub(crate) struct LedgerGenerations(Result<BTreeMap<(String, String), String>, String>);
+
+impl Default for LedgerGenerations {
+    fn default() -> Self {
+        LedgerGenerations(Ok(BTreeMap::new()))
+    }
+}
+
+impl LedgerGenerations {
+    pub(crate) fn read(repo_root: &Path, collab_root: &Path) -> LedgerGenerations {
+        // no place for a ledger: it knows no run
+        let Ok((_, path)) = locate_ledger(repo_root) else {
+            return LedgerGenerations::default();
+        };
+        let cid = collab_identity(repo_root, collab_root);
+        LedgerGenerations(read_trusted_ledger(&path).map(|ledger| {
+            ledger
+                .runs
+                .into_iter()
+                .filter(|r| r.collab_id == cid)
+                .map(|r| ((r.task, r.run_id), r.generation))
+                .collect()
+        }))
+    }
+
+    /// The generation `rec`, read from the run directory `dir` (`<collab>/<task>/work/<id>`), may be
+    /// written as: the ledger's, or its own when the ledger does not know the run (its row is pruned some
+    /// day). `Err`: it is another run's, or the ledger cannot be read.
+    pub(crate) fn owner_of(&self, dir: &Path, rec: &RunRecord) -> Result<String, String> {
+        let name = |p: Option<&Path>| {
+            p.and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let (task, id) = (name(dir.parent().and_then(Path::parent)), name(Some(dir)));
+        let known = self
+            .0
+            .as_ref()
+            .map_err(|why| format!("whose this run.json is cannot be said ({why})"))?
+            .get(&(task.clone(), id.clone()));
+        let other = |of: &str| {
+            Err(format!(
+                "this run.json belongs to another run than {of} ({}/{}, generation {})",
+                rec.task, rec.id, rec.generation
+            ))
+        };
+        if rec.id != id {
+            return other(&id);
+        }
+        match known {
+            Some(g) if rec.task != task || !rec.generation.is_empty() && rec.generation != *g => {
+                other(&format!("the ledger knows as {task}/{id}"))
+            }
+            Some(g) => Ok(g.clone()),
+            None => Ok(rec.generation.clone()),
+        }
+    }
+}
+
 /// Mark one run, under the repository lock and the task's admission lock: first its row in the
 /// trusted ledger, then `run.json`. A run the ledger no longer knows (its row is pruned some day) has
 /// `run.json` alone. One mark per run: another one replaces it, keeps the time of the first
@@ -136,6 +197,9 @@ pub(crate) fn mark_run(
             ));
         }
     }
+    let generation = row
+        .as_deref()
+        .map_or_else(|| rec.generation.clone(), |r| r.generation.clone());
     let before = match row.as_deref() {
         Some(row) if row.coordinator_mark.is_some() => row.coordinator_mark.clone(),
         _ => rec.coordinator_mark.clone(),
@@ -155,7 +219,7 @@ pub(crate) fn mark_run(
         write_trusted_ledger(&ledger_path, &ledger)?;
     }
     rec.coordinator_mark = Some(new);
-    write_record_in(rec_root.dir(), rec_root.path(), &rec).map_err(|why| {
+    write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &generation).map_err(|why| {
         format!("the ledger has the mark of work run {run_id}, its run.json does not ({why}); mark it again")
     })?;
     Ok(rec)
