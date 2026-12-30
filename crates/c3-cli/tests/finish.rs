@@ -2017,7 +2017,7 @@ fn the_further_commits_of_a_hook_are_looked_at() {
             assert_eq!(code, 0, "{out}{err}");
             assert!(out.contains("made 1 further commit(s)"), "{out}");
             assert!(
-                out.contains("  M README.md\n  A made1.txt\n  D made1.txt\n"),
+                out.contains("  M README.md\n  D made1.txt (added, then deleted)\n"),
                 "{out}"
             );
         } else {
@@ -2030,6 +2030,35 @@ fn the_further_commits_of_a_hook_are_looked_at() {
             );
         }
     }
+    // a file that is deleted, or renamed away, and made again by the hook is not reported as gone or as new
+    git(&repo, &["reset", "-q", "--hard"]);
+    let text = "a line of some length\n".repeat(20);
+    for f in ["generated.txt", "old.txt"] {
+        std::fs::write(repo.join(f), format!("{f}\n{text}")).unwrap();
+    }
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "files"]);
+    std::fs::remove_file(repo.join("generated.txt")).unwrap();
+    git(&repo, &["mv", "old.txt", "new.txt"]);
+    put_hook(
+        &repo,
+        "post-commit",
+        "rm .git/hooks/post-commit\necho again > generated.txt\necho again > old.txt\ngit add generated.txt old.txt\ngit commit -qm again",
+    );
+    let (code, out, err) = run_c3(&repo, &FINISH);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Staged 3 file(s):"), "{out}");
+    for line in [
+        "  M generated.txt (deleted, then there again)\n",
+        "  M old.txt (deleted, then there again)\n",
+        "  A new.txt\n",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    assert!(
+        out.contains("  A generated.txt\n"),
+        "the hook's part: {out}"
+    );
     let _ = std::fs::remove_dir_all(&repo);
 }
 

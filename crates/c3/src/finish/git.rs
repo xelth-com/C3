@@ -227,6 +227,15 @@ pub fn changes(repo_root: &Path, from: &str, to: &str) -> Result<Vec<(char, Stri
     name_status(repo_root, &[from, to])
 }
 
+/// [`changes`] with a rename as what it is for each path: one deleted, one added.
+pub fn changes_by_path(
+    repo_root: &Path,
+    from: &str,
+    to: &str,
+) -> Result<Vec<(char, String)>, String> {
+    name_status(repo_root, &["--no-renames", from, to])
+}
+
 fn name_status(repo_root: &Path, of: &[&str]) -> Result<Vec<(char, String)>, String> {
     let args = [&["diff", "--name-status", "-z"], of].concat();
     let (ok, stdout, err) = git(repo_root, &args)?;
