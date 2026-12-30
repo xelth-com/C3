@@ -17,6 +17,8 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use super::record::summarize_events;
+use crate::engines::stream::record;
+use crate::engines::vibe::WorkerExport;
 
 /// The engines a work run may drive (the roster entry's `engine`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -927,11 +929,7 @@ fn summarize_codex(events_text: &str) -> WorkSummary {
     let mut turns = 0i64;
     let mut tool_calls: BTreeMap<String, i64> = BTreeMap::new();
     for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<Value>(t) else {
+        let Some(obj) = record(line) else {
             continue;
         };
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -983,9 +981,7 @@ fn summarize_muse(events_text: &str) -> WorkSummary {
     let mut usage: Option<Value> = None;
     for line in events_text.split(['\r', '\n']) {
         // (F33-5) a record is what the final reader takes for one (a colour code or a BOM in front)
-        let crate::engines::stream::StreamLine::Record(obj) =
-            crate::engines::stream::stream_line(line)
-        else {
+        let Some(obj) = record(line) else {
             continue;
         };
         let p_type = obj
@@ -1071,6 +1067,7 @@ pub fn quota_evidence(
     engine: WorkerEngine,
     events_text: &str,
     stderr_text: &str,
+    export: Option<&WorkerExport>,
 ) -> (String, Option<DateTime<Utc>>) {
     let stderr_lines: Vec<String> = stderr_text
         .split('\n')
@@ -1097,7 +1094,12 @@ pub fn quota_evidence(
         }
         WorkerEngine::Vibe => {
             let ev = crate::engines::vibe::read_vibe_events(events_text, true);
-            text_quota(&ev.error, &stderr_lines)
+            let (text, reset) = text_quota(&ev.error, &stderr_lines);
+            match export {
+                // the export may be the only one to name the limit
+                Some(Ok(e)) if text.is_empty() => text_quota(&e.error, &[]),
+                _ => (text, reset),
+            }
         }
         WorkerEngine::Zcode => {
             let ev = crate::engines::zcode::read_zcode_events(events_text, true);
@@ -1178,13 +1180,70 @@ pub enum Terminal {
     None,
 }
 
+/// What a finished attempt's stream (and Vibe's export) says about its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub outcome: Terminal,
+    /// Why it is no success, where the engine's record says more than that; `""` otherwise.
+    pub reason: String,
+}
+
+impl From<Terminal> for Verdict {
+    fn from(outcome: Terminal) -> Verdict {
+        Verdict {
+            outcome,
+            reason: String::new(),
+        }
+    }
+}
+
+/// The [`Verdict`] of an attempt. `cut_allowed`: whether the last record may be cut - an attempt that
+/// was stopped or exited non-zero; one that exited 0 is read strictly, as the consult path reads it
+/// (F33-1 of release-0.2.24). `export`: what the turn's `export.json` was, for Vibe alone. A damaged
+/// line fails no attempt that has its engine's own end record; the caller names it
+/// ([`crate::engines::stream::damaged_lines`]).
+pub fn verdict(
+    engine: WorkerEngine,
+    events_text: &str,
+    cut_allowed: bool,
+    export: Option<&WorkerExport>,
+) -> Verdict {
+    let failed = |reason: String| Verdict {
+        outcome: Terminal::Error,
+        reason,
+    };
+    match engine {
+        WorkerEngine::Vibe => {
+            let ev = crate::engines::vibe::read_vibe_events(events_text, cut_allowed);
+            match crate::engines::vibe::vibe_worker_verdict(&ev, export) {
+                Ok(true) => Terminal::Success.into(),
+                Ok(false) => Terminal::None.into(),
+                Err(why) => failed(why),
+            }
+        }
+        WorkerEngine::Grok => {
+            let ev = crate::engines::grok::read_grok_events(events_text, cut_allowed);
+            if !ev.error.is_empty() {
+                Terminal::Error.into()
+            } else if !ev.has_end {
+                Terminal::None.into()
+            } else if ev.stop_reason.is_empty() || ev.stop_reason == "end_turn" {
+                Terminal::Success.into()
+            } else {
+                failed(format!(
+                    "grok ended the turn with the stop reason '{}', not 'end_turn'",
+                    c3_core::one_line(&ev.stop_reason)
+                ))
+            }
+        }
+        _ => terminal_outcome(engine, events_text, cut_allowed).into(),
+    }
+}
+
 /// The terminal verdict of `engine`'s event stream (F89-8): success requires the engine's own
-/// successful terminal event, an error terminal is a failure, and an empty stream is `None`.
-/// `cut_allowed`: whether the last record may be cut - an attempt that was stopped or exited non-zero;
-/// one that exited 0 is read strictly, as the consult path reads it (F33-1 of release-0.2.24). Only
-/// Vibe's verdict rests on it: Vibe writes no end record, so a damaged record anywhere fails the
-/// attempt; the other engines need their own end record, which a damaged line cannot stand in for.
-pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bool) -> Terminal {
+/// successful terminal event, an error terminal is a failure, and an empty stream is `None`. The
+/// engines whose end says more are judged in [`verdict`].
+fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bool) -> Terminal {
     match engine {
         WorkerEngine::Claude => {
             let s = summarize_events(events_text);
@@ -1203,11 +1262,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bo
             }
             let mut saw_completed = false;
             for line in events_text.split(['\r', '\n']) {
-                let t = line.trim();
-                if !t.starts_with('{') {
-                    continue;
-                }
-                let Ok(obj) = serde_json::from_str::<Value>(t) else {
+                let Some(obj) = record(line) else {
                     continue;
                 };
                 // (0.2.4, F91-4) Only the successful turn terminal (`turn.completed`) counts as
@@ -1235,19 +1290,8 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bo
                 Terminal::None
             }
         }
-        WorkerEngine::Vibe => {
-            let ev = crate::engines::vibe::read_vibe_events(events_text, cut_allowed);
-            if !ev.error.is_empty() || !ev.malformed.is_empty() {
-                Terminal::Error
-            } else if !ev.answer().trim().is_empty() {
-                // (F33-1, F35-1) Vibe writes no terminal record: the answer of the turn, as a Vibe
-                // reviewer's turn is read (committed text after the last completed read), is the
-                // evidence; records without it (a lone running effect, a narration before a read
-                // whose result no text follows) are not
-                Terminal::Success
-            } else {
-                Terminal::None
-            }
+        WorkerEngine::Vibe | WorkerEngine::Grok => {
+            verdict(engine, events_text, cut_allowed, None).outcome
         }
         WorkerEngine::Zcode => {
             let ev = crate::engines::zcode::read_zcode_events(events_text, cut_allowed);
@@ -1295,16 +1339,6 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bo
         }
         WorkerEngine::Kimi => {
             let ev = crate::engines::kimi::read_kimi_events(events_text, cut_allowed);
-            if !ev.error.is_empty() {
-                Terminal::Error
-            } else if ev.has_end {
-                Terminal::Success
-            } else {
-                Terminal::None
-            }
-        }
-        WorkerEngine::Grok => {
-            let ev = crate::engines::grok::read_grok_events(events_text, cut_allowed);
             if !ev.error.is_empty() {
                 Terminal::Error
             } else if ev.has_end {
@@ -1484,6 +1518,48 @@ mod tests {
         );
     }
 
+    /// (@994) Grok ends a turn for other reasons than its own word: only `end_turn` (or an end that
+    /// names none) is done, and the reason is told.
+    #[test]
+    fn a_grok_worker_is_done_only_on_end_turn() {
+        let v = |end: &str| verdict(WorkerEngine::Grok, end, false, None);
+        for ok in [
+            r#"{"type":"end","stopReason":"end_turn"}"#,
+            r#"{"type":"end"}"#,
+        ] {
+            assert_eq!(v(ok).outcome, Terminal::Success, "{ok}");
+        }
+        let cut = v(r#"{"type":"end","stopReason":"max_turn_requests"}"#);
+        assert_eq!(cut.outcome, Terminal::Error);
+        assert!(cut.reason.contains("max_turn_requests"), "{}", cut.reason);
+        assert_eq!(v("").outcome, Terminal::None);
+    }
+
+    /// (@944) The codex records behind a colour code or a BOM are read like clean ones.
+    #[test]
+    fn a_prefixed_codex_stream_is_read_whole() {
+        let id = "11111111-2222-3333-4444-555555555555";
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            let s = format!(
+                "{prefix}{{\"type\":\"thread.started\",\"thread_id\":\"{id}\"}}\n{prefix}{{\"type\":\"item.started\",\"item\":{{\"id\":\"c1\",\"type\":\"command_execution\"}}}}\n{prefix}{{\"type\":\"item.completed\",\"item\":{{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"ok\"}}}}\n{prefix}{{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":7}}}}\n"
+            );
+            let c = WorkerEngine::Codex;
+            assert_eq!(terminal_outcome(c, &s, false), Terminal::Success);
+            assert_eq!(session_from_events(c, &s), id);
+            let sum = summarize(c, &s);
+            assert_eq!((sum.report.as_str(), sum.turns), ("ok", Some(1)));
+            assert_eq!(sum.tool_calls["command_execution"], 1);
+            assert_eq!(sum.usage.unwrap()["input_tokens"], 7);
+            let kept = crate::consult::secondary::read_codex_salvage(&s);
+            assert_eq!((kept.items.len(), kept.tools.len()), (1, 1));
+            let failed = format!(
+                "{prefix}{{\"type\":\"turn.failed\",\"error\":{{\"message\":\"usage limit\"}}}}\n"
+            );
+            assert_eq!(terminal_outcome(c, &failed, false), Terminal::Error);
+            assert!(!quota_evidence(c, &failed, "", None).0.is_empty());
+        }
+    }
+
     // (F33-5) A Muse record with a colour code or a BOM in front counts as the final reader reads it.
     #[test]
     fn f33_5_the_muse_summary_reads_a_prefixed_record() {
@@ -1497,11 +1573,13 @@ mod tests {
     #[test]
     fn codex_and_muse_quota_wording() {
         let codex = r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}"#;
-        let (text, _) = quota_evidence(WorkerEngine::Codex, codex, "");
+        let (text, _) = quota_evidence(WorkerEngine::Codex, codex, "", None);
         assert!(text.contains("usage limit"), "{text}");
         // no quota wording -> empty
         let clean = r#"{"type":"turn.completed","usage":{}}"#;
-        assert!(quota_evidence(WorkerEngine::Codex, clean, "").0.is_empty());
+        assert!(quota_evidence(WorkerEngine::Codex, clean, "", None)
+            .0
+            .is_empty());
         // reset epoch in the text is parsed
         let (_, reset) = text_quota("usage limit; resets at 4102444800", &[]);
         assert!(reset.is_some());
@@ -1525,7 +1603,7 @@ mod tests {
         let s = summarize(q, &ok);
         assert_eq!((s.report.as_str(), s.tool_calls["write_file"]), ("done", 1));
         assert_eq!(s.usage.unwrap()["input_tokens"], 7);
-        assert!(quota_evidence(q, &ok, "").0.is_empty());
+        assert!(quota_evidence(q, &ok, "", None).0.is_empty());
 
         let at = Utc::now() + chrono::Duration::days(3);
         let named = at.format("%m-%d %H:%M:00");
@@ -1533,7 +1611,7 @@ mod tests {
             "{head}{{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"error\":{{\"message\":\"[API Error: 429 the token-plan quota is exhausted. The quota will reset at {named} UTC.]\"}}}}\n"
         );
         assert_eq!(terminal_outcome(q, &bad, false), Terminal::Error);
-        let (text, reset) = quota_evidence(q, &bad, "");
+        let (text, reset) = quota_evidence(q, &bad, "", None);
         assert!(text.contains("quota"), "{text}");
         let off = (reset.expect("a reset time") - at).num_seconds().abs();
         assert!(off < 60, "{off}");
@@ -1547,7 +1625,7 @@ mod tests {
         let s = summarize(q, &cut);
         assert_eq!((s.report.as_str(), s.tool_calls["write_file"]), ("", 2));
         let bad_then_cut = format!("{bad}{sep}{head}");
-        assert!(quota_evidence(q, &bad_then_cut, "").0.is_empty());
+        assert!(quota_evidence(q, &bad_then_cut, "", None).0.is_empty());
     }
 
     #[test]

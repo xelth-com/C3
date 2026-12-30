@@ -1644,7 +1644,7 @@ impl MimoEngine {
         // The lock serialises C3's own mimo turns (two mimo processes on one home collide on its
         // SQLite database). Declared BEFORE the sign-in link, so the link is always removed before
         // it is released.
-        let _lock = match lock_home(&home, timeout.max(std::time::Duration::from_secs(1))) {
+        let _lock = match lock_home(&home, super::qwen::home_wait(timeout)) {
             Ok(l) => l,
             Err(e) => return Ok(Self::refuse("transport", e)),
         };

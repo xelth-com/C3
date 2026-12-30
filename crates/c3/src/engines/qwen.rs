@@ -1018,14 +1018,18 @@ fn key_problem(name: &str) -> Option<String> {
 }
 
 /// Whether the turn is started once more: the CLI missed the prompt that waited in its stdin, so
-/// nothing was asked. Not after the operator's kick - the runner took it as late, or it came since
+/// nothing was asked. Only when the CLI exited by itself, never after a stop; not after the operator's kick - the runner took it as late, or it came since
 /// and is acknowledged here: the first result stays.
 fn missed_prompt(
     result: &mut super::subprocess::TurnResult,
     seen_init: bool,
     kick: Option<&Path>,
 ) -> bool {
-    if result.exit_code != Some(1) || seen_init || !result.stderr.contains(QWEN_NO_INPUT) {
+    if result.stop != super::subprocess::TurnStop::Exited
+        || result.exit_code != Some(1)
+        || seen_init
+        || !result.stderr.contains(QWEN_NO_INPUT)
+    {
         return false;
     }
     if let Some(k) = kick.filter(|k| c3_core::run_fs::exists(k)) {
@@ -1175,12 +1179,12 @@ fn try_lock_home_now(home: &Path) -> Result<Option<HomeLock>, String> {
     }
 }
 
-/// The longest a turn waits for the home's lock. The members of one panel are never here at the same
+/// The longest a qwen or mimo turn waits for its home's lock. The members of one panel are never here at the same
 /// time (one scheduling group), so the other turn belongs to another C3 process.
 pub const HOME_WAIT_SEC: u64 = 60;
 
 /// How long a turn of `timeout` waits for the home's lock: its own time, at most [`HOME_WAIT_SEC`].
-fn home_wait(timeout: std::time::Duration) -> std::time::Duration {
+pub(crate) fn home_wait(timeout: std::time::Duration) -> std::time::Duration {
     use std::time::Duration;
     timeout.clamp(Duration::from_secs(1), Duration::from_secs(HOME_WAIT_SEC))
 }
@@ -4015,6 +4019,10 @@ mod tests {
         assert!(missed_prompt(&mut missed(), false, Some(&kick)));
         assert!(missed_prompt(&mut missed(), false, None));
         assert!(!missed_prompt(&mut missed(), true, None));
+        // (@1309) a turn that was stopped is not started again, whatever its stderr says
+        let mut stopped = missed();
+        stopped.stop = crate::engines::subprocess::TurnStop::Timeout;
+        assert!(!missed_prompt(&mut stopped, false, None));
         assert!(!missed_prompt(
             &mut TurnResult::not_started(String::new()),
             false,

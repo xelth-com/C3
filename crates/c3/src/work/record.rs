@@ -223,6 +223,10 @@ pub struct RunRecord {
     /// each with the reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub board_unposted: Vec<String>,
+    /// The damaged lines of the run's event stream (`events.jsonl`, 1-based). They fail no attempt that
+    /// has its engine's own end record; what they held is lost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stream_damage: Vec<usize>,
 }
 
 /// What the coordinator had to do with the result of a run (`--mark`).
@@ -261,6 +265,21 @@ pub struct OwnChanges {
 }
 
 impl RunRecord {
+    /// The one line that names [`Self::stream_damage`] (at most five lines by number), if any.
+    pub fn damage_line(&self) -> Option<String> {
+        let (n, five) = (self.stream_damage.len(), self.stream_damage.iter().take(5));
+        let shown: Vec<String> = five.map(usize::to_string).collect();
+        let more = if n > 5 { ", ..." } else { "" };
+        let s = if n == 1 { "" } else { "s" };
+        (n > 0).then(|| {
+            format!(
+                "{n} damaged line{s} in the worker's event stream (events.jsonl, line {}{more}); what {} held is not counted",
+                shown.join(", "),
+                if n == 1 { "it" } else { "they" }
+            )
+        })
+    }
+
     /// Whether this record says that the changes it lists were confirmed as the coordinator's own. For
     /// `--status` and the arena, which only read records; `--apply` asks the trusted ledger.
     pub fn changes_confirmed(&self) -> bool {
@@ -549,25 +568,6 @@ pub fn recover_dead_run(
     Ok(Some(rec))
 }
 
-/// (0.2.4) The last non-empty line's timestamp of a work event stream (`ts`/`timestamp`/`time`/
-/// `created_at`/`at`), `""` when the file or a timestamp cannot be read. Mirrors the consult
-/// reader's `last_event_time`.
-fn last_event_time(path: &Path) -> String {
-    let text = run_fs::read_to_string(path).unwrap_or_default();
-    let Some(last) = text.lines().rev().find(|l| !l.trim().is_empty()) else {
-        return String::new();
-    };
-    let Ok(v) = serde_json::from_str::<Value>(last) else {
-        return String::new();
-    };
-    for k in ["ts", "timestamp", "time", "created_at", "at"] {
-        if let Some(s) = v.get(k).and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
-            return s.to_string();
-        }
-    }
-    String::new()
-}
-
 /// (0.2.4) Build the death record a `--status`/`--wait` reader attaches when it judges a work run
 /// `died`. The owning process (the run's "bridge") is gone — that is why the reader got here — and a
 /// work run tracks no separate engine pid, so `vanished` reads `bridge`. The consult
@@ -587,7 +587,8 @@ fn build_reader_death(
         .and_then(|m| m.modified())
         .ok()
         .map(chrono::DateTime::<chrono::Utc>::from);
-    let last_event = last_event_time(&events);
+    let events_text = run_fs::read_to_string(&events).unwrap_or_default();
+    let last_event = crate::engines::stream::last_event_time(&events_text);
     build_death_record(DeathInputs {
         recorded_by: "reader",
         now,

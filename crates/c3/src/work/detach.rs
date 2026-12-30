@@ -397,6 +397,16 @@ fn read_runs(work_root: &Path) -> Vec<WorkRun> {
         .collect()
 }
 
+/// What `--status` says of an isolated run's worktree (`there`: its recorded folder exists).
+fn worktree_words(rec: &RunRecord, there: bool) -> String {
+    match (rec.worktree_path.as_str(), there) {
+        ("", _) if super::record::is_pending(&rec.status) => "being prepared".to_string(),
+        ("", _) => "(none)".to_string(),
+        (path, true) => path.to_string(),
+        (path, false) => format!("removed (was {path})"),
+    }
+}
+
 /// The exit code of a status listing: 2 while any run is running (or `waiting_quota`, a detached
 /// run whose alarm sleeps until the quota window resets - the background is alive), else 1 when
 /// one died/timed out/was refused/unreadable or is parked on `quota` (it needs a hand - a
@@ -625,12 +635,11 @@ pub fn query(o: &Options) -> i32 {
             } else {
                 rec.apply_state.as_str()
             };
-            let wt_s = if rec.worktree_path.is_empty() {
-                "(none)"
-            } else {
-                rec.worktree_path.as_str()
-            };
+            let wt_s = worktree_words(rec, Path::new(&rec.worktree_path).exists());
             println!("  isolated: true (apply_state {apply_s}, worktree {wt_s})");
+        }
+        if let Some(line) = rec.damage_line() {
+            println!("  {line}");
         }
         if rec.tampered {
             println!("  TAMPERED: {}", rec.tampered_paths.join(", "));

@@ -1356,26 +1356,10 @@ struct EngineEvidence {
     engine_alive: Option<bool>,
 }
 
-/// The last non-empty line's timestamp of an event stream (`ts`/`timestamp`/`time`/`created_at`/
-/// `at`), `""` when the file or a timestamp cannot be read.
+/// The time of the last event of the stream in the file ([`crate::engines::stream::last_event_time`]).
 fn last_event_time(path: &Path) -> String {
     let text = run_fs::read_to_string(path).unwrap_or_default();
-    let last = match text.lines().rev().find(|l| !l.trim().is_empty()) {
-        Some(l) => l,
-        None => return String::new(),
-    };
-    let v: serde_json::Value = match serde_json::from_str(last) {
-        Ok(v) => v,
-        Err(_) => return String::new(),
-    };
-    for k in ["ts", "timestamp", "time", "created_at", "at"] {
-        if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
-            if !s.is_empty() {
-                return s.to_string();
-            }
-        }
-    }
-    String::new()
+    crate::engines::stream::last_event_time(&text)
 }
 
 /// Whether two handoff numbers name the same handoff (`"07"` / `"7"`).
