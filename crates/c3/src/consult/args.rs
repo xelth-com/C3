@@ -63,8 +63,8 @@ pub struct Options {
     pub budget_source: String,
     pub range: String,
     /// (B1) `--rev <rev>`: the reviewer runs in a throwaway detached worktree of that revision (the
-    /// brief and the task's handoffs staged into it); empty = the live tree as today (the kimi
-    /// engine and a claude diff-review / acceptance still get a frozen worktree of HEAD).
+    /// brief and the task's handoffs staged into it); empty = a worktree of HEAD
+    /// for the engines that always run in one, the live tree for the others.
     pub rev: String,
     /// (B1) `--diff <range>`: `git diff <range>` (a single revision: against the working tree,
     /// (0.2.5 R8) new files only with `--diff-untracked`) is written into the task's handoffs as a

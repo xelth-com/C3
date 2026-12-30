@@ -477,6 +477,7 @@ fn finish_notes_unknown_branches_but_never_refuses() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: a",
             "--status",
@@ -497,6 +498,7 @@ fn finish_notes_unknown_branches_but_never_refuses() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: b",
             "--status",
@@ -526,6 +528,7 @@ fn finish_notes_unknown_branches_but_never_refuses() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: c",
             "--status",

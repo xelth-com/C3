@@ -95,8 +95,7 @@ pub struct EngineSpec {
     /// (grok only): a grok `--json-schema` turn can answer in one model call without ever
     /// calling `read_file`, and then invents the brief from its question numbers.
     pub inline_brief: bool,
-    /// (A1) The reviewer runs in a throwaway git worktree of HEAD, not in the live checkout (kimi;
-    /// (0.2.5 R8) agy):
+    /// (A1) The reviewer runs in a throwaway git worktree of HEAD, not in the live checkout:
     /// what is uncommitted in the live tree is not there. The bridge stages the brief into the
     /// worktree, refuses the seat before launch when the brief is neither committed nor stageable,
     /// and tells the reviewer which paths were uncommitted at launch.
@@ -377,7 +376,7 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             add_dirs: true,
             crt_quote: true,
             inline_brief: false,
-            worktree_isolated: false,
+            worktree_isolated: true,
         }),
         // (C3) Grok Build CLI headless (`grok --prompt-file ... --output-format streaming-json`):
         // read-only reviewer turns billed to the SuperGrok subscription (grok.com oauth), the reply
@@ -1400,7 +1399,7 @@ mod tests {
         }
     }
 
-    // (A1; 0.2.5 R8) the kimi, agy, vibe, mcode, zcode and mimo engines review a throwaway worktree of HEAD, no other.
+    // (A1; 0.2.5 R8) the kimi, agy, claude, vibe, mcode, zcode, mimo and qwen engines review a throwaway worktree of HEAD, no other.
     #[test]
     fn worktree_isolated_engines() {
         for name in ALL_ENGINE_NAMES {
@@ -1409,6 +1408,7 @@ mod tests {
                 spec.worktree_isolated,
                 *name == "kimi"
                     || *name == "agy"
+                    || *name == "claude"
                     || *name == "vibe"
                     || *name == "mcode"
                     || *name == "zcode"

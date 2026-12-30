@@ -11,9 +11,9 @@
 //! `c3 branches` / `c3 doctor` tell a crashed run's leftover from a live run's worktree; a worktree
 //! whose record cannot be written is removed again and not used.
 //!
-//! Who gets one (`consult::reviewed`): the kimi engine always (it has no tool-restriction flag, so
-//! it must never run in the real checkout), every local-cwd engine under `c3 consult --rev <rev>`,
-//! and a claude-engine reviewer on a `diff-review` / `acceptance` purpose (a frozen tree of HEAD).
+//! Who gets one (`consult::reviewed`): always the engines whose spec says `worktree_isolated` (kimi, which
+//! has no tool-restriction flag, was the first; claude since 0.3.1), and every local-cwd engine under
+//! `c3 consult --rev <rev>`.
 //!
 //! (0.2.5 D7) A run that resumes a thread of a worktree-isolated engine makes its worktree at the
 //! path of the run it resumes ([`ThrowawayWorktree::create_at`]: only a path of C3's own shape,

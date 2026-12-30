@@ -144,6 +144,7 @@ fn finish_commits_leaves_never_commit_unstaged_and_writes_handoff() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: add src\n\nbody line",
             "--status",
@@ -193,7 +194,17 @@ fn finish_commits_leaves_never_commit_unstaged_and_writes_handoff() {
 fn finish_writes_no_snapshot_by_default_and_one_with_the_flag() {
     let repo = scratch_repo("nosnap");
     std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
-    let (code, out, err) = run_c3(&repo, &["finish", "--message", "feat: a", "--status", "ok"]);
+    let (code, out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: a",
+            "--status",
+            "ok",
+        ],
+    );
     assert_eq!(code, 0, "finish failed: {out}\n{err}");
     assert!(!out.contains("Snapshot:"), "{out}");
     assert!(md_files(&repo.join(".c3/snapshots")).is_empty());
@@ -205,6 +216,7 @@ fn finish_writes_no_snapshot_by_default_and_one_with_the_flag() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: b",
             "--status",
@@ -223,6 +235,7 @@ fn finish_writes_no_snapshot_by_default_and_one_with_the_flag() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: c",
             "--status",
@@ -254,6 +267,7 @@ fn finish_prunes_snapshots_beyond_keep() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: prune",
             "--status",
@@ -281,7 +295,14 @@ fn finish_refuses_a_staged_secret_and_names_path_and_kind() {
 
     let (code, _out, err) = run_c3(
         &repo,
-        &["finish", "--message", "feat: cfg", "--status", "done"],
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: cfg",
+            "--status",
+            "done",
+        ],
     );
     assert_eq!(code, 1, "expected refusal");
     assert!(err.contains("cfg.rs"), "err should name the file: {err}");
@@ -302,6 +323,7 @@ fn finish_refuses_a_staged_secret_and_names_path_and_kind() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: cfg",
             "--status",
@@ -326,6 +348,168 @@ fn finish_with_nothing_to_commit_refuses() {
     assert!(err.contains("nothing to commit"), "err: {err}");
     // Still produced the report (written before staging).
     assert!(repo.join(".c3/last-report.md").exists());
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+fn lines(out: &str) -> Vec<&str> {
+    out.lines().map(str::trim).collect()
+}
+
+// (0.3.1, 8e965ab) A finish meant for one file never takes another session's untracked files along:
+// they are left out and named; `--add` takes the one that belongs to the change.
+#[test]
+fn finish_leaves_untracked_files_out_and_names_them() {
+    let repo = scratch_repo("untracked");
+    // `status.showUntrackedFiles=no` must not hide what is left out
+    git(&repo, &["config", "status.showUntrackedFiles", "no"]);
+    std::fs::write(repo.join("README.md"), "# changed\n").unwrap();
+    std::fs::write(repo.join("staged.rs"), "fn s() {}\n").unwrap();
+    git(&repo, &["add", "staged.rs"]);
+    std::fs::create_dir_all(repo.join("mine/sub")).unwrap();
+    std::fs::write(repo.join("mine/sub/new.rs"), "fn n() {}\n").unwrap();
+    for i in 0..23 {
+        std::fs::write(repo.join(format!("foreign{i:02}.md")), "not yours\n").unwrap();
+    }
+    std::fs::create_dir_all(repo.join(".collab/w/work/01")).unwrap();
+    std::fs::write(repo.join(".collab/w/work/01/events.jsonl"), "{}\n").unwrap();
+
+    let (code, out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--message",
+            "feat: one",
+            "--status",
+            "ok",
+            "--add",
+            "mine",
+        ],
+    );
+    assert_eq!(code, 0, "{out}\n{err}");
+    for f in ["staged.rs", "mine/sub/new.rs"] {
+        assert!(is_tracked(&repo, f), "{f}");
+    }
+    assert!(!is_tracked(&repo, "foreign00.md"));
+    assert!(
+        out.contains("--add <path>") && out.contains("--include-untracked"),
+        "{out}"
+    );
+    let l = lines(&out);
+    assert!(l.contains(&"foreign00.md"), "{out}");
+    assert!(!l.contains(&"foreign22.md"), "{out}");
+    assert!(out.contains("... and "), "{out}");
+    assert!(!out.contains("events.jsonl"), "{out}");
+
+    // JSON carries every path
+    let (code, out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--message",
+            "m",
+            "--status",
+            "ok",
+            "--allow-empty",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out}\n{err}");
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    let left = v["left_out_untracked"].as_array().unwrap();
+    assert!(left.contains(&"foreign22.md".into()), "{v}");
+
+    // a refusal for want of anything to commit names them too
+    let (code, _out, err) = run_c3(&repo, &["finish", "--message", "m", "--status", "ok"]);
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("nothing to commit") && err.contains("foreign00.md"),
+        "{err}"
+    );
+
+    // a named path that is not there refuses before the report is written
+    std::fs::remove_file(repo.join(".c3/last-report.md")).unwrap();
+    let (code, _out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--message",
+            "m",
+            "--status",
+            "ok",
+            "--add",
+            "gone.rs",
+        ],
+    );
+    assert_eq!(code, 1);
+    assert!(err.contains("gone.rs"), "{err}");
+    assert!(!repo.join(".c3/last-report.md").exists());
+
+    let (code, out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--message",
+            "all",
+            "--status",
+            "ok",
+            "--include-untracked",
+        ],
+    );
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(is_tracked(&repo, "foreign22.md"));
+    assert!(!out.contains("NOT committed"), "{out}");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+// (0.3.1) `--staged-only` commits the index as it is, and says which changes stayed out.
+#[test]
+fn staged_only_commits_exactly_the_index() {
+    let repo = scratch_repo("staged-only");
+    std::fs::write(repo.join("README.md"), "# changed\n").unwrap();
+    std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
+    std::fs::write(repo.join("b.rs"), "fn b() {}\n").unwrap();
+    let args = [
+        "finish",
+        "--message",
+        "feat: a",
+        "--status",
+        "ok",
+        "--staged-only",
+    ];
+    let (code, _out, err) = run_c3(&repo, &args);
+    assert_eq!(code, 1, "an empty index is refused");
+    assert!(
+        err.contains("nothing to commit") && err.contains("README.md"),
+        "{err}"
+    );
+
+    git(&repo, &["add", "a.rs"]);
+    let (code, out, err) = run_c3(&repo, &args);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let show = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["show", "--name-only", "--pretty="])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&show.stdout).trim(), "a.rs");
+    let l = lines(&out);
+    assert!(l.contains(&"b.rs") && l.contains(&"README.md"), "{out}");
+
+    // what must never be committed is not committed as it is either
+    std::fs::create_dir_all(repo.join(".collab/w")).unwrap();
+    std::fs::write(repo.join(".collab/w/x.events.jsonl"), "{}\n").unwrap();
+    git(&repo, &["add", ".collab/w/x.events.jsonl"]);
+    let (code, _out, err) = run_c3(&repo, &args);
+    assert_eq!(code, 1);
+    assert!(err.contains("x.events.jsonl"), "{err}");
+    assert_eq!(head_subject(&repo), "feat: a");
+
+    for bad in [&["--include-untracked"][..], &["--add", "b.rs"][..]] {
+        let (code, _out, err) = run_c3(&repo, &[&args[..], bad].concat());
+        assert_ne!(code, 0);
+        assert!(err.contains("cannot be used with"), "{err}");
+    }
     let _ = std::fs::remove_dir_all(&repo);
 }
 
@@ -364,7 +548,14 @@ fn a_failing_pre_finish_check_refuses_with_nothing_staged() {
     set_finish_checks(&repo, &[failing]);
     let (code, out, err) = run_c3(
         &repo,
-        &["finish", "--message", "feat: src", "--status", "done"],
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: src",
+            "--status",
+            "done",
+        ],
     );
     assert_eq!(code, 1, "expected refusal: {out}\n{err}");
     assert!(err.contains(failing), "the check is not named: {err}");
@@ -384,6 +575,7 @@ fn a_failing_pre_finish_check_refuses_with_nothing_staged() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: src",
             "--status",
@@ -420,7 +612,14 @@ fn passing_pre_finish_checks_run_in_the_repository_as_a_child() {
     set_finish_checks(&repo, &[mark, "git --version"]);
     let (code, out, err) = run_c3(
         &repo,
-        &["finish", "--message", "feat: src", "--status", "done"],
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: src",
+            "--status",
+            "done",
+        ],
     );
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.contains("Pre-finish checks passed: "), "{out}");
@@ -432,7 +631,14 @@ fn passing_pre_finish_checks_run_in_the_repository_as_a_child() {
     std::fs::write(repo.join("src2.rs"), "fn b() {}\n").unwrap();
     let (code, _out, err) = run_c3(
         &repo,
-        &["finish", "--message", "feat: src2", "--status", "done"],
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: src2",
+            "--status",
+            "done",
+        ],
     );
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("config.json"), "{err}");
@@ -444,6 +650,7 @@ fn passing_pre_finish_checks_run_in_the_repository_as_a_child() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: src2",
             "--status",
@@ -543,6 +750,7 @@ fn handoff_snapshot_body_excludes_the_never_commit_set() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: body",
             "--status",
@@ -692,6 +900,7 @@ fn finish_moves_an_eck_folder_once_with_the_leftovers_under_legacy() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: migrate",
             "--status",
@@ -752,7 +961,17 @@ fn an_eck_link_is_refused_and_its_target_untouched() {
     std::os::unix::fs::symlink(&outside, repo.join(".eck")).unwrap();
 
     std::fs::write(repo.join("src.rs"), "fn a() {}\n").unwrap();
-    let (code, out, err) = run_c3(&repo, &["finish", "--message", "feat: l", "--status", "ok"]);
+    let (code, out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: l",
+            "--status",
+            "ok",
+        ],
+    );
     assert_eq!(code, 0, "finish failed: {out}\n{err}");
     assert!(out.contains("not moved"), "{out}");
     let meta = std::fs::symlink_metadata(repo.join(".eck")).unwrap();
@@ -786,7 +1005,17 @@ fn both_folders_present_nothing_moves() {
     std::fs::write(repo.join(".eck/ROADMAP.md"), "# ROADMAP\n\nOLD\n").unwrap();
     std::fs::create_dir_all(repo.join(".c3")).unwrap();
     std::fs::write(repo.join("src.rs"), "fn a() {}\n").unwrap();
-    let (code, out, err) = run_c3(&repo, &["finish", "--message", "feat: b", "--status", "ok"]);
+    let (code, out, err) = run_c3(
+        &repo,
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: b",
+            "--status",
+            "ok",
+        ],
+    );
     assert_eq!(code, 0, "finish failed: {out}\n{err}");
     assert!(!out.contains("moved .eck/"), "{out}");
     assert_eq!(
@@ -807,7 +1036,14 @@ fn the_migrate_switch_off_leaves_eck_untouched() {
     std::fs::write(repo.join("src.rs"), "fn a() {}\n").unwrap();
     let (code, out, err) = run_c3_env(
         &repo,
-        &["finish", "--message", "feat: o", "--status", "ok"],
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: o",
+            "--status",
+            "ok",
+        ],
         &[("C3_STATE_MIGRATE", "off")],
     );
     assert_eq!(code, 0, "finish failed: {out}\n{err}");
@@ -899,6 +1135,7 @@ fn records_under_eck_collab_move_with_the_folder_and_the_old_path_still_finds_th
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: m",
             "--status",
@@ -1029,7 +1266,14 @@ fn a_failed_rename_leaves_eck_whole_and_the_command_works_on_the_legacy_path() {
     std::fs::write(repo.join("src.rs"), "fn a() {}\n").unwrap();
     let (code, out, err) = run_c3_env(
         &repo,
-        &["finish", "--message", "feat: f", "--status", "STILL-OK"],
+        &[
+            "finish",
+            "--include-untracked",
+            "--message",
+            "feat: f",
+            "--status",
+            "STILL-OK",
+        ],
         fail,
     );
     assert_eq!(code, 0, "finish goes on: {out}\n{err}");

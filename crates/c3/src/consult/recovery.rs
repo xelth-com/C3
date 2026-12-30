@@ -42,6 +42,8 @@ pub struct RecoveryItem {
     pub concurrent: bool,
     /// (0.3.1) The throwaway worktree the record names (`""`: none).
     pub worktree: String,
+    /// (0.3.1) The reply the record names (`""`: none).
+    pub reply: String,
 }
 
 /// (0.3.1) The throwaway worktree a recovery record names, `""` when it names none.
@@ -176,9 +178,11 @@ pub fn assess(store: &FilesStore, task: &TaskSlug) -> Recovery {
                 .get("kill_unconfirmed")
                 .is_some_and(|v| !v.is_null() && v != &serde_json::Value::Bool(false));
         let worktree = recorded_worktree(&record);
+        let reply = super::scrub::recorded_reply(&record);
         items.push(RecoveryItem {
             path,
             worktree,
+            reply,
             name,
             state,
             n,
@@ -440,6 +444,7 @@ mod tests {
         // Formatting only: a non-recovered (cleared) record reads "cleared the recovery record".
         let it = RecoveryItem {
             worktree: String::new(),
+            reply: String::new(),
             path: PathBuf::from("/x/.consult.pending.json"),
             name: ".consult.pending.json".into(),
             state: "survivors".into(),
@@ -461,6 +466,7 @@ mod tests {
     fn member_record_line_names_the_file() {
         let it = RecoveryItem {
             worktree: String::new(),
+            reply: String::new(),
             path: PathBuf::from("/x/.consult.pending-07.json"),
             name: ".consult.pending-07.json".into(),
             state: "reserved".into(),

@@ -1602,7 +1602,12 @@ pub fn substantive_added_lines(patch: &str) -> u64 {
 
 /// Update [`WorkArenaRecord`] survival fields on completed work runs under `collab_root` after
 /// `c3 finish` creates a commit touching `committed_paths`. Strictly mechanical and zero tokens.
-pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_paths: &[String]) {
+pub fn record_finish_survival(
+    repo_root: &Path,
+    collab_root: &Path,
+    committed_paths: &[String],
+    left_out: &[String],
+) {
     if committed_paths.is_empty() || !collab_root.is_dir() {
         return;
     }
@@ -1667,6 +1672,11 @@ pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_pa
             // Leave runs whose files do not appear in this commit unevaluated so committing one
             // task never zeroes out another independent task's pending work.
             if in_commit == 0 {
+                continue;
+            }
+            // A new file of the run that this finish left out (untracked, named in its output) is
+            // not lost: the run is judged when it is committed.
+            if rec.files_changed.iter().any(|f| left_out.contains(f)) {
                 continue;
             }
             if let Ok(_lock) = admission_lock(&work_dir) {

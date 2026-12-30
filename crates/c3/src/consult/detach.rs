@@ -2208,6 +2208,14 @@ fn prune(runs: &[RunEntry], repo: &Path) {
             let dir = run.path.parent().unwrap_or(Path::new("."));
             for path in super::cancel::records_of(dir, rec).unwrap_or_default() {
                 let read = crate::liveness::pending::read_pending_file(&path).record;
+                if let Some(r) = read
+                    .as_ref()
+                    .filter(|r| !crate::liveness::pending::test_pending_active(r, &path).active)
+                {
+                    for line in super::scrub::dead_run(dir, &super::scrub::recorded_reply(r)) {
+                        println!("{TOOL}: detached {}: {line}", run.id8);
+                    }
+                }
                 let named = read.map(|r| super::recovery::recorded_worktree(&r));
                 if let Some(line) =
                     super::recovery::release_worktree(repo, &named.unwrap_or_default())

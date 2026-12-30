@@ -121,6 +121,11 @@ const KNOWN_KEYS: &[(&str, &str)] = &[
     ("XAI_API_KEY", "api.x.ai"),
 ];
 
+/// The names of the known API-key variables.
+pub fn known_key_names() -> impl Iterator<Item = &'static str> {
+    KNOWN_KEYS.iter().map(|(name, _)| *name)
+}
+
 /// (S5) Header names c3 controls itself: a roster entry may not set them, case-insensitively.
 const RESERVED_HEADERS: &[&str] = &[
     "authorization",

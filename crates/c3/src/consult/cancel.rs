@@ -66,10 +66,19 @@ pub fn release(repo: &Path, record: &Path) -> Result<Vec<String>, String> {
     if check.active {
         return Err(check.message);
     }
-    let said = recovery::release_worktree(repo, &recovery::recorded_worktree(&rec));
+    let mut said: Vec<String> =
+        recovery::release_worktree(repo, &recovery::recorded_worktree(&rec))
+            .into_iter()
+            .collect();
+    if let Some(task_dir) = record.parent() {
+        said.extend(super::scrub::dead_run(
+            task_dir,
+            &super::scrub::recorded_reply(&rec),
+        ));
+    }
     run_fs::remove_file(record)
         .map_err(|e| format!("could not remove {}: {e}", record.display()))?;
-    Ok(said.into_iter().collect())
+    Ok(said)
 }
 
 /// Run the `--cancel` command.

@@ -3978,6 +3978,14 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
     roster_from_text(&path, &text)
 }
 
+/// The roster file's text as it lies there; `None`: no roster, or it cannot be read.
+pub(crate) fn roster_text() -> Option<String> {
+    let (path, _, disabled) = get_roster_path();
+    (!disabled && !path.is_empty())
+        .then(|| std::fs::read_to_string(&path).ok())
+        .flatten()
+}
+
 /// The roster as `text` gives it, by every rule a run applies - what [`read_reviewer_roster`] loads
 /// and what an edit must still pass before it is written.
 pub(crate) fn roster_from_text(path: &str, text: &str) -> Result<Roster, String> {
