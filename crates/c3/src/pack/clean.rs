@@ -328,10 +328,11 @@ pub fn clean_text_for_people(raw: &str) -> Cleaned {
 /// Clean a file of a turn by what its name says it is: an engine's event stream, JSON, or a text.
 fn clean_named(name: &OsStr, raw: &str) -> Cleaned {
     let name = name.to_string_lossy().to_ascii_lowercase();
-    if name.ends_with(".jsonl") {
-        return clean(raw);
-    }
-    if name.ends_with(".json") {
+    if name == "events.jsonl" || name.ends_with(".events.jsonl") {
+        clean(raw)
+    } else if name.ends_with(".jsonl") {
+        clean_records(raw)
+    } else if name.ends_with(".json") {
         clean_reply(raw)
     } else {
         clean_other(raw)
@@ -363,6 +364,43 @@ pub fn clean_reply(raw: &str) -> Cleaned {
             .map(|(line, kind)| Hit { line, kind }),
     );
     finish(Cleaned { text, hits, left })
+}
+
+/// Clean JSON lines that are no engine's events: every line is a document of its own, what stands between them
+/// is taken together as [`clean_reply`] takes it. No line is dropped or withheld.
+fn clean_records(raw: &str) -> Cleaned {
+    if is_document(raw) {
+        return clean_document(raw);
+    }
+    let mut parts: Vec<(usize, bool, String)> = Vec::new();
+    for (i, line) in raw.split_inclusive('\n').enumerate() {
+        let record = is_document(line);
+        match parts.last_mut() {
+            Some((_, false, text)) if !record => text.push_str(line),
+            _ => parts.push((i, record, line.to_string())),
+        }
+    }
+    let mut all = Cleaned::default();
+    for (before, _, text) in parts {
+        let c = clean_reply(&text);
+        all.text.push_str(&c.text);
+        all.left.extend(c.left);
+        all.hits.extend(c.hits.into_iter().map(|h| Hit {
+            line: h.line + before,
+            ..h
+        }));
+    }
+    // only the lines together show it
+    if let Some(kind) = redact::key_in(&all.text).filter(|k| !all.left.contains(k)) {
+        all.hits.push(Hit {
+            line: 1,
+            kind: kind.clone(),
+        });
+        all.left.push(kind);
+    }
+    all.left.sort();
+    all.left.dedup();
+    finish(all)
 }
 
 /// Clean an engine's event stream: JSON lines, whatever else a CLI printed between them. A record that
@@ -1372,6 +1410,27 @@ mod tests {
         let c = clean_reply(&format!("one\n{piece} two\n"));
         assert_eq!(c.text, "one\n<redacted:MISTRAL_API_KEY> two\n");
         assert_eq!((c.hits[0].line, c.left.len()), (2, 0));
+    }
+
+    // Only an engine's event file loses a record; in any other JSON lines the line stays and is named.
+    #[test]
+    fn json_lines_that_are_no_events_lose_no_record() {
+        redact::install_for_this_test(&[], "^(F01-1|k[0-9])$");
+        let key = openai();
+        let with = |key: &str| {
+            format!(
+                "{{\"n\":1}}\n{{\"id\":\"F01-1\",\"k1\":1,\"k2\":2,\"t\":\"{key}\"}}\ncut {key}\n"
+            )
+        };
+        let c = clean_named(OsStr::new("notes.jsonl"), &with(&key));
+        assert_eq!(c.text, with("[REDACTED:openai-key]"));
+        assert_eq!(c.left, ["project"]);
+        let lines: Vec<usize> = c.hits.iter().map(|h| h.line).collect();
+        assert_eq!(lines, [2, 2, 3]);
+        for name in ["01-x.events.jsonl", "events.jsonl"] {
+            let c = clean_named(OsStr::new(name), &with(&key));
+            assert!(c.text.contains("withheld") && c.left.is_empty(), "{name}");
+        }
     }
 
     // The name of the file tells what it is: a reply is never withheld, on one line or cut off either.
