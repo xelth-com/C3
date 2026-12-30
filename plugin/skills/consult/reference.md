@@ -231,8 +231,8 @@ At the end of a run C3 takes secret-shaped values out of the files the run left 
 says so in the reply file. Known are: the usual key forms, the VALUES of the key variables the roster and the Codex
 config name (16 or more characters), and the project's own patterns in `.c3/secret-patterns` (one regular expression
 per line, `#` a comment; a bad line refuses the run and names its number). Of a known value a piece of 16 or more
-characters goes too. In a JSON file (`*.reply.json`, the ledger, the findings) only text values change; one with a match in a
-field name, in an id or across fields stays whole and is named as not clean. Not found: a shorter piece, another encoding (base64), and a key known only by its form that is
+characters goes too. In a JSON file (`*.reply.json`, the ledger, the findings) only text values are cleaned; what matches in a
+field name, in an id or across fields stays, and the file is named as not clean. Not found: a shorter piece, another encoding (base64), and a key known only by its form that is
 split over lines or over different fields of an event. A run that was cut off leaves its stream
 raw until the next run of the task, `--cancel` or `--status --prune`; its recovery record stays while a file could not
 be cleaned (`--cancel` exits 1 then). Before the reviewer starts, tracked files that

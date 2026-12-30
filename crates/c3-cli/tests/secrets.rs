@@ -214,7 +214,12 @@ impl Env {
         walk(&self.repo.join(".collab/t"), &mut files);
         files
             .into_iter()
-            .filter(|p| leaks(&String::from_utf8_lossy(&std::fs::read(p).unwrap())))
+            // a file replaced meanwhile by a live run is gone
+            .filter(|p| {
+                leaks(&String::from_utf8_lossy(
+                    &std::fs::read(p).unwrap_or_default(),
+                ))
+            })
             .map(|p| p.display().to_string())
             .collect()
     }
@@ -916,8 +921,8 @@ fn a_cancel_without_the_patterns_keeps_the_record() {
     assert_eq!(e.leaks(), Vec::<String>::new(), "{t}");
 }
 
-// A pattern that fits the names of a store's own fields changes nothing in it: the store stays whole and is
-// said to be not clean.
+// A pattern that fits the names of a store's own fields changes no name in it: a key in a value beside them
+// goes, and the store is said to be not clean.
 #[test]
 fn a_store_is_never_cleaned_out_of_its_shape() {
     let e = setup("shape");
@@ -933,11 +938,17 @@ fn a_store_is_never_cleaned_out_of_its_shape() {
         ["sessions.json", "findings.json"]
             .map(|f| std::fs::read_to_string(e.repo.join(".collab/t").join(f)).unwrap())
     };
-    let before = stores();
-    assert!(before[1].contains("F01-1"), "{}", before[1]);
+    let clean = stores();
+    assert!(clean[1].contains("F01-1"), "{}", clean[1]);
+    // a key that an older version left in both
+    for (f, text) in ["sessions.json", "findings.json"].iter().zip(&clean) {
+        let with = text.replacen("\"r\"", &format!("\"r {}\"", github()), 1);
+        assert_ne!(&with, text, "{f}");
+        e.put(&format!("repo/.collab/t/{f}"), &with);
+    }
     e.put(
         "repo/.c3/secret-patterns",
-        "^(findings|ratings|consults|codex)$\n",
+        "^(findings|ratings|consults|history)$\n",
     );
     let (code, t) = e.c3(&["consult", "--scan-secrets", "--task", "t", "--fix"]);
     assert_eq!(code, Some(1), "{t}");
@@ -949,7 +960,8 @@ fn a_store_is_never_cleaned_out_of_its_shape() {
             "{f}: {t}"
         );
     }
-    assert_eq!(stores(), before);
+    let want = clean.map(|t| t.replacen("\"r\"", "\"r [REDACTED:github-token]\"", 1));
+    assert_eq!(stores(), want);
 }
 
 // A match only the JSON of the reply shows: the reply is kept whole, and the run says that it is not clean.

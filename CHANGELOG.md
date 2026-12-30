@@ -37,7 +37,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   kind, never the value,
   and exits 1 when there are any or when a place could not be checked; `--fix` takes them out in place, while no run of the
   task is alive or can start. In a JSON document (a reply, the ledger, the findings) only text values change, never a field name
-  or an id; one that would need more stays whole and is named as not clean. A task, `handoffs/` or collab directory that is a link is named and not entered.
+  or an id; what still matches there stays, and the file is named as not clean. A task, `handoffs/` or collab directory that is a link is named and not entered.
 - A piece of 16 or more characters of a key value C3 knows is taken out of a run's files too; a shorter piece stays.
 - The event stream and the stderr of a `c3 work` worker are written into its record without secret-shaped values, also
   after `--kick`. No worker starts in a process that does not know what to look for, and a death record leaves the log out then.

@@ -132,7 +132,7 @@ pub fn text(s: &mut String) {
 }
 
 /// Clean a reviewer's reply before it is written to `file` (relative to the task). The line says that it
-/// could not be cleaned: it is then as it came.
+/// is not clean: something in it stands where C3 changes nothing.
 pub fn reply(s: &mut String, file: &str) -> Option<String> {
     let c = clean::clean_other(s);
     let said = c.not_clean().map(|why| not_cleaned(file, &why));
@@ -146,14 +146,27 @@ fn not_cleaned(name: &str, why: &str) -> String {
 
 /// `v` without the secrets in its texts; it is left as it is when it has none.
 pub fn value<T: serde::Serialize + serde::de::DeserializeOwned>(v: &mut T) {
-    let Ok(mut json) = serde_json::to_value(&*v) else {
-        return;
-    };
+    let _ = cleaned_value(v);
+}
+
+/// [`value`] for what goes into the store `file` of the task. The line says what of it still matches then.
+pub fn stored<T: serde::Serialize + serde::de::DeserializeOwned>(
+    v: &mut T,
+    file: &str,
+) -> Option<String> {
+    cleaned_value(v).err().map(|why| not_cleaned(file, &why))
+}
+
+fn cleaned_value<T: serde::Serialize + serde::de::DeserializeOwned>(
+    v: &mut T,
+) -> Result<(), String> {
+    let mut json = serde_json::to_value(&*v).map_err(|e| e.to_string())?;
     if clean::clean_json(&mut json) {
-        if let Ok(clean) = serde_json::from_value(json) {
-            *v = clean;
-        }
+        *v = serde_json::from_value(json.clone())
+            .map_err(|e| format!("without the value it is no longer readable: {e}"))?;
     }
+    let left = clean::clean_document(&json.to_string()).not_clean();
+    left.map_or(Ok(()), Err)
 }
 
 /// What a run is warned of before its reviewer starts: tracked files that hold a key, in the tree the
@@ -296,8 +309,9 @@ fn scan_store(collab_root: &Path, task: &str, file: &str, fix: bool) -> Option<F
                     return Err(e.to_string());
                 }
                 let c = clean::clean_document(&raw);
-                if let Some(why) = c.not_clean() {
-                    return Err(why);
+                let done = c.not_clean().map_or(Ok(()), Err);
+                if c.text == raw {
+                    return done;
                 }
                 let bytes = c.text.into_bytes();
                 let still = match file {
@@ -307,10 +321,8 @@ fn scan_store(collab_root: &Path, task: &str, file: &str, fix: bool) -> Option<F
                 if let Some(e) = still {
                     return Err(format!("without the value it is no longer readable ({e})"));
                 }
-                if !look(&bytes).is_empty() {
-                    return Err("the value stands in a place that cannot be replaced".to_string());
-                }
-                c3_core::store::write_text_atomic(&path, &bytes).map_err(|e| e.to_string())
+                c3_core::store::write_text_atomic(&path, &bytes).map_err(|e| e.to_string())?;
+                done
             };
             let error = (fix && !hits.is_empty()).then(|| clean().err()).flatten();
             (hits, error)
