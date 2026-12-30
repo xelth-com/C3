@@ -1533,6 +1533,11 @@ const RUN_CODE: &[&str] = &[
 /// `(file, by-path writers it keeps, reason)`: none of these is a file of a run.
 const BY_PATH_IN_RUN_CODE: &[(&str, usize, &str)] = &[
     (
+        "consult/scrub.rs",
+        1,
+        "the collab root, whose tasks a scan opens below it",
+    ),
+    (
         "consult/reviewed.rs",
         3,
         "git's temporary index; the collab root before a run exists",

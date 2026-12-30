@@ -410,13 +410,15 @@ fn captures_unreadable(ledger_path: &Path, row: &TrustedRunRecord) -> bool {
 }
 
 /// Copy `left` ([`leftover_captures`]) into the run's public record directory. The copies are for
-/// reading: C3 takes nothing from them. A name that is taken stays what it is.
+/// reading: C3 takes nothing from them. A name that is taken stays what it is. A secret the worker printed
+/// is taken out of the copy.
 pub(super) fn copy_captures(
     left: &[(std::ffi::OsString, Vec<u8>)],
     rec_root: &Root,
 ) -> Result<(), String> {
+    use crate::work::attempt::{keep_public_copy, without_secrets};
     left.iter()
-        .try_for_each(|(name, bytes)| crate::work::attempt::keep_public_copy(rec_root, name, bytes))
+        .try_for_each(|(name, bytes)| keep_public_copy(rec_root, name, &without_secrets(bytes)))
 }
 
 /// Copy the worker output that still lies in the private storage into the run's record, for whoever

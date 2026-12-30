@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 
+use crate::finish::secret_gate::shown_path;
 use crate::finish::{self, FinishOpts, Staging};
 use crate::providers;
 
@@ -83,7 +84,7 @@ pub fn run(args: FinishArgs) -> i32 {
     let status = match resolve_status(&args.status, &args.status_file) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("c3 finish: {e}");
+            eprintln!("c3 finish: {}", shown_path(&e.to_string()));
             return 1;
         }
     };
@@ -91,7 +92,7 @@ pub fn run(args: FinishArgs) -> i32 {
     let staging = match Staging::from_flags(args.include_untracked, args.add, args.staged_only) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("c3 finish: {e}");
+            eprintln!("c3 finish: {}", shown_path(&e.to_string()));
             return 1;
         }
     };
@@ -116,7 +117,9 @@ pub fn run(args: FinishArgs) -> i32 {
     match finish::run_finish(&opts) {
         Ok(r) => {
             crate::dashboard::projects::record(&repo_root, &opts.collab_root);
-            crate::state_dir::print_notes("c3 finish", &r.folder_notes, args.json);
+            // (0.3.1) a path is a text like any other: what is printed passes the redactor
+            let notes: Vec<String> = r.folder_notes.iter().map(|n| shown_path(n)).collect();
+            crate::state_dir::print_notes("c3 finish", &notes, args.json);
             // After the commit: name the branches and worktrees that have no recorded state, and an
             // unknown default branch (a note, never a refusal; read-only - no optional git locks -,
             // no `git cherry`).
@@ -141,10 +144,11 @@ pub fn run(args: FinishArgs) -> i32 {
                             "unrecorded_worktrees": b.unrecorded_worktrees().iter().map(|w| crate::cli::branches::worktree_json(w)).collect::<Vec<_>>(),
                         })
                     });
-                let obj = serde_json::json!({
+                let mut obj = serde_json::json!({
                     "commit": r.commit,
                     "staged": r.staged.len(),
                     "staged_files": r.staged,
+                    "generated": r.generated,
                     "unstaged": r.unstaged,
                     "left_out_untracked": r.left_out.untracked,
                     "left_out_unstaged": r.left_out.unstaged,
@@ -160,16 +164,20 @@ pub fn run(args: FinishArgs) -> i32 {
                         "config_error": r.checks.config_error,
                     },
                 });
+                crate::pack::clean::clean_json(&mut obj);
                 println!("{obj}");
             } else {
                 if let Some(l) = r.checks.line() {
-                    println!("{l}");
+                    println!("{}", shown_path(&l));
                 }
                 let short = r.commit.chars().take(7).collect::<String>();
                 println!("Committed {short}");
                 println!("Staged {} file(s):", r.staged.len());
                 for s in &r.staged {
-                    println!("  {s}");
+                    println!("  {}", shown_path(s));
+                }
+                for p in &r.generated {
+                    println!("{p} is among them: c3 finish made it (it keeps C3's own files out of git), nobody named it.");
                 }
                 if !r.unstaged.is_empty() {
                     println!("Unstaged {} never-commit file(s).", r.unstaged.len());
@@ -184,13 +192,13 @@ pub fn run(args: FinishArgs) -> i32 {
                         } else {
                             String::new()
                         };
-                        println!("Snapshot: {}{pruned}", p.display());
+                        println!("Snapshot: {}{pruned}", shown_path(&p.display().to_string()));
                     }
-                    (None, Some(note)) => println!("{note}"),
+                    (None, Some(note)) => println!("{}", shown_path(note)),
                     (None, None) => {}
                 }
                 if let Some(note) = &branch_note {
-                    println!("{note}");
+                    println!("{}", shown_path(note));
                 }
                 if let Some(line) = ci.as_ref().map(crate::ci_check::CiFailure::line) {
                     println!("{line}");
@@ -200,7 +208,7 @@ pub fn run(args: FinishArgs) -> i32 {
         }
         Err(e) => {
             // The refusal text names the files/kinds but never the values.
-            eprintln!("c3 finish: {e}");
+            eprintln!("c3 finish: {}", shown_path(&e.to_string()));
             1
         }
     }

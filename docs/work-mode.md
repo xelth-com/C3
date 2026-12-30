@@ -57,10 +57,11 @@ in `engines/claude_auth.rs` rather than writing a second one. The prompt travels
 `<collab-dir>/<task>/work/<NN>-<provider>-<model>/` (NN = 2-digit sequence per task):
 
 - `brief.md` — the prompt as sent (preamble + brief + `--prompt`).
-- `events.jsonl` — the child's raw stream, **not sanitized**: the first attempt byte for byte, each
-  later one behind a `{"type":"c3","subtype":"resume",…}` line and with the line ends at its very end
-  reduced to one. It may contain whatever the child printed (including a credential the child itself emitted), exactly like a consult's events
-  file. It is the one record artifact that is NOT sanitized. The child does not write it: its stdout
+- `events.jsonl` — the child's stream: the first attempt as it is, each later one behind a
+  `{"type":"c3","subtype":"resume",…}` line and with the line ends at its very end reduced to one.
+  (0.3.1) Secret-shaped values are taken out when an attempt has ended, before the copy is written, as
+  at the end of a consultation; a record in which nothing was found is kept byte for byte. What a build
+  before 0.3.1 wrote stays raw, and `--scan-secrets` does not look at `work/`. The child does not write it: its stdout
   and stderr go into the run's private storage (see "Waves 1–3"), the run is judged by what is read
   there, and `events.jsonl` (like `.stderr`) is a copy C3 makes when an attempt has ended - so it
   does not grow while a worker runs. It is also the history the next attempt is appended to: the
@@ -79,8 +80,8 @@ in `engines/claude_auth.rs` rather than writing a second one. The prompt travels
   refuses to overwrite a newer generation.
 - **Secret contract (0.2.4, F89-5):** `run.json`, `report.md` and `diff.txt` pass the project's
   single sanitizer (the pack redactor — 12 secret kinds plus an entropy pass); secret-shaped
-  values are redacted with `[REDACTED:<kind>]`, the same rules as a pack. `events.jsonl` is the
-  child's raw stream and is kept as-is. (The usage allow list and the argv grammar remove the most
+  values are redacted with `[REDACTED:<kind>]`, the same rules as a pack. `events.jsonl` and
+  `.stderr` pass the same rules when they are read back (0.3.1). (The usage allow list and the argv grammar remove the most
   likely leak paths; the sanitizer is the catch-all for the report text.)
 - `report.md` — the final assistant text (the `result` event's text; the last assistant text if
   the run died).

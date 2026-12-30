@@ -312,10 +312,11 @@ pub fn is_binary_file(path: &Path) -> bool {
         Ok(n) => n,
         Err(_) => return false,
     };
-    if n == 0 {
-        return false;
-    }
-    let sample = &buf[..n];
+    is_binary(&buf[..n])
+}
+
+/// [`is_binary_file`] of the beginning of a file.
+pub(crate) fn is_binary(sample: &[u8]) -> bool {
     for magic in BINARY_MAGIC {
         if sample.len() >= magic.len() && &sample[..magic.len()] == *magic {
             return true;

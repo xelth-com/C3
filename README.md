@@ -123,8 +123,8 @@ c3 findings --task <slug> --rate <n> --useful yes|partly|no                     
   `--rev` reviews a given commit in a throwaway worktree, `--diff` writes the patch, redacted, beside
   the brief and tells the reviewer to read it (an `http` reviewer gets it in its pack).
 - **Keys:** tracked files that hold a key are named before the reviewer starts, and secret-shaped values
-  are taken out of the run's files at its end (also the values of your key variables, and what
-  `.c3/secret-patterns` matches). `c3 consult --scan-secrets [--task <t>] [--fix]` does it for old records.
+  are taken out of the run's files at its end (also the values of your key variables, pieces of them from
+  16 characters on, and what `.c3/secret-patterns` matches). `c3 consult --scan-secrets [--task <t>] [--fix]` does it for old records.
 - **Afterwards** a finding is verified by the coordinator and moved by hand: a reviewer's word is a
   claim, not a result. `--same-as <id>` and `--odc <tag>` mark a repeated finding and its kind.
 
@@ -382,8 +382,8 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
 - **Never.** A worker never commits, never runs git and never calls `c3 finish`; `--allow` refuses a
   pattern that names git (`--unrestricted` lifts that).
 
-The record is `<collab>/<task>/work/<NN>-<provider>-<model>/`: `brief.md`, `events.jsonl` (the raw
-stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`.
+The record is `<collab>/<task>/work/<NN>-<provider>-<model>/`: `brief.md`, `events.jsonl` (the
+stream, secret-shaped values taken out), `report.md`, `diff.txt`, `patch.diff` and `run.json`.
 
 While an ISOLATED worker runs, leave the repository alone: an edit in the checkout outside
 `.collab/`, and a commit, fetch or branch change in any worktree of it, looks like a worker that
@@ -979,7 +979,8 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
   already staged. Every other untracked file stays out and is named (20, then a count) with the way to
   include it: `--add <path>` for one file or folder (repeatable; MCP: `"add": [paths]`),
   `--include-untracked` for all of them (MCP: `"include_untracked": true`). `--staged-only` (MCP:
-  `"staged_only": true`) commits exactly the index. Ignored files and the run files C3 never commits
+  `"staged_only": true`) commits exactly the index. The one exception: in a repository without a
+  `.gitignore` finish makes one (it keeps C3's own files out of git), commits it and names it. Ignored files and the run files C3 never commits
   (event streams, locks) are not listed.
 - **Pre-finish checks.** A repository's own checks go in `.c3/config.json`, e.g.
   `{"finish_checks": ["cargo fmt --all -- --check"]}`: an array of command lines. `c3 finish` runs
@@ -993,7 +994,7 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
   The file is per repository and only read - C3 never creates it.
 - **The secret gate reads values, not words.** Before it commits, `c3 finish` scans the lines the
   commit adds with the pack redactor and refuses a secret-shaped value (naming the file and the
-  kind, never the value); `--allow-secret <path>` (MCP: `"allow_secret": [paths]`) lets a reviewed
+  kind, never the value; a file's name counts like its content, and is printed redacted); `--allow-secret <path>` (MCP: `"allow_secret": [paths]`) lets a reviewed
   file through, never the commit message. A keyword assignment (`password`, `secret`, `token`,
   `api_key`, ...) with a quoted value of 8 or more characters is a secret, a plain word too; the
   one exception is the bare keyword `auth` followed by one single word of letters (`auth =

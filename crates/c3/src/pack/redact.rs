@@ -34,7 +34,8 @@
 //! and the project's own patterns (`.c3/secret-patterns`).
 //!
 //! Limits (documented on purpose): this is a lexical scanner, not a vault. It cannot
-//! find a secret that is split across lines (a private key block aside), base64-of-a-secret, or a low-entropy
+//! find a secret that is split across lines (a private key block and the pieces of 16 or more characters
+//! of a value known exactly aside), base64-of-a-secret, or a low-entropy
 //! password that does not sit next to a keyword. Hard-ignoring `.env*` and key files at
 //! discovery (see [`super::discover`]) is the first line of defence; this pass is the
 //! second.
@@ -79,9 +80,15 @@ pub fn scan(text: &str) -> Redaction {
         );
     }
     let spans = spans_with(&out, &extra);
-    let out = replace_spans(&out, &spans);
+    let mut out = replace_spans(&out, &spans);
     for s in &spans {
         *by_kind.entry(s.kind.clone()).or_insert(0) += 1;
+    }
+    if let Some((clean, places)) = extra.clean_pieces(&out) {
+        out = clean;
+        for (_, kind) in places {
+            *by_kind.entry(kind).or_insert(0) += 1;
+        }
     }
     let count = by_kind.values().sum();
     Redaction {
@@ -232,12 +239,127 @@ fn marker_re() -> &'static Regex {
     })
 }
 
+/// `text` without the pieces of 16 or more characters of a value C3 knows, and where they were: line
+/// (from 1) and kind. `None`: there is none. For a text whose whole values are out already: a whole one
+/// beside its other half in the next record is found first by the caller, or the shorter half would stay.
+pub(crate) fn clean_pieces(text: &str) -> Option<(String, Vec<(usize, String)>)> {
+    extra().clean_pieces(text)
+}
+
 /// (0.3.1) What this machine and this repository add to the built-in rules; see [`install`].
 #[derive(Default)]
 struct Extra {
     /// The keys the roster names, by their values. They stay in this process's memory.
     values: Vec<KeyScrub>,
+    /// Every eight bytes of those values, sorted, with the place they stand at: value, form, offset.
+    grams: Vec<([u8; GRAM], usize, usize, usize)>,
     patterns: Vec<Regex>,
+    /// Why the patterns of the project are missing.
+    bad_patterns: Option<String>,
+}
+
+/// A piece of [`EXACT_MIN_CHARS`] holds one of the text's every eighth eight bytes whole.
+const GRAM: usize = EXACT_MIN_CHARS / 2;
+
+impl Extra {
+    fn new(values: Vec<KeyScrub>, patterns: Vec<Regex>) -> Extra {
+        let mut grams = Vec::new();
+        for (v, k) in values.iter().enumerate() {
+            for (f, form) in k.forms().iter().enumerate() {
+                for (at, w) in form.as_bytes().windows(GRAM).enumerate() {
+                    grams.push((w.try_into().unwrap_or_default(), v, f, at));
+                }
+            }
+        }
+        grams.sort_unstable();
+        Extra {
+            values,
+            grams,
+            patterns,
+            bad_patterns: None,
+        }
+    }
+
+    /// Where `text` holds a piece of a known value as it is written, in order, none overlapping another.
+    fn pieces(&self, text: &str) -> Vec<Span> {
+        if self.grams.is_empty() {
+            return Vec::new();
+        }
+        let t = text.as_bytes();
+        let mut found: Vec<(std::ops::Range<usize>, usize)> = Vec::new();
+        for (i, w) in t.chunks_exact(GRAM).enumerate() {
+            let first = self.grams.partition_point(|g| g.0.as_slice() < w);
+            for (_, v, f, off) in self.grams[first..].iter().take_while(|g| g.0 == w) {
+                let form = self.values[*v].forms()[*f].as_bytes();
+                let at = i * GRAM;
+                let left = (1..=at.min(*off))
+                    .take_while(|n| t[at - n] == form[off - n])
+                    .count();
+                let right = t[at..]
+                    .iter()
+                    .zip(&form[*off..])
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let (mut from, mut to) = (at - left, at + right);
+                while !text.is_char_boundary(from) {
+                    from += 1;
+                }
+                while !text.is_char_boundary(to) {
+                    to -= 1;
+                }
+                if text[from..to].chars().count() >= EXACT_MIN_CHARS {
+                    found.push((from..to, *v));
+                }
+            }
+        }
+        found.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+        let mut out: Vec<Span> = Vec::new();
+        for (at, v) in found {
+            match out.last_mut() {
+                Some(last) if at.start < last.at.end => last.at.end = last.at.end.max(at.end),
+                _ => out.push(Span {
+                    at,
+                    kind: self.values[v].name().to_string(),
+                    marker: self.values[v].marker(),
+                }),
+            }
+        }
+        out
+    }
+
+    /// [`clean_pieces`]. A line that holds a piece only behind escapes goes whole.
+    fn clean_pieces(&self, text: &str) -> Option<(String, Vec<(usize, String)>)> {
+        if self.grams.is_empty() {
+            return None;
+        }
+        let (mut out, mut places) = (String::new(), Vec::new());
+        for (i, line) in text.split_inclusive('\n').enumerate() {
+            let spans = self.pieces(line);
+            let clean = replace_spans(line, &spans);
+            places.extend(spans.into_iter().map(|s| (i + 1, s.kind)));
+            match self.hidden_piece(&clean) {
+                None => out.push_str(&clean),
+                Some(kind) => {
+                    let end = &line[line.trim_end_matches(['\n', '\r']).len()..];
+                    out.push_str(&format!("[REDACTED:{kind}]{end}"));
+                    places.push((i + 1, kind));
+                }
+            }
+        }
+        (!places.is_empty()).then_some((out, places))
+    }
+
+    /// The kind of a piece `text` holds behind JSON escapes.
+    fn hidden_piece(&self, text: &str) -> Option<String> {
+        let mut cur = crate::engines::qwen::unescaped(text)?;
+        for _ in 0..16 {
+            if let Some(s) = self.pieces(&cur).into_iter().next() {
+                return Some(s.kind);
+            }
+            cur = crate::engines::qwen::unescaped(&cur)?;
+        }
+        None
+    }
 }
 
 static EXTRA: RwLock<Option<Arc<Extra>>> = RwLock::new(None);
@@ -250,10 +372,10 @@ thread_local! {
 
 #[cfg(test)]
 pub(crate) fn install_for_this_test(known: &[(&str, &str)], patterns: &str) {
-    let extra = Extra {
-        values: known.iter().filter_map(|(n, v)| exact(n, v)).collect(),
-        patterns: parse_patterns(patterns).unwrap(),
-    };
+    let extra = Extra::new(
+        known.iter().filter_map(|(n, v)| exact(n, v)).collect(),
+        parse_patterns(patterns).unwrap(),
+    );
     TEST_EXTRA.with(|t| *t.borrow_mut() = Some(Arc::new(extra)));
 }
 
@@ -267,6 +389,19 @@ fn extra() -> Arc<Extra> {
         .unwrap_or_else(|p| p.into_inner())
         .clone()
         .unwrap_or_default()
+}
+
+/// Whether this process knows all there is to look for. `Err`: why not - nothing may then be called clean:
+/// [`install`] did not run here, or the project's patterns could not be used.
+pub(crate) fn ready() -> Result<(), String> {
+    #[cfg(test)]
+    if TEST_EXTRA.with(|t| t.borrow().is_some()) {
+        return Ok(());
+    }
+    match &*EXTRA.read().unwrap_or_else(|p| p.into_inner()) {
+        None => Err("this process does not know the machine's keys".to_string()),
+        Some(e) => e.bad_patterns.clone().map_or(Ok(()), Err),
+    }
 }
 
 /// The shortest value of a key variable that is redacted by value: a shorter one could be a word.
@@ -301,7 +436,9 @@ pub fn install(
     for (n, v) in known {
         values.extend(exact(n, v));
     }
-    *EXTRA.write().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(Extra { values, patterns }));
+    let mut extra = Extra::new(values, patterns);
+    extra.bad_patterns = outcome.as_ref().err().cloned();
+    *EXTRA.write().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(extra));
     outcome
 }
 

@@ -822,6 +822,66 @@ fn a_work_run_against_the_fake_launcher_lands_its_whole_record() {
     }
 }
 
+/// (0.3.1) What the worker printed is in its record without the keys: in the stream, its stderr and the
+/// report, on the first attempt and after a resume, whose history the ledger still knows.
+#[cfg(unix)]
+#[test]
+fn a_workers_record_holds_no_key_it_printed() {
+    let e = setup("keys");
+    let own = "wK7Zp2Kd9Xw4Lm8Rt5Vb1Nc6Hs3Jf0Gy";
+    let gh = format!("ghp_{}", "a1B2c3D4".repeat(5));
+    let fake = e.work.join("printing.sh");
+    std::fs::write(
+        &fake,
+        format!(
+            r#"#!/bin/sh
+cat >/dev/null
+echo "WARN {own}" >&2
+echo '{{"type":"system","subtype":"init","session_id":"11111111-1111-1111-1111-111111111111","model":"glm-5.3"}}'
+echo "{{\"type\":\"assistant\",\"message\":{{\"model\":\"glm-5.3\",\"content\":[{{\"type\":\"text\",\"text\":\"cfg: {own} {gh}\"}}]}}}}"
+case "$*" in
+*--resume*) echo '{{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"Read {gh}."}}'; exit 0;;
+esac
+echo '{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected","resetsAt":4102444800}}}}'
+echo '{{"type":"result","subtype":"error","is_error":true,"num_turns":1,"result":"Claude AI usage limit reached"}}'
+exit 1
+"#
+        ),
+    )
+    .unwrap();
+    set_executable(&fake);
+    let exe = fake.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_CLAUDE_EXE", exe.as_str()),
+        // one of the vendors' key variables, so its value is known
+        ("MISTRAL_API_KEY", own),
+    ];
+    let rec = e.work_root().join("01-ZAI-claude-glm-5.3");
+    let clean = |lines: usize| {
+        let events = read(&rec.join("events.jsonl"));
+        assert_eq!(events.lines().count(), lines, "{events}");
+        for l in events.lines() {
+            serde_json::from_str::<Value>(l).unwrap_or_else(|x| panic!("{x}: {l}"));
+        }
+        assert!(
+            events.contains("cfg: <redacted:MISTRAL_API_KEY> [REDACTED:github-token]"),
+            "{events}"
+        );
+        assert!(read(&rec.join(".stderr")).contains("WARN <redacted:MISTRAL_API_KEY>"));
+        for p in files_under(&e.work_root()) {
+            let t = read(&p);
+            assert!(!t.contains(own) && !t.contains(&gh), "{}", p.display());
+        }
+    };
+    let out = e.work("ZAI-claude", &[], &env);
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+    clean(4);
+    let out = e.c3(&["work", "--task", "t", "--resume", "01"], &env);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    clean(8);
+    assert!(read(&rec.join("report.md")).contains("Read [REDACTED:github-token]."));
+}
+
 // ------------------------------------------------------------------ THE REFUSALS
 
 /// The design's guards refuse BEFORE any record directory exists: an unreadable brief,
@@ -1877,11 +1937,12 @@ fn report_md_and_run_json_pass_the_sanitizer() {
         !run.contains("AKIAIOSFODNN7EXAMPLE"),
         "secret survived in run.json"
     );
-    // events.jsonl is the raw stream, retained verbatim (keeps the secret by contract)
+    // (0.3.1) and so does the stream, which until then was kept raw by contract
     let events = read(&rec.join("events.jsonl"));
     assert!(
-        events.contains("AKIAIOSFODNN7EXAMPLE"),
-        "events.jsonl is raw: {events}"
+        events.contains("The key was [REDACTED:aws-key] in the log.")
+            && !events.contains("AKIAIOSFODNN7EXAMPLE"),
+        "secret survived in the stream: {events}"
     );
 }
 

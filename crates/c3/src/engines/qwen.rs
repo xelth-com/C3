@@ -658,6 +658,11 @@ impl KeyScrub {
         &self.name
     }
 
+    /// The spellings of the value that are looked for.
+    pub(crate) fn forms(&self) -> &[String] {
+        &self.forms
+    }
+
     /// Where `text` holds the value as it is written.
     pub(crate) fn places(&self, text: &str) -> Vec<std::ops::Range<usize>> {
         self.forms

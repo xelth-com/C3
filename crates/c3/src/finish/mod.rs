@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use crate::pack::snapshot::{self, SnapshotOpts};
 use crate::state_dir;
-use secret_gate::SecretHit;
+use secret_gate::{shown_path, SecretHit};
 
 /// What `c3 finish` puts into the commit. A file that is already in the index (`git add`) counts as
 /// named by the caller in every mode.
@@ -98,7 +98,12 @@ impl LeftOut {
                 return;
             }
             out.push(head);
-            out.extend(paths.iter().take(LEFT_OUT_SHOWN).map(|p| format!("  {p}")));
+            out.extend(
+                paths
+                    .iter()
+                    .take(LEFT_OUT_SHOWN)
+                    .map(|p| format!("  {}", shown_path(p))),
+            );
             if paths.len() > LEFT_OUT_SHOWN {
                 out.push(format!("  ... and {} more", paths.len() - LEFT_OUT_SHOWN));
             }
@@ -206,6 +211,8 @@ pub struct FinishResult {
     pub folder_notes: Vec<String>,
     /// The pre-finish checks.
     pub checks: ChecksOutcome,
+    /// (0.3.1) Files C3 itself made in this run and committed although nobody named them.
+    pub generated: Vec<String>,
 }
 
 /// The outcome of a successful [`run_fail`].
@@ -433,13 +440,14 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     let collab = state_dir::moved_with_folder(repo, &opts.collab_root);
 
     // 3. Stage what was asked for (honours .gitignore). A `.gitignore` this very run created is C3's
-    //    own file and goes along.
+    //    own file and goes along - the one untracked file nobody named, and said as such.
+    let own_gitignore = ensured.gitignore_added && !had_gitignore;
     match &opts.staging {
         Staging::All => git::add_all(repo).map_err(FinishError::Other)?,
         Staging::Tracked { add } => {
             git::add_tracked(repo).map_err(FinishError::Other)?;
             let mut add = add.clone();
-            if ensured.gitignore_added && !had_gitignore {
+            if own_gitignore {
                 add.push(".gitignore".to_string());
             }
             git::add_paths(repo, &add, false).map_err(FinishError::Other)?;
@@ -468,6 +476,11 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     if staged_entries.is_empty() && !opts.allow_empty {
         return Err(FinishError::NothingToCommit(left_out));
     }
+    let generated: Vec<String> = staged_entries
+        .iter()
+        .filter(|(c, p)| own_gitignore && *c == 'A' && p == ".gitignore")
+        .map(|(_, p)| p.clone())
+        .collect();
     let staged: Vec<String> = staged_entries
         .iter()
         .map(|(c, p)| format!("{c} {p}"))
@@ -501,6 +514,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         pruned,
         folder_notes: ensured.notes(),
         checks: check_outcome,
+        generated,
     })
 }
 

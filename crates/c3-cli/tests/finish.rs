@@ -358,6 +358,28 @@ fn lines(out: &str) -> Vec<&str> {
     out.lines().map(str::trim).collect()
 }
 
+// (0.3.1) The one untracked file finish takes along unnamed is the `.gitignore` it made itself, and it says so.
+#[test]
+fn a_gitignore_finish_made_is_named() {
+    let repo = scratch_repo("made-ignore");
+    git(&repo, &["rm", "-q", ".gitignore"]);
+    git(&repo, &["commit", "-qm", "no ignore file"]);
+    std::fs::write(repo.join("README.md"), "# changed\n").unwrap();
+    std::fs::write(repo.join("other.txt"), "x\n").unwrap();
+    let args = ["finish", "--message", "m", "--status", "s"];
+    let (code, out, err) = run_c3(&repo, &args);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(is_tracked(&repo, ".gitignore") && !is_tracked(&repo, "other.txt"));
+    assert!(
+        out.contains(".gitignore is among them: c3 finish made it"),
+        "{out}"
+    );
+    std::fs::write(repo.join("README.md"), "# again\n").unwrap();
+    let (code, out, err) = run_c3(&repo, &args);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("is among them"), "{out}");
+}
+
 // (0.3.1, 8e965ab) A finish meant for one file never takes another session's untracked files along:
 // they are left out and named; `--add` takes the one that belongs to the change.
 #[test]

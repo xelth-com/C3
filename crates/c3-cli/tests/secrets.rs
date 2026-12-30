@@ -406,7 +406,26 @@ fn tracked_keys_and_links_out_are_named_first() {
     assert_eq!(t.matches("tracked file(s) hold").count(), 1, "{t}");
     let md = e.read("01-codex-reply.md");
     assert!(md.contains("deploy.env") && md.contains(": etc"), "{md}");
-    // in a throwaway worktree the link is gone, so it is no warning there
+    // a claude reviewer reads the commit: what the checkout lost is still there, what it alone has is not
+    std::fs::write(e.repo.join("deploy.env"), "TOKEN=\n").unwrap();
+    std::fs::write(e.repo.join("app.txt"), github()).unwrap();
+    let warned = |t: &str| -> String {
+        t.lines()
+            .find(|l| l.starts_with("WARNING: ") && l.contains("tracked file(s) hold"))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let w = warned(&e.claude(&["--dry-run"]).1);
+    assert!(
+        w.contains("which a reviewer reads: 1 tracked file(s) hold")
+            && w.contains("deploy.env")
+            && !w.contains("app.txt"),
+        "{w}"
+    );
+    let w = warned(&e.review(&["--dry-run"]).1);
+    assert!(w.contains("app.txt") && !w.contains("deploy.env"), "{w}");
+    // C3 takes a link that leads out off the throwaway worktree right after its checkout
+    // (`unlink_outside_links`): no warning there
     let (_, t) = e.claude(&["--dry-run"]);
     assert!(
         t.contains("deploy.env") && !t.contains("tracked link(s)"),
@@ -520,6 +539,284 @@ fn a_live_run_is_left_alone_and_a_cancelled_one_is_cleaned() {
         })
         .unwrap();
     let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!(e.leaks(), Vec::<String>::new(), "{t}");
+}
+
+// A link in the place of a task or of its `handoffs/` leads to files that are none of C3's: it is named, not
+// entered, and the scan says that it did not see everything.
+#[test]
+fn a_scan_enters_no_link() {
+    let e = setup("links");
+    let outside = e.work.join("outside");
+    std::fs::create_dir_all(outside.join("handoffs")).unwrap();
+    let raw = format!("k {KEY}\n");
+    std::fs::write(outside.join("x.md"), &raw).unwrap();
+    std::fs::write(outside.join("handoffs/y.md"), &raw).unwrap();
+    let collab = e.repo.join(".collab");
+    std::fs::create_dir_all(collab.join("inner")).unwrap();
+    std::os::unix::fs::symlink(&outside, collab.join("inner/handoffs")).unwrap();
+    // a ledger beside the link is looked at all the same
+    std::fs::write(collab.join("inner/sessions.json"), "{}\n").unwrap();
+    std::os::unix::fs::symlink(&outside, collab.join("whole")).unwrap();
+    std::fs::write(e.handoffs().join("01-codex-a.md"), &raw).unwrap();
+    let untouched = || {
+        for f in ["x.md", "handoffs/y.md"] {
+            assert_eq!(std::fs::read_to_string(outside.join(f)).unwrap(), raw);
+        }
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 2);
+    };
+    for (task, name) in [
+        ("inner", ".collab/inner/handoffs is a link"),
+        ("whole", ".collab/whole is a link"),
+    ] {
+        let (code, t) = e.c3(&["consult", "--scan-secrets", "--task", task, "--fix"]);
+        assert_eq!(code, Some(1), "{t}");
+        assert!(
+            t.contains(name) && t.contains("1 place(s) could not be checked"),
+            "{t}"
+        );
+        untouched();
+    }
+    // over all tasks the rest is cleaned all the same
+    let (code, t) = e.c3(&["consult", "--scan-secrets", "--fix"]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(
+        t.contains("1 file(s) cleaned") && t.contains("2 place(s) could not be checked"),
+        "{t}"
+    );
+    assert_eq!(e.leaks(), Vec::<String>::new());
+    untouched();
+    // the collab directory itself
+    std::fs::rename(&collab, e.work.join("moved")).unwrap();
+    std::os::unix::fs::symlink(e.work.join("moved"), &collab).unwrap();
+    let (code, t) = e.c3(&["consult", "--scan-secrets"]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains(".collab is a link"), "{t}");
+}
+
+// The next run of a task whose `handoffs/` became a link cleans nothing behind it.
+#[test]
+fn a_dead_runs_files_are_not_cleaned_behind_a_link() {
+    let e = setup("deadlink");
+    write_events(&e, &[printed("nothing")]);
+    let outside = e.work.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("01-codex-reply.md"), KEY).unwrap();
+    e.put(
+        "turn.sh",
+        &format!(
+            "cat \"$here/lines.jsonl\"\nmv '{h}' '{h}.old'\nln -s '{o}' '{h}'\nkill -9 $PPID\nexit 1\n",
+            h = e.handoffs().display(),
+            o = outside.display()
+        ),
+    );
+    let _ = e.review(&["--detach"]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !e.handoffs().is_symlink() {
+        assert!(std::time::Instant::now() < until, "the turn never ran");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (_, t) = e.c3(&["consult", "--task", "t", "--status", "--prune"]);
+    assert!(
+        t.contains("NOT checked for secrets") && t.contains("is a link or lies behind one"),
+        "{t}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("01-codex-reply.md")).unwrap(),
+        KEY
+    );
+}
+
+// `--fix` takes the lock a run starts with: while somebody has it, the files are listed only.
+#[test]
+fn fix_needs_the_lock_of_the_task() {
+    let e = setup("lock");
+    std::fs::write(e.handoffs().join("01-codex-a.md"), KEY).unwrap();
+    let lock = std::fs::File::create(e.repo.join(".collab/t/.consult.lock")).unwrap();
+    lock.lock().unwrap();
+    let (code, t) = e.c3(&["consult", "--scan-secrets", "--fix"]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("its files are listed, not cleaned"), "{t}");
+    assert_eq!(e.leaks().len(), 1);
+    drop(lock);
+    let (code, t) = e.c3(&["consult", "--scan-secrets", "--fix"]);
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!(e.leaks(), Vec::<String>::new());
+}
+
+// Two halves of the key in different fields of one event are joined by nobody, and both go.
+#[test]
+fn a_key_in_two_fields_of_an_event_is_taken_out() {
+    let e = setup("fields");
+    let (a, b) = KEY.split_at(15);
+    let event = serde_json::json!({"type":"item.completed","item":{"type":"command_execution",
+        "command": format!("printf {b}"), "aggregated_output": format!("{a}\n{b}\n")}});
+    write_events(&e, &[event.to_string()]);
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "{t}");
+    let events = e.read("01-codex-reply.events.jsonl");
+    assert!(
+        events.contains("printf <redacted:RT_FAKE_KEY>") && !events.contains(b),
+        "{events}"
+    );
+}
+
+// A key in a file's name reaches neither the commit nor the output, whatever the form of it.
+#[test]
+fn a_key_in_a_file_name_stops_the_commit_and_is_never_printed() {
+    let e = setup("names");
+    let name = format!("notes-{KEY}.txt");
+    std::fs::write(e.repo.join(&name), "clean\n").unwrap();
+    std::fs::write(e.repo.join("app.txt"), "two\n").unwrap();
+    let finish = |extra: &[&str]| {
+        let mut args = vec!["finish", "--message", "m", "--status", "s"];
+        args.extend_from_slice(extra);
+        let (code, t) = e.c3(&args);
+        assert!(!leaks(&t), "printed: {extra:?}");
+        (code, t)
+    };
+    for extra in [&["--include-untracked"][..], &["--add", &name]] {
+        let (code, t) = finish(extra);
+        assert_eq!(code, Some(1), "{t}");
+        assert!(
+            t.contains("notes-<redacted:RT_FAKE_KEY>.txt: RT_FAKE_KEY (in the file's name)"),
+            "{t}"
+        );
+        e.git(&["reset", "-q"]);
+    }
+    // left out, it is named without the key, in both forms of the output
+    let (code, t) = finish(&["--json"]);
+    assert_eq!(code, Some(0), "{t}");
+    let v: Value = serde_json::from_str(t.lines().find(|l| l.starts_with('{')).unwrap()).unwrap();
+    assert_eq!(
+        v["left_out_untracked"][0],
+        "notes-<redacted:RT_FAKE_KEY>.txt"
+    );
+    let (code, t) = finish(&[]);
+    assert_eq!(code, Some(1), "nothing to commit: {t}");
+    assert!(t.contains("notes-<redacted:RT_FAKE_KEY>.txt"), "{t}");
+    // a reviewed name goes through like a reviewed content
+    let (code, t) = finish(&["--add", &name, "--allow-secret", &name]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(t.contains("A notes-<redacted:RT_FAKE_KEY>.txt"), "{t}");
+}
+
+// The ledger and the findings of an older run hold what the reviewer wrote: they are listed and cleaned too,
+// and stay what the store reads.
+#[test]
+fn a_scan_covers_the_ledger_and_the_findings() {
+    let e = setup("stores");
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "{t}");
+    let task = e.repo.join(".collab/t");
+    let ledger = task.join("sessions.json");
+    let raw = std::fs::read_to_string(&ledger).unwrap();
+    let mut v: Value = serde_json::from_str(&raw).unwrap();
+    v["codex"]["consults"][0]["verdict_reason"] = Value::from(format!("holds {KEY}"));
+    v["codex"]["consults"][0]["from_a_later_version"] = Value::from(7);
+    std::fs::write(&ledger, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    let finding = serde_json::json!({"schema_version":1,"task_id":"t","findings":[{"id":"F01-1",
+        "status":"proposed","severity":"major","claim":format!("the file holds {}", github()),"evidence":[]}]});
+    std::fs::write(
+        task.join("findings.json"),
+        serde_json::to_string_pretty(&finding).unwrap(),
+    )
+    .unwrap();
+    let scan = ["consult", "--scan-secrets", "--task", "t"];
+    let (code, t) = e.c3(&scan);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(
+        t.contains(".collab/t/sessions.json:") && t.contains(".collab/t/findings.json:"),
+        "{t}"
+    );
+    assert!(!leaks(&t), "printed");
+    assert_eq!(e.leaks().len(), 2, "a scan changes nothing");
+    let (code, t) = e.c3(&[&scan[..], &["--fix"]].concat());
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!(e.leaks(), Vec::<String>::new());
+    assert_eq!(
+        e.last()["verdict_reason"],
+        "holds <redacted:RT_FAKE_KEY>",
+        "{}",
+        e.last()
+    );
+    assert_eq!(e.last()["from_a_later_version"], 7, "nothing else is lost");
+    let (code, t) = e.c3(&["findings", "--task", "t", "--list"]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(t.contains("F01-1"), "{t}");
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "the next run goes on: {t}");
+}
+
+// A panel learns the keys and the patterns in its own process before it starts anybody.
+#[test]
+fn a_panel_refuses_on_a_bad_pattern_line() {
+    let e = setup("panel");
+    let panel = [
+        "consult",
+        "--task",
+        "t",
+        "--panel",
+        "--panel-size",
+        "1",
+        "--prompt",
+        "look",
+    ];
+    e.put("repo/.c3/secret-patterns", "xlt_(unclosed\n");
+    let (code, t) = e.c3(&panel);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("line 1 of .c3/secret-patterns"), "{t}");
+    assert_eq!(e.turns(), 0);
+}
+
+// Without the project's patterns a cancel still ends the run, but it cleans nothing, says why, and leaves the
+// record by which the next run cleans the files.
+#[test]
+fn a_cancel_without_the_patterns_keeps_the_record() {
+    let e = setup("cancelbad");
+    write_events(&e, &[printed(&format!("our {OWN}"))]);
+    e.put("turn.sh", "cat \"$here/lines.jsonl\"\nsleep 60\n");
+    let (code, t) = e.review(&["--detach"]);
+    assert_eq!(code, Some(0), "{t}");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while e.leaks().is_empty() {
+        assert!(std::time::Instant::now() < until, "no stream was written");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let good = std::fs::read_to_string(e.repo.join(".c3/secret-patterns")).unwrap();
+    e.put("repo/.c3/secret-patterns", "xlt_(unclosed\n");
+    let names = || -> Vec<String> {
+        std::fs::read_dir(e.repo.join(".collab/t"))
+            .unwrap()
+            .flatten()
+            .map(|f| f.file_name().to_string_lossy().to_string())
+            .collect()
+    };
+    let id = names()
+        .iter()
+        .find_map(|n| {
+            let n = n.strip_prefix(".consult.detached-")?;
+            Some(n.strip_suffix(".status.json")?.to_string())
+        })
+        .unwrap();
+    let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(
+        t.contains("NOT cleaned of secrets, its recovery record stays")
+            && t.contains("line 1 of .c3/secret-patterns"),
+        "{t}"
+    );
+    assert!(!e.leaks().is_empty());
+    assert!(
+        names().iter().any(|n| n.starts_with(".consult.pending")),
+        "{:?}",
+        names()
+    );
+    e.put("repo/.c3/secret-patterns", &good);
+    std::fs::remove_file(e.work.join("turn.sh")).unwrap();
+    let (code, t) = e.review(&[]);
     assert_eq!(code, Some(0), "{t}");
     assert_eq!(e.leaks(), Vec::<String>::new(), "{t}");
 }
