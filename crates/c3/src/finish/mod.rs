@@ -389,10 +389,10 @@ struct Committed {
     commit: String,
     /// The commits that stood on it when git was done: a hook's.
     further: Vec<String>,
-    /// What all of them changed; a file that a later one took away again is there twice.
-    changes: Vec<(char, String)>,
+    /// What all of them changed.
+    changes: Vec<Change>,
     /// What of it is not in the tree C3 had checked.
-    by_hook: Vec<(char, String)>,
+    by_hook: Vec<Change>,
 }
 
 /// Commit the index, whose tree C3 has checked as `tree`, and read back what was committed, a hook's further
@@ -408,11 +408,15 @@ fn commit_checked(opts: &FinishOpts, tree: &str) -> Result<Committed, FinishErro
         let commits = git::commits_since(repo, old.as_deref(), &commit)?;
         let mut before = old.clone().map_or_else(|| git::empty_tree(repo), Ok)?;
         let (mut changes, mut by_hook) = (Vec::new(), Vec::new());
+        let changed = match commits.len() {
+            1 => git::changes,
+            _ => git::changes_by_path,
+        };
         for (i, c) in commits.iter().enumerate() {
-            add_changes(&mut changes, git::changes(repo, &before, c)?);
+            add_changes(&mut changes, changed(repo, &before, c)?);
             // the first one is compared with what was checked, a further one is a hook's as a whole
             let checked = if i == 0 { tree } else { before.as_str() };
-            let hooks = git::changes(repo, checked, c)?;
+            let hooks = changed(repo, checked, c)?;
             refused.extend(
                 hooks
                     .iter()
@@ -472,11 +476,49 @@ fn commit_checked(opts: &FinishOpts, tree: &str) -> Result<Committed, FinishErro
     Err(FinishError::Hook(refused, outcome))
 }
 
-/// Add the changes of one more commit: a file is named once, and again when it is gone.
-fn add_changes(all: &mut Vec<(char, String)>, more: Vec<(char, String)>) {
-    for (c, p) in more {
-        if !all.iter().any(|(d, q)| *q == p && (*d == c || c != 'D')) {
-            all.push((c, p));
+/// What the commits of a finish did to one path: the letter of each, in order.
+struct Change {
+    path: String,
+    letters: Vec<char>,
+}
+
+impl Change {
+    /// The letter for all of it together - from what was there before the first one and what is there after the
+    /// last one - and the passage between when the letter does not tell it.
+    fn sum(&self) -> (char, &'static str) {
+        let [first, .., last] = self.letters[..] else {
+            return (self.letters[0], "");
+        };
+        let gone = self.letters.contains(&'D');
+        match (first != 'A', last != 'D') {
+            (false, false) => ('D', " (added, then deleted)"),
+            (true, false) => ('D', ""),
+            (was, true) => (
+                if was { 'M' } else { 'A' },
+                if gone {
+                    " (deleted, then there again)"
+                } else {
+                    ""
+                },
+            ),
+        }
+    }
+
+    fn line(&self) -> String {
+        let (letter, passage) = self.sum();
+        format!("{letter} {}{passage}", self.path)
+    }
+}
+
+/// Add the changes of one more commit.
+fn add_changes(all: &mut Vec<Change>, more: Vec<(char, String)>) {
+    for (letter, path) in more {
+        match all.iter_mut().find(|c| c.path == path) {
+            Some(c) => c.letters.push(letter),
+            None => all.push(Change {
+                path,
+                letters: vec![letter],
+            }),
         }
     }
 }
@@ -640,12 +682,12 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     let left_out = LeftOut::read(repo, &opts.staging).unwrap_or(left_out);
     let generated: Vec<String> = committed
         .iter()
-        .filter(|(c, p)| own_gitignore && *c == 'A' && p == ".gitignore")
-        .map(|(_, p)| p.clone())
+        .filter(|c| own_gitignore && c.sum().0 == 'A' && c.path == ".gitignore")
+        .map(|c| c.path.clone())
         .collect();
-    let staged = entry_lines(&committed);
-    let hook_changed = entry_lines(&by_hook);
-    let committed_paths: Vec<String> = committed.into_iter().map(|(_, p)| p).collect();
+    let staged = committed.iter().map(Change::line).collect();
+    let hook_changed = by_hook.iter().map(Change::line).collect();
+    let committed_paths: Vec<String> = committed.into_iter().map(|c| c.path).collect();
     crate::work::record::record_finish_survival(
         repo,
         &collab,

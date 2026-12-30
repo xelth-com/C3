@@ -146,6 +146,12 @@ fn is_document(raw: &str) -> bool {
     body.trim_start().starts_with(['{', '[']) && serde_json::from_str::<Value>(body).is_ok()
 }
 
+/// Whether `raw` is one JSON value of any kind: what a JSON file, or a line of JSON lines, has to stay.
+fn is_json(raw: &str) -> bool {
+    let body = raw.strip_prefix(BOM).unwrap_or(raw);
+    serde_json::from_str::<serde::de::IgnoredAny>(body).is_ok()
+}
+
 /// Clean one JSON document in place: every string value that can be cleaned is, every other byte stays. What
 /// still matches then - a field name, an id, what only the text as it is written shows - is
 /// [`Cleaned::left`].
@@ -343,7 +349,7 @@ fn clean_named(name: &OsStr, raw: &str) -> Cleaned {
 /// one line may be all of it, so a line that hides a key behind escapes is not dropped, it is
 /// [`Cleaned::left`].
 pub fn clean_reply(raw: &str) -> Cleaned {
-    if is_document(raw) {
+    if is_json(raw) {
         return clean_document(raw);
     }
     let mut hits = line_hits(raw, 1);
@@ -369,12 +375,12 @@ pub fn clean_reply(raw: &str) -> Cleaned {
 /// Clean JSON lines that are no engine's events: every line is a document of its own, what stands between them
 /// is taken together as [`clean_reply`] takes it. No line is dropped or withheld.
 fn clean_records(raw: &str) -> Cleaned {
-    if is_document(raw) {
+    if is_json(raw) {
         return clean_document(raw);
     }
     let mut parts: Vec<(usize, bool, String)> = Vec::new();
     for (i, line) in raw.split_inclusive('\n').enumerate() {
-        let record = is_document(line);
+        let record = is_json(line);
         match parts.last_mut() {
             Some((_, false, text)) if !record => text.push_str(line),
             _ => parts.push((i, record, line.to_string())),
@@ -1430,6 +1436,25 @@ mod tests {
         for name in ["01-x.events.jsonl", "events.jsonl"] {
             let c = clean_named(OsStr::new(name), &with(&key));
             assert!(c.text.contains("withheld") && c.left.is_empty(), "{name}");
+        }
+    }
+
+    // A line may be any JSON value: only a string is changed, and what matches in another one is named.
+    #[test]
+    fn a_scalar_in_json_lines_stays_json() {
+        redact::install_for_this_test(&[], "12345678|true");
+        let key = openai();
+        let with = |key: &str| {
+            format!("{{\"n\":1}}\n12345678\n\"is {key}\"\n[12345678,\"{key}\"]\ntrue\nnull\n")
+        };
+        let c = clean_named(OsStr::new("cases.jsonl"), &with(&key));
+        assert_eq!(c.text, with("[REDACTED:openai-key]"));
+        assert_eq!(c.left, ["project"]);
+        let lines: Vec<usize> = c.hits.iter().map(|h| h.line).collect();
+        assert_eq!(lines, [2, 3, 4, 4, 5]);
+        for raw in ["12345678", "[12345678]"] {
+            let c = clean_named(OsStr::new("1.json"), raw);
+            assert_eq!((c.text.as_str(), c.left.len()), (raw, 1));
         }
     }
 
