@@ -8,7 +8,7 @@
 //! Only the added lines are scanned (not the whole staged blob): a committed test fixture
 //! that carries a secret-shaped line must not re-block every later commit that merely
 //! touches the same file. A line already in HEAD is not re-flagged; only what this commit
-//! introduces is.
+//! introduces is. The path of each such file passes the redactor too, and is printed redacted.
 
 use std::path::Path;
 use std::process::Command;
@@ -24,11 +24,19 @@ pub struct SecretHit {
 }
 
 impl SecretHit {
-    /// The one-line report: `path: KIND` (never the value).
+    /// The one-line report: `path: KIND` (never the value, also when the path holds it).
     pub fn line(&self) -> String {
-        format!("{}: {}", self.path, self.kinds)
+        format!("{}: {}", shown_path(&self.path), self.kinds)
     }
 }
+
+/// A path as it may be printed: a name is a text like any other, a secret in it is redacted.
+pub fn shown_path(path: &str) -> String {
+    redact::redact(path).0
+}
+
+/// What is said of a staged file whose name holds a secret.
+const IN_NAME: &str = "in the file's name";
 
 /// Scan some staged bytes with the redactor. Returns `Some(kinds)` when it finds a secret, `None`
 /// when clean. The bytes are read as lossy UTF-8 first (the redactor is a line scanner), so a
@@ -83,6 +91,14 @@ pub fn scan_staged(repo_root: &Path, allow: &[String]) -> Vec<SecretHit> {
     };
     for path in paths {
         if allow.contains(&path) {
+            continue;
+        }
+        // (0.3.1) the name goes into the commit as the content does
+        if let Some(kinds) = scan_text_for_kinds(&path) {
+            hits.push(SecretHit {
+                path,
+                kinds: format!("{kinds} ({IN_NAME})"),
+            });
             continue;
         }
         // A staged key-container file is refused by its extension, regardless of content: these are
@@ -440,5 +456,16 @@ diff --git a/g.txt b/g.txt\n\
             kinds: "openai-key".into(),
         };
         assert_eq!(hit.line(), "src/cfg.rs: openai-key");
+    }
+
+    #[test]
+    fn a_path_with_a_secret_is_printed_redacted() {
+        let key = "sk-abcdefghijklmnopqrstuvwxyz0123456789";
+        let hit = SecretHit {
+            path: format!("notes/{key}.txt"),
+            kinds: "openai-key".into(),
+        };
+        assert!(!hit.line().contains(key), "{}", hit.line());
+        assert_eq!(shown_path("src/finish/mod.rs"), "src/finish/mod.rs");
     }
 }
