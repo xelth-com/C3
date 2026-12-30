@@ -198,6 +198,7 @@ const WRITING_FORMS: &[&[&str]] = &[
     &["arena", "--forget"],
     &["arena", "--confirm-github"],
     &["arena", "--forget-github"],
+    &["dashboard", "--add", "."],
     &["telemetry", "--backfill-ratings"],
     &["telemetry", "--backfill-ratings", "--dry-run"],
     &["telemetry", "--flush"],
@@ -301,6 +302,7 @@ const READING_FORMS: &[&[&str]] = &[
     &["budget", "show"],
     &["branches"],
     &["arena"],
+    &["dashboard", "--once", "--json"],
     &["doctor"],
 ];
 

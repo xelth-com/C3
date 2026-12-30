@@ -50,6 +50,8 @@ enum Commands {
     Scoreboard(c3::cli::scoreboard::ScoreboardArgs),
     /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --record`).
     Arena(c3::cli::arena::ArenaArgs),
+    /// A read-only page on this machine: plans, models, what runs, health.
+    Dashboard(c3::cli::dashboard::DashboardArgs),
     /// The one-line SessionStart availability summary.
     Hook(c3::cli::hook::HookArgs),
     /// Tell C3's makers of an idea, a fault or a complaint. Shows the exact payload and sends it only
@@ -139,6 +141,7 @@ fn child_gate(command: &Commands) -> ChildGate {
         Commands::Findings(a) => a.child_gate(),
         Commands::Scoreboard(_) => ChildGate::Mcp("c3_scoreboard"),
         Commands::Arena(a) => a.child_gate(),
+        Commands::Dashboard(a) => a.child_gate(),
         Commands::Hook(_) => ChildGate::SelfHandled,
         Commands::Complain(_) => ChildGate::Refused("c3 complain"),
         Commands::ForgetMe(_) => ChildGate::Refused("c3 forget-me"),
@@ -262,6 +265,7 @@ fn main() {
         Some(Commands::Findings(a)) => c3::cli::findings::run(a),
         Some(Commands::Scoreboard(a)) => c3::cli::scoreboard::run(a),
         Some(Commands::Arena(a)) => c3::cli::arena::run(a),
+        Some(Commands::Dashboard(a)) => c3::cli::dashboard::run(a),
         Some(Commands::Hook(a)) => c3::cli::hook::run(a),
         Some(Commands::Complain(a)) => c3::cli::telemetry::run_complain(a),
         Some(Commands::ForgetMe(a)) => c3::cli::telemetry::run_forget_me(a),
@@ -352,6 +356,7 @@ mod child_gate_tests {
         (&["arena"], LocalRead),
         (&["arena", "--task", "t", "--json", "--cases"], LocalRead),
         (&["arena", "--sent"], LocalRead),
+        (&["dashboard", "--once", "--json"], LocalRead),
         // the commands that keep their own hands off
         (&["hook"], SelfHandled),
         (&["hook", "--host", "codex"], SelfHandled),
@@ -418,6 +423,9 @@ mod child_gate_tests {
         (&["idea", "x"], Refused("c3 complain")),
         (&["forget-me"], Refused("c3 forget-me")),
         (&["arena", "--forget"], Refused("c3 arena")),
+        (&["dashboard"], Refused("c3 dashboard")),
+        (&["dashboard", "--open"], Refused("c3 dashboard")),
+        (&["dashboard", "--add", "."], Refused("c3 dashboard")),
         (&["arena", "--confirm-github"], Refused("c3 arena")),
         (&["arena", "--forget-github"], Refused("c3 arena")),
         (
@@ -642,6 +650,7 @@ mod child_gate_tests {
                 "arena",
                 "arena --task t --json --cases",
                 "arena --sent",
+                "dashboard --once --json",
             ]
         );
         let self_handled: Vec<&str> = FORMS

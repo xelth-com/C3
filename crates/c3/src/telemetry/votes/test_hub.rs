@@ -31,7 +31,7 @@ pub fn asked(body: &[u8]) -> Option<(VoterId, Payload)> {
         body,
         &Limits::V2,
         c3_votes_client::words::verify_signed,
-        |rules| rules == 1,
+        |rules| (1..=c3_votes_client::RULES).contains(&rules),
     );
     match checked {
         Checked::Verified(v) => Some((v.voter, v.payload.ok()?)),
@@ -47,7 +47,7 @@ impl MemHub {
             body,
             &Limits::V2,
             c3_votes_client::words::verify_signed,
-            |rules| rules == 1,
+            |rules| (1..=c3_votes_client::RULES).contains(&rules),
         );
         let req = match checked {
             Checked::Verified(v) => v,

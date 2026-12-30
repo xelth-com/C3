@@ -142,14 +142,17 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "kimi-for-coding-highspeed",
             "kimi-k2.5",
             "kimi-k3",
-            // (C3) the bare id of the model C3's roster runs
+            // (C3) the bare ids of the models C3's roster runs
             "k3.1-pro",
+            "k3.1-pro-highspeed",
+            "k3.2-flash",
             // The ids the kimi engine sends (`-m <provider>/<model>`, as kimi's config.toml spells
             // them): kept verbatim so a kimi reviewer's model is reported precisely, not `other`.
             "kimi-code/k3",
             "kimi-code/k3-256k",
             "kimi-code/k3.1-pro",
             "kimi-code/k3.1-pro-highspeed",
+            "kimi-code/k3.2-flash",
             "kimi-code/kimi-for-coding",
             "kimi-code/kimi-for-coding-highspeed",
         ],
@@ -175,6 +178,8 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             // (C3) the models C3's own roster runs under a public name
             "qwen4-max",
             "deepseek-v4.1-flash-1017",
+            "deepseek-v4.1-flash-1214",
+            "glm-5.4",
         ],
     },
     Vendor {

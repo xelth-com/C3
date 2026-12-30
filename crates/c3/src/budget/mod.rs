@@ -352,6 +352,10 @@ pub fn judge_hold(
                 c3_core::quota::format_percent(used_percent(w))
             ));
         }
+        // a window with room is not what was refused: its reset brings nothing back
+        if used_percent(w) < c3_core::quota::QUOTA_WARN_PERCENT {
+            return Hold::Keep;
+        }
         return Hold::Until(
             w.resets_at,
             format!("the {} resets then", window_long_name(w)),

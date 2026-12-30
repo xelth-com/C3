@@ -16,6 +16,7 @@ stands for **C**laude **C**odex **C**onsult: it began with Claude asking Codex f
   room: commit what you want to keep before a worker starts.
 - **An eye on the limits.** C3 reads how much of each plan is used and chooses accordingly.
 - **Everything is a file.** Questions, answers and findings lie next to your code.
+- **One page to look at.** `c3 dashboard` shows what each model used, which limits will last and what runs now.
 
 It works from Claude Code, Codex, Antigravity, Kimi Code, Qwen Code, Muse, Z Code, Grok, Mistral Vibe
 and MiniMax Code, on Windows and Linux. **To start,** tell your assistant: *"Install C3 from
@@ -39,6 +40,7 @@ exact and long; read the section you need.
 | know what a reviewer engine does and needs | [Engines](#engines) and the sections after it |
 | give a coding task to another model | [Worker runs](#worker-runs-c3-work), [docs/work-mode.md](docs/work-mode.md) |
 | understand who is seated and why someone is out | [Quota windows and the reading budget](#quota-windows-and-the-reading-budget) |
+| show the user spend, limits and running work on one page | `c3 dashboard`, [docs/dashboard.md](docs/dashboard.md) |
 | see what leaves the machine | [Telemetry](#telemetry-on-by-default-off-with-one-line) |
 | keep C3, the CLIs and the model ids current | [Updating C3](#updating-c3), [Keeping the reviewer CLIs current](#keeping-the-reviewer-clis-current) |
 | know what C3 writes into a repository | [The project folder `.c3/`](#the-project-folder-c3), [Branches and worktrees](#branches-and-worktrees) |
@@ -469,7 +471,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   times lie more than ten minutes apart the earlier one counts and the verdict names both. (z.ai prints
   its own time zone without saying so; C3 reads it as UTC+8.) A spent balance or a refused subscription
   (HTTP 402, `usage balance exhausted`, `insufficient balance`, a plan that does not cover the CLI) keeps
-  the reviewer out until its weekly or monthly window resets when that is known, else for 24 hours; a
+  the reviewer out until its weekly or monthly window resets when that window reads as used up, else for 6 hours; a
   usable reply ends it at once.
 - **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
   than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon
