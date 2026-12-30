@@ -1,11 +1,11 @@
 //! (0.4.0) The one place that gives up what a run owns: its files (cleaned of secrets), its throwaway
-//! worktree and its reservation, the recovery record.
+//! worktree, its temporary output files and its reservation, the recovery record.
 //!
 //! Nothing is touched while a process recorded for the run - its bridge, its engine, what a kill left -
 //! runs or cannot be judged. The record goes last and only when the rest is whole: on [`Release::Kept`]
 //! it stays and names what is left, and the next start, cancel or prune tries again.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use c3_core::run_fs;
 use c3_core::store::PendingRecord;
@@ -18,6 +18,8 @@ use crate::setup::branches;
 
 /// The worktree's path is this run's own (it made the name): nobody else can have a worktree there.
 pub const OWN_PATH: &str = "worktree_new";
+/// The output files of the run's turns in the system's temporary directory.
+const TEMP_FILES: &str = "temp_files";
 /// The `phase` of a record that is kept only for what its finished run could not give up.
 pub const ENDED: &str = "ended";
 
@@ -52,6 +54,72 @@ fn text<'a>(record: &'a Value, key: &str) -> &'a str {
     record.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// Name `files`, temporary output files of a turn, in the run's record - before the turn starts: a process
+/// that outlives the turn may write to them.
+pub fn name_temp_files(rec: &mut PendingRecord, files: &[PathBuf]) {
+    if c3_core::spelling::plugin() {
+        return;
+    }
+    let named = rec
+        .extra
+        .entry(TEMP_FILES.to_string())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Value::Array(named) = named {
+        for f in files {
+            let f = Value::from(f.to_string_lossy().into_owned());
+            if !named.contains(&f) {
+                named.push(f);
+            }
+        }
+    }
+}
+
+/// `file` is not given up with the run: the record names it no more.
+pub fn keep_temp_file(rec: &mut PendingRecord, file: &Path) {
+    if let Some(Value::Array(named)) = rec.extra.get_mut(TEMP_FILES) {
+        named.retain(|f| f.as_str().map(Path::new) != Some(file));
+    }
+}
+
+/// Remove the temporary output files `rec` names: only regular files directly in the temporary
+/// directory, under a name C3 makes. `Err`: the lines, when one could not be removed.
+fn remove_temp_files(rec: &Value) -> Result<Vec<String>, Vec<String>> {
+    let (mut said, mut whole) = (Vec::new(), true);
+    let named = rec.get(TEMP_FILES).and_then(Value::as_array);
+    for f in named.into_iter().flatten().filter_map(Value::as_str) {
+        let path = Path::new(f);
+        let done = match std::fs::symlink_metadata(path) {
+            Err(e) => Err(e),
+            Ok(m) => {
+                let ours = m.file_type().is_file()
+                    && path.parent() == Some(std::env::temp_dir().as_path())
+                    && path
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("codex-consult-"));
+                if !ours {
+                    said.push(format!(
+                        "{f} was left alone: not a temporary file of C3 here"
+                    ));
+                    continue;
+                }
+                run_fs::remove_file(path)
+            }
+        };
+        match done {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                whole = false;
+                said.push(format!("its temporary file {f} could not be removed: {e}"));
+            }
+            _ => {}
+        }
+    }
+    if whole {
+        Ok(said)
+    } else {
+        Err(said)
+    }
+}
+
 /// Release what the run of `record` owns; `task_dir` is its task's directory (a kill's record may lie
 /// elsewhere).
 pub fn release(repo: &Path, task_dir: &Path, record: &Path, by: By) -> Release {
@@ -78,7 +146,7 @@ pub fn release(repo: &Path, task_dir: &Path, record: &Path, by: By) -> Release {
         remove_tree(repo, &tree, rec.get(OWN_PATH) == Some(&Value::Bool(true)))
     };
     let files = scrub::dead_run(task_dir, &scrub::recorded_reply(&rec));
-    let done = settle(files, removed, &tree);
+    let done = settle([files, remove_temp_files(&rec)], removed, &tree);
     match done {
         Release::Released(mut lines) if by != By::Prune => match run_fs::remove_file(record) {
             Ok(()) => Release::Released(lines),
@@ -114,11 +182,13 @@ pub fn at_the_end(
         .map(|t| t.path().display().to_string())
         .unwrap_or(named);
     if let Some(why) = alive {
-        let left = if named.is_empty() {
-            String::new()
-        } else {
-            format!(" and its throwaway worktree {named} stays")
-        };
+        let mut left = String::new();
+        if rec.extra.contains_key(TEMP_FILES) {
+            left.push_str(", its temporary output files stay");
+        }
+        if !named.is_empty() {
+            left.push_str(&format!(" and its throwaway worktree {named} stays"));
+        }
         return Release::Kept(vec![format!(
             "a process of this run may still run ({why}): the files `{stem}.*` were not cleaned of secrets{left}; the next run of the task does it once the process is gone"
         )]);
@@ -135,11 +205,11 @@ pub fn at_the_end(
         )
         .map(|_| false),
     };
-    settle(scrub::run_files(handoffs, stem), removed, &named)
+    settle([scrub::run_files(handoffs, stem)], removed, &named)
 }
 
-fn settle(
-    files: Result<Vec<String>, Vec<String>>,
+fn settle<const N: usize>(
+    files: [Result<Vec<String>, Vec<String>>; N],
     tree: Result<bool, String>,
     named: &str,
 ) -> Release {
@@ -155,8 +225,10 @@ fn settle(
             ));
         }
     }
-    whole &= files.is_ok();
-    lines.extend(files.unwrap_or_else(|why| why));
+    for f in files {
+        whole &= f.is_ok();
+        lines.extend(f.unwrap_or_else(|why| why));
+    }
     if whole {
         Release::Released(lines)
     } else {
@@ -316,6 +388,33 @@ mod tests {
         let cancel = release(&dir, &task, &record, By::Cancel);
         assert!(matches!(cancel, Release::Kept(_)));
         assert!(record.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Of the temporary files a record names only a regular one, directly in the temporary directory and
+    // under a name C3 makes, goes; the others are named and hold nothing back.
+    #[test]
+    fn only_the_runs_own_temporary_files_are_removed() {
+        let id = uuid::Uuid::new_v4();
+        let tmp = std::env::temp_dir();
+        let own = tmp.join(format!("codex-consult-last-{id}.md"));
+        let foreign = tmp.join(format!("notes-{id}.md"));
+        let dir = tmp.join(format!("codex-consult-dir-{id}"));
+        let below = dir.join("codex-consult-last-1.md");
+        std::fs::create_dir(&dir).unwrap();
+        for f in [&own, &foreign, &below] {
+            std::fs::write(f, "x").unwrap();
+        }
+        let gone = tmp.join(format!("codex-consult-stderr-{id}.txt"));
+        let mut rec = PendingRecord::default();
+        name_temp_files(&mut rec, &[own.clone(), gone, foreign.clone()]);
+        name_temp_files(&mut rec, &[own.clone(), dir.clone(), below.clone()]);
+        let rec = Value::Object(rec.extra.into_iter().collect());
+        assert_eq!(rec[TEMP_FILES].as_array().unwrap().len(), 5);
+        let said = remove_temp_files(&rec).unwrap();
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(!own.exists() && foreign.exists() && below.exists());
+        std::fs::remove_file(&foreign).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

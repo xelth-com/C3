@@ -208,6 +208,8 @@ struct OtherRules<'a> {
     general: Vec<IgnoreLines>,
     /// The `.gitignore` of a directory (`""`, or ending in `/`).
     files: HashMap<String, IgnoreLines>,
+    /// `core.ignoreCase`: git compares the rules with the names without regard to case.
+    any_case: Result<bool, String>,
 }
 
 fn ignore_lines(file: &Path) -> IgnoreLines {
@@ -266,16 +268,20 @@ impl<'a> OtherRules<'a> {
                 None => Err("the repository's info/exclude was not found".into()),
             }
         });
+        let any_case = line(&["config", "--type=bool", "--get", "core.ignoreCase"])
+            .map(|v| v.as_deref() == Some("true"));
         OtherRules {
             repo,
             general: vec![global, exclude],
             files: HashMap::new(),
+            any_case,
         }
     }
 
     /// Whether another rule than the one for the whole directory `dir` (below `above`) excludes the
     /// file `path`; `Err`: it cannot be told.
     fn excludes(&mut self, path: &str, above: &str, dir: &str) -> Result<bool, String> {
+        let any_case = self.any_case.clone()?;
         let mut dirs = vec![String::new()];
         dirs.extend(path.match_indices('/').map(|(i, _)| path[..=i].to_string()));
         for d in &dirs {
@@ -292,8 +298,7 @@ impl<'a> OtherRules<'a> {
         let mut matchers = Vec::new();
         for (at, lines) in sources {
             let mut b = ignore::gitignore::GitignoreBuilder::new(self.repo.join(at));
-            b.case_insensitive(cfg!(any(windows, target_os = "macos")))
-                .map_err(|e| e.to_string())?;
+            b.case_insensitive(any_case).map_err(|e| e.to_string())?;
             for l in lines.as_ref().map_err(Clone::clone)? {
                 if !names_whole_dir(l.trim_end(), above, dir) {
                     b.add_line(None, l)

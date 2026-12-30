@@ -59,7 +59,13 @@ fn setup(tag: &str, count: usize, extra: &[(usize, &str)]) -> Env {
         .as_nanos();
     let work = std::env::temp_dir().join(format!("c3-rounds-{tag}-{}-{nanos}", std::process::id()));
     let repo = work.join("repo");
-    for d in ["home", "userhome", "modes", "repo/.collab/t/handoffs"] {
+    for d in [
+        "home",
+        "userhome",
+        "modes",
+        "tmp",
+        "repo/.collab/t/handoffs",
+    ] {
         std::fs::create_dir_all(work.join(d)).unwrap();
     }
     std::fs::write(repo.join("app.txt"), "one\n").unwrap();
@@ -124,6 +130,7 @@ impl Env {
         cmd.current_dir(&self.repo)
             .env("CODEX_HOME", self.work.join("home"))
             .env("HOME", self.work.join("userhome"))
+            .env("TMPDIR", self.work.join("tmp"))
             .env("CODEX_CONSULT_EXE", self.work.join("fake-codex.sh"))
             .env("CODEX_CONSULT_ROSTER", self.work.join("roster.json"))
             .env("CODEX_CONSULT_HEALTH", "none")
@@ -632,6 +639,19 @@ fn pending(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The temporary output files of the runs' turns.
+fn temp_files(e: &Env) -> usize {
+    std::fs::read_dir(e.work.join("tmp"))
+        .unwrap()
+        .flatten()
+        .filter(|f| {
+            f.file_name()
+                .to_string_lossy()
+                .starts_with("codex-consult-")
+        })
+        .count()
+}
+
 /// Look every 100 ms, at most 60 s, until `there` is true.
 fn wait_for(what: &str, mut there: impl FnMut() -> bool) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -900,12 +920,12 @@ fn a_survivor_keeps_the_files_and_the_worktree() {
     e.mode("m1", "");
     let (code, t) = e.c3(&start);
     assert_eq!(code, Some(1), "{t}");
-    assert_eq!((worktrees(&e), raw()), (1, 1), "{t}");
+    assert_eq!((worktrees(&e), raw(), temp_files(&e)), (1, 1, 1), "{t}");
     left.kill().unwrap();
     left.wait().unwrap();
     let (code, t) = e.c3(&start);
     assert_eq!(code, Some(0), "{t}");
-    assert_eq!((worktrees(&e), raw()), (0, 0), "{t}");
+    assert_eq!((worktrees(&e), raw(), temp_files(&e)), (0, 0, 0), "{t}");
     assert!(pending(&e.task("t")).is_empty());
 }
 
@@ -1039,6 +1059,51 @@ fn a_member_that_is_not_released_is_not_reported_cancelled() {
     let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x"]);
     assert_eq!(code, Some(0), "{t}");
     assert!(pending(&e.task("t")).is_empty());
+}
+
+// What held a cancelled member back is gone before the panel ends: the panel gives the rest up itself.
+#[test]
+fn the_end_of_the_panel_releases_a_cancelled_member() {
+    let e = setup("member-later", 2, &[]);
+    e.mode("m1", HANGS);
+    e.mode("m2", HANGS);
+    let (code, t) = e.c3(&[
+        "consult",
+        "--task",
+        "t",
+        "--prompt",
+        "x",
+        "--panel",
+        "--panel-all",
+        "--panel-order",
+        "roster",
+        "--detach",
+    ]);
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("both turns", || hangs(&e, "m1") && hangs(&e, "m2"));
+    let s = e.status("t");
+    let nn = |i: usize| s["members"][i]["handoff"].as_str().unwrap();
+    let record = e.task("t").join(format!(".consult.pending-{}.json", nn(0)));
+    let reply = json(&record)["reply"].as_str().unwrap().to_string();
+    let odd = e.task("t").join(reply.replace(".md", ".odd"));
+    std::os::unix::fs::symlink("/dev/null", &odd).unwrap();
+    let id = s["id8"].as_str().unwrap();
+    let cancel = |nn: &str| {
+        e.c3(&[
+            "consult", "--task", "t", "--cancel", "--id", id, "--member", nn,
+        ])
+    };
+    let (code, t) = cancel(nn(0));
+    assert_eq!(code, Some(1), "{t}");
+    assert!(record.exists(), "{t}");
+    std::fs::remove_file(&odd).unwrap();
+    let (code, t) = cancel(nn(1));
+    assert_eq!(code, Some(0), "{t}");
+    let (_, w) = e.c3(&["consult", "--task", "t", "--wait"]);
+    assert!(pending(&e.task("t")).is_empty(), "{w}");
+    let s = e.status("t");
+    let outcome = s["members"][0]["outcome"].as_str().unwrap();
+    assert!(!outcome.contains("not released"), "{s}");
 }
 
 // A member that dies while its worktree is being made leaves no worktree behind the panel.
@@ -1275,8 +1340,45 @@ fn a_denial_retry_is_recorded_like_every_turn() {
         ),
         "{t}"
     );
+    // what the survivor may still write to: the output files of both turns
+    assert_eq!(temp_files(&e), 2, "{r}");
     left.kill().unwrap();
     left.wait().unwrap();
+    // the next start removes them, and its own at its end
+    let next = e
+        .cmd(&[&start[..], &["--timeout-sec", "3"]].concat())
+        .env("CODEX_CONSULT_AGY_EXE", &agy)
+        .output();
+    assert_eq!(temp_files(&e), 0, "{}", text(&next.unwrap()));
+}
+
+// The ledger has the run and its reservation cannot be removed: said, and the reply's exit stays.
+#[test]
+fn a_reservation_that_stays_after_the_commit_is_named() {
+    let e = setup("receipt", 1, &[]);
+    let run = e
+        .cmd(&["consult", "--task", "t", "--prompt", "x"])
+        .env("CODEX_CONSULT_TEST_COMMIT_PAUSE_MS", "3000")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let task = e.task("t");
+    wait_for("the commit", || {
+        let files = std::fs::read_dir(task.join("handoffs")).unwrap().flatten();
+        files
+            .map(|f| f.file_name().to_string_lossy().to_string())
+            .any(|n| n.ends_with(".md"))
+    });
+    let record = task.join(&pending(&task)[0]);
+    std::fs::remove_file(&record).unwrap();
+    std::fs::create_dir(&record).unwrap();
+    let o = run.wait_with_output().unwrap();
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert_eq!(e.consults("t").len(), 1, "{t}");
+    let said = line(&t, "could not be removed");
+    assert!(said.contains(&record.display().to_string()), "{t}");
 }
 
 // Before its engine turn a member's record names what it does; `--status` says it.

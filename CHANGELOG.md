@@ -151,11 +151,11 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   and `--status --prune` remove the throwaway worktree of a run that died.
 - What a run owns (its files, its worktree, its reservation) goes only when every process recorded for it is gone. While a reviewer
   outlives C3 or a stop, `--status --prune`, `--cancel`, `c3 doctor --fix` and the end of the run leave its worktree and the files it
-  may write to; what could not be removed is named, a `--cancel` (of a run or a member) exits 1 then, `--status` says "not cancelled
-  in full", and `--cancel` again, the next start or a prune tries once more. A panel does so before it reserves its seats.
+  may write to, its output in the temporary directory included; what could not be removed is named, a `--cancel` (of a run or a
+  member) exits 1 then, `--status` says "not cancelled in full", and `--cancel` again, the next start or a prune tries once more. A panel does so before it reserves its seats.
   A worktree counts as removed when git has forgotten it too; one of C3's own that git holds locked is unlocked for that. A
   consultation that ended with a good reply keeps its exit 0 when its worktree or a file could not be given up: a `WARNING` line
-  names what is left and the recovery record stays.
+  names what is left and the recovery record stays. A reservation that could not be removed after the commit is named too.
 - Linux: an ended process that its parent has not collected is not taken for a reviewer that may still run, which held a task's
   next run back.
 - A sleep of the machine counts neither towards the stall limit nor towards the timeout; the silence before it still does. Where the

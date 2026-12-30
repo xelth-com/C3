@@ -460,6 +460,8 @@ struct Secondary {
     /// (wave 3c, F23-3) Where a secondary turn's kill writes the record it keeps, AT the kill
     /// (`None`: nothing is written - the unit tests).
     kill_site: Option<KillSite>,
+    /// (0.4.0) The temporary output files of the further turns, removed at the end of the run.
+    temp_files: Vec<PathBuf>,
     /// (wave 3c, F23-3) What the main turn's kill kept (its unknown tree's why stays in a secondary
     /// kill's record).
     main_kept: Option<KeptKill>,
@@ -5236,6 +5238,10 @@ fn run_live(mut ctx: Context) -> i32 {
     // recorded; the next run then scans the tree (`codex-consult.ps1:3299`).
     rec.state = PendingState::Launching;
     rec.extra.shift_remove("phase");
+    release::name_temp_files(
+        &mut rec,
+        &[ctx.last_msg_path.clone(), ctx.stderr_path.clone()],
+    );
     rec.note = format!(
         "{} is being started; its pid is not recorded yet",
         ctx.engine
@@ -7141,6 +7147,7 @@ fn finish(args: Finish) -> i32 {
                 format!("pid {}", pids.join(", "))
             })
         });
+    release::name_temp_files(&mut base_record, &sec.temp_files);
     let done = release::at_the_end(
         &ctx.repo_root,
         &ctx.handoffs_dir,
@@ -7199,6 +7206,7 @@ fn finish(args: Finish) -> i32 {
             usable = false;
             validation_error = String::new();
             keep_last_msg = true;
+            release::keep_temp_file(&mut base_record, &ctx.last_msg_path);
             if let Err(why) = crate::pack::clean::clean_file_outside(&ctx.last_msg_path) {
                 ctx.run_warnings.push(format!(
                     "{} could NOT be cleaned of secrets ({why})",
@@ -7954,12 +7962,13 @@ fn finish(args: Finish) -> i32 {
         let _ = store.write_pending(&pending, &ended);
     }
     drop(write_lock);
-    let _ = receipt;
 
     // (wave 27c, D8 / 28b, D13) the FULL machine-health retry (3 x 5 s), outside the write lock: it
     // applies the journal (this run's record and any other) and empties it; its OUTCOME, either way,
     // is in the summary (the console, and a detached run's status record). Never fails the run.
     let mut health_lines: Vec<String> = Vec::new();
+    // the ledger has the run, its reservation could not go: said, and the reply's exit stays
+    health_lines.extend(receipt.cleanup_warning.map(|w| format!("warning    : {w}")));
     if let (Some(cause), Some(hp), Some(rec)) = (&health_retry_cause, &health_path, &health_record)
     {
         let res = c3_core::health::add_machine_health_endpoint(hp, rec, &health_alive);
@@ -8301,10 +8310,15 @@ fn finish(args: Finish) -> i32 {
     }
     // temp file cleanup (F04-11: keep the raw last message when a failed `.reply.json` copy names
     // it as the kept original).
-    if !keep_last_msg {
-        let _ = run_fs::remove_file(&ctx.last_msg_path);
+    // (0.4.0) A process of the run that may still write to them: the kept record names them.
+    if alive.is_none() || c3_core::spelling::plugin() {
+        if !keep_last_msg {
+            let _ = run_fs::remove_file(&ctx.last_msg_path);
+        }
+        for f in sec.temp_files.iter().chain([&ctx.stderr_path]) {
+            let _ = run_fs::remove_file(f);
+        }
     }
-    let _ = run_fs::remove_file(&ctx.stderr_path);
 
     if usable {
         0

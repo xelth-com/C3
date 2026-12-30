@@ -1815,9 +1815,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 s.state,
                 SlotState::Waiting | SlotState::Blocked | SlotState::FailedStart
             );
-            // what a member that never started or died before its turn had is given up with its
-            // record; the record of one that ended without a result stays for the next start
-            let by = if never || st == "reserved" {
+            // what a member that never started, died before its turn or was cancelled had is given
+            // up with its record; the record of one that ended without a result stays for the next start
+            let by = if never || s.cancelled || st == "reserved" {
                 By::Recovery
             } else {
                 By::Prune
