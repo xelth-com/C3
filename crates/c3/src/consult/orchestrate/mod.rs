@@ -46,6 +46,7 @@ use super::args::{self, Options, Resolved};
 use super::effort::{sent_level, vocabulary_map};
 use super::ingest;
 use super::prompt::{self, OpenFinding};
+use super::release::{self, By, Release};
 use super::revision::{self, RevisionInfo};
 use super::section;
 use super::summary;
@@ -2010,9 +2011,14 @@ fn build_context(
             }
         } else if !o.provider.is_empty() {
             roster_rule = "provider".into();
-            roster_entry = providers::find_roster_entry(&roster, &o.provider, &o.model).cloned();
+            // the background of a detached run takes the entry its start resolved
+            roster_entry = match &o.drawn {
+                Some(d) => Some(drawn_entry(&roster, d).map_err(|m| (m, 1))?),
+                None => providers::find_roster_entry(&roster, &o.provider, &o.model).cloned(),
+            };
             // a bare label means the entry of it this session's roster keeps, when there is one
             if o.model.is_empty()
+                && o.drawn.is_none()
                 && roster_entry
                     .as_ref()
                     .is_some_and(|e| roster.session_out(e, session_role).is_some())
@@ -2303,6 +2309,18 @@ fn build_context(
                 roster_applied.push("model".into());
             }
             roster_entry = Some(e);
+        }
+        // an explicit choice travels to the background as a drawn one does
+        if let (None, Some(e)) = (&drawn, &roster_entry) {
+            drawn = Some(super::args::DrawnReviewer {
+                position: e.position as i64,
+                provider: e.provider.clone(),
+                model: e.model.clone(),
+                engine: entry_engine(e),
+                skipped: Vec::new(),
+                lines: Vec::new(),
+                mode: o.mode.clone(),
+            });
         }
         // (ext.c3.inactive) What is off runs in no way: not as a thread's own reviewer, not as a panel
         // member switched off while the panel ran, and not as a provider of the Codex config that
@@ -5006,17 +5024,15 @@ fn run_live(mut ctx: Context) -> i32 {
                 let line = super::recovery::run_line(item);
                 println!("{TOOL}: {line}");
                 ctx.recovery_lines.push(line);
-                // (0.4.0) a dead run's throwaway worktree goes with its record
-                if let Some(line) =
-                    super::recovery::release_worktree(&ctx.repo_root, &item.worktree)
-                {
-                    println!("{TOOL}: {line}");
-                }
-                // (0.4.0) a turn that never ended left its stream as it came
+                // (0.4.0) what the dead run owned goes with its record
                 let task_dir = store.task_dir(&ctx.task);
-                let cleaned = super::scrub::dead_run(&task_dir, &item.reply);
-                let keep = cleaned.is_err();
-                for line in cleaned.unwrap_or_else(|why| why) {
+                let done = release::release(&ctx.repo_root, &task_dir, &item.path, By::Recovery);
+                let (lines, keep) = match done {
+                    Release::Released(lines) => (lines, false),
+                    Release::Nothing => (Vec::new(), false),
+                    Release::Kept(why) => (why, true),
+                };
+                for line in lines {
                     println!("{TOOL}: {line}");
                     ctx.recovery_lines.push(line);
                 }
@@ -5044,15 +5060,20 @@ fn run_live(mut ctx: Context) -> i32 {
                             item.path.display()
                         ));
                     }
-                } else if !is_own && !keep {
-                    if let Err(e) = run_fs::remove_file(&item.path) {
-                        println!(
-                            "{TOOL}: could not remove the consumed recovery record {} ({e})",
-                            item.path.display()
-                        );
-                    }
                 }
             }
+        }
+
+        // (0.4.0) the background runs the reviewer its start announced, or nothing
+        let runs = c3_core::lineage::format_reviewer_lineage(
+            &ctx.identity.provider,
+            &ctx.identity.model,
+            &ctx.engine,
+        );
+        if let Some(announced) = super::detach::own_lineage(1).filter(|a| *a != runs) {
+            return refuse(&format!(
+                "the start announced {announced}, but {runs} would run now (the reviewer's configuration changed in between); nothing was started - start the run again."
+            ));
         }
 
         // Reserve the recovery record (`New-PendingRecord -State reserved`): this bridge's pid and
@@ -5073,20 +5094,7 @@ fn run_live(mut ctx: Context) -> i32 {
         if super::detach::is_active() {
             let n = ctx.consult_n;
             let handoff = format!("{:02}", ctx.nn);
-            // (0.4.0) the record names what runs; a difference from what the start announced is said
-            let ran = c3_core::lineage::format_reviewer_lineage(
-                &ctx.identity.provider,
-                &ctx.identity.model,
-                &ctx.engine,
-            );
             super::detach::update_member(1, |m| {
-                if m.lineage != ran {
-                    eprintln!(
-                        "{TOOL}: ERROR: the start announced {}, but {ran} runs (the reviewer's configuration changed in between).",
-                        m.lineage
-                    );
-                    m.lineage = ran;
-                }
                 m.state = "running".into();
                 m.n = Some(n);
                 m.handoff = handoff;
@@ -5120,13 +5128,13 @@ fn run_live(mut ctx: Context) -> i32 {
     // (nothing written under its numbers), no ledger entry.
     let launch_peak = c3_core::peak::peak_status_now(&ctx.peak_provider, 1);
     if !launch_peak.error.is_empty() {
-        let _ = run_fs::remove_file(store_pending_path(&store, &pending));
-        return refuse(&launch_peak.error);
+        let left = withdraw(&mut ctx, &store, &pending, &rec);
+        return refuse(&format!("{}{left}", launch_peak.error));
     }
     if ctx.o.off_peak_only && launch_peak.peak != Some(false) {
-        let _ = run_fs::remove_file(store_pending_path(&store, &pending));
+        let left = withdraw(&mut ctx, &store, &pending, &rec);
         return refuse(&format!(
-            "-OffPeakOnly: {} entered its peak window before launch ({}; now {}); nothing was started.",
+            "-OffPeakOnly: {} entered its peak window before launch ({}; now {}); nothing was started.{left}",
             ctx.peak_provider, launch_peak.schedule, launch_peak.local
         ));
     }
@@ -5144,9 +5152,9 @@ fn run_live(mut ctx: Context) -> i32 {
     // marker (only the `CODEX_CONSULT_TEST_HIDE_FAIL` hook forces this in C3), the engine start is
     // refused before launch — nothing is started, no record is written, no ledger entry.
     if let Some(why) = crate::engines::host_marker_hide_failure() {
-        let _ = run_fs::remove_file(store_pending_path(&store, &pending));
+        let left = withdraw(&mut ctx, &store, &pending, &rec);
         return refuse(&format!(
-            "the {} run is refused before launch: bridge failure: {why}; nothing was started.",
+            "the {} run is refused before launch: bridge failure: {why}; nothing was started.{left}",
             ctx.engine
         ));
     }
@@ -5164,6 +5172,8 @@ fn run_live(mut ctx: Context) -> i32 {
     if !c3_core::spelling::plugin() && (ctx.diff.is_some() || ctx.isolation.is_some()) {
         let phase = match ctx.isolation.as_mut() {
             Some(plan) => {
+                rec.extra
+                    .insert(release::OWN_PATH.into(), plan.at.is_none().into());
                 let at = plan
                     .at
                     .get_or_insert_with(crate::engines::worktree::fresh_path);
@@ -5177,7 +5187,13 @@ fn run_live(mut ctx: Context) -> i32 {
         let _ = store.write_pending(&pending, &rec);
         super::detach::note_phase("", phase);
     }
-    let setup_failure = match prepare_review_inputs(&mut ctx) {
+    let prepared = prepare_review_inputs(&mut ctx);
+    if prepared.is_err() && !release::is_ours(&rec) {
+        // the path of a resumed thread's worktree is taken: what lies there is not this run's
+        rec.extra.shift_remove("worktree");
+        let _ = store.write_pending(&pending, &rec);
+    }
+    let setup_failure = match prepared {
         Ok(()) => {
             // (R5) the prompt as the reviewer gets it: the patch's content-named path and its
             // redaction count, what was staged, the links the checkout lost
@@ -5186,10 +5202,12 @@ fn run_live(mut ctx: Context) -> i32 {
         }
         Err(super::reviewed::SetupError::Capability(msg)) => Some(msg),
         Err(super::reviewed::SetupError::Refused(msg)) => {
-            if !is_member {
-                let _ = run_fs::remove_file(store_pending_path(&store, &pending));
-            }
-            return refuse(&msg);
+            let left = if is_member {
+                String::new() // the panel releases it at its end
+            } else {
+                withdraw(&mut ctx, &store, &pending, &rec)
+            };
+            return refuse(&format!("{msg}{left}"));
         }
     };
     // The collab-directory snapshot (`$collabBefore`), taken after the reserved record, the tree
@@ -5218,8 +5236,8 @@ fn run_live(mut ctx: Context) -> i32 {
     let _prompt_guard = secondary::TempPromptFile::guard(ctx.prompt_file.clone());
     if let Some(pf) = &ctx.prompt_file {
         if let Err(e) = c3_core::store::write_text_atomic(pf, ctx.prompt_text.as_bytes()) {
-            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
-            return refuse(&format!("could not write the prompt file: {e}"));
+            let left = withdraw(&mut ctx, &store, &pending, &rec);
+            return refuse(&format!("could not write the prompt file: {e}{left}"));
         }
     }
 
@@ -5229,9 +5247,9 @@ fn run_live(mut ctx: Context) -> i32 {
         let ce =
             crate::engines::claude_auth::child_env(&ctx.engine_auth, ctx.engine_endpoint.as_ref());
         if !ce.problem.is_empty() {
-            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
+            let left = withdraw(&mut ctx, &store, &pending, &rec);
             return refuse(&format!(
-                "the claude run is refused before launch: the claude engine's child environment is not usable: {}; nothing was started.",
+                "the claude run is refused before launch: the claude engine's child environment is not usable: {}; nothing was started.{left}",
                 ce.problem
             ));
         }
@@ -5241,9 +5259,9 @@ fn run_live(mut ctx: Context) -> i32 {
     if !ctx.is_codex() {
         let hazard = cmd_argv_hazard(&ctx.engine_launcher, &ctx.argv);
         if !hazard.is_empty() {
-            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
+            let left = withdraw(&mut ctx, &store, &pending, &rec);
             return refuse(&format!(
-                "the {} run is refused before launch: {hazard}; nothing was started.",
+                "the {} run is refused before launch: {hazard}; nothing was started.{left}",
                 ctx.engine
             ));
         }
@@ -5269,18 +5287,11 @@ fn run_live(mut ctx: Context) -> i32 {
             }
         }
         if !crate::liveness::proc::pid_alive(m.parent_pid as u32, &m.parent_start_time) {
-            let path = store_pending_path(&store, &pending);
-            let rm = run_fs::remove_file(&path);
-            let suffix = match rm {
-                Ok(_) => String::new(),
-                Err(e) => format!(
-                    " (its recovery record '{}' could not be removed: {e})",
-                    path.display()
-                ),
-            };
+            let parent = m.parent_pid;
+            let left = withdraw(&mut ctx, &store, &pending, &rec);
             return refuse(&format!(
-                "the review panel run that launched this member (pid {}) is gone; this member stopped before starting {} - nothing was started{suffix}.",
-                m.parent_pid, ctx.engine
+                "the review panel run that launched this member (pid {parent}) is gone; this member stopped before starting {} - nothing was started.{left}",
+                ctx.engine
             ));
         }
     }
@@ -5408,13 +5419,14 @@ fn run_live(mut ctx: Context) -> i32 {
     let (outcome, detail) = match primary {
         Ok(r) => r,
         Err(e) => {
-            let _ = run_fs::remove_file(store_pending_path(&store, &pending));
+            let rec = rec_arc.lock().map(|r| r.clone()).unwrap_or_default();
+            let left = withdraw(&mut ctx, &store, &pending, &rec);
             if let Some(hp) = &health_path {
                 let _ = c3_core::health::unregister_machine_running(hp, bridge_pid, &|pid, st| {
                     crate::liveness::proc::pid_alive(pid, st)
                 });
             }
-            return refuse(&e);
+            return refuse(&format!("{e}{left}"));
         }
     };
 
@@ -5514,9 +5526,55 @@ fn prepare_review_inputs(ctx: &mut Context) -> Result<(), super::reviewed::Setup
             ctx.brief_sha = sha.clone();
             ctx.brief_from_revision = from.clone();
         }
+        // (0.4.0) from here on the tree goes only through [`release`], and a reviewer that outlives
+        // this process keeps it
+        let mut tree = tree;
+        tree.retain();
+        let named = crate::setup::branches::record_throwaway_task(
+            tree.path(),
+            &ctx.collab_root.join(ctx.task.as_str()),
+        );
         ctx.review_tree = Some(tree);
+        named.map_err(|why| {
+            super::reviewed::SetupError::Capability(format!(
+                "the task of the reviewer's throwaway worktree could not be recorded: {why}"
+            ))
+        })?;
     }
     Ok(())
+}
+
+/// (0.4.0) End a run before its reviewer: the worktree it may have made and its reservation go.
+/// Returns what the refusal adds when something had to stay (`""`: nothing did).
+fn withdraw(
+    ctx: &mut Context,
+    store: &FilesStore,
+    pending: &PendingRef,
+    rec: &PendingRecord,
+) -> String {
+    if rec.child_pid.is_none() && rec.state != PendingState::Reserved {
+        // nothing was started: no search for a process of it
+        let mut rec = rec.clone();
+        rec.state = PendingState::Reserved;
+        let _ = store.write_pending(pending, &rec);
+    }
+    if let Some(mut tree) = ctx.review_tree.take() {
+        let _ = tree.remove(); // one that stays is named below
+    }
+    let path = store_pending_path(store, pending);
+    match release::release(
+        &ctx.repo_root,
+        &store.task_dir(&ctx.task),
+        &path,
+        By::Recovery,
+    ) {
+        Release::Kept(why) => format!(
+            " Its recovery record {} stays: {}.",
+            path.display(),
+            why.join("; ")
+        ),
+        _ => String::new(),
+    }
 }
 
 /// (R5) Re-assemble the prompt once the run's `--diff` patch and throwaway worktree exist: the
@@ -6252,13 +6310,18 @@ fn finish(args: Finish) -> i32 {
         store,
         pending,
         outcome,
-        base_record,
+        mut base_record,
         detail,
         collab_before,
         when_iso,
         register_failure,
         kill_site,
     } = args;
+    // (0.4.0) every record of this run names the worktree it made
+    if let Some(t) = &ctx.review_tree {
+        let at = t.path().to_string_lossy().into_owned();
+        base_record.extra.insert("worktree".into(), at.into());
+    }
     let is_engine = !ctx.is_codex();
     let register_failure_text = register_failure.map(|err| {
         format!(
@@ -7070,8 +7133,32 @@ fn finish(args: Finish) -> i32 {
     // (0.4.0) No turn runs any more: the secrets the reviewer read go out of the files it left and out
     // of everything the records below are made of.
     let stem = format!("{:02}-{}-{}", ctx.nn, ctx.file_prefix, ctx.reply_name);
-    ctx.run_warnings
-        .extend(super::scrub::run_files(&ctx.handoffs_dir, &stem).unwrap_or_else(|said| said));
+    // What the run owns goes here too, unless a process of it may still run (0.4.0).
+    let alive = register_failure_text
+        .is_some()
+        .then(|| "its process could not be registered".to_string())
+        .or_else(|| {
+            let k = merged_kept(main_kept.clone(), sec.kept_kill.clone())?;
+            let mut pids: Vec<String> = k.survivors.iter().map(u32::to_string).collect();
+            pids.extend(k.unverified.iter().map(|u| u["pid"].to_string()));
+            Some(if pids.is_empty() {
+                "its kill was not confirmed".to_string()
+            } else {
+                format!("pid {}", pids.join(", "))
+            })
+        });
+    let done = release::at_the_end(
+        &ctx.repo_root,
+        &ctx.handoffs_dir,
+        &stem,
+        ctx.review_tree.as_mut(),
+        &base_record,
+        alive.as_deref(),
+    );
+    let left_over = matches!(done, Release::Kept(_)) && alive.is_none();
+    if let Release::Released(lines) | Release::Kept(lines) = done {
+        ctx.run_warnings.extend(lines);
+    }
     let main_events_text = crate::pack::clean::clean(&main_events_text).text;
     raw_text = crate::pack::clean::clean(&raw_text).text;
     if let Some(s) = structured.as_mut() {
@@ -7670,6 +7757,8 @@ fn finish(args: Finish) -> i32 {
         }
         kept_rec = Some(survivor_rec);
         RecoveryDisposition::Retain
+    } else if left_over {
+        RecoveryDisposition::Retain
     } else {
         RecoveryDisposition::Remove
     };
@@ -7677,6 +7766,8 @@ fn finish(args: Finish) -> i32 {
     let pending_note = if disposition == RecoveryDisposition::Retain {
         let state = if register_failure_text.is_some() {
             "launching"
+        } else if left_over {
+            "reserved"
         } else {
             "survivors"
         };
@@ -7701,7 +7792,7 @@ fn finish(args: Finish) -> i32 {
     // (wave 3c, F23-3) a kept record stays the kept one (a blocked commit below rewrites it with
     // its note, never with the base record that lacks the kill's evidence)
     let mut committing_record = kept_rec.unwrap_or_else(|| base_record.clone());
-    if disposition == RecoveryDisposition::Remove {
+    if disposition == RecoveryDisposition::Remove || left_over {
         committing_record.state = PendingState::Committing;
         committing_record.note = "the run is over; committing under the write lock".to_string();
         if !reply_json_record.is_empty() {
@@ -7851,6 +7942,16 @@ fn finish(args: Finish) -> i32 {
         Ok(r) => r,
         Err(e) => return refuse(&format!("the commit failed: {e}")),
     };
+    if left_over {
+        // (0.4.0) in the ledger, but something of the run is left: the record names it, and no process
+        let mut ended = base_record.clone();
+        ended.state = PendingState::Reserved;
+        ended.child_pid = None;
+        ended.child_start_time = String::new();
+        ended.note = "the run is over; what it left is named in its warnings".to_string();
+        ended.extra.insert("phase".into(), release::ENDED.into());
+        let _ = store.write_pending(&pending, &ended);
+    }
     drop(write_lock);
     let _ = receipt;
 

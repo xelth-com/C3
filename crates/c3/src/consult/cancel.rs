@@ -1,12 +1,13 @@
 //! (0.4.0) `--cancel --task <t> --id <id8> [--member <NN>]`: end a detached run, or one member of a
 //! detached panel, in ANY state - `--kick` stops an engine turn that runs, a run that still prepares
-//! has none. The reservation is released, the throwaway worktree the run recorded is removed, and the
-//! status record says `cancelled`; no ledger entry is written.
+//! has none. What it owned is given up ([`super::release`]) and the status record says `cancelled`; no
+//! ledger entry is written.
 //!
 //! A whole run is ended from here: its background process and everything below it. A member of a
 //! panel is ended by the panel itself, asked through `<task>/.consult.cancel-<NN>`: only the panel
 //! can keep a waiting member from starting. A result that is being written is never cut off. Exit
-//! `0` cancelled, `1` nothing was cancelled (it had ended, or cannot be reached), `3` the panel did
+//! `0` cancelled and nothing of it is left, `1` nothing was cancelled (it had ended, or cannot be reached)
+//! or something of it had to stay (named; the next run of the task or `--prune` tries again), `3` the panel did
 //! not answer in time (the request stays), `4` the command is misused.
 
 use std::path::{Path, PathBuf};
@@ -18,13 +19,15 @@ use chrono::Utc;
 use super::args::Options;
 use super::detach::{self, RunEntry};
 use super::detached::{read_detached_status, DetachedMember, DetachedRecord, MEMBER_DONE};
-use super::recovery;
+use super::release::{self, By, Release};
 use crate::liveness::{pending, proc};
 use crate::providers;
 
 const TOOL: &str = "codex-consult";
 /// The outcome of a cancelled run or member.
 pub const CANCELLED: &str = "cancelled by the operator";
+/// In the outcome of a cancelled member, before what of it could not be released.
+pub const NOT_RELEASED: &str = "; not released: ";
 /// How long a panel's answer is waited for.
 const MEMBER_WAIT: Duration = Duration::from_secs(45);
 /// How long a run that has just been started may take to name its process.
@@ -43,46 +46,6 @@ fn fail(msg: &str) -> i32 {
 /// The request file of member `nn` of a task's panel.
 pub fn request_path(task_dir: &Path, nn: u32) -> PathBuf {
     task_dir.join(format!(".consult.cancel-{nn:02}"))
-}
-
-/// Release what a stopped run or member left: its throwaway worktree, then its reservation. `Err`
-/// (why) when a process of it still runs, its result was being written, or its record cannot be
-/// read - then nothing is touched - and when its files are not all clean of secrets: the worktree is
-/// gone then, and the record stays for the next run of the task.
-pub fn release(repo: &Path, record: &Path) -> Result<Vec<String>, String> {
-    let rd = pending::read_pending_file(record);
-    if let Some(why) = rd.error {
-        return Err(why);
-    }
-    let Some(rec) = rd.record else {
-        return Ok(Vec::new());
-    };
-    if rec.get("state").and_then(|v| v.as_str()) == Some("committing") {
-        return Err(format!(
-            "{} was being written into the ledger when it stopped; the next run of the task settles it",
-            record.display()
-        ));
-    }
-    let check = pending::test_pending_active(&rec, record);
-    if check.active {
-        return Err(check.message);
-    }
-    let mut said: Vec<String> =
-        recovery::release_worktree(repo, &recovery::recorded_worktree(&rec))
-            .into_iter()
-            .collect();
-    if let Some(task_dir) = record.parent() {
-        match super::scrub::dead_run(task_dir, &super::scrub::recorded_reply(&rec)) {
-            Ok(lines) => said.extend(lines),
-            Err(why) => {
-                said.extend(why);
-                return Err(said.join("; "));
-            }
-        }
-    }
-    run_fs::remove_file(record)
-        .map_err(|e| format!("could not remove {}: {e}", record.display()))?;
-    Ok(said)
 }
 
 /// Run the `--cancel` command.
@@ -162,11 +125,11 @@ fn cancel_member(task_dir: &Path, run: &RunEntry, nn: u32) -> i32 {
         r.members
             .iter()
             .find(|m| m.handoff == nn)
-            .map(|m| (over(m), m.state.clone()))
+            .map(|m| (over(m), m.state.clone(), m.outcome.clone()))
     };
     match run.record.as_ref().and_then(state) {
         None => return fail(&format!("{shown} does not exist.")),
-        Some((true, s)) => return fail(&format!("{shown} has already ended (state {s}).")),
+        Some((true, s, _)) => return fail(&format!("{shown} has already ended (state {s}).")),
         _ => {}
     }
     let judged = detach::judge(run, Utc::now());
@@ -187,11 +150,16 @@ fn cancel_member(task_dir: &Path, run: &RunEntry, nn: u32) -> i32 {
             continue;
         };
         match state(&rec) {
-            Some((true, s)) if s == "cancelled" => {
+            Some((true, s, outcome)) if s == "cancelled" => {
+                if let Some((_, why)) = outcome.split_once(NOT_RELEASED) {
+                    return fail(&format!(
+                        "{shown} is stopped, but not cancelled in full; left as it is: {why}"
+                    ));
+                }
                 println!("{TOOL}: {shown} is cancelled; the panel goes on with the others.");
                 return 0;
             }
-            Some((true, s)) => {
+            Some((true, s, _)) => {
                 let _ = run_fs::remove_file(&request);
                 return fail(&format!("{shown} had already ended (state {s})."));
             }
@@ -312,9 +280,10 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
         Err(why) => kept.push(why),
         Ok(paths) => {
             for p in paths {
-                match release(repo, &p) {
-                    Ok(lines) => lines.iter().for_each(|l| println!("{TOOL}: {l}")),
-                    Err(why) => kept.push(why),
+                match release::release(repo, task_dir, &p, By::Cancel) {
+                    Release::Released(lines) => lines.iter().for_each(|l| println!("{TOOL}: {l}")),
+                    Release::Nothing => {}
+                    Release::Kept(why) => kept.extend(why),
                 }
             }
         }

@@ -534,6 +534,16 @@ impl ReviewTree {
         self.wt.path()
     }
 
+    /// [`ThrowawayWorktree::remove`].
+    pub(crate) fn remove(&mut self) -> Result<(), String> {
+        self.wt.remove()
+    }
+
+    /// [`ThrowawayWorktree::retain`].
+    pub(crate) fn retain(&mut self) {
+        self.wt.retain();
+    }
+
     /// The full sha the worktree checks out.
     pub fn sha(&self) -> &str {
         self.wt.sha()
@@ -2435,6 +2445,15 @@ mod tests {
             assert!(!p.contains(gone), "{gone}: {p}");
         }
         check_patch_not_empty(&r, &collab, &range, "HEAD~1..HEAD", false).unwrap();
+
+        // a rule for another path says nothing about the document
+        write(
+            ".gitignore",
+            ".c3/\n.collab/\n/CONNECTOR_HOOK.md\n/t/design.md\n",
+        );
+        let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
+        assert!(p.contains("+HOOK-CONTRACT"), "{p}");
+        assert!(p.contains("+DESIGN-TEXT"), "{p}");
 
         // a rule the one for the whole directory covers up keeps its file out
         write(

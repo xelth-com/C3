@@ -955,6 +955,10 @@ pub fn test_pending_active_with(
         } else {
             format!("; {writer_gone}")
         };
+        // (0.4.0) kept only for what its finished run could not give up
+        if pv_str(record, "phase", "") == crate::consult::release::ENDED {
+            return inactive(format!("its {cli} turn is over{suffix}"));
+        }
         return inactive(format!("reserved: {cli} was never started{suffix}"));
     }
 

@@ -160,17 +160,10 @@ impl PatchScope {
             return Ok(Vec::new());
         }
         let rules = deciding_rules(repo, &documents)?;
-        // the same path without the C3 directory: a rule like `*.env` that the directory's own
-        // rule covers up still counts
-        let bare: Vec<String> = documents
-            .iter()
-            .filter_map(|p| self.inside(p).map(|i| format!("{}{}", i.above, i.below)))
-            .collect();
-        let bare_hidden = super::reviewed::ignore_excluded(repo, &bare)?;
         let mut context_ignore = state_dir::ContextIgnore::new(repo);
         let mut other = OtherRules::new(repo);
         let mut out: Vec<String> = Vec::new();
-        for (p, bare) in documents.iter().zip(&bare) {
+        for p in &documents {
             let own_rule = rules.iter().any(|(path, rule)| {
                 path == p
                     && self
@@ -181,11 +174,7 @@ impl PatchScope {
             let covered = self
                 .inside(p)
                 .is_some_and(|i| other.excludes(p, i.above, i.dir) != Ok(false));
-            if own_rule
-                || covered
-                || bare_hidden.contains(bare)
-                || context_ignore.excluded(p, false)
-            {
+            if own_rule || covered || context_ignore.excluded(p, false) {
                 out.push(p.clone());
             }
         }

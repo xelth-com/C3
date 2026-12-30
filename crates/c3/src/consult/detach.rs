@@ -32,6 +32,7 @@ use super::detached::{
     build_death_record, detached_paths, judgement, member_guard, read_detached_status, DeathInputs,
     DeathRecord, DetachedMember, DetachedPaths, DetachedRecord, Judgement, PRUNE_DAYS,
 };
+use super::release::{By, Release};
 use crate::providers;
 
 const TOOL: &str = "codex-consult";
@@ -234,6 +235,15 @@ pub fn update_member<F: FnOnce(&mut DetachedMember)>(position: i64, f: F) {
             }
         }
     }
+}
+
+/// The reviewer this detached run announced for `position` (`None`: not a detached run).
+pub fn own_lineage(position: i64) -> Option<String> {
+    let g = sink().lock().ok()?;
+    let m = g.as_ref()?.record.members.iter();
+    m.into_iter()
+        .find(|m| m.position == position)
+        .map(|m| m.lineage.clone())
 }
 
 /// Set the summary block the run printed (a single run: its outcome lines up to `events file:`; a
@@ -2213,35 +2223,47 @@ pub fn query(o: &Options) -> i32 {
         .unwrap_or(0)
 }
 
+fn written_by_a_live_run(record: &Path) -> bool {
+    crate::liveness::pending::read_pending_file(record)
+        .record
+        .is_some_and(|r| crate::liveness::pending::test_pending_active(&r, record).writer_alive)
+}
+
 /// `-Status -Prune` (D6): delete the files of done/died/never-started/unreadable runs last written
 /// more than 7 days ago.
-/// (0.4.0) A run that died keeps its recovery records for the next run of the task; the throwaway
-/// worktree they name goes at once, whatever its age.
+/// (0.4.0) Whatever its age, a run that ended gives up what it still owns ([`super::release`]); its
+/// recovery records stay for the next run of the task.
 fn prune(runs: &[RunEntry], repo: &Path) {
     let now = Utc::now();
     for run in runs {
         let j = judge(run, now);
-        if let (true, Some(rec)) = (j.state == "died", run.record.as_ref()) {
+        let mut whole = true;
+        if let (true, Some(rec)) = (j.state == "died" || j.state == "done", run.record.as_ref()) {
             let dir = run.path.parent().unwrap_or(Path::new("."));
-            for path in super::cancel::records_of(dir, rec).unwrap_or_default() {
-                let read = crate::liveness::pending::read_pending_file(&path).record;
-                if let Some(r) = read
-                    .as_ref()
-                    .filter(|r| !crate::liveness::pending::test_pending_active(r, &path).active)
-                {
-                    for line in super::scrub::dead_run(dir, &super::scrub::recorded_reply(r))
-                        .unwrap_or_else(|why| why)
-                    {
-                        println!("{TOOL}: detached {}: {line}", run.id8);
+            let say = |line: &str| println!("{TOOL}: detached {}: {line}", run.id8);
+            let records = super::cancel::records_of(dir, rec).unwrap_or_else(|why| {
+                whole = false;
+                say(&why);
+                Vec::new()
+            });
+            for path in records {
+                // a later run may have taken the number of one that ended without a result
+                if j.state == "done" && written_by_a_live_run(&path) {
+                    continue;
+                }
+                match super::release::release(repo, dir, &path, By::Prune) {
+                    Release::Released(lines) => lines.iter().for_each(|l| say(l)),
+                    Release::Nothing => {}
+                    Release::Kept(why) => {
+                        whole = false;
+                        why.iter().for_each(|l| say(l));
                     }
                 }
-                let named = read.map(|r| super::recovery::recorded_worktree(&r));
-                if let Some(line) =
-                    super::recovery::release_worktree(repo, &named.unwrap_or_default())
-                {
-                    println!("{TOOL}: detached {}: {line}", run.id8);
-                }
             }
+        }
+        // the record of a run that still owns something is what a later prune finds it by
+        if !whole {
+            continue;
         }
         if !["done", "died", "never-started", "unreadable"].contains(&j.state.as_str()) {
             continue;

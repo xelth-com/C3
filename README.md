@@ -1170,8 +1170,9 @@ one session's memory. C3 keeps the state in the repository and checks it.
   record cannot be written is not used. Once that process is gone, or the worktree's folder is gone
   (git calls it prunable), it is a "stale c3 worktree" in `c3 branches` and `c3 doctor`, and `c3
   doctor --fix` removes it the same link-safe way. A throwaway path that is itself a link, one
-  without an owner record (whatever its age) and one whose owner cannot be checked (its start time
-  cannot be read) are reported and left alone. Every read path runs git with `GIT_OPTIONAL_LOCKS=0`,
+  without an owner record (whatever its age), one whose owner cannot be checked (its start time
+  cannot be read) and one whose run left a reviewer process that is still alive are reported and left
+  alone. Every read path runs git with `GIT_OPTIONAL_LOCKS=0`,
   so no check ever rewrites or locks the index.
 
 ### Build

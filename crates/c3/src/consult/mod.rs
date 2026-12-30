@@ -29,6 +29,7 @@ pub mod orchestrate;
 pub mod patch_scope;
 pub mod prompt;
 pub mod recovery;
+pub mod release;
 pub mod reviewed;
 pub mod revision;
 pub mod scrub;

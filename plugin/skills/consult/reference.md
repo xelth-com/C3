@@ -209,7 +209,7 @@ A panel acceptance runs 15–60 minutes. Add `--detach` and carry on.
   running, 5 = done without a required member. Before its engine turn a member shows its phase
   (`preparing: worktree`), not `running`. An ambiguous id
   prefix is refused. `--status --prune` deletes status files/logs of runs done/died > 7 days
-  and the throwaway worktree a dead run left.
+  and the throwaway worktree an ended run left, unless a process of that run is still alive.
 - `--wait [--id <id>] [--wait-timeout-sec <s>]` — block until done; without a timeout, up to the
   run's own budget. Use a value below your tool's command timeout.
 - `--kick --member <NN> [--id <id>]` — stop ONE running member by its handoff number; its
@@ -219,7 +219,8 @@ A panel acceptance runs 15–60 minutes. Add `--detach` and carry on.
 
 - `--cancel --id <id> [--member <NN>]` — end a detached run, or one member of its panel, in ANY state (waiting,
   preparing, running): processes stopped, reservation released, its throwaway worktree removed, state
-  `cancelled`, no ledger entry and no partial. To keep what a running reviewer wrote, use `--kick`.
+  `cancelled`, no ledger entry and no partial. Exit 1: something had to stay (a live process, a file or worktree
+  that could not be cleaned or removed; named) - the next run of the task or `--status --prune` tries again. To keep what a running reviewer wrote, use `--kick`.
 
 Record the detach id, the brief path and the come-back command in the task's `state.md`. While
 a detached run is live: never start a second consultation on the task, never edit the brief or

@@ -123,7 +123,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   reviewers an empty patch.
 - An `--artifact` the reviewed revision does not hold (untracked, or in an ignored directory) is copied into the reviewer's throwaway
   worktree, and the prompt says so. One outside the repository gets a warning.
-- A detached run keeps the reviewers its start announced: the background draws no second time, and `--status` names what ran.
+- A detached run keeps the reviewers its start announced, drawn or named by `--provider`: the background draws no second time, and
+  refuses before a turn when another reviewer would run.
 - A panel seat whose provider turns the turn away before any reply (quota, billing, sign-in, capacity) goes to the next reviewer of
   the draw. A required member that fails keeps nobody from running. A reviewer whose availability check got no answer is seated only
   when no checked one is left.
@@ -140,6 +141,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 consult --cancel --id <id> [--member <NN>]` ends a detached run, or one member of its panel, in any state: the reservation is
   released and its throwaway worktree removed. `--status` names the phase before the reviewer's turn. The next run of the task
   and `--status --prune` remove the throwaway worktree of a run that died.
+- What a run owns (its files, its worktree, its reservation) goes only when every process recorded for it is gone. While a reviewer
+  outlives C3 or a stop, `--status --prune`, `--cancel`, `c3 doctor --fix` and the end of the run leave its worktree and the files it
+  may write to; what could not be removed is named, a `--cancel` (of a run or a member) exits 1 then, and the next start or prune
+  tries again.
 - Linux: an ended process that its parent has not collected is not taken for a reviewer that may still run, which held a task's
   next run back.
 - A sleep of the machine counts neither towards the stall limit nor towards the timeout; the silence before it still does. Where the

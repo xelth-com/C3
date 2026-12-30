@@ -64,6 +64,9 @@ pub const PATCH_CHECK_CAP: usize = 50;
 /// admin directory when git removes or prunes the worktree. (0.2.5 R2, F13-8) It is not best effort:
 /// a worktree whose record cannot be written is not used ([`record_throwaway_owner`]).
 pub const THROWAWAY_OWNER_FILE: &str = "c3-owner";
+/// (0.4.0) Beside it: the directory of the task whose run made the worktree. Its recovery records name
+/// the processes that may use the worktree after the owner is gone.
+pub const THROWAWAY_TASK_FILE: &str = "c3-task";
 
 /// Marker file in an isolated worker worktree's git admin directory (`c3-work-keep`) meaning the
 /// worktree holds retained unapplied worker output (still awaiting `--apply`, `--revert`, or
@@ -963,6 +966,37 @@ pub(crate) fn record_throwaway_owner(worktree: &Path) -> Result<(), String> {
     }
 }
 
+/// (0.4.0) Record the task of a throwaway worktree ([`THROWAWAY_TASK_FILE`]). Not best effort: without
+/// it a reviewer that outlives C3 would lose its worktree to `c3 doctor --fix`.
+pub(crate) fn record_throwaway_task(worktree: &Path, task_dir: &Path) -> Result<(), String> {
+    let file = worktree_admin_dir(worktree)
+        .ok_or_else(|| "its git admin directory cannot be read from its .git file".to_string())?
+        .join(THROWAWAY_TASK_FILE);
+    let dir = std::path::absolute(task_dir).map_err(|e| e.to_string())?;
+    std::fs::write(&file, dir.to_string_lossy().as_bytes())
+        .map_err(|e| format!("{} could not be written ({e})", file.display()))
+}
+
+/// Why a process of the run that made the worktree may still use it, by its task's recovery records.
+fn throwaway_in_use(worktree: &Path) -> Option<String> {
+    let file = worktree_admin_dir(worktree)?.join(THROWAWAY_TASK_FILE);
+    match std::fs::read_to_string(&file) {
+        Ok(dir) => crate::consult::release::tree_in_use(Path::new(dir.trim_end()), worktree),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(format!("{} cannot be read ({e})", file.display())),
+    }
+}
+
+/// Whether this very process made the throwaway worktree.
+pub(crate) fn owned_by_this_process(worktree: &Path) -> bool {
+    worktree_admin_dir(worktree)
+        .and_then(|a| std::fs::read_to_string(a.join(THROWAWAY_OWNER_FILE)).ok())
+        .and_then(|t| parse_owner_record(&t))
+        .is_some_and(|(pid, start)| {
+            pid == std::process::id() && owner_liveness(pid, &start) == OwnerLiveness::Alive
+        })
+}
+
 /// Whether [`WORKER_KEEP_FILE`] is present in `worktree`'s git admin directory.
 pub(crate) fn has_worker_keep(worktree: &Path) -> bool {
     worktree_admin_dir(worktree).is_some_and(|admin| admin.join(WORKER_KEEP_FILE).is_file())
@@ -1097,7 +1131,18 @@ fn throwaway_verdict(path: &Path, prunable: bool) -> Option<StaleVerdict> {
     } else {
         None
     };
-    stale_verdict(&kind, prunable, owner, owner_liveness)
+    let verdict = stale_verdict(&kind, prunable, owner, owner_liveness);
+    match verdict {
+        // (0.4.0) the bridge is gone; what it started may not be
+        Some(StaleVerdict::Remove(_)) if kind == ThrowawayPath::Dir => match throwaway_in_use(path)
+        {
+            Some(why) => Some(StaleVerdict::LeaveAlone(format!(
+                "a process of its run may still use it, left alone ({why})"
+            ))),
+            None => verdict,
+        },
+        _ => verdict,
+    }
 }
 
 /// One stale worktree `c3 doctor --fix` tried to remove.
@@ -1125,7 +1170,7 @@ pub fn remove_stale_worktrees(repo_root: &Path) -> Vec<StaleRemoval> {
             let p = Path::new(&s.path);
             // a refused removal (a link inside that could not be detached, a root that is a link)
             // leaves the directory and reports it as not removed, whatever `exists` would say
-            let ok = crate::engines::worktree::remove_throwaway_worktree(repo_root, p);
+            let ok = crate::engines::worktree::remove_throwaway_worktree(repo_root, p).is_ok();
             StaleRemoval {
                 path: s.path.clone(),
                 removed: ok && std::fs::symlink_metadata(p).is_err(),
@@ -1135,27 +1180,42 @@ pub fn remove_stale_worktrees(repo_root: &Path) -> Vec<StaleRemoval> {
 }
 
 /// (0.4.0) Remove the throwaway worktree at `path`, as the record of a run that ended names it, with
-/// `c3 doctor --fix`'s own rules. `Ok(false)`: it is gone already; `Err`: it stays (why).
-pub(crate) fn remove_recorded_worktree(repo_root: &Path, path: &Path) -> Result<bool, String> {
+/// `c3 doctor --fix`'s own rules; one that this process made itself goes too. `own_path`: the run made
+/// the name, so a worktree there is its own even when the run was stopped before it wrote its owner
+/// record. `Ok(false)`: it is gone already; `Err`: it stays (why).
+pub(crate) fn remove_recorded_worktree(
+    repo_root: &Path,
+    path: &Path,
+    own_path: bool,
+) -> Result<bool, String> {
     if ThrowawayPath::of(path) == ThrowawayPath::Gone {
         return Ok(false);
     }
-    let report = quick_scan(repo_root, false).ok_or("git cannot list the worktrees")?;
+    let listed = git_out(repo_root, &["worktree", "list", "--porcelain"])
+        .ok_or("git cannot list the worktrees")?;
     // the name holds the run's uuid
-    let found = report
-        .stale_worktrees
-        .iter()
-        .find(|s| Path::new(&s.path).file_name() == path.file_name())
-        .ok_or("it is not registered as a worktree of this repository, or a live run owns it")?;
-    if !found.removable {
-        return Err(found.why.clone());
+    let Some(found) = parse_worktrees(&listed)
+        .into_iter()
+        .find(|w| Path::new(&w.path).file_name() == path.file_name())
+    else {
+        // stopped before git knew of it: the directory made for it is empty
+        if own_path && std::fs::remove_dir(path).is_ok() {
+            return Ok(true);
+        }
+        return Err("it is not registered as a worktree of this repository".to_string());
+    };
+    match throwaway_verdict(path, found.prunable) {
+        Some(StaleVerdict::Remove(_)) => {}
+        Some(StaleVerdict::LeaveAlone(why)) if own_path && why == NO_OWNER_RECORD => {}
+        Some(StaleVerdict::LeaveAlone(why)) => return Err(why),
+        None if owned_by_this_process(path) => {}
+        None => return Err("a live run owns it".to_string()),
     }
-    if crate::engines::worktree::remove_throwaway_worktree(repo_root, path)
-        && ThrowawayPath::of(path) == ThrowawayPath::Gone
-    {
+    crate::engines::worktree::remove_throwaway_worktree(repo_root, path)?;
+    if ThrowawayPath::of(path) == ThrowawayPath::Gone {
         return Ok(true);
     }
-    Err("it could not be removed; c3 doctor --fix tries again".to_string())
+    Err("it is still there after its removal".to_string())
 }
 
 // ---------------------------------------------------------------------------------------------

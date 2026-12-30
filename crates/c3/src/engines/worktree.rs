@@ -676,6 +676,12 @@ impl ThrowawayWorktree {
         Ok(root)
     }
 
+    /// From here on dropping `self` removes nothing: the worktree goes only by [`Self::remove`], and
+    /// one a run could not remove is left to the recovery record that names it.
+    pub(crate) fn retain(&mut self) {
+        self.keep_on_drop = true;
+    }
+
     /// Contained [`Root`] handle for this worktree.
     pub(crate) fn root_handle(&self) -> Result<&Root, String> {
         self.root()
@@ -1097,12 +1103,12 @@ fn unlink_outside_links(root: &Root, unlink: contain::UnlinkFn) -> Result<Vec<St
     Ok(removed)
 }
 
-/// (`c3 doctor --fix`) Remove a throwaway worktree a crashed run left behind, with exactly the
+/// (`c3 doctor --fix`, a run's release) Remove a throwaway worktree a crashed run left behind, with exactly the
 /// removal a live run's guard runs on drop ([`remove_worktree_dir`]: links inside are unlinked
 /// first, never followed, and nothing is deleted when that pass was not clean). The caller has
 /// established that `path` is such a worktree of `repo` and that no live run owns it
-/// (`setup::branches`). `true` only when the removal ran to the end; a refused one is `false`.
-pub(crate) fn remove_throwaway_worktree(repo: &Path, path: &Path) -> bool {
+/// (`setup::branches`). `Ok` only when the removal ran to the end.
+pub(crate) fn remove_throwaway_worktree(repo: &Path, path: &Path) -> Result<(), String> {
     let mut wt = ThrowawayWorktree {
         repo: repo.to_path_buf(),
         path: path.to_path_buf(),
@@ -1113,7 +1119,7 @@ pub(crate) fn remove_throwaway_worktree(repo: &Path, path: &Path) -> bool {
         root: None,
         keep_on_drop: true,
     };
-    wt.remove().is_ok()
+    wt.remove()
 }
 
 /// Remove a worktree using an ALREADY-OPENED and verified [`Root`] handle (`F10-8`), never
@@ -1928,7 +1934,7 @@ mod tests {
         let why = remove_worktree_dir(&base, &wt, None, &ops).expect_err("a link root is refused");
         assert!(why.contains("the worktree root is a link"), "{why}");
         assert!(git_calls().is_empty(), "{:?}", git_calls());
-        assert!(!remove_throwaway_worktree(&base, &wt));
+        assert!(remove_throwaway_worktree(&base, &wt).is_err());
         assert!(outside.join("sentinel.txt").exists());
         assert!(
             std::fs::symlink_metadata(&inner).is_ok(),

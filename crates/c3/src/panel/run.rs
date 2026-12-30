@@ -29,6 +29,7 @@ use c3_core::task_slug::TaskSlug;
 use serde_json::{json, Value};
 
 use crate::consult::args::{Options, Resolved};
+use crate::consult::release::{self, By, Release};
 use crate::panel::member::{MemberBrief, MemberSpec};
 use crate::providers;
 
@@ -1092,6 +1093,8 @@ struct Slot {
     start_error: String,
     /// (0.4.0) The operator cancelled it.
     cancelled: bool,
+    /// (0.4.0) What of a cancelled member had to stay, and why (`""`: nothing).
+    left: String,
     /// (0.4.0) Not started: [`RunnerInfo::held`].
     held: bool,
 }
@@ -1101,6 +1104,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     let dry = o.dry_run;
     let store = FilesStore::new(b.collab_root.clone());
     let task_dir = store.task_dir(&b.task);
+    let repo_root = providers::resolve_repo_root(&b.caller_cwd);
     let short = &b.panel_id[..b.panel_id.len().min(8)];
     // The bridge pid the members record as their `panel.parent_pid` and re-check before launching:
     // c3's own pid in production, the shim's pid under the harnesses.
@@ -1333,7 +1337,11 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             let pref = PendingRef::member(b.task.clone(), s.nn);
             if let Err(e) = store.write_pending(&pref, &rec) {
                 for w in &written {
-                    let _ = run_fs::remove_file(w);
+                    if let Release::Kept(why) =
+                        release::release(&repo_root, &task_dir, w, By::Recovery)
+                    {
+                        println!("{TOOL}: left as it is: {}", why.join("; "));
+                    }
                 }
                 eprintln!("{TOOL}: could not write the recovery record '{}': {e}; no panel member was started.", s.record_path.display());
                 return 1;
@@ -1352,24 +1360,17 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                     })
                     .unwrap_or(false)
             });
-            let cleaned = crate::consult::scrub::dead_run(&store.task_dir(&b.task), &item.reply);
-            if !is_member_own && cleaned.is_ok() {
-                if let Err(e) = run_fs::remove_file(&item.path) {
-                    println!(
-                        "{TOOL}: could not remove the consumed recovery record {} ({e})",
-                        item.path.display()
-                    );
-                }
-            }
             println!("{TOOL}: {}", crate::consult::recovery::run_line(item));
-            if let Some(line) = crate::consult::recovery::release_worktree(
-                &providers::resolve_repo_root(&b.caller_cwd),
-                &item.worktree,
-            ) {
-                println!("{TOOL}: {line}");
-            }
-            for line in cleaned.unwrap_or_else(|why| why) {
-                println!("{TOOL}: {line}");
+            // a record under a member's name is that member's now
+            let by = if is_member_own {
+                By::Prune
+            } else {
+                By::Recovery
+            };
+            if let Release::Released(lines) | Release::Kept(lines) =
+                release::release(&repo_root, &task_dir, &item.path, by)
+            {
+                lines.iter().for_each(|l| println!("{TOOL}: {l}"));
             }
         }
     } else {
@@ -1483,12 +1484,14 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                     slots[i].cancelled = false;
                     slots[i].state = SlotState::Done;
                 } else {
-                    match crate::consult::cancel::release(
-                        &providers::resolve_repo_root(&b.caller_cwd),
-                        &slots[i].record_path,
-                    ) {
-                        Ok(lines) => lines.iter().for_each(|l| println!("{TOOL}: {l}")),
-                        Err(why) => println!("{TOOL}: left as it is: {why}"),
+                    let record = &slots[i].record_path;
+                    match release::release(&repo_root, &task_dir, record, By::Cancel) {
+                        Release::Released(l) => l.iter().for_each(|l| println!("{TOOL}: {l}")),
+                        Release::Nothing => {}
+                        Release::Kept(why) => {
+                            slots[i].left = why.join("; ");
+                            println!("{TOOL}: left as it is: {}", slots[i].left);
+                        }
                     }
                 }
             }
@@ -1653,10 +1656,16 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 slots[i].state = SlotState::Blocked;
                 slots[i].cancelled = true;
                 slots[i].not_started = crate::consult::cancel::CANCELLED.to_string();
-                let _ = run_fs::remove_file(&slots[i].record_path);
+                let record = &slots[i].record_path;
+                if let Release::Kept(why) =
+                    release::release(&repo_root, &task_dir, record, By::Cancel)
+                {
+                    slots[i].left = why.join("; ");
+                }
+                let outcome = cancelled_outcome(crate::consult::cancel::CANCELLED, &slots[i].left);
                 crate::consult::detach::update_member(b.runners[slots[i].runner].position, |m| {
                     m.state = "cancelled".into();
-                    m.outcome = crate::consult::cancel::CANCELLED.into();
+                    m.outcome = outcome;
                 });
                 progress = true;
                 continue;
@@ -1810,17 +1819,32 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 s.state,
                 SlotState::Waiting | SlotState::Blocked | SlotState::FailedStart
             );
-            if never || st == "reserved" {
-                if let Err(e) = run_fs::remove_file(&s.record_path) {
-                    s.record_kept = true;
-                    println!(
-                        "{TOOL}: could not remove the unused recovery record {} ({e})",
-                        s.record_path.display()
-                    );
-                }
+            // what a member that never started or died before its turn had is given up with its
+            // record; the record of one that ended without a result stays for the next start
+            let by = if never || st == "reserved" {
+                By::Recovery
             } else {
+                By::Prune
+            };
+            let done = release::release(&repo_root, &task_dir, &s.record_path, by);
+            let kept = matches!(done, Release::Kept(_));
+            if let Release::Released(lines) | Release::Kept(lines) = done {
+                lines.iter().for_each(|l| println!("{TOOL}: {l}"));
+            }
+            if by == By::Prune || kept {
                 s.record_kept = true;
                 s.record_state = st;
+            } else if !s.left.is_empty() {
+                // what the cancel had to leave is gone now
+                s.left.clear();
+                let outcome = if s.state == SlotState::Killed {
+                    member_status(s, dry)
+                } else {
+                    s.not_started.clone()
+                };
+                crate::consult::detach::update_member(b.runners[s.runner].position, |m| {
+                    m.outcome = outcome;
+                });
             }
         }
     }
@@ -2274,13 +2298,25 @@ fn format_prior_counts(prior: &[c3_core::ledger::PriorFindingRef]) -> String {
     format!("prior: {}", parts.join(", "))
 }
 
+/// The outcome of a cancelled member; `left`: what of it had to stay.
+fn cancelled_outcome(said: &str, left: &str) -> String {
+    if left.is_empty() {
+        said.to_string()
+    } else {
+        format!("{said}{}{left}", crate::consult::cancel::NOT_RELEASED)
+    }
+}
+
 /// `Get-PanelMemberStatus`: one phrase for a member that ran/stopped.
 fn member_status(s: &Slot, dry: bool) -> String {
     match s.state {
-        SlotState::Killed if s.cancelled => format!(
-            "{} after {} s",
-            crate::consult::cancel::CANCELLED,
-            fmt_ps(s.wall, 1)
+        SlotState::Killed if s.cancelled => cancelled_outcome(
+            &format!(
+                "{} after {} s",
+                crate::consult::cancel::CANCELLED,
+                fmt_ps(s.wall, 1)
+            ),
+            &s.left,
         ),
         SlotState::Killed => format!(
             "killed by the panel after {} s (its guard: {} s)",
@@ -2500,6 +2536,7 @@ fn build_slot(p: &SlotBuild) -> Slot {
         not_started: String::new(),
         start_error: String::new(),
         cancelled: false,
+        left: String::new(),
         held: false,
     }
 }

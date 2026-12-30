@@ -242,7 +242,7 @@ pub struct ConsultArgs {
     #[arg(long)]
     pub kick: bool,
     /// (0.4.0) End a detached run (--id), or one member of it (--member), whatever it is doing:
-    /// its reservation is released and its throwaway worktree removed.
+    /// its reservation is released and its throwaway worktree removed; exit 1 when something had to stay.
     #[arg(long)]
     pub cancel: bool,
     /// (0.4.0) List the secret-shaped values in the records of --task (without it: of every task) by file,
