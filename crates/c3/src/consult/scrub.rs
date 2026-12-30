@@ -134,7 +134,7 @@ pub fn text(s: &mut String) {
 /// Clean a reviewer's reply before it is written to `file` (relative to the task). The line says that it
 /// is not clean: something in it stands where C3 changes nothing.
 pub fn reply(s: &mut String, file: &str) -> Option<String> {
-    let c = clean::clean_other(s);
+    let c = clean::clean_reply(s);
     let said = c.not_clean().map(|why| not_cleaned(file, &why));
     *s = c.text;
     said

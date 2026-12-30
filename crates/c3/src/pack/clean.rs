@@ -131,7 +131,7 @@ impl Cleaned {
     pub fn not_clean(&self) -> Option<String> {
         (!self.left.is_empty()).then(|| {
             format!(
-                "{} stands in a field name, in an id or only in the JSON as it is written, where C3 changes nothing; every other text value is clean: edit it by hand, or make the pattern narrower",
+                "{} stands in a field name, in an id or only in the text as it is written, where C3 changes nothing; every other text value is clean: edit it by hand, or make the pattern narrower",
                 self.left.join(", ")
             )
         })
@@ -331,19 +331,38 @@ fn clean_named(name: &OsStr, raw: &str) -> Cleaned {
     if name.ends_with(".jsonl") {
         return clean(raw);
     }
-    let c = clean_other(raw);
-    if name.ends_with(".json") && !c.hits.is_empty() && !is_document(raw) {
-        // cut off, or no JSON: one line may be all of it, so none is dropped for what hides in it
-        let kept = redact::replace_spans(raw, &redact::spans(raw));
-        if let Some(kind) = redact::key_in(&kept) {
-            return Cleaned {
-                text: redact::clean_pieces(&kept).map_or(kept, |(clean, _)| clean),
-                hits: c.hits,
-                left: vec![kind],
-            };
-        }
+    if name.ends_with(".json") {
+        clean_reply(raw)
+    } else {
+        clean_other(raw)
     }
-    c
+}
+
+/// Clean a reply: a JSON document as such. An engine's markdown, or JSON cut off, loses its values in place;
+/// one line may be all of it, so a line that hides a key behind escapes is not dropped, it is
+/// [`Cleaned::left`].
+pub fn clean_reply(raw: &str) -> Cleaned {
+    if is_document(raw) {
+        return clean_document(raw);
+    }
+    let mut hits = line_hits(raw, 1);
+    let kept = redact::replace_spans(raw, &redact::spans(raw));
+    let (text, places, mut rest) = redact::clean_pieces_in_place(&kept);
+    if let Some(kind) = redact::key_in(&text) {
+        // where only the lines together show it: the first one
+        let at = text.lines().position(|l| redact::key_in(l).is_some());
+        rest.push((at.unwrap_or(0) + 1, kind));
+    }
+    let mut left: Vec<String> = rest.iter().map(|(_, kind)| kind.clone()).collect();
+    left.sort();
+    left.dedup();
+    hits.extend(
+        places
+            .into_iter()
+            .chain(rest)
+            .map(|(line, kind)| Hit { line, kind }),
+    );
+    finish(Cleaned { text, hits, left })
 }
 
 /// Clean an engine's event stream: JSON lines, whatever else a CLI printed between them. A record that
@@ -354,8 +373,15 @@ pub fn clean(raw: &str) -> Cleaned {
         // an engine that prints its event pretty-printed
         let mut c = clean_document(raw);
         if !c.left.is_empty() {
-            c.text = format!("{}\n", withheld());
             c.left.clear();
+            // a record like any other: its field names and ids are cleaned too
+            let mut v =
+                serde_json::from_str(raw.strip_prefix(BOM).unwrap_or(raw)).unwrap_or_default();
+            c.text = Some(clean_value(&mut v, &mut Vec::new(), true))
+                .filter(|whole| *whole)
+                .map(|_| format!("{v:#}\n"))
+                .filter(|t| redact::key_in(t).is_none() && redact::clean_pieces(t).is_none())
+                .unwrap_or_else(|| format!("{}\n", withheld()));
         }
         return c;
     }
@@ -1305,6 +1331,47 @@ mod tests {
         let v = json_lines(&c.text);
         assert_eq!(v[0], serde_json::json!({"[REDACTED:project]": 1, "b": 2}));
         assert_eq!(v[1]["subtype"], "withheld");
+    }
+
+    // A stream that is one pretty document loses the field name or the id that matches, not the rest.
+    #[test]
+    fn a_pretty_event_with_a_matching_field_keeps_the_rest() {
+        redact::install_for_this_test(&[], "^(session|F01-1)$");
+        let key = openai();
+        let raw = serde_json::to_string_pretty(&serde_json::json!({
+            "session": "s", "id": "F01-1", "text": format!("says {key}"), "n": 1
+        }))
+        .unwrap();
+        let c = clean(&raw);
+        let v: Value = serde_json::from_str(&c.text).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "[REDACTED:project]": "s", "id": "[REDACTED:project]",
+                "text": "says [REDACTED:openai-key]", "n": 1
+            })
+        );
+        let kinds: Vec<&str> = c.hits.iter().map(|h| h.kind.as_str()).collect();
+        assert_eq!(kinds, ["project", "project", "openai-key"]);
+        assert_eq!((c.left.len(), clean(&c.text).hits.len()), (0, 0));
+    }
+
+    // A reply that is no JSON document keeps its line around a key behind escapes, and is named.
+    #[test]
+    fn a_markdown_reply_keeps_the_line_that_hides_a_key() {
+        const LONG: &str = "q7Zp2Kd9Xw4Lm8Rt5Vb1Nc6Hs3Jf0Gyu";
+        redact::install_for_this_test(&[("MISTRAL_API_KEY", LONG)], "");
+        let piece = &LONG[..16];
+        for hidden in [escaped(piece), escaped(LONG)] {
+            let with = |p: &str| format!("**ACCEPT** {p} and {hidden}, the rest is right");
+            let c = clean_named(OsStr::new("1.reply.json"), &with(piece));
+            assert_eq!(c.text, with("<redacted:MISTRAL_API_KEY>"));
+            assert_eq!(c.left, ["MISTRAL_API_KEY"]);
+            assert_eq!(c, clean_reply(&with(piece)));
+        }
+        let c = clean_reply(&format!("one\n{piece} two\n"));
+        assert_eq!(c.text, "one\n<redacted:MISTRAL_API_KEY> two\n");
+        assert_eq!((c.hits[0].line, c.left.len()), (2, 0));
     }
 
     // The name of the file tells what it is: a reply is never withheld, on one line or cut off either.

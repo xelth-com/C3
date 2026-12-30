@@ -246,6 +246,24 @@ pub(crate) fn clean_pieces(text: &str) -> Option<(String, Vec<(usize, String)>)>
     extra().clean_pieces(text)
 }
 
+/// [`clean_pieces`] for a text that keeps its lines: the clean text, where the pieces were, and where one
+/// behind escapes still is.
+#[allow(clippy::type_complexity)]
+pub(crate) fn clean_pieces_in_place(
+    text: &str,
+) -> (String, Vec<(usize, String)>, Vec<(usize, String)>) {
+    let extra = extra();
+    let (mut out, mut places, mut left) = (String::new(), Vec::new(), Vec::new());
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        let spans = extra.pieces(line);
+        let clean = replace_spans(line, &spans);
+        places.extend(spans.into_iter().map(|s| (i + 1, s.kind)));
+        left.extend(extra.hidden_piece(&clean).map(|kind| (i + 1, kind)));
+        out.push_str(&clean);
+    }
+    (out, places, left)
+}
+
 /// (0.4.0) What this machine and this repository add to the built-in rules; see [`install`].
 #[derive(Default)]
 struct Extra {
@@ -351,6 +369,9 @@ impl Extra {
 
     /// The kind of a piece `text` holds behind JSON escapes.
     fn hidden_piece(&self, text: &str) -> Option<String> {
+        if self.grams.is_empty() {
+            return None;
+        }
         let mut cur = crate::engines::qwen::unescaped(text)?;
         for _ in 0..16 {
             if let Some(s) = self.pieces(&cur).into_iter().next() {
