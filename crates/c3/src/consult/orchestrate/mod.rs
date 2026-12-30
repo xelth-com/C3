@@ -7160,9 +7160,12 @@ fn finish(args: Finish) -> i32 {
         ctx.run_warnings.extend(lines);
     }
     let main_events_text = crate::pack::clean::clean(&main_events_text).text;
-    raw_text = crate::pack::clean::clean(&raw_text).text;
+    ctx.run_warnings
+        .extend(super::scrub::reply(&mut raw_text, &ctx.hf("reply.json")));
     if let Some(s) = structured.as_mut() {
         super::scrub::value(s);
+        ctx.run_warnings
+            .extend(super::scrub::stored(&mut s.findings, "findings.json"));
     }
     let (mut main_stderr, mut main_event_error) = (main_stderr, main_event_error);
     for t in [
@@ -7672,7 +7675,11 @@ fn finish(args: Finish) -> i32 {
         entry.validation_error = semantics.validation_error();
     }
 
-    super::scrub::value(&mut entry);
+    // after the handoff was made: said on the console and in the entry
+    if let Some(w) = super::scrub::stored(&mut entry, "sessions.json") {
+        entry.warnings.push(serde_json::Value::String(w.clone()));
+        ctx.run_warnings.push(w);
+    }
     // Keep a copy for telemetry (the entry is moved into the commit below).
     let entry_for_telemetry = if ctx.telemetry_enabled {
         Some(entry.clone())

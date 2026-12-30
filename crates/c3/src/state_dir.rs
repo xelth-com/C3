@@ -367,8 +367,10 @@ impl Ensured {
                 self.created.join(", ")
             ));
         }
-        if self.gitignore_added {
-            v.push(format!("added `{GITIGNORE_LINE}` to .gitignore"));
+        let line = format!("added `{GITIGNORE_LINE}` to .gitignore");
+        // the move says it itself
+        if self.gitignore_added && !v.iter().any(|l| l.starts_with(&line)) {
+            v.push(line);
         }
         v
     }
@@ -415,6 +417,8 @@ pub fn ensure(repo_root: &Path, collab_root: Option<&Path>) -> Result<Ensured, S
     };
     let m = migrate_legacy(repo_root);
     out.moved = m.notes;
+    // set before anything below can end this call, so whoever commits knows whose file it is
+    out.gitignore_added = m.gitignore_added;
     if let Some(why) = m.deferred {
         out.moved.push(format!(
             "the project folder could not be moved now ({why}); using {LEGACY_STATE_DIR}/ for this run"
@@ -491,7 +495,9 @@ pub fn ensure(repo_root: &Path, collab_root: Option<&Path>) -> Result<Ensured, S
             Err(e) => return Err(format!("write {STATE_DIR}/{file}: {e}")),
         }
     }
-    out.gitignore_added = ensure_gitignore(repo_root)?;
+    if ensure_gitignore(repo_root)? {
+        out.gitignore_added = true;
+    }
     Ok(out)
 }
 
@@ -1041,6 +1047,8 @@ pub fn move_lock_holder(repo_root: &Path) -> Option<String> {
 pub struct Migration {
     /// `.eck/` was renamed to `.c3/`.
     pub moved: bool,
+    /// The `.c3/` line was added to `.gitignore` (one of [`Migration::notes`] says so).
+    pub gitignore_added: bool,
     /// One line per thing done or left.
     pub notes: Vec<String>,
     /// (S1 point 11) The move was due but could not be made now - a run may be live under `.eck/`,
@@ -1164,9 +1172,12 @@ pub fn migrate_legacy(repo_root: &Path) -> Migration {
     out.notes.extend(rel.relocated_notes(STATE_DIR));
     out.notes.extend(rel.left.iter().map(|l| relabel(l)));
     match ensure_gitignore(repo_root) {
-        Ok(true) => out.notes.push(format!(
-            "added `{GITIGNORE_LINE}` to .gitignore (the `{LEGACY_STATE_DIR}/` line is left as it is)"
-        )),
+        Ok(true) => {
+            out.gitignore_added = true;
+            out.notes.push(format!(
+                "added `{GITIGNORE_LINE}` to .gitignore (the `{LEGACY_STATE_DIR}/` line is left as it is)"
+            ))
+        }
         Ok(false) => {}
         Err(e) => out
             .notes

@@ -979,7 +979,9 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
   already staged. Every other untracked file stays out and is named (20, then a count) with the way to
   include it: `--add <path>` for one file or folder (repeatable; MCP: `"add": [paths]`),
   `--include-untracked` for all of them (MCP: `"include_untracked": true`). `--staged-only` (MCP:
-  `"staged_only": true`) commits exactly the index. The one exception: in a repository without a
+  `"staged_only": true`) commits exactly the index; a pre-finish check that changes the index ends it. A commit hook of
+  the repository may still add files: finish names them, puts them through the same gates and takes the commit back when
+  one refuses. A changed tracked file git was told not to look at (`assume-unchanged`, `skip-worktree`) is named, not taken. The one exception: in a repository without a
   `.gitignore` finish makes one (it keeps C3's own files out of git), commits it and names it. Ignored files and the run files C3 never commits
   (event streams, locks) are not listed.
 - **Pre-finish checks.** A repository's own checks go in `.c3/config.json`, e.g.

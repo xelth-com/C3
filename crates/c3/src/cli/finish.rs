@@ -152,6 +152,8 @@ pub fn run(args: FinishArgs) -> i32 {
                     "unstaged": r.unstaged,
                     "left_out_untracked": r.left_out.untracked,
                     "left_out_unstaged": r.left_out.unstaged,
+                    "left_out_hidden": r.left_out.hidden,
+                    "hook_changed": r.hook_changed,
                     "snapshot": r.snapshot_path.as_ref().map(|p| p.display().to_string()),
                     "snapshot_note": r.snapshot_note,
                     "pruned": r.pruned,
@@ -178,6 +180,15 @@ pub fn run(args: FinishArgs) -> i32 {
                 }
                 for p in &r.generated {
                     println!("{p} is among them: c3 finish made it (it keeps C3's own files out of git), nobody named it.");
+                }
+                if !r.hook_changed.is_empty() {
+                    println!(
+                        "Of the commit, a commit hook of the repository changed or added {} file(s) after C3's checks (looked at too):",
+                        r.hook_changed.len()
+                    );
+                    for s in &r.hook_changed {
+                        println!("  {}", shown_path(s));
+                    }
                 }
                 if !r.unstaged.is_empty() {
                     println!("Unstaged {} never-commit file(s).", r.unstaged.len());

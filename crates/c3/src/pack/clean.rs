@@ -6,8 +6,11 @@
 //! The rules are those of [`super::redact`]. What is judged is what a reader gets, not only what the
 //! file spells:
 //!
-//! * a JSON record is cleaned string by string (its field names too) and stays JSON; a string that holds
-//!   JSON itself is cleaned the same way;
+//! * a JSON document (a reply, a store of C3) is cleaned in place, string value by string value
+//!   ([`clean_document`]): its field names, its ids and its lists stay as they are. One that still holds
+//!   something then is said to be not clean;
+//! * an engine's event record ([`clean`]) is cleaned string by string, its field names too, and stays JSON;
+//!   one that cannot be cleaned is withheld. A string that holds JSON itself is cleaned as a document;
 //! * the texts a stream spreads over several records (the same field of the same kind of record, in
 //!   order) are also judged joined, so a key split over two of them is found;
 //! * a key that shows only once JSON escapes are decoded has no place of its own in the text: the line
@@ -119,55 +122,245 @@ pub struct Cleaned {
     pub text: String,
     /// One per line and kind, in order.
     pub hits: Vec<Hit>,
+    /// The kinds `text` still holds, because taking them out would change more than string values.
+    pub left: Vec<String>,
 }
 
-/// Clean a reviewer's file: an event stream (JSON lines, whatever else a CLI printed between them), one
-/// JSON document, or any other text.
-pub fn clean(raw: &str) -> Cleaned {
-    let mut hits = Vec::new();
-    // one JSON document (a reply file), pretty-printed as it was
-    if raw.trim_start().starts_with(['{', '[']) && raw.trim().contains('\n') {
-        if let Ok(mut v) = serde_json::from_str::<Value>(raw) {
-            let mut kinds = Vec::new();
-            clean_value(&mut v, &mut kinds);
-            if kinds.is_empty()
-                && redact::key_in(raw).is_none()
-                && redact::clean_pieces(raw).is_none()
-            {
-                return Cleaned {
-                    text: raw.to_string(),
-                    hits,
-                };
-            }
-            // the line is the one that shows the place when it is written as it is read
-            let places = line_hits(raw, 1);
-            hits.extend(if places.is_empty() {
-                kinds
-                    .into_iter()
-                    .map(|kind| Hit { line: 1, kind })
-                    .collect()
-            } else {
-                places
-            });
-            let mut text = serde_json::to_string_pretty(&v).unwrap_or_default();
-            if raw.ends_with('\n') {
-                text.push('\n');
-            }
-            if let Some((clean, places)) = redact::clean_pieces(&text) {
-                hits.extend(places.into_iter().map(|(line, kind)| Hit { line, kind }));
-                text = match serde_json::from_str::<Value>(&clean) {
-                    Ok(_) => clean,
-                    Err(_) => withheld_line(),
-                };
-            }
-            if let Some(kind) = redact::key_in(&text) {
-                hits.push(Hit { line: 1, kind });
-                text = withheld_line();
-            }
-            return finish(text, hits);
+impl Cleaned {
+    /// Why the text is not clean, `None` when it is.
+    pub fn not_clean(&self) -> Option<String> {
+        (!self.left.is_empty()).then(|| {
+            format!(
+                "{} stands in a field name, in an id or only in the JSON as it is written, where C3 changes nothing; every other text value is clean: edit it by hand, or make the pattern narrower",
+                self.left.join(", ")
+            )
+        })
+    }
+}
+
+const BOM: char = '\u{feff}';
+
+/// Whether `raw` is one JSON object or list.
+fn is_document(raw: &str) -> bool {
+    let body = raw.strip_prefix(BOM).unwrap_or(raw);
+    body.trim_start().starts_with(['{', '[']) && serde_json::from_str::<Value>(body).is_ok()
+}
+
+/// Clean one JSON document in place: every string value that can be cleaned is, every other byte stays. What
+/// still matches then - a field name, an id, what only the text as it is written shows - is
+/// [`Cleaned::left`].
+pub fn clean_document(raw: &str) -> Cleaned {
+    let mut c = Cleaned::default();
+    let (mut from, mut line) = (0, 1);
+    let strings = strings_of(raw);
+    let texts: Vec<String> = strings
+        .iter()
+        .map(|s| serde_json::from_str(&raw[s.at.clone()]).unwrap_or_default())
+        .collect();
+    for (s, text) in strings.iter().zip(&texts) {
+        line += raw[from..s.at.start].matches('\n').count();
+        c.text.push_str(&raw[from..s.at.start]);
+        from = s.at.end;
+        let written = &raw[s.at.clone()];
+        let name = |i: Option<usize>| i.map(|i| texts[i].as_str());
+        let mut now = text.clone();
+        let mut kinds = Vec::new();
+        clean_string(name(s.name), &mut now, &mut kinds, true);
+        c.hits.extend(kinds.iter().map(|kind| Hit {
+            line,
+            kind: kind.clone(),
+        }));
+        if kinds.is_empty() {
+            c.text.push_str(written);
+        } else if s.is_field || name(s.name.or(s.list)).is_some_and(is_id) {
+            c.text.push_str(written);
+            c.left.extend(kinds);
+        } else {
+            c.text.push_str(&Value::from(now).to_string());
         }
     }
+    c.text.push_str(&raw[from..]);
+    if !c.hits.is_empty() && !same_shape(raw, &c.text) {
+        c.text = raw.to_string();
+        c.left.extend(c.hits.iter().map(|h| h.kind.clone()));
+    }
+    // what only the text as it is written shows
+    let mut rest = redact::clean_pieces(&c.text).map_or(Vec::new(), |(_, places)| places);
+    if let Some(kind) = redact::key_in(&c.text) {
+        let at = line_hits(&c.text, 1).into_iter().find(|h| h.kind == kind);
+        rest.push((at.map_or(1, |h| h.line), kind));
+    }
+    for (line, kind) in rest {
+        c.left.push(kind.clone());
+        c.hits.push(Hit { line, kind });
+    }
+    c.left.sort();
+    c.left.dedup();
+    finish(c)
+}
 
+/// A string of a JSON text.
+struct Written {
+    /// Where it stands, with its quotes.
+    at: std::ops::Range<usize>,
+    is_field: bool,
+    /// The field it is the value of, and the one it stands in a list of: places in [`strings_of`].
+    name: Option<usize>,
+    list: Option<usize>,
+}
+
+fn strings_of(raw: &str) -> Vec<Written> {
+    let b = raw.as_bytes();
+    let mut out: Vec<Written> = Vec::new();
+    // the field whose value comes next, and that of every list open here (`None`: an object)
+    let mut name = None;
+    let mut lists: Vec<Option<usize>> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        i += 1;
+        let list = lists.last().copied().flatten();
+        match b[start] {
+            b'[' => lists.push(name.take().or(list)),
+            b'{' => {
+                name = None;
+                lists.push(None);
+            }
+            b']' | b'}' => {
+                lists.pop();
+            }
+            b',' => name = None,
+            b'"' => {
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i = (i + 1).min(b.len());
+                let is_field = raw[i..].trim_start().starts_with(':');
+                out.push(Written {
+                    at: start..i,
+                    is_field,
+                    name: name.take(),
+                    list,
+                });
+                if is_field {
+                    name = Some(out.len() - 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The fields beside `id`, `*_id` and `*_ids` by which the ledger, the findings and a reply name a run, a
+/// thread or a finding.
+const REFERENCES: &[&str] = &[
+    "consult_ref",
+    "parent_thread",
+    "same_as",
+    "superseded_by",
+    "supersedes",
+    "thread",
+    "thread_candidate",
+    "unchecked_prior_blockers",
+];
+
+/// Whether a field names what others refer to: such a value is never changed in a document.
+fn is_id(field: &str) -> bool {
+    field == "id"
+        || field.ends_with("_id")
+        || field.ends_with("_ids")
+        || REFERENCES.contains(&field)
+}
+
+/// Whether two JSON texts have the same fields, lists of the same length, the same ids and the same values
+/// that are no strings.
+fn same_shape(a: &str, b: &str) -> bool {
+    fn same(field: &str, a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => {
+                x.len() == y.len()
+                    && x.iter()
+                        .zip(y)
+                        .all(|((k, v), (l, w))| k == l && same(k, v, w))
+            }
+            (Value::Array(x), Value::Array(y)) => {
+                x.len() == y.len() && x.iter().zip(y).all(|(v, w)| same(field, v, w))
+            }
+            (Value::String(x), Value::String(y)) => !is_id(field) || x == y,
+            _ => a == b,
+        }
+    }
+    let read = |t: &str| serde_json::from_str::<Value>(t.strip_prefix(BOM).unwrap_or(t));
+    matches!((read(a), read(b)), (Ok(a), Ok(b)) if same("", &a, &b))
+}
+
+/// Clean a text that is no stream of events: one JSON document as such, anything else by its lines.
+pub fn clean_other(raw: &str) -> Cleaned {
+    if is_document(raw) {
+        clean_document(raw)
+    } else {
+        clean_lines(raw)
+    }
+}
+
+/// [`clean_plain`], and the pieces of a known value.
+fn clean_lines(raw: &str) -> Cleaned {
+    let mut c = clean_plain(raw, 1);
+    if let Some((clean, places)) = redact::clean_pieces(&c.text) {
+        c.text = clean;
+        c.hits
+            .extend(places.into_iter().map(|(line, kind)| Hit { line, kind }));
+    }
+    finish(c)
+}
+
+/// [`clean_other`] for a text people read: a document that has to stay whole there is taken by its lines here.
+pub fn clean_text_for_people(raw: &str) -> Cleaned {
+    let c = clean_other(raw);
+    if c.left.is_empty() {
+        c
+    } else {
+        clean_lines(raw)
+    }
+}
+
+/// Clean a file of a turn by what its name says it is: an engine's event stream, JSON, or a text.
+fn clean_named(name: &OsStr, raw: &str) -> Cleaned {
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    if name.ends_with(".jsonl") {
+        return clean(raw);
+    }
+    let c = clean_other(raw);
+    if name.ends_with(".json") && !c.hits.is_empty() && !is_document(raw) {
+        // cut off, or no JSON: one line may be all of it, so none is dropped for what hides in it
+        let kept = redact::replace_spans(raw, &redact::spans(raw));
+        if let Some(kind) = redact::key_in(&kept) {
+            return Cleaned {
+                text: redact::clean_pieces(&kept).map_or(kept, |(clean, _)| clean),
+                hits: c.hits,
+                left: vec![kind],
+            };
+        }
+    }
+    c
+}
+
+/// Clean an engine's event stream: JSON lines, whatever else a CLI printed between them. A record that
+/// cannot be cleaned is withheld, so nothing is [`Cleaned::left`]. For a document or a text that is no
+/// stream: [`clean_other`].
+pub fn clean(raw: &str) -> Cleaned {
+    if raw.trim().contains('\n') && is_document(raw) {
+        // an engine that prints its event pretty-printed
+        let mut c = clean_document(raw);
+        if !c.left.is_empty() {
+            c.text = format!("{}\n", withheld());
+            c.left.clear();
+        }
+        return c;
+    }
+
+    let mut hits = Vec::new();
     // every line that is a JSON record by itself, the lines between them together
     let lines: Vec<&str> = raw.split_inclusive('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
@@ -193,7 +386,9 @@ pub fn clean(raw: &str) -> Cleaned {
         flush(&mut out, &mut hits, plain, i);
         plain = i + 1;
         let mut kinds = Vec::new();
-        clean_value(&mut v, &mut kinds);
+        if !clean_value(&mut v, &mut kinds, true) {
+            v = withheld();
+        }
         out.push(if kinds.is_empty() {
             line.to_string()
         } else {
@@ -219,7 +414,7 @@ pub fn clean(raw: &str) -> Cleaned {
     for (i, _) in &records {
         if let Some(kind) = redact::key_in(&out[*i]) {
             hits.push(Hit { line: i + 1, kind });
-            out[*i] = withheld_line();
+            out[*i] = format!("{}\n", withheld());
         }
     }
     // the whole values first, over all records: a piece taken out before would hide the rest of it
@@ -233,28 +428,31 @@ pub fn clean(raw: &str) -> Cleaned {
                 kind,
             }));
             *text = match serde_json::from_str::<Value>(&clean) {
-                Err(_) if is_record => withheld_line(),
+                Err(_) if is_record => format!("{}\n", withheld()),
                 _ => clean,
             };
         }
     }
-    finish(out.concat(), hits)
+    finish(Cleaned {
+        text: out.concat(),
+        hits,
+        left: Vec::new(),
+    })
 }
 
-fn finish(text: String, mut hits: Vec<Hit>) -> Cleaned {
-    hits.sort();
-    hits.dedup();
-    Cleaned { text, hits }
+fn finish(mut c: Cleaned) -> Cleaned {
+    c.hits.sort();
+    c.hits.dedup();
+    c
 }
 
 /// The record that stands for one whose secret could not be taken out of it.
-fn withheld_line() -> String {
-    let v = serde_json::json!({
+fn withheld() -> Value {
+    serde_json::json!({
         "type": "c3",
         "subtype": "withheld",
         "reason": "C3 could not take a secret-shaped value out of this record, so it does not keep it",
-    });
-    format!("{v}\n")
+    })
 }
 
 /// `v` on one line, with the line end `line` had.
@@ -303,22 +501,20 @@ fn clean_plain(text: &str, first: usize) -> Cleaned {
             hits.push(Hit { line: first, kind });
         }
     }
-    Cleaned { text: out, hits }
+    Cleaned {
+        text: out,
+        hits,
+        left: Vec::new(),
+    }
 }
 
 /// Clean a text as a reader gets it: JSON as JSON, anything else by its lines. `kinds` gets what was in it.
 fn clean_text(text: &str, kinds: &mut Vec<String>) -> String {
-    let body = text.trim();
-    if body.starts_with(['{', '[']) {
-        if let Ok(mut v) = serde_json::from_str::<Value>(body) {
-            let before = kinds.len();
-            clean_value(&mut v, kinds);
-            if kinds.len() > before {
-                return text.replacen(body, &v.to_string(), 1);
-            }
-            if redact::key_in(body).is_none() {
-                return text.to_string();
-            }
+    if is_document(text) {
+        let c = clean_document(text);
+        if c.left.is_empty() {
+            kinds.extend(c.hits.into_iter().map(|h| h.kind));
+            return c.text;
         }
     }
     let c = clean_plain(text, 1);
@@ -326,45 +522,68 @@ fn clean_text(text: &str, kinds: &mut Vec<String>) -> String {
     c.text
 }
 
-/// Clean the texts of a JSON value C3 itself writes; whether anything was in it.
+/// Clean the texts of a JSON value C3 itself writes, its field names and ids aside; whether anything was taken
+/// out.
 pub fn clean_json(v: &mut Value) -> bool {
     let mut kinds = Vec::new();
-    clean_value(v, &mut kinds);
-    each_text(v, &mut |_, s| {
-        if let Some((clean, places)) = redact::clean_pieces(s) {
-            *s = clean;
-            kinds.extend(places.into_iter().map(|(_, kind)| kind));
-        }
-    });
+    clean_value(v, &mut kinds, false);
     !kinds.is_empty()
 }
 
-fn clean_value(v: &mut Value, kinds: &mut Vec<String>) {
+/// Clean the string `s`, the value of the field `name`; with `pieces` of the pieces of a known value too.
+fn clean_string(name: Option<&str>, s: &mut String, kinds: &mut Vec<String>, pieces: bool) {
+    let before = kinds.len();
+    let clean = clean_text(s, kinds);
+    if kinds.len() > before {
+        *s = clean;
+    }
+    // `"api_key": "<random>"`: the name that tells it stands in the field
+    if name.is_some_and(|k| redact::is_named_value(k, s)) {
+        kinds.push("named-value".to_string());
+        *s = "[REDACTED:named-value]".to_string();
+    }
+    if let Some((clean, places)) = pieces.then(|| redact::clean_pieces(s)).flatten() {
+        *s = clean;
+        kinds.extend(places.into_iter().map(|(_, kind)| kind));
+    }
+}
+
+/// `event`: a record of an engine. Its field names are cleaned too - `false` when that would make one field
+/// of two -, and the pieces of a known value are left to [`clean`], which looks for whole values over all
+/// records first. Any other value keeps its field names and its ids.
+fn clean_value(v: &mut Value, kinds: &mut Vec<String>, event: bool) -> bool {
     match v {
-        Value::String(s) => {
-            let before = kinds.len();
-            let clean = clean_text(s, kinds);
-            if kinds.len() > before {
-                *s = clean;
+        Value::String(s) => clean_string(None, s, kinds, !event),
+        Value::Array(a) => {
+            let mut ok = true;
+            for x in a {
+                ok &= clean_value(x, kinds, event);
             }
+            return ok;
         }
-        Value::Array(a) => a.iter_mut().for_each(|x| clean_value(x, kinds)),
         Value::Object(o) => {
-            *o = std::mem::take(o)
-                .into_iter()
-                .map(|(k, mut x)| {
-                    clean_value(&mut x, kinds);
-                    // `"api_key": "<random>"`: the name that tells it stands in the field
-                    if x.as_str().is_some_and(|s| redact::is_named_value(&k, s)) {
-                        kinds.push("named-value".to_string());
-                        x = Value::from("[REDACTED:named-value]");
-                    }
-                    (clean_text(&k, kinds), x)
-                })
-                .collect();
+            let mut ok = true;
+            for (k, x) in o.iter_mut() {
+                match x {
+                    Value::String(_) if !event && is_id(k) => {}
+                    Value::Array(a) if !event && is_id(k) && a.iter().all(Value::is_string) => {}
+                    Value::String(s) => clean_string(Some(k), s, kinds, !event),
+                    _ => ok &= clean_value(x, kinds, event),
+                }
+            }
+            if event {
+                let fields = o.len();
+                *o = std::mem::take(o)
+                    .into_iter()
+                    .map(|(k, x)| (clean_text(&k, kinds), x))
+                    .collect();
+                ok &= o.len() == fields;
+            }
+            return ok;
         }
         _ => {}
     }
+    true
 }
 
 /// Take out what shows only when the texts of a field are joined over the records. Returns the index of
@@ -447,11 +666,12 @@ fn clean_joined(records: &mut [(usize, Value)]) -> Vec<(usize, Option<String>)> 
 }
 
 /// Replace the file at `path` by its cleaned copy (the same directory, a new file renamed onto it, the
-/// same permissions). `Ok` says what was in it - nothing: the file stays untouched. `Err`: the file is
-/// as it was, or as somebody else left it meanwhile. The caller holds the file's directory, or one above
+/// same permissions). `Ok` says what was in it - nothing: the file stays untouched. `Err`: it is not clean -
+/// something in it could not be taken out ([`Cleaned::left`]), or it is as it was, or as somebody else left it
+/// meanwhile. The caller holds the file's directory, or one above
 /// it ([`run_fs::hold`]); without that nothing is read.
 pub fn clean_file(path: &Path) -> Result<Vec<Hit>, String> {
-    clean_in(&held_dir(path.parent().unwrap_or(path))?, path)
+    all_clean(clean_in(&held_dir(path.parent().unwrap_or(path))?, path)?)
 }
 
 /// [`clean_file`] for a file in a directory that is no run's (the temporary directory).
@@ -459,7 +679,11 @@ pub fn clean_file_outside(path: &Path) -> Result<Vec<Hit>, String> {
     let parent = path.parent().unwrap_or(path);
     let dir = Dir::open_ambient_dir(parent, cap_std::ambient_authority())
         .map_err(|e| format!("{} cannot be opened ({e})", parent.display()))?;
-    clean_in(&dir, path)
+    all_clean(clean_in(&dir, path)?)
+}
+
+fn all_clean(c: Cleaned) -> Result<Vec<Hit>, String> {
+    c.not_clean().map_or(Ok(c.hits), Err)
 }
 
 /// The handle of the directory `dir`, which this process holds or reaches from one it holds.
@@ -497,13 +721,15 @@ fn version(m: &cap_std::fs::Metadata) -> Version {
 
 const CHANGED: &str = "it was changed meanwhile and is left as it is";
 
-fn clean_in(dir: &Dir, path: &Path) -> Result<Vec<Hit>, String> {
+/// Replace the file by what [`clean_named`] makes of it, when that is another text.
+fn clean_in(dir: &Dir, path: &Path) -> Result<Cleaned, String> {
     redact::ready()?;
     let name = path.file_name().unwrap_or_default();
     let (raw, read, permissions) = read_version(dir, name)?;
-    let c = clean(&String::from_utf8_lossy(&raw));
-    if c.hits.is_empty() {
-        return Ok(c.hits);
+    let was = String::from_utf8_lossy(&raw);
+    let c = clean_named(name, &was);
+    if c.hits.is_empty() || c.text == was {
+        return Ok(c);
     }
     let mut tmp = OsString::from(".");
     tmp.push(name);
@@ -528,7 +754,7 @@ fn clean_in(dir: &Dir, path: &Path) -> Result<Vec<Hit>, String> {
     write().inspect_err(|_| {
         let _ = contain::remove_file_in(dir, &tmp);
     })?;
-    Ok(c.hits)
+    Ok(c)
 }
 
 /// Why a link or a pipe is not cleaned.
@@ -559,14 +785,23 @@ pub fn scan_handoffs(dir: &Path, fix: bool) -> Result<Vec<FileHits>, String> {
         let path = dir.join(&name);
         let (hits, error) = match kind {
             Ok(Some(Kind::File)) if fix => match clean_in(&handle, &path) {
-                Ok(hits) => (hits, None),
+                Ok(c) => {
+                    let why = c.not_clean();
+                    (c.hits, why)
+                }
                 Err(e) => match read_version(&handle, &name) {
-                    Ok((raw, ..)) => (clean(&String::from_utf8_lossy(&raw)).hits, Some(e)),
+                    Ok((raw, ..)) => (
+                        clean_named(&name, &String::from_utf8_lossy(&raw)).hits,
+                        Some(e),
+                    ),
                     Err(_) => (Vec::new(), Some(e)),
                 },
             },
             Ok(Some(Kind::File)) => match contain::read_file_in(&handle, &name) {
-                Ok(raw) => (clean(&String::from_utf8_lossy(&raw)).hits, None),
+                Ok(raw) => (
+                    clean_named(&name, &String::from_utf8_lossy(&raw)).hits,
+                    None,
+                ),
                 Err(e) => (Vec::new(), Some(e.to_string())),
             },
             Err(e) => (Vec::new(), Some(e.to_string())),
@@ -714,36 +949,51 @@ const SUBMODULE: &str = "160000";
 
 /// The contents of git objects, one after the other, from one `git cat-file --batch`.
 struct Blobs {
-    git: Arc<Mutex<std::process::Child>>,
-    ask: std::process::ChildStdin,
-    out: BufReader<std::process::ChildStdout>,
-    /// Its end tells the clock of [`Blobs::open`] that nobody reads any more.
+    /// `None` once somebody ended it: its pid may be another process's then.
+    git: Arc<Mutex<Option<std::process::Child>>>,
+    /// Its input and its output, `None` when they are closed.
+    pipes: Option<(
+        std::process::ChildStdin,
+        BufReader<std::process::ChildStdout>,
+    )>,
+    until: Instant,
+    /// Its end tells the clock of [`Blobs::start`] that nobody reads any more.
     _reading: std::sync::mpsc::Sender<()>,
 }
 
 impl Blobs {
-    /// git is ended after `time`, also while it is being read: that read fails.
     fn open(root: &Path, time: Duration) -> Result<Blobs, String> {
-        let mut git = git(root, &["cat-file", "--batch"])
+        Self::start(git(root, &["cat-file", "--batch"]), time)
+    }
+
+    /// git is ended after `time`, also while it is being read: that read fails. With everything below it:
+    /// Git for Windows has a `git.exe` that starts the real one, which would hold the pipe.
+    fn start(mut git: Command, time: Duration) -> Result<Blobs, String> {
+        let spawned_at = chrono::Utc::now();
+        let mut git = git
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
         let pipes = git.stdin.take().zip(git.stdout.take());
-        let git = Arc::new(Mutex::new(git));
+        let git = Arc::new(Mutex::new(Some(git)));
         let (reading, ended) = std::sync::mpsc::channel();
         let clocked = git.clone();
         std::thread::spawn(move || {
             if ended.recv_timeout(time) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                end(&clocked);
+                let mut git = clocked.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(mut git) = git.take() {
+                    let _ = crate::bounded::stop_held_tree(git.id(), spawned_at);
+                    let _ = git.kill();
+                    let _ = git.wait();
+                }
             }
         });
-        let (ask, out) = pipes.ok_or("git has no input or output")?;
         Ok(Blobs {
             git,
-            ask,
-            out: BufReader::new(out),
+            pipes: pipes.map(|(ask, out)| (ask, BufReader::new(out))),
+            until: Instant::now() + time,
             _reading: reading,
         })
     }
@@ -751,10 +1001,11 @@ impl Blobs {
     /// The first `max` bytes of `object`.
     fn read(&mut self, object: &str, max: u64) -> std::io::Result<Vec<u8>> {
         let broken = || std::io::Error::other("git cat-file gave no object");
-        writeln!(self.ask, "{object}")?;
-        self.ask.flush()?;
+        let (ask, out) = self.pipes.as_mut().ok_or_else(broken)?;
+        writeln!(ask, "{object}")?;
+        ask.flush()?;
         let mut head = String::new();
-        self.out.read_line(&mut head)?;
+        out.read_line(&mut head)?;
         let size: u64 = head
             .split_whitespace()
             .nth(2)
@@ -762,13 +1013,22 @@ impl Blobs {
             .ok_or_else(broken)?;
         let mut bytes = Vec::new();
         let kept = size.min(max);
-        (&mut self.out).take(kept).read_to_end(&mut bytes)?;
-        // the rest and the line end after it
-        let rest = size - kept + 1;
-        if bytes.len() as u64 != kept
-            || std::io::copy(&mut (&mut self.out).take(rest), &mut std::io::sink())? != rest
-        {
+        out.take(kept).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != kept {
             return Err(broken());
+        }
+        // the rest and the line end after it, not past the time either
+        let mut rest = size - kept + 1;
+        while rest > 0 {
+            let part = out
+                .fill_buf()?
+                .len()
+                .min(usize::try_from(rest).unwrap_or(usize::MAX));
+            if part == 0 || Instant::now() >= self.until {
+                return Err(broken());
+            }
+            out.consume(part);
+            rest -= part as u64;
         }
         Ok(bytes)
     }
@@ -776,14 +1036,14 @@ impl Blobs {
 
 impl Drop for Blobs {
     fn drop(&mut self) {
-        end(&self.git);
+        // without its pipes git ends by itself, also one that a wrapper started
+        self.pipes = None;
+        let mut git = self.git.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(mut git) = git.take() {
+            let _ = git.kill();
+            let _ = git.wait();
+        }
     }
-}
-
-fn end(git: &Mutex<std::process::Child>) {
-    let mut git = git.lock().unwrap_or_else(|p| p.into_inner());
-    let _ = git.kill();
-    let _ = git.wait();
 }
 
 /// The tracked files of `tree` that hold a value which is a key by its own form ([`redact::is_key_kind`]):
@@ -978,6 +1238,104 @@ mod tests {
         assert_eq!(lines, [2, 3, 4, 5, 5]);
         // nothing is left to find, and nothing changes again
         assert_eq!(clean(&c.text).hits, []);
+    }
+
+    // A pattern that fits a field name, an id or only the JSON as it is written changes nothing in a document.
+    #[test]
+    fn a_document_keeps_its_shape_and_loses_its_keys() {
+        let doc = "{\n  \"findings\": [\n    {\"id\": \"F01-1\", \"n\": 1.50, \"what\": \"key xlt_0123456789abcdef\"}\n  ],\n  \"findings\": [],\n  \"reference\": \"CASE-7\"\n}";
+        // only the one string changes, byte for byte
+        redact::install_for_this_test(&[], "xlt_[0-9a-f]{16,}");
+        let c = clean_other(doc);
+        assert_eq!(
+            c.text,
+            doc.replace("xlt_0123456789abcdef", "[REDACTED:project]")
+        );
+        assert_eq!((c.hits[0].line, c.left.len()), (3, 0));
+        for pattern in [
+            "^(findings|ratings|consults)$",
+            "^F01-1$",
+            r#""reference"\s*:\s*"CASE-[0-9]+""#,
+        ] {
+            redact::install_for_this_test(&[], pattern);
+            // a real key in a value goes, what matches beside it stays and is named
+            let with = |key: &str| doc.replace("xlt_0123456789abcdef", key);
+            for line_end in ["\n", ""] {
+                let on = |text: String| text.replace('\n', line_end);
+                let (doc, want) = (on(with(&openai())), on(with("[REDACTED:openai-key]")));
+                let c = clean_other(&doc);
+                assert_eq!(c.text, want, "{pattern}");
+                assert!(!c.hits.is_empty(), "{pattern}");
+                assert!(c.not_clean().unwrap().contains("project"), "{pattern}");
+            }
+        }
+        // so does a reference to an id, also in a list
+        redact::install_for_this_test(&[], "^F01-1$");
+        let refs = r#"{"finding_ids":["F01-1"],"same_as":"F01-1","topics":["F01-1"]}"#;
+        let c = clean_other(refs);
+        let want = refs.replace(
+            r#""topics":["F01-1"]"#,
+            r#""topics":["[REDACTED:project]"]"#,
+        );
+        assert_eq!(c.text, want);
+        assert_eq!(c.left, ["project"]);
+        let mut v: Value = serde_json::from_str(refs).unwrap();
+        clean_json(&mut v);
+        assert_eq!(v.to_string(), want);
+        // a number holds no marker
+        redact::install_for_this_test(&[("NUM_KEY", "12345678901234567890123456789012")], "");
+        assert!(clean_other("{\"n\":123456789012345678}")
+            .not_clean()
+            .is_some());
+        // what C3 holds in memory keeps its names and ids too
+        redact::install_for_this_test(&[], "^(findings|F01-1|secret words)$");
+        let mut v = serde_json::json!({"findings": [{"id": "F01-1", "what": "secret words"}]});
+        assert!(clean_json(&mut v));
+        assert_eq!(
+            v,
+            serde_json::json!({"findings": [{"id": "F01-1", "what": "[REDACTED:project]"}]})
+        );
+    }
+
+    // In an engine's record a field name goes too, unless two would become one: then the record goes.
+    #[test]
+    fn two_field_names_of_an_event_never_become_one() {
+        redact::install_for_this_test(&[], "^k[0-9]$");
+        let c = clean("{\"k1\":1,\"b\":2}\n{\"k1\":1,\"k2\":2}\n");
+        let v = json_lines(&c.text);
+        assert_eq!(v[0], serde_json::json!({"[REDACTED:project]": 1, "b": 2}));
+        assert_eq!(v[1]["subtype"], "withheld");
+    }
+
+    // The name of the file tells what it is: a reply is never withheld, on one line or cut off either.
+    #[test]
+    fn a_json_file_is_cleaned_or_said_to_be_not_clean() {
+        redact::install_for_this_test(&[], "\"ref\":\"C[0-9]\"");
+        let d = tempdir("json");
+        let _held = hold(&d);
+        let hidden = format!("\\u0067hp_{}", "a1B2c3D4".repeat(5));
+        for (name, raw, clean) in [
+            (
+                "1.reply.json",
+                "{\"ref\":\"C1\",\"x\":1}".to_string(),
+                false,
+            ),
+            ("2.reply.json", format!("{{\"x\":1,\"y\":\"{hidden}"), false),
+            (
+                "3.events.jsonl",
+                "{\"ref\":\"C1\",\"x\":1}".to_string(),
+                true,
+            ),
+        ] {
+            std::fs::write(d.join(name), &raw).unwrap();
+            assert_eq!(clean_file(&d.join(name)).is_ok(), clean, "{name}");
+            let now = std::fs::read_to_string(d.join(name)).unwrap();
+            assert_eq!(now == raw, !clean, "{name}: {now}");
+        }
+        let left = scan_handoffs(&d, true).unwrap();
+        assert!(left.iter().all(|f| f.error.is_some() && !f.hits.is_empty()));
+        assert_eq!(left.len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1323,6 +1681,23 @@ mod tests {
         let none = key_files(&d, Tree::Rev(&"0".repeat(40)), KEY_FILES_TIME);
         assert!(none.warning().unwrap().contains("not checked for keys"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // A `git` that only starts the real one: that one holds the pipe and is ended too.
+    #[cfg(unix)]
+    #[test]
+    fn a_wrapped_git_is_ended_with_what_it_started() {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", "sleep 30; :"]);
+        let started = Instant::now();
+        let mut b = Blobs::start(sh, Duration::from_millis(200)).unwrap();
+        assert!(b.read("x", 1).is_err());
+        drop(b);
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     // The time limit holds while git still sends a large file too.

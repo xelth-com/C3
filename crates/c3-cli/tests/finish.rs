@@ -1905,3 +1905,228 @@ fn the_switch_off_keeps_eck_and_c3_holds_c3s_own_files() {
     assert!(out.contains("total 1"), "used as given: {out}");
     let _ = std::fs::remove_dir_all(&repo);
 }
+
+/// Put a shell script in as a git hook of `repo`.
+#[cfg(unix)]
+fn put_hook(repo: &Path, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = repo.join(".git/hooks").join(name);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+const FINISH: [&str; 5] = ["finish", "--message", "feat: x", "--status", "done"];
+
+// (0.4.0) What the report names is what was committed: a file the repository's own hook adds is named, and it
+// passes the gates. When one refuses, the commit is taken back.
+#[cfg(unix)]
+#[test]
+fn what_a_commit_hook_adds_is_named_and_looked_at() {
+    let repo = scratch_repo("hook");
+    std::fs::write(repo.join("README.md"), "two\n").unwrap();
+    put_hook(
+        &repo,
+        "pre-commit",
+        "echo made > made.txt\ngit add made.txt",
+    );
+    let (code, out, err) = run_c3(&repo, &FINISH);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Staged 2 file(s):") && out.contains("  A made.txt"),
+        "{out}"
+    );
+    assert!(out.contains("changed or added 1 file(s)"), "{out}");
+    assert!(is_tracked(&repo, "made.txt"));
+
+    let key = "sk-abcdefghijklmnopqrstuvwxyz0123456789";
+    let stream = ".collab/w/work/01/events.jsonl";
+    let head = || {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["rev-parse", "HEAD"])
+            .output();
+        String::from_utf8(o.unwrap().stdout).unwrap()
+    };
+    let before = head();
+    for (script, want) in [
+        (
+            format!("echo '{key}' > made.txt\ngit add made.txt"),
+            "made.txt: openai-key",
+        ),
+        (
+            format!("mkdir -p .collab/w/work/01\necho x > {stream}\ngit add -f {stream}"),
+            stream,
+        ),
+    ] {
+        std::fs::write(repo.join("README.md"), format!("three {want}\n")).unwrap();
+        put_hook(&repo, "pre-commit", &script);
+        let (code, out, err) = run_c3(&repo, &FINISH);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            err.contains(want) && err.contains("The commit was taken back"),
+            "{err}"
+        );
+        assert!(!err.contains(key), "{err}");
+        assert_eq!(head(), before);
+        assert!(
+            staged_names(&repo).contains("README.md"),
+            "the content stays staged"
+        );
+        git(&repo, &["reset", "-q", "--hard"]);
+    }
+    // a commit that is not this run's alone is not taken back
+    std::fs::write(repo.join("README.md"), "four\n").unwrap();
+    put_hook(
+        &repo,
+        "pre-commit",
+        &format!("echo '{key}' > made.txt\ngit add made.txt"),
+    );
+    put_hook(
+        &repo,
+        "post-commit",
+        "rm .git/hooks/post-commit .git/hooks/pre-commit\ngit commit -q --allow-empty -m other",
+    );
+    let (code, _, err) = run_c3(&repo, &FINISH);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("STANDS"), "{err}");
+    assert_eq!(head_subject(&repo), "other");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+// The first commit of a repository is taken back too.
+#[cfg(unix)]
+#[test]
+fn a_first_commit_is_taken_back_too() {
+    let repo = scratch_repo("hook-first");
+    git(&repo, &["update-ref", "-d", "HEAD"]);
+    put_hook(&repo, "pre-commit", "echo x > a.key\ngit add a.key");
+    let (code, _, err) = run_c3(&repo, &FINISH);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.contains("a.key: key-container") && err.contains("taken back"),
+        "{err}"
+    );
+    assert_eq!(head_subject(&repo), "");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+// (0.4.0) `--staged-only` commits the index it was given: a check that stages something ends it.
+#[test]
+fn staged_only_refuses_an_index_a_check_changed() {
+    let repo = scratch_repo("drift");
+    std::fs::write(repo.join("a.rs"), "fn a() {}\n").unwrap();
+    git(&repo, &["add", "a.rs"]);
+    set_finish_checks(&repo, &["echo x> b.txt&& git add b.txt"]);
+    let args = [&FINISH[..], &["--staged-only"]].concat();
+    let (code, _, err) = run_c3(&repo, &args);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.contains("the index was changed") && err.contains("A b.txt"),
+        "{err}"
+    );
+    assert_eq!(head_subject(&repo), "init");
+    assert!(!repo.join(".c3/JOURNAL.md").exists(), "nothing was written");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+// (0.4.0) A changed tracked file git was told not to look at is named, and its mark stays.
+#[test]
+fn a_change_git_was_told_to_ignore_is_named() {
+    let repo = scratch_repo("hidden");
+    for f in [
+        "assumed.txt",
+        "skipped.txt",
+        "same.txt",
+        "sparse.txt",
+        "b.txt",
+    ] {
+        std::fs::write(repo.join(f), "one\n").unwrap();
+    }
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "files"]);
+    git(
+        &repo,
+        &[
+            "update-index",
+            "--assume-unchanged",
+            "assumed.txt",
+            "same.txt",
+        ],
+    );
+    git(
+        &repo,
+        &[
+            "update-index",
+            "--skip-worktree",
+            "skipped.txt",
+            "sparse.txt",
+        ],
+    );
+    std::fs::remove_file(repo.join("sparse.txt")).unwrap();
+    for f in ["assumed.txt", "skipped.txt", "b.txt"] {
+        std::fs::write(repo.join(f), "two\n").unwrap();
+    }
+    let (code, out, err) = run_c3(&repo, &FINISH);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Staged 1 file(s):\n  M b.txt"), "{out}");
+    assert!(
+        out.contains(
+            "2 tracked file(s) with changes, not taken: git was told to ignore changes of it"
+        ) && out.contains("  assumed.txt\n  skipped.txt\n"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("same.txt") && !out.contains("sparse.txt"),
+        "{out}"
+    );
+    let tags = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["ls-files", "-v"])
+        .output()
+        .unwrap();
+    let tags = String::from_utf8(tags.stdout).unwrap();
+    assert!(
+        tags.contains("h assumed.txt") && tags.contains("S skipped.txt"),
+        "{tags}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // one executable file, so the disk is seen to keep the bit
+        git(&repo, &["config", "core.fileMode", "false"]);
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(repo.join("b.txt"), mode).unwrap();
+        std::fs::write(repo.join("README.md"), "two\n").unwrap();
+        let (code, out, err) = run_c3(&repo, &FINISH);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            out.contains("  assumed.txt\n  b.txt\n  skipped.txt\n"),
+            "{out}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+// (0.4.0) A `.gitignore` the move of `.eck/` made is C3's own file as well: committed, and named.
+#[test]
+fn a_gitignore_the_move_made_is_committed_and_named() {
+    let repo = scratch_repo("move-ignore");
+    seed_legacy_folder(&repo);
+    git(&repo, &["rm", "-q", ".gitignore"]);
+    git(&repo, &["commit", "-qm", "none"]);
+    std::fs::write(repo.join("README.md"), "two\n").unwrap();
+    let (code, out, err) = run_c3(&repo, &FINISH);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("moved .eck/ to .c3/"), "{out}");
+    assert!(out.contains(".gitignore is among them"), "{out}");
+    assert_eq!(
+        out.matches("added `.c3/` to .gitignore").count(),
+        1,
+        "{out}"
+    );
+    assert!(is_tracked(&repo, ".gitignore"));
+    let _ = std::fs::remove_dir_all(&repo);
+}
