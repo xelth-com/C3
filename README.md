@@ -472,7 +472,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   its own time zone without saying so; C3 reads it as UTC+8.) A spent balance or a refused subscription
   (HTTP 402, `usage balance exhausted`, `insufficient balance`, a plan that does not cover the CLI) keeps
   the reviewer out until its weekly or monthly window resets when that window reads as used up, else for 6 hours; a
-  usable reply ends it at once.
+  usable reply or a new window ends it at once, and so does, for Grok, a later reading that is not used up.
 - **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
   than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon
   19:00`), at most three plans, the most left first. The session start adds them to its first line while
