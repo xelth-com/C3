@@ -223,7 +223,7 @@ pub fn parse_table(text: &str, now: DateTime<Utc>) -> Result<ArenaTable, String>
         return Err(format!("{FILE_NAME}: fetched_at lies in the future"));
     }
     let age_days = (now - fetched_at).num_days();
-    if age_days > MAX_AGE_DAYS {
+    if now - fetched_at > chrono::Duration::days(MAX_AGE_DAYS) {
         return Err(format!(
             "{FILE_NAME} is stale: fetched {age_days} days ago (at most {MAX_AGE_DAYS})"
         ));
