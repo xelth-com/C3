@@ -300,9 +300,9 @@ fn listed(listing: &[u8]) -> impl Iterator<Item = (&[u8], String, String)> {
     })
 }
 
-/// What the worktree of `row` holds that git does not report and that was not carried over: the hidden
-/// paths whose content is neither the one the run started from nor a verified one of the worker's. In
-/// words; empty: nothing, the worktree may go.
+/// What the worktree of `row` holds that git may not report and that was not carried over: the hidden
+/// paths whose content is neither the one the run started from nor a verified one of the worker's, and any
+/// tracked file whose execute bit is another one. In words; empty: nothing, the worktree may go.
 pub(super) fn held_back(wt_root: &Root, row: &TrustedRunRecord) -> Result<Vec<String>, String> {
     let before = row.unseen_before.as_ref().filter(|b| b.too_many.is_empty());
     let was = |p: &str| {
@@ -311,10 +311,13 @@ pub(super) fn held_back(wt_root: &Root, row: &TrustedRunRecord) -> Result<Vec<St
             .filter(|u| !u.flags.is_empty())
     };
     let mut hidden: BTreeMap<&[u8], (String, String)> = BTreeMap::new();
+    let mut other_mode: Vec<(&[u8], u32)> = Vec::new();
     let listing = ls_files(wt_root)?;
     for (path, flags, git_mode) in listed(&listing) {
         if !flags.is_empty() || std::str::from_utf8(path).is_ok_and(|p| was(p).is_some()) {
             hidden.insert(path, (flags, git_mode));
+        } else if let Some(mode) = other_executable(wt_root, before, path, &git_mode) {
+            other_mode.push((path, mode));
         }
     }
     let (mut budget, mut compared, mut held) = (MAX_TOTAL, 0usize, Vec::new());
@@ -360,7 +363,47 @@ pub(super) fn held_back(wt_root: &Root, row: &TrustedRunRecord) -> Result<Vec<St
             held.push(format!("`{shown}`: {what} on disk"));
         }
     }
+    // an executable bit that git was told not to look at; one it reported is in the verified fingerprint
+    for (raw, mode) in other_mode {
+        let carried = std::str::from_utf8(raw).ok().is_some_and(|path| {
+            let known = [
+                row.verified_fingerprints.get(path),
+                row.overlay_fingerprints.get(path),
+                row.left_by_check.get(path),
+            ];
+            known.iter().any(Option::is_some)
+                && fingerprint_in(wt_root, path)
+                    .is_ok_and(|fp| known.into_iter().flatten().any(|k| *k == fp))
+        });
+        if !carried {
+            let shown = String::from_utf8_lossy(raw);
+            held.push(format!("`{shown}`: mode {mode:04o} on disk"));
+        }
+    }
     Ok(named(held.into_iter()))
+}
+
+/// The mode of `path` on disk when its owner's execute bit, the one git keeps, is not the one it had
+/// before the worker (nobody knows that one: not the one in git).
+fn other_executable(
+    wt_root: &Root,
+    before: Option<&UnseenState>,
+    path: &[u8],
+    git_mode: &str,
+) -> Option<u32> {
+    if !matches!(git_mode, "100644" | "100755") {
+        return None;
+    }
+    let mode = mode_on_disk(wt_root, path)?;
+    let was = before.and_then(|b| {
+        let own = b.paths.get(String::from_utf8_lossy(path).as_ref());
+        match own.and_then(|u| u.disk.strip_prefix("mode ")) {
+            Some(m) => u32::from_str_radix(m, 8).ok(),
+            None => b.usual.get(git_mode).copied(),
+        }
+    });
+    let executable = was.map_or(git_mode == "100755", |m| m & 0o100 != 0);
+    ((mode & 0o100 != 0) != executable).then_some(mode)
 }
 
 /// Whether what is at `path` (`disk`, of [`on_disk`]) is what commit `base` has there.
