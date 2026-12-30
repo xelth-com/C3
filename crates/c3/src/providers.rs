@@ -1660,6 +1660,7 @@ impl Ctx {
         id: &ReviewerIdentity,
         roster_walk: bool,
     ) -> PreflightVerdict {
+        let verdict = self.recorded_limit_verdict(verdict, entry, id, roster_walk);
         // (wave 9, D4) a declared plan cap: two instant 429s mark the entry out until the cap resets
         let verdict = if !entry.plan_caps.is_empty() && id.resolved {
             let h = c3_core::health::endpoint_health(&self.consults, &id.fingerprint, self.utc_now);
@@ -1676,12 +1677,105 @@ impl Ctx {
             return verdict;
         }
         let pq = self.plan_quota(&entry.plan);
+        let of_one_model =
+            |q: &c3_core::health::Record| crate::budget::is_one_models_limit(entry, &q.message);
+        if pq.quota.as_ref().is_some_and(of_one_model) {
+            return verdict;
+        }
         let own = if id.resolved {
             id.fingerprint.as_str()
         } else {
             ""
         };
-        plan_quota_verdict(verdict, &entry.plan, own, &id.provider, &pq, roster_walk)
+        let before = verdict.clone();
+        let v = plan_quota_verdict(verdict, &entry.plan, own, &id.provider, &pq, roster_walk);
+        match pq.quota.as_ref().filter(|_| v.plan_quota.is_some()) {
+            Some(q) => self.judged_hold(v, entry, id, q, || before),
+            None => v,
+        }
+    }
+
+    /// `verdict` with the usage limit recorded on `entry`'s own endpoint judged by the live windows
+    /// of its budget group ([`crate::budget::judge_hold`]).
+    fn recorded_limit_verdict(
+        &self,
+        verdict: PreflightVerdict,
+        entry: &RosterEntry,
+        id: &ReviewerIdentity,
+        roster_walk: bool,
+    ) -> PreflightVerdict {
+        if verdict.state != "unavailable"
+            || !matches!(verdict.kind.as_str(), "quota" | "quota-unknown-reset")
+            || !id.resolved
+        {
+            return verdict;
+        }
+        let mut h = endpoint_health(&self.consults, &id.fingerprint, self.utc_now);
+        // a codex window at its limit is a reading itself, no recorded refusal
+        let Some(q) = h.quota.take().filter(|q| q.failure_kind != "window") else {
+            return verdict;
+        };
+        h.quota_known = false;
+        let Some(cred) = verdict.credential.clone() else {
+            return verdict;
+        };
+        self.judged_hold(verdict, entry, id, &q, || {
+            verdict_with_credential(id, Some(&h), cred, roster_walk)
+        })
+    }
+
+    /// `verdict`, unavailable by the recorded limit `q`: as it is, with the time the live windows give,
+    /// or - when they say the limit is over - `without` it, and a note that says so.
+    fn judged_hold(
+        &self,
+        verdict: PreflightVerdict,
+        entry: &RosterEntry,
+        id: &ReviewerIdentity,
+        q: &c3_core::health::Record,
+        without: impl FnOnce() -> PreflightVerdict,
+    ) -> PreflightVerdict {
+        let Some(key) = Self::live_budget_key(entry) else {
+            return verdict;
+        };
+        let (windows, _) = self.budget_windows(&key, entry);
+        match crate::budget::judge_hold(&windows, q, self.utc_now) {
+            crate::budget::Hold::Keep => verdict,
+            crate::budget::Hold::Cleared(why) => {
+                let mut v = without();
+                if v.state == "available" {
+                    v.label = label_with_notes(&v.label, &why);
+                }
+                v
+            }
+            crate::budget::Hold::Until(at, why) => {
+                let until = c3_core::quota::to_local(at.fixed_offset());
+                let iso = c3_core::health::format_offset_iso(until);
+                let mut v = verdict;
+                let on = v
+                    .plan_quota
+                    .as_ref()
+                    .map(|p| format!("plan {} on {}: ", p.plan, p.label))
+                    .unwrap_or_default();
+                let what = if q.kind == "balance" {
+                    "balance spent or plan refused"
+                } else {
+                    "usage limit"
+                };
+                v.kind = "quota".into();
+                v.until = Some(until);
+                v.reason = format!("{on}{what} until {iso} ({why})");
+                v.preflight = format!("unavailable: {}", v.reason);
+                v.refusal = format!(
+                    "provider {} is not usable: {on}{what} (hit at {}: {}) lasts until {iso} ({why}); nothing was started (pass -SkipPreflight to launch anyway)",
+                    id.provider, q.when, q.message
+                );
+                v.label = format!(
+                    "unavailable ({}) - a real run is refused: {}",
+                    v.reason, v.refusal
+                );
+                v
+            }
+        }
     }
 
     /// (0.2.16) The live windows of a budget group and the class of its last failed read, read
@@ -2414,7 +2508,10 @@ impl Ctx {
         // (0.2.16) and the live quota windows of its budget group (agy and muse have no plan)
         let v = match self.roster.entries.iter().find(|e| e.provider == label) {
             Some(first) if !first.plan.is_empty() => self.plan_verdict(v, first, &probe, true),
-            Some(first) => self.budget_verdict(v, first, &probe),
+            Some(first) => {
+                let v = self.recorded_limit_verdict(v, first, &probe, true);
+                self.budget_verdict(v, first, &probe)
+            }
             None => v,
         };
         let cred_text = v

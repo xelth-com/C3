@@ -6,9 +6,11 @@
 //! A [`BudgetWindow`] is one cap window of a plan: how much of it is used (`used_ratio`), how much
 //! of its period has elapsed (`elapsed_ratio`), when it resets and where the reading came from.
 //! Sources are tried per plan in order - openai codex rollouts, the kimi `/usages` endpoint, the
-//! z.ai quota endpoint, the minimax M Plan remains endpoint, the muse and agy local probes, a
-//! grok engine's local `unified.jsonl` credits tail (`grok-log`), then a hand-written snapshot the
-//! operator refreshes from the vendor's web console - and the first that yields windows wins.
+//! z.ai quota endpoint, the minimax M Plan remains endpoint, the muse and agy local probes, the
+//! billing answer of `grok agent stdio` (`grok-billing`) or - when it is not newer - the credits tail
+//! of the Grok TUI's `unified.jsonl` (`grok-log`), the windows the last claude run on the Anthropic
+//! sign-in was told (`claude-event`), then a hand-written snapshot the operator refreshes from the
+//! vendor's web console - and the first that yields windows wins.
 //!
 //! The multiplier ([`budget_multiplier`]) gives a plan with lots of headroom (used far below
 //! elapsed) a weight above 1 and a plan burning fast a weight below 1; the most constraining
@@ -49,6 +51,8 @@ const FAILURE_CACHE_SECS: i64 = 120;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// The `agy usage` CLI probe timeout.
 const AGY_USAGE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The `grok agent stdio` billing probe timeout (measured on 1.0.122: about 2 s).
+const GROK_BILLING_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// One cap window of a plan, judged at a fixed instant.
 #[derive(Debug, Clone)]
@@ -66,7 +70,7 @@ pub struct BudgetWindow {
     /// 24 h or more.
     pub period_secs: f64,
     pub resets_at: DateTime<Utc>,
-    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `minimax-remains` | `muse-usage` | `agy-usage` | `grok-log` | `snapshot`.
+    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `minimax-remains` | `muse-usage` | `agy-usage` | `grok-billing` | `grok-log` | `claude-event` | `snapshot`.
     pub source: String,
     pub observed_at: DateTime<Utc>,
     /// A snapshot older than [`STALE_DAYS`]: not used for the multiplier at all.
@@ -277,6 +281,113 @@ pub fn live_window_low(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&
         })
 }
 
+// --------------------------------------------------------------------------- a recorded limit against the live windows
+
+/// How far the reset a refusal named and the reset of the quota window may lie apart and still be the
+/// same reset.
+const SAME_RESET_MINUTES: i64 = 10;
+
+/// What the live windows say about a recorded usage limit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Hold {
+    /// Nothing against it.
+    Keep,
+    /// The window it was hit in is over (the text says why).
+    Cleared(String),
+    /// It ends at another time than recorded (the text says why).
+    Until(DateTime<Utc>, String),
+}
+
+/// Judge the recorded usage limit `q` by the live windows of its budget group.
+///
+/// With a named reset, the window is the one the message is about (hours: a short one, weeks or months:
+/// a long one; no word of either: one that is used up). A window that began after the hit ends the
+/// limit; one that resets more than [`SAME_RESET_MINUTES`] away from the named time leaves the EARLIER
+/// of the two - a vendor may print its own zone's time, and being too early costs one refused call.
+///
+/// A spent balance without a reset ([`c3_core::health::failure_kind`] `balance`) lasts until the reset
+/// of the long window; it ends when that window began after the hit, or when the message calls the
+/// window itself the balance ("usage balance", Grok) and a later reading shows it is not used up.
+pub fn judge_hold(
+    windows: &[BudgetWindow],
+    q: &c3_core::health::Record,
+    now: DateTime<Utc>,
+) -> Hold {
+    let hit = q.hit.with_timezone(&Utc);
+    let live = || {
+        windows.iter().filter(|w| {
+            is_live_source(&w.source) && !w.stale && !reset_unknown(w) && w.resets_at > now
+        })
+    };
+    let fullest = |a: &&BudgetWindow, b: &&BudgetWindow| a.used_ratio.total_cmp(&b.used_ratio);
+    let began_after = |w: &BudgetWindow| {
+        w.period_secs > 0.0 && w.resets_at - chrono::Duration::seconds(w.period_secs as i64) > hit
+    };
+    let over = |w: &BudgetWindow| {
+        Hold::Cleared(format!(
+            "the limit hit at {} is over: a new {} has begun",
+            q.hit_iso,
+            window_long_name(w)
+        ))
+    };
+    let message = q.message.to_lowercase();
+    let Some(named) = q.retry_after.map(|t| t.with_timezone(&Utc)) else {
+        if q.kind != "balance" {
+            return Hold::Keep;
+        }
+        let Some(w) = live().filter(|w| w.is_long()).max_by(fullest) else {
+            return Hold::Keep;
+        };
+        if began_after(w) {
+            return over(w);
+        }
+        if w.observed_at > hit
+            && message.contains("usage balance")
+            && used_percent(w) < c3_core::quota::QUOTA_WARN_PERCENT
+        {
+            return Hold::Cleared(format!(
+                "the balance spent at {} is back: {} {} % used",
+                q.hit_iso,
+                window_long_name(w),
+                c3_core::quota::format_percent(used_percent(w))
+            ));
+        }
+        return Hold::Until(
+            w.resets_at,
+            format!("the {} resets then", window_long_name(w)),
+        );
+    };
+    let says = |words: &[&str]| words.iter().any(|w| message.contains(w));
+    let read_after = || live().filter(|w| w.observed_at > hit);
+    let window = if says(&["week", "month", "seven_day", "7-day", "7 day"]) {
+        read_after().filter(|w| w.is_long()).max_by(fullest)
+    } else if says(&["hour", "session limit", "5h"]) {
+        read_after().filter(|w| !w.is_long()).max_by(fullest)
+    } else {
+        read_after()
+            .filter(|w| used_percent(w) >= c3_core::quota::QUOTA_BLOCK_PERCENT)
+            .max_by_key(|w| w.resets_at)
+    };
+    let Some(w) = window else {
+        return Hold::Keep;
+    };
+    if began_after(w) && used_percent(w) < c3_core::quota::QUOTA_BLOCK_PERCENT {
+        return over(w);
+    }
+    if (w.resets_at - named).num_minutes().abs() <= SAME_RESET_MINUTES {
+        return Hold::Keep;
+    }
+    Hold::Until(
+        w.resets_at.min(named),
+        format!(
+            "the {} resets {}, the vendor's message said {}: the earlier holds",
+            window_long_name(w),
+            reset_iso(w),
+            q.retry_after_iso
+        ),
+    )
+}
+
 // --------------------------------------------------------------------------- unspent allowances
 
 /// A window counts as unspent when it resets within this many hours ...
@@ -377,6 +488,8 @@ pub fn unspent_plans(
             .total_cmp(&b.used_ratio)
             .then(a.resets_at.cmp(&b.resets_at))
     });
+    // two model families of one sign-in share its weekly window: said once
+    found.dedup_by(|(_, a), (_, b)| a == b);
     found.truncate(UNSPENT_MAX);
     found.into_iter().map(|(_, text)| text).collect()
 }
@@ -532,22 +645,32 @@ pub fn plan_windows_and_failure(
             return (w, failure);
         }
     }
-    // 7. grok: the local TUI credits tail (`~/.grok/logs/unified.jsonl`). No network. Only a
-    // plan that seats the grok engine reads it, so other plans never depend on that file.
+    // 7. grok: the billing answer of `grok agent stdio` (cached), else - or when it is the newer
+    // reading - the local TUI credits tail (`~/.grok/logs/unified.jsonl`). Only a plan that seats the
+    // grok engine reads them, so other plans never depend on that file.
     if entries.iter().any(is_grok) {
-        let w = grok_log_windows(plan, now);
+        let live = take_read(grok_windows(plan, now, network), &mut failure);
+        let log = grok_log_windows(plan, now);
+        if let Some(w) = newer_reading(live, log) {
+            return (w, failure);
+        }
+    }
+    // 8. claude: what the last runs on the Anthropic sign-in were told of its windows. No network.
+    if let Some(e) = entries.iter().find(|e| is_claude_login(e)) {
+        let w = claude_windows(plan, &e.model, now);
         if !w.is_empty() {
             return (w, failure);
         }
     }
-    // 8. snapshot: a file the operator writes with `c3 budget set`.
+    // 9. snapshot: a file the operator writes with `c3 budget set`.
     (snapshot_windows(plan, now), failure)
 }
 
 /// The budget group of a roster entry: all built-in openai entries share one ChatGPT account
 /// (`openai-account`, whatever their `plan` slug); every other entry's group is its `plan` slug;
 /// `agy` entries without an explicit `plan` share one key per model group (`agy-gemini` or
-/// `agy-claude-gpt`); (0.2.16, F02-1) any other entry with no plan whose quota a live source
+/// `agy-claude-gpt`); entries on the Anthropic sign-in are grouped per model family, because a model
+/// may have a window of its own (`claude@login:fable`); (0.2.16, F02-1) any other entry with no plan whose quota a live source
 /// reads is grouped by that source and the credential it reads with ([`credential_key`]), so
 /// those windows judge it as they judge a keyed entry; the rest has no budget group (`""` ->
 /// multiplier 1.0).
@@ -565,6 +688,13 @@ pub fn budget_key(e: &RosterEntry) -> String {
         } else {
             format!("{}:{group}", e.plan)
         }
+    } else if is_claude_login(e) {
+        let plan = if e.plan.is_empty() {
+            credential_key(e)
+        } else {
+            e.plan.clone()
+        };
+        format!("{plan}:{}", claude_family(&e.model))
     } else if !e.plan.is_empty() {
         e.plan.clone()
     } else {
@@ -576,7 +706,7 @@ pub fn budget_key(e: &RosterEntry) -> String {
 /// the source and the credential it reads with - `kimi@<key var>`, `zai@<key var>`,
 /// `minimax@<key var>` (the endpoint entry's `env_key`, else the source's default variable, the
 /// one the native engine's read sends), `muse@local` and `grok@local` (the machine's own probe and
-/// log). Every plan-less entry on one source and credential shares the group, and its windows are
+/// log), `claude@login` (the Anthropic sign-in). Every plan-less entry on one source and credential shares the group, and its windows are
 /// the ones that source reads with that credential. `""` for an entry no live source reads, and
 /// for the codex account and `agy`, which [`budget_key`] keys itself. The key is also the group's
 /// cache and snapshot slug, so it holds only file-name characters.
@@ -603,6 +733,8 @@ fn credential_key(e: &RosterEntry) -> String {
         "muse@local".to_string()
     } else if is_grok(e) {
         "grok@local".to_string()
+    } else if is_claude_login(e) {
+        "claude@login".to_string()
     } else {
         String::new()
     }
@@ -764,6 +896,33 @@ fn is_grok(e: &RosterEntry) -> bool {
     e.engine.eq_ignore_ascii_case("grok")
 }
 
+/// A roster entry on the Anthropic sign-in: the `claude` engine with `auth: subscription`. An API key
+/// and a foreign endpoint are other accounts.
+fn is_claude_login(e: &RosterEntry) -> bool {
+    e.engine.eq_ignore_ascii_case("claude") && e.auth == "subscription"
+}
+
+/// Whether a refusal on the Anthropic sign-in is about one model's own window ("You've hit your Fable
+/// limit", an event type such as `seven_day_overage_included`): another model of the plan goes on.
+pub fn is_one_models_limit(e: &RosterEntry, message: &str) -> bool {
+    let m = message.to_lowercase();
+    is_claude_login(e)
+        && (["seven_day_", "five_hour_"].iter().any(|w| m.contains(w))
+            || ["fable", "opus", "sonnet", "haiku"]
+                .iter()
+                .any(|f| m.contains(&format!("hit your {f} limit"))))
+}
+
+/// The model family of a claude model as a group and file name (`other` for an unknown one).
+fn claude_family(model: &str) -> String {
+    let family = c3_core::claude::model_family(model);
+    if family.is_empty() {
+        "other".to_string()
+    } else {
+        family
+    }
+}
+
 /// The Grok TUI credits log: `$GROK_HOME/logs/unified.jsonl` when `GROK_HOME` is set and
 /// non-empty, else `%USERPROFILE%\.grok\logs\unified.jsonl` on Windows (`USERPROFILE` only)
 /// and `$HOME/.grok/logs/unified.jsonl` elsewhere.
@@ -867,7 +1026,20 @@ fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<Bu
     if v.get("msg")?.as_str()? != "billing: fetched credits config" {
         return None;
     }
+    let observed_at = parse_when(v.get("ts")?.as_str()?)?.with_timezone(&Utc);
     let config = v.get("ctx")?.get("config")?;
+    grok_config_window(config, plan, "grok-log", observed_at, now)
+}
+
+/// The weekly window of Grok's credits config - the same object in the TUI's log line and in the
+/// billing answer: `creditUsagePercent` and `currentPeriod {type, start, end}`.
+fn grok_config_window(
+    config: &Value,
+    plan: &str,
+    source: &str,
+    observed_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Option<BudgetWindow> {
     let percent = config.get("creditUsagePercent")?.as_f64()?;
     // Above 100 is overage: clamp so this newest line still wins. A negative or non-finite
     // value is not a reading.
@@ -883,7 +1055,6 @@ fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<Bu
     if resets_at <= now {
         return None;
     }
-    let observed_at = parse_when(v.get("ts")?.as_str()?)?.with_timezone(&Utc);
     let period_secs = 7.0 * 86_400.0;
     Some(BudgetWindow {
         plan: plan.to_string(),
@@ -892,11 +1063,283 @@ fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<Bu
         elapsed_ratio: elapsed_ratio(resets_at, period_secs, now),
         period_secs,
         resets_at,
-        source: "grok-log".to_string(),
+        source: source.to_string(),
         observed_at,
         stale: (now - observed_at).num_days() > STALE_DAYS,
         fresh: observed_fresh(observed_at, now),
         fetch_failure: String::new(),
+    })
+}
+
+/// The newer of the billing answer and the log's reading; the answer when they are equally old.
+fn newer_reading(
+    live: Option<Vec<BudgetWindow>>,
+    log: Vec<BudgetWindow>,
+) -> Option<Vec<BudgetWindow>> {
+    let at = |w: &[BudgetWindow]| w.iter().map(|w| w.observed_at).max();
+    match live {
+        Some(l) if at(&l) >= at(&log) => Some(l),
+        _ if !log.is_empty() => Some(log),
+        other => other,
+    }
+}
+
+/// The weekly credits window as `grok agent stdio` answers it. Cached under
+/// `<codex home>/c3-budget/.cache-grok-<plan>.json` for [`CACHE_SECS`]; `network == false` reads the
+/// cache only.
+fn grok_windows(plan: &str, now: DateTime<Utc>, network: bool) -> LiveRead {
+    live_read(
+        cache_path("grok", plan).as_deref(),
+        now,
+        network,
+        "",
+        grok_get,
+        |body, observed_at| {
+            serde_json::from_str::<Value>(body)
+                .ok()
+                .and_then(|config| {
+                    grok_config_window(&config, plan, "grok-billing", observed_at, now)
+                })
+                .into_iter()
+                .collect()
+        },
+    )
+}
+
+/// The two requests of the billing probe, one JSON-RPC message a line: the ACP handshake and Grok's
+/// own billing method. No session is opened and no prompt is sent, so no model runs.
+const GROK_BILLING_REQUESTS: &str = concat!(
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}"#,
+    "\n",
+    r#"{"jsonrpc":"2.0","id":2,"method":"_x.ai/billing","params":{}}"#,
+    "\n"
+);
+
+/// The answer to the billing request in what the probe printed, `None` while there is none. The
+/// agent may write notifications of its own in between.
+fn grok_billing_reply(out: &[u8]) -> Option<Value> {
+    out.split_inclusive(|&b| b == b'\n')
+        .filter(|l| l.ends_with(b"\n"))
+        .filter_map(|l| serde_json::from_slice::<Value>(l).ok())
+        .find(|v| v["id"] == 2 && (v.get("result").is_some() || v.get("error").is_some()))
+}
+
+/// What is kept of a billing answer: the used share and the period, nothing else of the account.
+/// A refusal or an answer without them is a failure in one word.
+fn grok_billing_body(reply: &Value) -> Result<String, String> {
+    if let Some(e) = reply.get("error") {
+        let text = e["message"].as_str().unwrap_or("");
+        let class = c3_core::health::provider_failure_class(text);
+        return Err(if class == "auth" { "auth" } else { "error" }.to_string());
+    }
+    let config = &reply["result"]["config"];
+    let period = &config["currentPeriod"];
+    if !config["creditUsagePercent"].is_number() || !period["end"].is_string() {
+        return Err("malformed".to_string());
+    }
+    Ok(json!({
+        "creditUsagePercent": config["creditUsagePercent"],
+        "currentPeriod": {
+            "type": period["type"],
+            "start": period["start"],
+            "end": period["end"],
+        },
+    })
+    .to_string())
+}
+
+/// Ask `grok agent stdio` for the billing state, bounded to [`GROK_BILLING_TIMEOUT`] with tree kill,
+/// host-marker scrubbing and no API key in its environment: `None` when there is no launcher.
+fn grok_get() -> Option<Result<String, String>> {
+    let launcher = crate::providers::resolve_engine_launcher("grok", "")
+        .ok()
+        .flatten()
+        .filter(|l| !l.trim().is_empty())?;
+    Some(grok_run(launcher, GROK_BILLING_TIMEOUT))
+}
+
+fn grok_run(launcher: String, timeout: Duration) -> Result<String, String> {
+    let sink = crate::bounded::OutputSink::default();
+    let copy = sink.clone();
+    let ran = crate::bounded::within(timeout, move || {
+        let mut cmd = launcher_command(&launcher, &["agent", "stdio"]);
+        cmd.env_clear().envs(crate::engines::grok::grok_child_env());
+        crate::engines::scrub_host_markers(&mut cmd);
+        // not in the caller's repository: the agent has nothing to read there
+        if let Some(dir) = budget_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            if dir.is_dir() {
+                cmd.current_dir(dir);
+            }
+        }
+        let dialog = crate::bounded::Dialog {
+            say: GROK_BILLING_REQUESTS.to_string(),
+            answered: |out| grok_billing_reply(out).is_some(),
+        };
+        Some(crate::bounded::run_registered_dialog(cmd, dialog, copy).is_ok())
+    });
+    // the answer counts even when the agent did not end after it
+    let reply = {
+        let printed = sink.lock().unwrap_or_else(|e| e.into_inner());
+        grok_billing_reply(&printed.0)
+    };
+    match reply {
+        Some(r) => grok_billing_body(&r),
+        None if ran.is_none() => Err("timeout".to_string()),
+        None => Err("error".to_string()),
+    }
+}
+
+/// `<launcher> <args>`; a Windows `.cmd` / `.bat` launcher through `cmd /c`.
+fn launcher_command(launcher: &str, args: &[&str]) -> std::process::Command {
+    let is_batch = cfg!(windows)
+        && Path::new(launcher)
+            .extension()
+            .map(|e| {
+                let e = e.to_string_lossy().to_ascii_lowercase();
+                e == "cmd" || e == "bat"
+            })
+            .unwrap_or(false);
+    let mut cmd = if is_batch {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/c", launcher]);
+        c
+    } else {
+        std::process::Command::new(launcher)
+    };
+    cmd.args(args);
+    cmd
+}
+
+// --------------------------------------------------------------------------- claude (rate_limit_event)
+
+/// Where the windows a claude run of `family` was told are kept: one file per family, so two runs of a
+/// panel never write the same one.
+fn claude_cache_path(dir: &Path, family: &str) -> PathBuf {
+    dir.join(format!(".cache-claude-login-{family}.json"))
+}
+
+/// Keep the windows a run on the Anthropic sign-in was told in its `rate_limit_event` (`info`), for the
+/// QUOTA column, the draw and the verdict. Nothing is asked for: the event comes with every run.
+pub(crate) fn record_claude_windows(model: &str, info: &Value) {
+    if !fetch_allowed() {
+        return;
+    }
+    if let Some(dir) = budget_dir() {
+        record_claude_windows_in(&dir, model, info, Utc::now());
+    }
+}
+
+/// [`record_claude_windows`] into `dir`. Of the event only each window's name, used share and reset
+/// are kept.
+fn record_claude_windows_in(dir: &Path, model: &str, info: &Value, now: DateTime<Utc>) {
+    let Some(windows) = info["unifiedWindows"].as_object() else {
+        return;
+    };
+    let kept: serde_json::Map<String, Value> = windows
+        .iter()
+        .filter(|(_, w)| w["utilization"].is_number() && w["resetsAt"].is_number())
+        .map(|(name, w)| {
+            let w = json!({ "utilization": w["utilization"], "resetsAt": w["resetsAt"] });
+            (name.clone(), w)
+        })
+        .collect();
+    if kept.is_empty() {
+        return;
+    }
+    let path = claude_cache_path(dir, &claude_family(model));
+    write_cache(Some(&path), now, &Value::Object(kept).to_string());
+}
+
+/// The windows of the Anthropic sign-in for `model`. `five_hour` and `seven_day` are the account's, so
+/// the newest reading of any family counts; every other window belongs to the model that was told it.
+fn claude_windows(plan: &str, model: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
+    budget_dir()
+        .map(|d| claude_windows_in(&d, plan, model, now))
+        .unwrap_or_default()
+}
+
+fn claude_windows_in(dir: &Path, plan: &str, model: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
+    let own = claude_family(model);
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<BudgetWindow> = Vec::new();
+    for file in files.flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let Some(family) = name
+            .strip_prefix(".cache-claude-login-")
+            .and_then(|n| n.strip_suffix(".json"))
+        else {
+            continue;
+        };
+        let state = read_cache_state(Some(&file.path()));
+        let (Some(observed_at), Some(body)) = (state.fetched_at, state.body) else {
+            continue;
+        };
+        let Ok(Value::Object(told)) = serde_json::from_str::<Value>(&body) else {
+            continue;
+        };
+        for (key, w) in &told {
+            let Some((name, period_secs)) = claude_window_name(key, family) else {
+                continue;
+            };
+            let shared = matches!(key.as_str(), "five_hour" | "seven_day");
+            if !shared && family != own {
+                continue;
+            }
+            let (Some(used), Some(reset)) = (w["utilization"].as_f64(), w["resetsAt"].as_i64())
+            else {
+                continue;
+            };
+            let Some(resets_at) = Utc.timestamp_opt(reset, 0).single().filter(|r| *r > now) else {
+                continue;
+            };
+            if !used.is_finite() || used < 0.0 || !observed_not_future(observed_at, now) {
+                continue;
+            }
+            let window = BudgetWindow {
+                plan: plan.to_string(),
+                name,
+                used_ratio: used.min(1.0),
+                elapsed_ratio: elapsed_ratio(resets_at, period_secs, now),
+                period_secs,
+                resets_at,
+                source: "claude-event".to_string(),
+                observed_at,
+                stale: (now - observed_at).num_days() > STALE_DAYS,
+                fresh: observed_fresh(observed_at, now),
+                fetch_failure: String::new(),
+            };
+            match out.iter_mut().find(|o| o.name == window.name) {
+                Some(o) if o.observed_at >= window.observed_at => {}
+                Some(o) => *o = window,
+                None => out.push(window),
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        a.period_secs
+            .total_cmp(&b.period_secs)
+            .then(a.name.len().cmp(&b.name.len()))
+    });
+    out
+}
+
+/// The name and period of a window of the event, by the length its key starts with. The account's are
+/// `5h` and `week`; the others are the model's own (measured on Fable runs: `seven_day_overage_included`
+/// carries the same share as the usage scope the event says the run claimed).
+fn claude_window_name(key: &str, family: &str) -> Option<(String, f64)> {
+    let (name, period_secs) = if key.starts_with("five_hour") {
+        ("5h", 5.0 * 3600.0)
+    } else if key.starts_with("seven_day") {
+        ("week", 7.0 * 86_400.0)
+    } else {
+        return None;
+    };
+    Some(match key {
+        "five_hour" | "seven_day" => (name.to_string(), period_secs),
+        _ => (format!("{} ({family})", short_label(name)), period_secs),
     })
 }
 
@@ -1556,23 +1999,7 @@ fn agy_get() -> Option<Result<String, String>> {
 
 fn agy_run(launcher: String) -> Result<String, String> {
     let ran = crate::bounded::within(AGY_USAGE_TIMEOUT, move || {
-        let is_batch = cfg!(windows)
-            && Path::new(&launcher)
-                .extension()
-                .map(|e| {
-                    let e = e.to_string_lossy().to_ascii_lowercase();
-                    e == "cmd" || e == "bat"
-                })
-                .unwrap_or(false);
-        let mut cmd = if is_batch {
-            let mut c = std::process::Command::new("cmd");
-            c.args(["/c", &launcher, "usage"]);
-            c
-        } else {
-            let mut c = std::process::Command::new(&launcher);
-            c.arg("usage");
-            c
-        };
+        let mut cmd = launcher_command(&launcher, &["usage"]);
         cmd.stdin(std::process::Stdio::null());
         crate::engines::scrub_host_markers(&mut cmd);
         let Ok(out) = crate::bounded::run_registered(cmd) else {
@@ -2253,8 +2680,8 @@ pub fn explain_budget_cell(windows: &[BudgetWindow], governing: &Option<String>)
 
 /// `c3 providers` QUOTA cell for a plan's windows, in the openai style
 /// (`5h 72% until 22:08; wk 56% until Nov 15`; month -> `mo 14% until Nov 26`; a snapshot adds
-/// `(seen Nd ago)`, a stale one `(seen Nd ago, stale - refresh)`). A `grok-log` reading that is
-/// not fresh adds the same age (`(seen Nh ago)` within the same day).
+/// `(seen Nd ago)`, a stale one `(seen Nd ago, stale - refresh)`). A `grok-log` or
+/// `claude-event` reading that is not fresh adds the same age (`(seen Nh ago)` within the same day).
 pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> String {
     let parts: Vec<String> = windows
         .iter()
@@ -2283,7 +2710,7 @@ pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> Str
                 // two days' rollouts, so the real observation age is shown.
                 let days = (now - w.observed_at).num_days().max(0);
                 s.push_str(&format!(" (seen {days}d ago)"));
-            } else if w.source == "grok-log" && !w.fresh {
+            } else if matches!(w.source.as_str(), "grok-log" | "claude-event") && !w.fresh {
                 let days = (now - w.observed_at).num_days().max(0);
                 if w.stale {
                     s.push_str(&format!(" (seen {days}d ago, stale - refresh)"));
