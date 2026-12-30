@@ -800,7 +800,13 @@ fn known_projects(
         problems.push(problem("list", &path));
         Vec::new()
     });
-    if let Some(here) = here.map(|h| h.to_string_lossy().to_string()) {
+    // one folder by two names (a link, a short Windows name) is one project
+    let mut roots = HashSet::new();
+    for p in &mut list {
+        p.root = projects::canonical(Path::new(&p.root));
+    }
+    list.retain(|p| roots.insert(p.root.clone()));
+    if let Some(here) = here.map(projects::canonical) {
         let used = collab_places(Path::new(&here)).iter().any(|c| c.is_dir());
         if used && !list.iter().any(|p| p.root == here) {
             list.push(projects::Project {

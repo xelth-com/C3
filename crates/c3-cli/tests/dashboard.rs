@@ -212,10 +212,21 @@ fn the_state_of_a_fixture_machine() {
         &json!({ "version": 1, "projects": [
             { "root": at("shop-tree"), "collabs": [at("shop-tree/.collab")], "last_used": NOW },
             { "root": at("shop"), "collabs": [at("shop/.collab")], "last_used": NOW },
+            { "root": at("shop-link"), "collabs": [at("shop/.collab")], "last_used": NOW },
             { "root": at("gone"), "collabs": [], "last_used": NOW },
         ] })
         .to_string(),
     );
+    // the same folder by a second name
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(m.base.join("shop"), m.base.join("shop-link")).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J", &at("shop-link"), &at("shop")])
+        .output()
+        .unwrap()
+        .status
+        .success());
 
     let (s, text) = m.state();
 

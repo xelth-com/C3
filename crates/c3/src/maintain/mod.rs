@@ -1480,7 +1480,8 @@ fn try_newer_release(
     p: &PendingUpdate,
     target: &smoke::Target,
 ) -> Option<(String, String, bool)> {
-    if !caps.has_check {
+    // an engine C3 cannot take back is never given a newer version, here as in the ordinary pass
+    if !caps.has_check || !caps.has_rollback {
         return None;
     }
     let prev = version::parse_cli_version(&p.previous)?;

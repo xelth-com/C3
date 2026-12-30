@@ -139,7 +139,7 @@ pub fn record_in(
     Ok(true)
 }
 
-fn canonical(root: &Path) -> String {
+pub(super) fn canonical(root: &Path) -> String {
     std::fs::canonicalize(root)
         .map(dunce_simplify)
         .unwrap_or_else(|_| root.to_path_buf())
