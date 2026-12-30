@@ -218,7 +218,7 @@ fn main() {
             std::process::exit(code);
         }
     }
-    // (0.3.1) what these commands write or send is redacted with this machine's keys and the project's
+    // (0.4.0) what these commands write or send is redacted with this machine's keys and the project's
     // patterns too; `c3 consult` and `c3 work` do it themselves, for the forms that start something
     if let Some(ChildGate::Refused(tool)) = cli
         .command

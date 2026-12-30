@@ -130,7 +130,7 @@ pub struct DetachedRecord {
     /// `died` because its background was killed and never wrote one. Absent on a clean run.
     #[serde(default)]
     pub death: Option<DeathRecord>,
-    /// (0.3.1) When the operator cancelled the run.
+    /// (0.4.0) When the operator cancelled the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<String>,
     /// (F11-11) The engine stream of the turn the run is in (or ended in), persisted on every turn
@@ -459,7 +459,7 @@ pub fn judgement(
         let ok = record.exit == Some(0);
         return Judgement {
             state: "done".into(),
-            // (0.3.1) a panel without a required member's reply keeps its own exit
+            // (0.4.0) a panel without a required member's reply keeps its own exit
             exit: match record.exit {
                 _ if ok => 0,
                 Some(5) if !c3_core::spelling::plugin() => 5,

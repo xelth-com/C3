@@ -117,7 +117,7 @@ pub fn run(args: FinishArgs) -> i32 {
     match finish::run_finish(&opts) {
         Ok(r) => {
             crate::dashboard::projects::record(&repo_root, &opts.collab_root);
-            // (0.3.1) a path is a text like any other: what is printed passes the redactor
+            // (0.4.0) a path is a text like any other: what is printed passes the redactor
             let notes: Vec<String> = r.folder_notes.iter().map(|n| shown_path(n)).collect();
             crate::state_dir::print_notes("c3 finish", &notes, args.json);
             // After the commit: name the branches and worktrees that have no recorded state, and an

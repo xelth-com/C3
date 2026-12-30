@@ -1,4 +1,4 @@
-//! (0.3.1) The secrets a run would leave on disk: what [`crate::pack::clean`] finds is taken out of the
+//! (0.4.0) The secrets a run would leave on disk: what [`crate::pack::clean`] finds is taken out of the
 //! run's own files at the end of its last turn, out of a dead run's files when its recovery record is
 //! consumed, and (`c3 consult --scan-secrets`) out of the records that lie there already.
 //!

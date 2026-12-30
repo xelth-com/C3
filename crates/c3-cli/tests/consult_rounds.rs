@@ -1,4 +1,4 @@
-//! (0.3.1) Consultations and panels end to end through the real `c3` binary against a fake codex
+//! (0.4.0) Consultations and panels end to end through the real `c3` binary against a fake codex
 //! whose behaviour each test sets per model: one draw per detached run, seats that fall out before a
 //! reply, what the end of a panel says, cancelling.
 //!

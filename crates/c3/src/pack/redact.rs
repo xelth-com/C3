@@ -29,7 +29,7 @@
 //! stay. Accepted: a hex digest, a relative path or an identifier with such a run right after `token:` or
 //! `secret:` is redacted too - nothing tells it from a key, and hiding too much is the safe side.
 //!
-//! (0.3.1) Two things are added to the built-in rules when a command starts ([`install`]): the values of
+//! (0.4.0) Two things are added to the built-in rules when a command starts ([`install`]): the values of
 //! the key variables the roster names, so a key without a form of its own is known wherever it stands,
 //! and the project's own patterns (`.c3/secret-patterns`).
 //!
@@ -69,7 +69,7 @@ pub fn redact(text: &str) -> (String, usize) {
 /// The full report, kept for the header/sidecar and for the per-kind tests.
 pub fn scan(text: &str) -> Redaction {
     let extra = extra();
-    // (0.3.1) the keys C3 knows by value first, also where they stand behind escapes
+    // (0.4.0) the keys C3 knows by value first, also where they stand behind escapes
     let mut out = std::borrow::Cow::Borrowed(text);
     let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
     for k in extra.values.iter().filter(|k| k.holds(text)) {
@@ -246,7 +246,7 @@ pub(crate) fn clean_pieces(text: &str) -> Option<(String, Vec<(usize, String)>)>
     extra().clean_pieces(text)
 }
 
-/// (0.3.1) What this machine and this repository add to the built-in rules; see [`install`].
+/// (0.4.0) What this machine and this repository add to the built-in rules; see [`install`].
 #[derive(Default)]
 struct Extra {
     /// The keys the roster names, by their values. They stay in this process's memory.
@@ -410,7 +410,7 @@ const EXACT_MIN_CHARS: usize = 16;
 /// The project's own patterns, one regular expression per line, `#` a comment.
 pub const PATTERNS_FILE: &str = "secret-patterns";
 
-/// (0.3.1) Before a command that writes or sends anything: from now on [`scan`] also takes out the
+/// (0.4.0) Before a command that writes or sends anything: from now on [`scan`] also takes out the
 /// values of the variables `names` (those of 16 or more characters; `known` are values with the name
 /// they go by) and what the patterns of `<state dir>/secret-patterns` match. `Err`: that file cannot be
 /// read or a line of it is no usable pattern - named by its number, never by its text, which may hold a
@@ -1093,7 +1093,7 @@ mod tests {
         }
     }
 
-    /// (0.3.1) A key without a form of its own (Mistral) is known by its value wherever it stands -
+    /// (0.4.0) A key without a form of its own (Mistral) is known by its value wherever it stands -
     /// bare, behind JSON escapes, in the middle of a word - and the text says which variable it was.
     #[test]
     fn a_key_of_the_roster_is_known_by_its_value() {
@@ -1160,7 +1160,7 @@ mod tests {
         }
     }
 
-    /// (0.3.1) The body of a private key goes with its BEGIN line, also cut, escaped or numbered.
+    /// (0.4.0) The body of a private key goes with its BEGIN line, also cut, escaped or numbered.
     #[test]
     fn a_private_key_block_is_redacted_whole() {
         let line = random(ALNUM, 64);

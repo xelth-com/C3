@@ -195,7 +195,7 @@ fn member_stream_note(
         .max_by_key(|n| mtime(&n.events_file))
 }
 
-/// (0.3.1) One line per phase of a run's preparation, with its time, in a detached run's log. `who`:
+/// (0.4.0) One line per phase of a run's preparation, with its time, in a detached run's log. `who`:
 /// the panel's member (`""` for a single run).
 pub fn note_phase(who: &str, phase: &str) {
     if is_active() && !c3_core::spelling::plugin() {
@@ -214,7 +214,7 @@ pub fn set_members(members: Vec<DetachedMember>) {
     }
 }
 
-/// (0.3.1) Add a panel's substitute to the detached run's members, and save.
+/// (0.4.0) Add a panel's substitute to the detached run's members, and save.
 pub fn add_member(member: DetachedMember) {
     if let Ok(mut g) = sink().lock() {
         if let Some(s) = g.as_mut() {
@@ -384,7 +384,7 @@ struct DetachArgs {
     /// take the notice its starter has just shown for an older one.
     #[serde(default)]
     arena: bool,
-    /// (0.3.1) the launcher's pick of a bare run, and its seats of a panel: one draw per run.
+    /// (0.4.0) the launcher's pick of a bare run, and its seats of a panel: one draw per run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     drawn: Option<super::args::DrawnReviewer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1159,7 +1159,7 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
     }
     crate::contain::race_point("background-started");
     let paths = detached_paths(&task_dir, &o.detach_id);
-    // (0.3.1) a `--cancel` writes under this lock: it sees the run either starting or running
+    // (0.4.0) a `--cancel` writes under this lock: it sees the run either starting or running
     let lock = take_status_lock(&task_dir);
     let (mut rec, err) = match read_detached_status(&paths.status) {
         Ok(Some(r)) => (r, String::new()),
@@ -1257,7 +1257,7 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
     // (bridge reliability) A failed terminal write carries a death record the supervisor itself
     // writes (the bridge is alive here; the child exit is this run's code), so the diagnostics are
     // on disk even when no reader is called. A clean `done, exit 0` carries none.
-    // (0.3.1) A panel that reached its summary ended in order: its summary names the lost members.
+    // (0.4.0) A panel that reached its summary ended in order: its summary names the lost members.
     let panel_ended = summed_up && final_rec.kind == "panel" && !c3_core::spelling::plugin();
     if code != 0 && final_rec.death.is_none() && !panel_ended {
         let bases = vec![task_dir.clone(), repo_root.clone(), collab_root.clone()];
@@ -1738,7 +1738,7 @@ fn ensure_reader_death_record(
 }
 
 /// Print the death block of a run under its report (`write_report`).
-/// (0.3.1) `ended`: the run ended in order and failed - the block is its evidence, not a death.
+/// (0.4.0) `ended`: the run ended in order and failed - the block is its evidence, not a death.
 fn print_death_block(d: &DeathRecord, ended: bool) {
     let elapsed = d
         .elapsed_sec
@@ -1864,7 +1864,7 @@ pub fn detached_run_may_be_live(task_dir: &Path) -> bool {
     })
 }
 
-/// (0.3.1) Write that a run was cancelled: final, its unfinished members `cancelled`. Its process
+/// (0.4.0) Write that a run was cancelled: final, its unfinished members `cancelled`. Its process
 /// `ended` is gone; a final record that appeared meanwhile stays. `Ok(false)`: another process has
 /// reported since, nothing was written.
 pub(super) fn record_cancelled(
@@ -1893,7 +1893,7 @@ pub(super) fn record_cancelled(
     write_status_retry(path, &mut rec).map(|_| true)
 }
 
-/// (0.3.1) What a member of a live run is doing, for the report: `running` means that its engine turn
+/// (0.4.0) What a member of a live run is doing, for the report: `running` means that its engine turn
 /// runs. Before that its recovery record names the phase.
 fn shown_state(task_dir: &Path, live: bool, single: bool, m: &DetachedMember) -> String {
     if !live || c3_core::spelling::plugin() {
@@ -2200,7 +2200,7 @@ pub fn query(o: &Options) -> i32 {
         return 3;
     }
     // The worst state decides: 2 running > 1 failed/died > 0 all done and usable.
-    // (0.3.1) a missing required reviewer (5) ranks above a failure, a running run above both
+    // (0.4.0) a missing required reviewer (5) ranks above a failure, a running run above both
     let rank = |e: i32| match e {
         0 => 0,
         1 => 1,
@@ -2215,7 +2215,7 @@ pub fn query(o: &Options) -> i32 {
 
 /// `-Status -Prune` (D6): delete the files of done/died/never-started/unreadable runs last written
 /// more than 7 days ago.
-/// (0.3.1) A run that died keeps its recovery records for the next run of the task; the throwaway
+/// (0.4.0) A run that died keeps its recovery records for the next run of the task; the throwaway
 /// worktree they name goes at once, whatever its age.
 fn prune(runs: &[RunEntry], repo: &Path) {
     let now = Utc::now();

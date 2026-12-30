@@ -1469,7 +1469,7 @@ fn qwen_a_killed_re_ask_records_its_kill() {
     }
 }
 
-/// (0.3.1) `--kick` finds the re-ask's child and stops it: the run ends as stopped by the operator.
+/// (0.4.0) `--kick` finds the re-ask's child and stops it: the run ends as stopped by the operator.
 #[test]
 fn qwen_a_kick_stops_a_re_ask() {
     if no_powershell() {

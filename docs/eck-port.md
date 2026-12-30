@@ -20,7 +20,7 @@ runtime dependency (`.mcp.json`, `.codex/config.toml`, `opencode.json` point at
    `## <YYYY-MM-DD HH:MM> - <first line of the message>\n\n<status>\n` right after the title, so
    the newest entry is first (eck's order).
 3. Stage: `git add -u` plus the untracked files named with `--add <path>`; every other untracked
-   file is left out and named in the output (since 0.3.1 - a finish had published another session's
+   file is left out and named in the output (since 0.4.0 - a finish had published another session's
    files). `--include-untracked` stages like `git add -A`, `--staged-only` takes the index as it is.
    All honour `.gitignore`. Then UNSTAGE the never-commit set:
    `.collab/**/events.jsonl`, `.collab/**/*.events.jsonl`, `.collab/**/.admission.lock`,

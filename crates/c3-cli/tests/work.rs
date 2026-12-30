@@ -822,7 +822,7 @@ fn a_work_run_against_the_fake_launcher_lands_its_whole_record() {
     }
 }
 
-/// (0.3.1) What the worker printed is in its record without the keys: in the stream, its stderr and the
+/// (0.4.0) What the worker printed is in its record without the keys: in the stream, its stderr and the
 /// report, on the first attempt and after a resume, whose history the ledger still knows.
 #[cfg(unix)]
 #[test]
@@ -1937,7 +1937,7 @@ fn report_md_and_run_json_pass_the_sanitizer() {
         !run.contains("AKIAIOSFODNN7EXAMPLE"),
         "secret survived in run.json"
     );
-    // (0.3.1) and so does the stream, which until then was kept raw by contract
+    // (0.4.0) and so does the stream, which until then was kept raw by contract
     let events = read(&rec.join("events.jsonl"));
     assert!(
         events.contains("The key was [REDACTED:aws-key] in the log.")

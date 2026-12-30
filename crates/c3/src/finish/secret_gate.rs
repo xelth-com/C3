@@ -93,7 +93,7 @@ pub fn scan_staged(repo_root: &Path, allow: &[String]) -> Vec<SecretHit> {
         if allow.contains(&path) {
             continue;
         }
-        // (0.3.1) the name goes into the commit as the content does
+        // (0.4.0) the name goes into the commit as the content does
         if let Some(kinds) = scan_text_for_kinds(&path) {
             hits.push(SecretHit {
                 path,

@@ -3490,7 +3490,7 @@ fn read_events_strict_in(
 
 /// (0.2.4, F89-5) The project's single outbound sanitizer: `run.json`, `report.md` and `diff.txt`
 /// pass through it (secret-shaped values redacted, the same rules as a pack). The worker's stream and
-/// stderr lose theirs when they are read back ([`attempt`], 0.3.1).
+/// stderr lose theirs when they are read back ([`attempt`], 0.4.0).
 fn sanitize(text: &str) -> String {
     crate::pack::redact::redact(text).0
 }

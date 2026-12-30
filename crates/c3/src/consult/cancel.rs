@@ -1,4 +1,4 @@
-//! (0.3.1) `--cancel --task <t> --id <id8> [--member <NN>]`: end a detached run, or one member of a
+//! (0.4.0) `--cancel --task <t> --id <id8> [--member <NN>]`: end a detached run, or one member of a
 //! detached panel, in ANY state - `--kick` stops an engine turn that runs, a run that still prepares
 //! has none. The reservation is released, the throwaway worktree the run recorded is removed, and the
 //! status record says `cancelled`; no ledger entry is written.

@@ -1,4 +1,4 @@
-//! (0.3.1) The spelling of `c3 consult`'s flags in the lines a person reads. The messages were taken
+//! (0.4.0) The spelling of `c3 consult`'s flags in the lines a person reads. The messages were taken
 //! over from the plugin, which names a parameter `-PanelAll`; the binary takes `--panel-all`, so a
 //! copied message ended in a usage error. The files of the ledger keep the plugin's texts.
 

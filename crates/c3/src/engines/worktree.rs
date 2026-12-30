@@ -12,7 +12,7 @@
 //! whose record cannot be written is removed again and not used.
 //!
 //! Who gets one (`consult::reviewed`): always the engines whose spec says `worktree_isolated` (kimi, which
-//! has no tool-restriction flag, was the first; claude since 0.3.1), and every local-cwd engine under
+//! has no tool-restriction flag, was the first; claude since 0.4.0), and every local-cwd engine under
 //! `c3 consult --rev <rev>`.
 //!
 //! (0.2.5 D7) A run that resumes a thread of a worktree-isolated engine makes its worktree at the
@@ -230,7 +230,7 @@ fn reusable_under(recorded: &str, temp: &Root) -> Result<PathBuf, String> {
     Ok(temp.path().join(name))
 }
 
-/// (0.3.1) The path of a throwaway worktree that is still to be made, for a run that records it first.
+/// (0.4.0) The path of a throwaway worktree that is still to be made, for a run that records it first.
 pub fn fresh_path() -> PathBuf {
     std::env::temp_dir().join(format!(
         "{THROWAWAY_WORKTREE_PREFIX}{}",

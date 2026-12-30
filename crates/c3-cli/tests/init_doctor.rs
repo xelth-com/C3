@@ -1193,7 +1193,7 @@ fn doctor_fix_mends_the_muse_lock_and_the_zcode_marketplace() {
     );
     put(
         "C3-zcode-market/plugin/.claude-plugin/plugin.json",
-        "{\"version\":\"0.3.1\"}",
+        "{\"version\":\"0.4.0\"}",
     );
     // it logs its arguments and records the hash of the file, as Muse does
     let fake = fake_muse(
@@ -1211,7 +1211,7 @@ fn doctor_fix_mends_the_muse_lock_and_the_zcode_marketplace() {
     for out in [run(&["doctor"], ""), run(&["doctor", "--fix"], "1")] {
         assert!(out.contains("[warn] Muse's skill lock"), "{out}");
         assert!(
-            out.contains("version 0.2.26, but the plugin beside it is 0.3.1"),
+            out.contains("version 0.2.26, but the plugin beside it is 0.4.0"),
             "{out}"
         );
     }
@@ -1221,7 +1221,7 @@ fn doctor_fix_mends_the_muse_lock_and_the_zcode_marketplace() {
         out.contains("skill lock holds them: consult, coordinate"),
         "{out}"
     );
-    assert!(out.contains("version 0.2.26 -> 0.3.1"), "{out}");
+    assert!(out.contains("version 0.2.26 -> 0.4.0"), "{out}");
     assert!(!out.contains("[warn] Muse"), "{out}");
     let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
     assert_eq!(
@@ -1231,7 +1231,7 @@ fn doctor_fix_mends_the_muse_lock_and_the_zcode_marketplace() {
         )
     );
     let text = std::fs::read_to_string(home.join(market)).unwrap();
-    assert!(text.contains("0.3.1") && !text.contains("0.2.26"), "{text}");
+    assert!(text.contains("0.4.0") && !text.contains("0.2.26"), "{text}");
     let _ = std::fs::remove_dir_all(&repo);
 }
 

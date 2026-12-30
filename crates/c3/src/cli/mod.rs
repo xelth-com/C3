@@ -85,7 +85,7 @@ pub enum ChildGate {
     Refused(&'static str),
 }
 
-/// (0.3.1) Before a command that writes or sends anything: the redactor learns this machine's keys (by
+/// (0.4.0) Before a command that writes or sends anything: the redactor learns this machine's keys (by
 /// value) and this repository's own patterns. `Some(exit code)`: the patterns cannot be used, which has
 /// been said, and nothing may start.
 pub fn know_secrets(tool: &str, more: &[&str]) -> Option<i32> {

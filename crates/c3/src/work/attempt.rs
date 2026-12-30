@@ -8,7 +8,7 @@
 //! name still leads to it (`F25-16`). A name that leads elsewhere is an error, never an input. What
 //! was already there under the name is moved aside, never deleted (`F25-15`).
 //!
-//! (0.3.1) What is read from them passes the redactor first ([`crate::pack::clean::clean`]): the run is
+//! (0.4.0) What is read from them passes the redactor first ([`crate::pack::clean::clean`]): the run is
 //! judged by, and its record holds, the text without the secrets the worker printed. The private files stay
 //! as the worker wrote them until they are removed.
 //!

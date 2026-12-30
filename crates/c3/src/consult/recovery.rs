@@ -40,13 +40,13 @@ pub struct RecoveryItem {
     /// file name without a panel parent (`parent_pid`). A run that is itself a concurrent
     /// detached single run does not wait for it or refuse on it.
     pub concurrent: bool,
-    /// (0.3.1) The throwaway worktree the record names (`""`: none).
+    /// (0.4.0) The throwaway worktree the record names (`""`: none).
     pub worktree: String,
-    /// (0.3.1) The reply the record names (`""`: none).
+    /// (0.4.0) The reply the record names (`""`: none).
     pub reply: String,
 }
 
-/// (0.3.1) The throwaway worktree a recovery record names, `""` when it names none.
+/// (0.4.0) The throwaway worktree a recovery record names, `""` when it names none.
 pub fn recorded_worktree(record: &serde_json::Value) -> String {
     record
         .get("worktree")
@@ -55,7 +55,7 @@ pub fn recorded_worktree(record: &serde_json::Value) -> String {
         .to_string()
 }
 
-/// (0.3.1) Remove the throwaway worktree a dead run recorded, and say so. Only a path C3 itself
+/// (0.4.0) Remove the throwaway worktree a dead run recorded, and say so. Only a path C3 itself
 /// makes, registered as such a worktree of `repo` and owned by no live run; anything else stays and
 /// is named. `None`: nothing was recorded, or it is gone.
 pub fn release_worktree(repo: &std::path::Path, recorded: &str) -> Option<String> {

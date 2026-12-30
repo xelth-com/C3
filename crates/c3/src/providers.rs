@@ -1154,10 +1154,10 @@ pub(crate) struct PanelMemberRow {
     pub skip_kind: String,
     /// The verdict's `until` (an unavailable entry's way back), `None` otherwise.
     pub until: Option<DateTime<FixedOffset>>,
-    /// (0.3.1) the availability check reached no answer. Skip kind `unchecked`: a panel seats such a
+    /// (0.4.0) the availability check reached no answer. Skip kind `unchecked`: a panel seats such a
     /// row only when it is required or no checked reviewer is left for the seat.
     pub unchecked: bool,
-    /// (0.3.1) `low quota: ...` of an available verdict (a window at 80 % or more), else `""`.
+    /// (0.4.0) `low quota: ...` of an available verdict (a window at 80 % or more), else `""`.
     pub low_quota: String,
 }
 

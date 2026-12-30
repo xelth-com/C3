@@ -1023,7 +1023,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 v.push("--snapshot".into());
             }
             // (0.2.5) the CLI's `--allow-secret`, one per reviewed repo-relative path (never the
-            // commit message), and (0.3.1) its `--add`; a path that leaves the working directory is
+            // commit message), and (0.4.0) its `--add`; a path that leaves the working directory is
             // refused
             for (key, flag) in [("allow_secret", "--allow-secret"), ("add", "--add")] {
                 if args.get(key).is_some_and(|a| {
@@ -1577,7 +1577,7 @@ fn run_cli(argv: &[String], timeout: Duration) -> Result<CliResult, String> {
         }
     };
 
-    // (0.3.1) a process the command started may keep a pipe open after the command itself ended: it
+    // (0.4.0) a process the command started may keep a pipe open after the command itself ended: it
     // does not hold the answer back
     let by = Instant::now() + PIPE_GRACE;
     let (stdout, out_open) = out_pipe.take(by);
@@ -1619,7 +1619,7 @@ fn format_result(r: &CliResult) -> String {
     out
 }
 
-/// (0.3.1) Whether a non-zero exit is the answer to a question about a run rather than a failed
+/// (0.4.0) Whether a non-zero exit is the answer to a question about a run rather than a failed
 /// call: a report on standard output of `c3_status`, of `c3_work` asked for its state, or a dry
 /// run's plan. A refusal prints nothing there and stays an error.
 fn is_state(name: &str, args: &Value, r: &CliResult) -> bool {
@@ -1635,7 +1635,7 @@ fn is_state(name: &str, args: &Value, r: &CliResult) -> bool {
 /// The first line of a panel's dry run.
 const PANEL_DRY: &str = " (dry run - nothing is executed or written)";
 
-/// (0.3.1) A dry run's plan without the prompts, and where the whole output lies: the prompts of a
+/// (0.4.0) A dry run's plan without the prompts, and where the whole output lies: the prompts of a
 /// panel are several hundred thousand characters, more than a tool result may hold.
 fn plan_only(r: &mut CliResult) {
     let Some(plan) = plan_of(&r.stdout) else {
@@ -3009,7 +3009,7 @@ mod tests {
         }
     }
 
-    // (0.3.1) what is staged beyond the tracked files is named by the caller
+    // (0.4.0) what is staged beyond the tracked files is named by the caller
     #[test]
     fn finish_task_passes_the_untracked_choice() {
         let argv = |extra: Value| {

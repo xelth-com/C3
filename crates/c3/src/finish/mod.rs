@@ -211,7 +211,7 @@ pub struct FinishResult {
     pub folder_notes: Vec<String>,
     /// The pre-finish checks.
     pub checks: ChecksOutcome,
-    /// (0.3.1) Files C3 itself made in this run and committed although nobody named them.
+    /// (0.4.0) Files C3 itself made in this run and committed although nobody named them.
     pub generated: Vec<String>,
 }
 

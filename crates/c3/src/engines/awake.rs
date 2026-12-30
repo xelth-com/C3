@@ -1,4 +1,4 @@
-//! (0.3.1) A sleep of the machine is no silence of the engine. A loop that looks every few
+//! (0.4.0) A sleep of the machine is no silence of the engine. A loop that looks every few
 //! milliseconds and finds a minute between two looks was not running itself: the gap counts neither
 //! towards the stall nor towards the timeout. (On Linux and macOS the clock of `Instant` stands still
 //! in a suspend, so nothing has to be left out there and no gap is seen or told; a stopped process is.)

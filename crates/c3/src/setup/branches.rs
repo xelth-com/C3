@@ -1134,7 +1134,7 @@ pub fn remove_stale_worktrees(repo_root: &Path) -> Vec<StaleRemoval> {
         .collect()
 }
 
-/// (0.3.1) Remove the throwaway worktree at `path`, as the record of a run that ended names it, with
+/// (0.4.0) Remove the throwaway worktree at `path`, as the record of a run that ended names it, with
 /// `c3 doctor --fix`'s own rules. `Ok(false)`: it is gone already; `Err`: it stays (why).
 pub(crate) fn remove_recorded_worktree(repo_root: &Path, path: &Path) -> Result<bool, String> {
     if ThrowawayPath::of(path) == ThrowawayPath::Gone {

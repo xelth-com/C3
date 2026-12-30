@@ -152,7 +152,7 @@ pub struct PartialTurn {
 }
 
 /// `Format-PartialBody`: per turn a heading, every agent message and reasoning text in stream
-/// order (0.3.1: the messages first), then the tool calls. Markdown, LF line ends (`codex-consult-common.ps1:4379`).
+/// order (0.4.0: the messages first), then the tool calls. Markdown, LF line ends (`codex-consult-common.ps1:4379`).
 pub fn format_partial_body(turns: &[PartialTurn]) -> String {
     let mut out: Vec<String> = Vec::new();
     for turn in turns {
@@ -172,7 +172,7 @@ pub fn format_partial_body(turns: &[PartialTurn]) -> String {
         }
         let mut n_msg = 0;
         let mut n_rea = 0;
-        // (0.3.1) what the reviewer said comes first: a finding is lost among reasoning and tool calls
+        // (0.4.0) what the reviewer said comes first: a finding is lost among reasoning and tool calls
         let mut items: Vec<&SalvageItem> = turn.salvage.items.iter().collect();
         if !c3_core::spelling::plugin() {
             items.sort_by_key(|i| i.kind == "reasoning");

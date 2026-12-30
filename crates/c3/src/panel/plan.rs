@@ -534,7 +534,7 @@ pub fn apply_coordinator_lab_rule(
     Some(coordinator_lab_note(hit.len(), lab, flag))
 }
 
-/// (0.3.1) Seats left over when every checked reviewer has one go to entries whose availability
+/// (0.4.0) Seats left over when every checked reviewer has one go to entries whose availability
 /// check reached no answer (skip kind `unchecked`), in roster order and one per lab; `size` 0 seats
 /// them all. `keeps_out` leaves out the coordinator's lab as the draw does.
 pub fn admit_unchecked(
@@ -889,7 +889,7 @@ pub fn resolve_required_reviewers(
             );
             return r;
         }
-        // (0.3.1) a bare label never seats an on-request entry: only `#<n>` or the full name does
+        // (0.4.0) a bare label never seats an on-request entry: only `#<n>` or the full name does
         let exact = m.trim().starts_with('#') || m.contains(" :: ");
         let named: Vec<i64> = active
             .iter()
@@ -1056,7 +1056,7 @@ pub struct PickedRow {
     pub mult: f64,
 }
 
-/// `Select-PanelRouting`'s result. (0.3.1) A detached panel's launcher hands it to the background.
+/// `Select-PanelRouting`'s result. (0.4.0) A detached panel's launcher hands it to the background.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PanelRoutingResult {
     /// Every member in roster order (state updated: `not-picked` for eligible-but-unseated).
@@ -1072,7 +1072,7 @@ pub struct PanelRoutingResult {
     pub warnings: Vec<String>,
 }
 
-/// (0.3.1) Whether the seats a launcher drew still name the reviewers it announced.
+/// (0.4.0) Whether the seats a launcher drew still name the reviewers it announced.
 pub fn check_given_seats(
     given: &PanelRoutingResult,
     members: &[MemberInput],
@@ -1195,7 +1195,7 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
         // gate, or (0.2.4) `request` - an on-request entry a -Require names runs. A held protected
         // entry (`reserve`) never reaches here: the required-outage check refuses the run first.
         // (0.2.19) `standin` too: a stand-in a -Require names runs whatever its primary's state.
-        // (0.3.1) and `unchecked`: a required reviewer whose check reached no answer is tried.
+        // (0.4.0) and `unchecked`: a required reviewer whose check reached no answer is tried.
         if is_req
             && state == "skipped"
             && (m.skip_kind == "weighty"

@@ -1288,7 +1288,7 @@ pub(crate) struct Context {
     pub(crate) diff: Option<super::reviewed::DiffPlan>,
     /// The `--artifact` files as repo-relative paths, for a run in a throwaway worktree.
     pub(crate) artifact_rels: Vec<String>,
-    /// (0.3.1) the reviewer the bare default took, for the background of a detached run
+    /// (0.4.0) the reviewer the bare default took, for the background of a detached run
     pub(crate) drawn: Option<super::args::DrawnReviewer>,
     /// (R5, F18-1 / F19-6) `Some(n)` when the run reviews another revision than the live HEAD
     /// (`--rev`): the task's `n` open findings are not offered for re-checking, the reply's prior
@@ -1654,7 +1654,7 @@ fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
     )
 }
 
-/// (0.3.1) The roster entry a launcher drew; refused when the roster no longer has it at its place.
+/// (0.4.0) The roster entry a launcher drew; refused when the roster no longer has it at its place.
 fn drawn_entry(
     roster: &c3_core::roster::Roster,
     d: &super::args::DrawnReviewer,
@@ -1683,7 +1683,7 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
     match built {
         Ok(mut ctx) => {
             ctx.votes = Some(votes.clone());
-            // (0.3.1) said before the reviewer starts; a panel says it once for its members
+            // (0.4.0) said before the reviewer starts; a panel says it once for its members
             let refused = !ctx.o.dry_run && ctx.preflight_refusal.is_some();
             if ctx.engine != "http" && ctx.panel_member.is_none() && !refused {
                 let rev = ctx.isolation.as_ref().map(|i| i.checkout().to_string());
@@ -2119,7 +2119,7 @@ fn build_context(
                 http_only_flags(&o.engine, &o)?;
             }
             roster_rule = "walk".into();
-            // (0.3.1) one draw per run: the background of a detached run takes the reviewer its
+            // (0.4.0) one draw per run: the background of a detached run takes the reviewer its
             // launcher drew (the availability check below still applies to it)
             let given = match o.drawn.clone() {
                 Some(d) => Some(drawn_entry(&roster, &d).map_err(|m| (m, 1))?),
@@ -3341,8 +3341,8 @@ fn build_context(
             run_warnings.push(w);
         }
     }
-    // (0.3.1) Claude Code looks for a session under the directory it was made in: a thread that ran in
-    // the live checkout (before 0.3.1 all but a diff-review and an acceptance did) is not found from a
+    // (0.4.0) Claude Code looks for a session under the directory it was made in: a thread that ran in
+    // the live checkout (before 0.4.0 all but a diff-review and an acceptance did) is not found from a
     // throwaway worktree, so the run starts a new one and says why.
     if isolation.is_some()
         && engine_name == "claude"
@@ -3379,7 +3379,7 @@ fn build_context(
     // free is decided when the worktree is made (a taken path refuses the seat before launch).
     // `--mode new` (and the resume -> new fallback above) is unchanged; of these engines only claude forks.
     if let Some(iso) = isolation.as_mut() {
-        // (0.3.1) a claude fork reads its parent's session the same way
+        // (0.4.0) a claude fork reads its parent's session the same way
         let continues =
             effective_mode == "resume" || (engine_name == "claude" && effective_mode == "fork");
         if spec.worktree_isolated && continues && !parent_thread.is_empty() {
@@ -3398,7 +3398,7 @@ fn build_context(
     // (B1) `--diff <range>`: every revision it names must be a commit git knows (refused here,
     // nothing started); the patch is planned next to the brief and named in the prompt, and written
     // by `run_live` before the first turn.
-    // (0.3.1) A brief (or ask) names a range, no `--diff` is given and the reviewer has no shell: the
+    // (0.4.0) A brief (or ask) names a range, no `--diff` is given and the reviewer has no shell: the
     // patch of that range is attached, said in one line. A range git does not know, or one that holds
     // no change, is only warned of below.
     let mut not_attached = false;
@@ -3882,7 +3882,7 @@ fn build_context(
         if !g.problem.is_empty() && !run_warnings.contains(&g.problem) {
             run_warnings.push(g.problem.clone());
         }
-        // (0.3.1) a thread that C3 itself stopped goes on whatever its size: a new one would pay for
+        // (0.4.0) a thread that C3 itself stopped goes on whatever its size: a new one would pay for
         // the whole reading again
         let stopped_by_c3 = g.over_limit
             && effective_mode == "resume"
@@ -4607,7 +4607,7 @@ fn select_parent_thread(
     Ok(res)
 }
 
-/// (0.3.1) Why a member of a `--mode fork` panel starts a new thread instead: its engine has no fork,
+/// (0.4.0) Why a member of a `--mode fork` panel starts a new thread instead: its engine has no fork,
 /// or the task holds no thread it could fork. `None`: it forks.
 pub(crate) fn no_fork_reason(
     entries: &[LedgerEntry],
@@ -5006,13 +5006,13 @@ fn run_live(mut ctx: Context) -> i32 {
                 let line = super::recovery::run_line(item);
                 println!("{TOOL}: {line}");
                 ctx.recovery_lines.push(line);
-                // (0.3.1) a dead run's throwaway worktree goes with its record
+                // (0.4.0) a dead run's throwaway worktree goes with its record
                 if let Some(line) =
                     super::recovery::release_worktree(&ctx.repo_root, &item.worktree)
                 {
                     println!("{TOOL}: {line}");
                 }
-                // (0.3.1) a turn that never ended left its stream as it came
+                // (0.4.0) a turn that never ended left its stream as it came
                 let task_dir = store.task_dir(&ctx.task);
                 let cleaned = super::scrub::dead_run(&task_dir, &item.reply);
                 let keep = cleaned.is_err();
@@ -5054,7 +5054,7 @@ fn run_live(mut ctx: Context) -> i32 {
         if super::detach::is_active() {
             let n = ctx.consult_n;
             let handoff = format!("{:02}", ctx.nn);
-            // (0.3.1) the record names what runs; a difference from what the start announced is said
+            // (0.4.0) the record names what runs; a difference from what the start announced is said
             let ran = c3_core::lineage::format_reviewer_lineage(
                 &ctx.identity.provider,
                 &ctx.identity.model,
@@ -5140,7 +5140,7 @@ fn run_live(mut ctx: Context) -> i32 {
     // made while the record is still `reserved`: the run refuses with preflight-class wording, a
     // single run withdraws its reservation, and a panel member leaves its reserved record untouched,
     // so the panel re-seats an optional seat from its reserve exactly as for a preflight refusal.
-    // (0.3.1) The record names the worktree BEFORE it is made, so whoever ends or recovers this run
+    // (0.4.0) The record names the worktree BEFORE it is made, so whoever ends or recovers this run
     // can remove it, and the phase `--status` shows.
     if !c3_core::spelling::plugin() && (ctx.diff.is_some() || ctx.isolation.is_some()) {
         let phase = match ctx.isolation.as_mut() {
@@ -5560,7 +5560,7 @@ fn finalize_prompt(ctx: &mut Context) {
     ctx.prompt_text = ctx.prompt_plan.assemble();
 }
 
-/// (0.3.1) Whether the last run of codex thread `thread` was stopped by C3's own quota budget.
+/// (0.4.0) Whether the last run of codex thread `thread` was stopped by C3's own quota budget.
 fn stopped_by_bridge(entries: &[c3_core::ledger::LedgerEntry], thread: &str) -> bool {
     entries
         .iter()
@@ -6427,7 +6427,7 @@ fn finish(args: Finish) -> i32 {
                     // continuation (it would spend more of the window); the salvage follows
                     budget_stop_text =
                         c3_core::quota::budget_stop_text(&window, chrono::Utc::now());
-                    // (0.3.1) nobody takes it for the vendor's limit
+                    // (0.4.0) nobody takes it for the vendor's limit
                     if !c3_core::spelling::plugin() {
                         budget_stop_text.push_str(&format!(
                             " - C3's own budget of {} % stopped it ({}), not the vendor's limit; --budget 0 lets a run go on",
@@ -6669,7 +6669,7 @@ fn finish(args: Finish) -> i32 {
     if let (Some(plan), Some(t)) = (&ctx.isolation, &ctx.review_tree) {
         sec.isolation = Some(t.isolation_line(plan));
     } else {
-        // (0.3.1) the record says which tree was read for every engine
+        // (0.4.0) the record says which tree was read for every engine
         sec.isolation = Some(if ctx.engine == "http" {
             "Tree: the reviewer read no tree, only the files C3 packed from the live checkout."
                 .to_string()
@@ -7025,7 +7025,7 @@ fn finish(args: Finish) -> i32 {
             codex_bound_problem = Some(check.problem);
         }
     }
-    // (0.3.1) said in the reply file: the waits left a sleep of the machine out
+    // (0.4.0) said in the reply file: the waits left a sleep of the machine out
     let slept = crate::engines::awake::left_out_seconds();
     if slept > 0 {
         ctx.run_warnings.push(format!(
@@ -7048,7 +7048,7 @@ fn finish(args: Finish) -> i32 {
         });
     }
 
-    // (0.3.1) No turn runs any more: the secrets the reviewer read go out of the files it left and out
+    // (0.4.0) No turn runs any more: the secrets the reviewer read go out of the files it left and out
     // of everything the records below are made of.
     let stem = format!("{:02}-{}-{}", ctx.nn, ctx.file_prefix, ctx.reply_name);
     ctx.run_warnings
@@ -7467,7 +7467,7 @@ fn finish(args: Finish) -> i32 {
         prior_blockers: &prior_blocker_lines,
         verdict_warning: verdict_warning_line.as_deref(),
     });
-    // (0.3.1) whatever text of a turn came here another way
+    // (0.4.0) whatever text of a turn came here another way
     super::scrub::text(&mut handoff_md);
     if let Some(p) = partial_md.as_mut() {
         super::scrub::text(p);

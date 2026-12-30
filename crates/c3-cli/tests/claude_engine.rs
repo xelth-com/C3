@@ -1487,7 +1487,7 @@ fn an_acceptance_review_reads_a_frozen_worktree_of_head_with_the_staged_brief() 
         "{handoff}"
     );
 
-    // (0.3.1) every other purpose reads such a worktree too
+    // (0.4.0) every other purpose reads such a worktree too
     let y = e.consult(
         &[
             "--engine",

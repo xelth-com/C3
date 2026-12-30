@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "c3"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "c3-core",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "c3-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "c3",
  "c3-core",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "c3-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "c3-votes"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "c3-votes-client",
  "ed25519-dalek",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "c3-votes-client"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "c3-core",
  "c3-votes",

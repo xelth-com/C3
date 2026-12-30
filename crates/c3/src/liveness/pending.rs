@@ -699,7 +699,7 @@ pub struct ProcessTable<'a> {
     pub command_line: &'a dyn Fn(u32) -> String,
 }
 
-/// (0.3.1) The machine's processes without the ended ones: a zombie nobody reaped has no start time
+/// (0.4.0) The machine's processes without the ended ones: a zombie nobody reaped has no start time
 /// and no command line, and would be counted as a possible reviewer for as long as its parent runs.
 /// One whose start time cannot be told (`Some("")`) stays; on Windows every row stays.
 fn live_processes() -> Result<Vec<proc::ScanProc>, String> {
@@ -1358,7 +1358,7 @@ mod tests {
     //! `tests/recovery_wave3a.rs`).
     use super::*;
 
-    /// (0.3.1) An ended child nobody reaped is no possible reviewer; a running one is.
+    /// (0.4.0) An ended child nobody reaped is no possible reviewer; a running one is.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_zombie_is_no_running_process() {

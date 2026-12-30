@@ -15,7 +15,7 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   `--schema-transport output-schema` are refused. Files `handoffs/<NN>-agy-<slug>.*`.
   `--denial-retry 0|1` (default 1): one more turn when a tool was auto-denied and the turn
   produced nothing.
-- **`claude`** — Claude Code headless with the read tools only (Read, Grep, Glob). Since 0.3.1 every turn runs in
+- **`claude`** — Claude Code headless with the read tools only (Read, Grep, Glob). Since 0.4.0 every turn runs in
   a throwaway worktree of HEAD (before: only `diff-review` and `acceptance`), so uncommitted changes are not
   there: commit first, or hand them over with `--diff HEAD`. A thread that ran in the live checkout is not continued.
   `codex`, `muse` and `grok` read the live checkout; the reply file names the tree for every engine.

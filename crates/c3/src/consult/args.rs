@@ -15,7 +15,7 @@
 use super::effort::LEVELS;
 use super::prompt::presets;
 
-/// (0.3.1) The reviewer a bare detached run was given by its launcher. The background takes it and
+/// (0.4.0) The reviewer a bare detached run was given by its launcher. The background takes it and
 /// never draws again: a second draw a few seconds later may see other quota windows and marks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DrawnReviewer {
@@ -155,16 +155,16 @@ pub struct Options {
     pub prune: bool,
     /// (wave 26b, D10) `--kick`: stop one running member of the task by its handoff number.
     pub kick: bool,
-    /// (0.3.1) `--cancel`: end a detached run, or one of its members, in any state.
+    /// (0.4.0) `--cancel`: end a detached run, or one of its members, in any state.
     pub cancel: bool,
     /// (wave 26b, D10) `--member <NN>`: the handoff number `--kick` acts on.
     pub member: String,
     /// (wave 27, R13 D6) `--brief-prefix <slug>`: the coordinator's brief prefix
     /// (`handoffs/<NN>-<prefix>-<slug>.md`); empty = `CODEX_CONSULT_BRIEF_PREFIX`, else `claude`.
     pub brief_prefix: String,
-    /// (0.3.1) INTERNAL: a bare detached run's reviewer, as its launcher drew it.
+    /// (0.4.0) INTERNAL: a bare detached run's reviewer, as its launcher drew it.
     pub drawn: Option<DrawnReviewer>,
-    /// (0.3.1) INTERNAL: a detached panel's seats, reserve and draw record, as its launcher drew them.
+    /// (0.4.0) INTERNAL: a detached panel's seats, reserve and draw record, as its launcher drew them.
     pub drawn_panel: Option<crate::panel::plan::PanelRoutingResult>,
 }
 
@@ -563,7 +563,7 @@ pub fn validate(o: &Options, home_dir: Option<&str>) -> Result<Resolved, String>
 }
 
 /// (wave 8 = plugin wave 30) The run's quota budget: a panel member's from the panel run (its
-/// percent and source), else `--budget` / `CODEX_CONSULT_QUOTA_BUDGET`. (0.3.1) Without either nothing
+/// percent and source), else `--budget` / `CODEX_CONSULT_QUOTA_BUDGET`. (0.4.0) Without either nothing
 /// stops a run that has started: it goes on to the vendor's own limit (the plugin: 90 percent).
 pub fn resolve_run_budget(o: &Options) -> Result<c3_core::quota::Budget, String> {
     if !o.budget_source.is_empty() {

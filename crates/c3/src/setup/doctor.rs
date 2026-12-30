@@ -1155,16 +1155,16 @@ mod tests {
         let manifest = "C3-zcode-market/plugin/.claude-plugin/plugin.json";
         put(&home, manifest, "{\"name\":\"c3\",\"version\":\"0.2.26\"}");
         assert_eq!(zcode_market_problem(&home), None);
-        put(&home, manifest, "{\"name\":\"c3\",\"version\":\"0.3.1\"}");
+        put(&home, manifest, "{\"name\":\"c3\",\"version\":\"0.4.0\"}");
         let m = zcode_market_problem(&home).unwrap();
-        assert_eq!((m.listed.as_str(), m.plugin.as_str()), ("0.2.26", "0.3.1"));
+        assert_eq!((m.listed.as_str(), m.plugin.as_str()), ("0.2.26", "0.4.0"));
         fix_zcode_market(&m).unwrap();
         let after = std::fs::read_to_string(home.join(market)).unwrap();
         assert_eq!(
             after,
             text.replace(
                 "{ \"version\": \"0.2.26\", \"name\"",
-                "{ \"version\": \"0.3.1\", \"name\""
+                "{ \"version\": \"0.4.0\", \"name\""
             )
         );
         assert_eq!(zcode_market_problem(&home), None);

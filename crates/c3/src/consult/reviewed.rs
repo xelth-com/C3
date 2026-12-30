@@ -3,7 +3,7 @@
 //! * Which run gets a throwaway worktree ([`plan_isolation`]): `c3 consult --rev <rev>` for every
 //!   engine (codex, agy, muse, claude, grok, kimi run in it; (R5, F19-1) the http engine builds its
 //!   pack from it); always the engines whose spec says `worktree_isolated` (a worktree of HEAD): those
-//!   without a sandbox of their own for reads and writes, (0.3.1) claude among them, and so a parallel
+//!   without a sandbox of their own for reads and writes, (0.4.0) claude among them, and so a parallel
 //!   session editing the tree cannot change what they read. codex, muse and grok read the live tree.
 //! * Making it and staging the brief, the task's `handoffs/` and `state.md` into it at their
 //!   repo-relative paths ([`setup_review_tree`]; nothing is ever read through a link), and - after
@@ -32,7 +32,7 @@ use crate::consult::revision::{self, RevisionInfo};
 use crate::engines::worktree::{self, ThrowawayWorktree};
 
 /// The purposes whose claude-engine run is recorded as `frozen-head` (it read a frozen worktree before
-/// 0.3.1 too, when its other purposes did not).
+/// 0.4.0 too, when its other purposes did not).
 pub const FROZEN_HEAD_PURPOSES: [&str; 2] = ["diff-review", "acceptance"];
 
 /// Why a run reads a throwaway worktree (the ledger's `worktree.reason`).
@@ -2699,7 +2699,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(r.parent().unwrap());
     }
 
-    // (B1) the plan: --rev for every local engine (refused when unknown), kimi and (0.3.1) claude
+    // (B1) the plan: --rev for every local engine (refused when unknown), kimi and (0.4.0) claude
     // always, never http; the worktree stages the task files and watches
     // the reviewer's own writes.
     #[test]

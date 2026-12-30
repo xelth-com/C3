@@ -358,7 +358,7 @@ fn lines(out: &str) -> Vec<&str> {
     out.lines().map(str::trim).collect()
 }
 
-// (0.3.1) The one untracked file finish takes along unnamed is the `.gitignore` it made itself, and it says so.
+// (0.4.0) The one untracked file finish takes along unnamed is the `.gitignore` it made itself, and it says so.
 #[test]
 fn a_gitignore_finish_made_is_named() {
     let repo = scratch_repo("made-ignore");
@@ -380,7 +380,7 @@ fn a_gitignore_finish_made_is_named() {
     assert!(!out.contains("is among them"), "{out}");
 }
 
-// (0.3.1, 8e965ab) A finish meant for one file never takes another session's untracked files along:
+// (0.4.0, 8e965ab) A finish meant for one file never takes another session's untracked files along:
 // they are left out and named; `--add` takes the one that belongs to the change.
 #[test]
 fn finish_leaves_untracked_files_out_and_names_them() {
@@ -486,7 +486,7 @@ fn finish_leaves_untracked_files_out_and_names_them() {
     let _ = std::fs::remove_dir_all(&repo);
 }
 
-// (0.3.1) `--staged-only` commits the index as it is, and says which changes stayed out.
+// (0.4.0) `--staged-only` commits the index as it is, and says which changes stayed out.
 #[test]
 fn staged_only_commits_exactly_the_index() {
     let repo = scratch_repo("staged-only");

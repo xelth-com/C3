@@ -1,4 +1,4 @@
-//! (0.3.1) Taking secrets out of the files a reviewer's turn left, and finding them there.
+//! (0.4.0) Taking secrets out of the files a reviewer's turn left, and finding them there.
 //!
 //! A reviewer reads the repository, and its event stream records what it read: a key in a file is then
 //! in `handoffs/*.events.jsonl` too. While the turn runs its stream is written as it comes (the live

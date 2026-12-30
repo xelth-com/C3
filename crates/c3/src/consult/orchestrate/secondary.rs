@@ -1243,7 +1243,7 @@ fn repair_effort(ctx: &Context) -> Option<String> {
 /// `new_conversation` runs the turn as a fresh thread (`Mode::New`, no resume / no continuation) -
 /// the grok read-insist re-ask uses it so a stubborn zero-tool thread is abandoned, not resumed;
 /// every other caller (the denial retry, the kimi read-insist) resumes `thread`. `on_kill` is told
-/// around a kill of the turn. (0.3.1) `kick` is the kick file the turn watches and `on_running` writes its
+/// around a kill of the turn. (0.4.0) `kick` is the kick file the turn watches and `on_running` writes its
 /// child into the recovery record, so `--kick` finds a live turn.
 #[allow(clippy::too_many_arguments)]
 fn run_engine_secondary(
@@ -1729,7 +1729,7 @@ pub(super) struct ReadInsist<'a> {
     // (Item 4) the run's wall: the re-ask turns' time is added so a grok guard-failure run (whose
     // ProviderFailure primary carried no wall) reports the total, not 0.
     pub(super) wall_seconds: &'a mut f64,
-    // (0.3.1) registers a re-ask's child, and whether the operator kicked one
+    // (0.4.0) registers a re-ask's child, and whether the operator kicked one
     pub(super) on_running: std::sync::Arc<crate::engines::subprocess::OnRunning>,
     pub(super) kicked: &'a mut bool,
 }
@@ -2240,7 +2240,7 @@ pub(super) fn build_partial_reply(args: PartialReply) {
                 std::env::var("CODEX_CONSULT_FORK_MAX_KB").ok().as_deref(),
             )
         });
-        // (0.3.1) a thread stopped at the budget may be resumed whatever its size
+        // (0.4.0) a thread stopped at the budget may be resumed whatever its size
         let resume_guard =
             resume_guard.filter(|_| budget_stop.is_none() || c3_core::spelling::plugin());
         let resume_new = resume_guard.as_ref().map(|g| g.over_limit).unwrap_or(false);

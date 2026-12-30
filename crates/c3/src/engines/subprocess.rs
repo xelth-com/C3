@@ -1025,7 +1025,7 @@ fn run_turn_inner(
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(),
                 Ok(None) => {
-                    // (0.3.1) a sleep of the machine is neither a stall nor a part of the timeout
+                    // (0.4.0) a sleep of the machine is neither a stall nor a part of the timeout
                     if let Some(gap) = awake.look() {
                         start += gap;
                         // the silence before the sleep stays counted

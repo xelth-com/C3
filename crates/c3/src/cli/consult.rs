@@ -241,15 +241,15 @@ pub struct ConsultArgs {
     /// (wave 26b, D10) Stop one running member of the task by its handoff number (needs --member).
     #[arg(long)]
     pub kick: bool,
-    /// (0.3.1) End a detached run (--id), or one member of it (--member), whatever it is doing:
+    /// (0.4.0) End a detached run (--id), or one member of it (--member), whatever it is doing:
     /// its reservation is released and its throwaway worktree removed.
     #[arg(long)]
     pub cancel: bool,
-    /// (0.3.1) List the secret-shaped values in the records of --task (without it: of every task) by file,
+    /// (0.4.0) List the secret-shaped values in the records of --task (without it: of every task) by file,
     /// line and kind, never the value; exit 1 when there are any.
     #[arg(long)]
     pub scan_secrets: bool,
-    /// (0.3.1) With --scan-secrets: take them out, in place.
+    /// (0.4.0) With --scan-secrets: take them out, in place.
     #[arg(long)]
     pub fix: bool,
     /// (wave 26b, D10) The handoff number (NN) --kick or --cancel acts on.
@@ -280,7 +280,7 @@ pub fn run(args: ConsultArgs) -> i32 {
         eprintln!("codex-consult: --scan-secrets goes with --task, --collab-dir and --fix only.");
         return 1;
     }
-    // (0.3.1) a listing, a wait or a stop starts nothing, so a bad pattern does not keep it back; the files
+    // (0.4.0) a listing, a wait or a stop starts nothing, so a bad pattern does not keep it back; the files
     // of a dead run are then not cleaned, and its record stays ([`crate::consult::scrub::dead_run`])
     if args.status || args.wait || args.cancel || args.kick {
         let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));

@@ -1,4 +1,4 @@
-//! (0.3.1) What a reviewer reads does not stay on disk with the keys in it, and a `claude` reviewer never
+//! (0.4.0) What a reviewer reads does not stay on disk with the keys in it, and a `claude` reviewer never
 //! runs in the live checkout: end to end through the real `c3` binary against a fake codex and a fake
 //! claude.
 //!

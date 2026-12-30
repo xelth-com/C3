@@ -45,7 +45,7 @@ const UNREADABLE_RECORD: &str = "unreadable";
 pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     match build(&o, &r) {
         Ok(mut built) => {
-            // (0.3.1) what a reviewer can read that it should not, said once for the panel
+            // (0.4.0) what a reviewer can read that it should not, said once for the panel
             let (mut live, mut rev) = (false, false);
             for e in built.runners.iter().map(|m| m.engine.as_str()) {
                 let isolated = !o.rev.trim().is_empty()
@@ -193,11 +193,11 @@ struct RunnerInfo {
     /// (wave 26b, D13) the member's resolved endpoint fingerprint, for the machine-wide parallel
     /// limit (`""` when unresolved).
     fingerprint: String,
-    /// (0.3.1) its availability check reached no answer: the member runs without one.
+    /// (0.4.0) its availability check reached no answer: the member runs without one.
     unchecked: bool,
-    /// (0.3.1) why this member of a `--mode fork` panel starts a new thread (`""`: the run's mode).
+    /// (0.4.0) why this member of a `--mode fork` panel starts a new thread (`""`: the run's mode).
     new_thread: String,
-    /// (0.3.1) its protected reserve was reached after the start of a detached panel drew it (`""`:
+    /// (0.4.0) its protected reserve was reached after the start of a detached panel drew it (`""`:
     /// not): it is not started, its seat goes to the reserve.
     held: String,
 }
@@ -246,7 +246,7 @@ struct Built {
     range_warning: String,
     size_asked: i64,
     k: i64,
-    /// (0.3.1) the draw as a whole: a detached panel's launcher hands it to the background
+    /// (0.4.0) the draw as a whole: a detached panel's launcher hands it to the background
     route: PanelRoutingResult,
     members_record: Vec<MemberBrief>,
     skipped_record: Value,
@@ -544,7 +544,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     let ratings: Vec<Rating> = super::routing::read_all_task_ratings(&collab_root);
 
     let router_ctx = crate::router::load_context();
-    // (0.3.1) one draw per run: the background of a detached panel takes the launcher's seats. A seat
+    // (0.4.0) one draw per run: the background of a detached panel takes the launcher's seats. A seat
     // that went out since is lost before its start and replaced from the launcher's reserve.
     let route: PanelRoutingResult = if let Some(given) = &o.drawn_panel {
         plan::check_given_seats(given, &members).map_err(|m| (m, 1))?;
@@ -821,7 +821,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
     let skipped_record: Value = Value::Array(skipped_rows);
 
-    // (0.3.1) in a fork panel a member that has nothing to fork starts a new thread
+    // (0.4.0) in a fork panel a member that has nothing to fork starts a new thread
     let forking = o.mode == "fork" && !c3_core::spelling::plugin();
     let consults = if forking {
         FilesStore::new(collab_root.clone())
@@ -881,7 +881,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             ) {
                 coordinator_warnings.push(w);
             }
-            // (0.3.1) said before the seat spends what is left of its window
+            // (0.4.0) said before the seat spends what is left of its window
             if p.required && !m.low_quota.is_empty() && !c3_core::spelling::plugin() {
                 coordinator_warnings.push(format!(
                     "the required reviewer #{} {} is likely to be cut before it answers: {}",
@@ -1087,9 +1087,9 @@ struct Slot {
     record_kept: bool,
     not_started: String,
     start_error: String,
-    /// (0.3.1) The operator cancelled it.
+    /// (0.4.0) The operator cancelled it.
     cancelled: bool,
-    /// (0.3.1) Not started: [`RunnerInfo::held`].
+    /// (0.4.0) Not started: [`RunnerInfo::held`].
     held: bool,
 }
 
@@ -1381,7 +1381,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         s.recorded();
     }
 
-    // (0.3.1) `--cancel --member` names a member by its handoff, a waiting one too
+    // (0.4.0) `--cancel --member` names a member by its handoff, a waiting one too
     if !dry && !c3_core::spelling::plugin() {
         for s in &slots {
             let _ = run_fs::remove_file(crate::consult::cancel::request_path(&task_dir, s.nn));
@@ -1414,7 +1414,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     let mut awake = crate::engines::awake::Awake::new();
     let own_id8 = crate::consult::detach::own_id8();
     loop {
-        // (0.3.1) a sleep of the machine does not count towards a member's guard
+        // (0.4.0) a sleep of the machine does not count towards a member's guard
         if let Some(gap) = awake.look() {
             for s in slots.iter_mut() {
                 s.watch = s.watch.map(|w| w + gap);
@@ -1525,7 +1525,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 && !slot_usable(&slots[i])
             {
                 required_failed = true;
-                // (0.3.1) the others run on (the panel ends incomplete, exit 5); the plugin's
+                // (0.4.0) the others run on (the panel ends incomplete, exit 5); the plugin's
                 // panel stops here
                 if blocked.is_empty() && c3_core::spelling::plugin() {
                     blocked = format!("not started: the required member {shown} produced no usable reply - the panel stops (exit 5)");
@@ -1556,7 +1556,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             // (C3 panel re-seat (c)) a NON-required seat lost before it started (a preflight-class
             // refusal: the provider is unavailable, a credential is missing, or the model is not
             // supported on this login) is replaced from the reserve, in draw order, so the panel
-            // still runs at its planned size. (0.3.1) So is one whose provider turned the turn away
+            // still runs at its planned size. (0.4.0) So is one whose provider turned the turn away
             // before any reply (quota, billing, sign-in, capacity). Any other failure keeps its seat.
             while b
                 .runners
@@ -2113,7 +2113,7 @@ fn render_summary(
     // reflected in the exit code like any seat.
     for &(_, sub_slot) in replaced {
         let shown = b.runners[slots[sub_slot].runner].shown.clone();
-        // (0.3.1) a substitute that was itself replaced
+        // (0.4.0) a substitute that was itself replaced
         if let Some(sub_shown) = lost.get(&sub_slot).filter(|_| !c3_core::spelling::plugin()) {
             rows.push(SummaryRow {
                 lineage: shown,
@@ -2192,7 +2192,7 @@ fn render_summary(
 
     let mut exit = if all_usable { 0 } else { 1 };
     if dry && !c3_core::spelling::plugin() {
-        // (0.3.1) the last line names every member that would not run
+        // (0.4.0) the last line names every member that would not run
         let refused: Vec<String> = slots
             .iter()
             .filter(|s| s.exit != Some(0))
@@ -2205,7 +2205,7 @@ fn render_summary(
         });
     }
     if !dry && !all_usable && !c3_core::spelling::plugin() {
-        // (0.3.1) what is lost is said; the exit asks only for the required members or, with none,
+        // (0.4.0) what is lost is said; the exit asks only for the required members or, with none,
         // for one usable reply
         let short_of: Vec<String> = slots
             .iter()
@@ -2324,7 +2324,7 @@ fn detach_member_state(s: &Slot, dry: bool) -> (String, String) {
     ("failed".into(), member_status(s, dry))
 }
 
-/// (0.3.1) Whether the operator asked for this member's end (`--cancel --member`); the request is taken.
+/// (0.4.0) Whether the operator asked for this member's end (`--cancel --member`); the request is taken.
 /// A member that writes its result into the ledger is left to finish. `own` is the id of this
 /// detached run, which a request names.
 fn cancel_asked(task_dir: &Path, own: Option<&str>, s: &Slot, dry: bool) -> bool {
@@ -2510,7 +2510,7 @@ fn lost_before_start(s: &Slot) -> bool {
     !slot_usable(s) && s.record_state == "reserved" && (s.held || is_preflight_refusal(&s.refusal))
 }
 
-/// (0.3.1) A finished seat whose turn its provider turned away before any reply: an exhausted quota,
+/// (0.4.0) A finished seat whose turn its provider turned away before any reply: an exhausted quota,
 /// billing, sign-in or a model at capacity. The brief was not consumed, so another reviewer takes it.
 fn turned_away(s: &Slot) -> bool {
     let Some(e) = s.entry.as_ref() else {
@@ -2546,7 +2546,7 @@ fn at_capacity(text: &str) -> bool {
 }
 
 /// Why a finished seat is lost and may be given to the reserve: a refusal before its start, or
-/// (0.3.1) a provider that turned it away before any reply. `None` for every other end.
+/// (0.4.0) a provider that turned it away before any reply. `None` for every other end.
 fn lost_seat(s: &Slot) -> Option<String> {
     if lost_before_start(s) {
         return Some(format!(

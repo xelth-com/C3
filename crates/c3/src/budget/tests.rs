@@ -1865,7 +1865,7 @@ fn a_reset_a_week_ahead_is_named_by_its_date() {
     assert!(near.contains("resets Fri "), "{near}");
 }
 
-// ---------------------------------------------------------------- grok's billing answer (0.3.1)
+// ---------------------------------------------------------------- grok's billing answer (0.4.0)
 
 fn grok_entry(plan: &str) -> RosterEntry {
     RosterEntry {
@@ -2009,7 +2009,7 @@ fn the_grok_window_is_read_over_the_agent_protocol() {
     assert_eq!(silent, Err("error".to_string()));
 }
 
-// ---------------------------------------------------------------- the Anthropic windows (0.3.1)
+// ---------------------------------------------------------------- the Anthropic windows (0.4.0)
 
 /// The event of a Fable run, as the CLI writes it.
 fn fable_event(week: f64, own: f64, reset: i64) -> Value {
