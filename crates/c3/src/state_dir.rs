@@ -819,7 +819,7 @@ fn lock_path(repo_root: &Path) -> PathBuf {
 
 /// The repository's git common dir, read from the files git keeps (`.git` a directory; or a `.git`
 /// file naming a worktree's git dir, whose `commondir` names the common one).
-fn git_common_dir(repo_root: &Path) -> Option<PathBuf> {
+pub(crate) fn git_common_dir(repo_root: &Path) -> Option<PathBuf> {
     let dotgit = repo_root.join(".git");
     let meta = std::fs::metadata(&dotgit).ok()?;
     let gitdir = if meta.is_dir() {
