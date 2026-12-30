@@ -1,0 +1,77 @@
+{
+    "task_id":  "rev040-a3",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1700
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1876
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  2001
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  7199
+                                           }
+                                       ],
+                         "claim":  "When the reply that cannot be published came from an engine denial retry or a read-insist re-ask, the file named as the kept original is the primary last-message path. Those turns assign raw_text and never set reply_file.",
+                         "trigger":  "An engine denial retry or a read-insist re-ask supplies the reply text, then write_text_atomic of the handoff .reply.json fails because that path is a directory or is not writable, and no survivor is left.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/secondary.rs:1694-1700 and 1864-1876 and 1998-2001",
+                                              "observation":  "A completed denial retry and a rescued read-insist copy reply.raw_text into raw_text and do not set sec.reply_file. A dead read-insist assigns raw_text from the salvage the same way."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:7194-7223",
+                                              "observation":  "On publish failure the named original is sec.reply_file, or ctx.last_msg_path when reply_file is None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/secondary.rs:1286-1306",
+                                              "observation":  "run_engine_secondary records only a temporary stderr path, not a last-message file. The turn\u0027s events file is under the handoffs directory."
+                                          }
+                                      ],
+                         "verification":  "Force an engine denial retry that returns a non-empty reply, make the handoff .reply.json path a directory, and compare the \u0027original kept at\u0027 path with the primary codex-consult-last file and with denial-retry.events.jsonl.",
+                         "remedy":  "When a denial retry or read-insist adopts raw_text, point reply_file at the events file that holds that text, and do not treat the primary last-message path as the original.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-grok-reply.md",
+                                        "thread":  "01a2c752-698c-7b60-aa33-d787a1b69c54",
+                                        "base_commit":  "9f4100b0f3e9785d7a2d6df9a5d5f94c35da62a0",
+                                        "tree_sha256":  "16256ba21d93e28b3c58ca349915bfeeafcbc697163b86551365c2474310b544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T15:31:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9f4100b0f3e9785d7a2d6df9a5d5f94c35da62a0",
+                                             "tree_sha256":  "16256ba21d93e28b3c58ca349915bfeeafcbc697163b86551365c2474310b544",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

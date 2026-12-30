@@ -1,0 +1,74 @@
+{
+    "task_id":  "rev040-close-panel",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1003
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/reviewed.rs",
+                                               "line":  892
+                                           }
+                                       ],
+                         "claim":  "The panel pre-check discards the new undecided-ignore warning: check_patch_not_empty now returns Ok(Some(warning)) when an ignore file cannot be read, but panel/run.rs:1003 only handles the Err arm, so a panel --dry-run --diff whose patch silently drops documents under a C3 directory (unreadable .gitignore) prints no warning, unlike the single-run path.",
+                         "trigger":  "c3 consult --task t --panel --diff HEAD~1..HEAD --dry-run where the range touches a tracked .c3 document and an ignore file along its path (e.g. .c3/.gitignore) cannot be read (is a directory / permission denied); the document is left out of the planned patch with no \u0027cannot be told\u0027 warning.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:1001-1008",
+                                              "observation":  "check_patch_not_empty(...).map_err(|m| (m,1))?; — the Ok(Option\u003cString\u003e) warning is dropped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/reviewed.rs:919-933",
+                                              "observation":  "undecided files produce Ok(Some(warning)) when the patch is non-empty; the warning text is \u0027left out of the patch because it cannot be told whether an ignore rule names it: ...\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:3450-3464",
+                                              "observation":  "the single-run caller binds `let undecided = ...?` and prints/pushes the warning; real panel members reach this same call (spec carries diff, member.rs:267), so real runs re-warn."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "panel dry-run launches no member consults",
+                                              "observation":  "in --dry-run the per-member build_context warning never runs, so the discarded panel-level warning is the only chance to surface it and it is lost."
+                                          }
+                                      ],
+                         "verification":  "Reproduce RC1: panel --dry-run --diff with an unreadable .c3/.gitignore and a tracked .c3 change; confirm the \u0027cannot be told\u0027 warning is absent while the single-run dry-run prints it.",
+                         "remedy":  "Handle the Ok(Some(w)) at panel/run.rs:1003 as orchestrate does (push into the panel warnings / print subject to the dry-run/detach gating), or include the undecided note in the dry-run plan block.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-qwen-reply.md",
+                                        "thread":  "473869a6-3447-4436-9068-100af86f9ec4",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:44:37+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

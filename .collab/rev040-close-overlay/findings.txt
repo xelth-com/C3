@@ -1,0 +1,27 @@
+HOLD A host session's clear deletes the shared project overlay other sessions use, and a require matcher that hits both an in-session and an out-of-session entry drops the outside reviewer with no error or warning.
+
+## 1 major | `c3 roster session clear` in a process that has a host session id deletes that session's overlay and the shared project.json, so every other session of the checkout that was using the project overlay loses it. 
+  trigger: A no-id `c3 roster session only` writes project.json and a second session with no file of its own is bound by it. A Claude session that has its own overlay then runs `c3 roster session clear`. Later no-id calls and the second session no longer see the project overlay. 
+  remedy: When this process has a session id, delete only s-<hash>.json. If clear must not fall through onto project.json, write a per-session tombstone; do not delete the shared file.
+   - crates/c3/src/roster_session.rs clear() and Place::candidates() in the patch : candidates() is the session file, then project.json. clear() removes every candidate. The new test sets a project overlay, clears session "one", and asserts only that session one shows no overlay; it never checks session two after the clear.
+   - same test, it_holds_for_its_own_session_and_a_call_without_an_id_is_told : Before the clear, session two is asserted to show the project overlay (only #1). Deleting project.json is what makes session one's later read show no overlay, because a missing session file falls through to project.json.
+
+## 2 major | resolve_required_reviewers omits session-out positions with no error and no dropped warning when the same matcher also matches an in-session entry, so a required reviewer is left out and the panel can finish without them. 
+  trigger: The session overlay keeps one of two active, non-on-request entries of one label and leaves the other out. Then `c3 consult --panel --require <that-label>`, or a roster `require.<purpose>` of that label. 
+  remedy: If any position of the matcher is session_out, refuse an explicit --require, and for a roster-file require push the matcher to dropped and warn, including when other positions of that matcher remain.
+   - crates/c3/src/panel/plan.rs resolve_required_reviewers, added block at new line 899 : Positions are partitioned into left_out and active. The error (explicit) and r.dropped (roster file) run only when active is empty. When active is non-empty, left_out is discarded and the loop continues. The new test covers only a matcher that is entirely outs
+
+## 3 minor | `roster session show` says a role with nobody left is refused unless the command names a model, but naming only --provider still starts that run and prints the outside warning. 
+  trigger: `roster session only #1` (not a worker). show prints `work: nobody - such a run is refused unless it names its model`. `c3 work --provider spare` and `c3 consult --provider <an outside label>` both start. 
+  remedy: Say the run is refused unless the command names the reviewer with --provider or --model.
+   - roster_session.rs describe() and the only_these test in crates/c3-cli/tests/roster.rs : describe() uses that sentence for an empty left() list. The only_these test expects exit 0 for `--provider nat-route` with no model, plus the outside warning. The coordinate skill says a reviewer named with --provider or --model still runs.
+
+## 4 minor | On Windows the overlay key is not stable for a UNC checkout: a failed canonicalize keeps git's path, while a successful one becomes `UNC\server\...` after dunce_simplify strips only `\\?\`, so the overlay file is not found and the full roster is used. 
+  trigger: The checkout is on a UNC path. One `c3 roster session only` runs while canonicalize fails (git's `//server/share/repo` is stored). A later consult runs when canonicalize succeeds. 
+  remedy: Normalize UNC the same way every time (`\\?\UNC\` to `\\`). If the root could not be canonicalized, refuse to read or write a session overlay.
+   - roster_session.rs Place::here and providers.rs dunce_simplify : Place::here canonicalizes the git toplevel and, on failure, keeps that string, then lowercases it on Windows. dunce_simplify only strips the `\\?\` prefix, so `\\?\UNC\server\share\repo` becomes `UNC\server\share\repo`, not `\\server\share\repo`. The directory
+
+## 5 minor | A failed write of the `.used` stamp is ignored, so runs do not extend the 12 hour idle life. Twelve hours after set_at the next routing run says the overlay ended and deletes it. 
+  trigger: The overlay JSON is writable and the sibling `.used` file is not (rename denied, or the stamp write returns an error). Consults keep succeeding. After 12 hours from set_at, the next consult or `work --recommend` drops the overlay. 
+  remedy: If the stamp write fails, surface the error on the run. Do not treat the overlay as unused.
+   - roster_session.rs over(), the run branch that writes stamp_path : The stamp write is `let _ = write_text_atomic(...)`. read() uses max(set_at, stamp). With no new stamp, used stays set_at. Expiry is `now - used > 12h`, and a real run then removes the file.

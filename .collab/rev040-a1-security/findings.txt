@@ -1,0 +1,44 @@
+## 6 blocker | Cleaning can rename structural JSON fields and collapse distinct keys into one, silently losing findings or making existing consultations disappear from the typed ledger. 
+  trigger: Use a valid project expression such as ^(findings|ratings|consults)$ and run --scan-secrets --fix on a populated task with findings and ratings. The structural names match and receive the same marker. 
+  remedy: Preserve schema keys, reject collisions in arbitrary maps and refuse the rewrite if any structural match cannot be cleaned safely. Verify collection cardinality and stable identifiers before publishing.
+   - crates/c3/src/pack/redact.rs:149-157,467-485 : Valid nonempty project regexes are accepted and their matches share one project marker.
+   - crates/c3/src/pack/clean.rs:342-365 : Every object is rebuilt by collecting cleaned keys and cleaned values. There is no collision check or structural-key protection.
+   - crates/c3/src/consult/scrub.rs:275-298 : The write checks that the result deserializes and has no remaining hits, then replaces the store. It does not compare the original collections or identities.
+   - crates/c3-core/src/findings.rs:53-65,875-879 and crates/c3-core/src/ledger.rs:68-93,1034-1037 : Missing findings and consults default to empty collections and unknown fields are accepted. Renamed fields therefore need not cause a parse error.
+
+## 7 blocker | A match visible only in serialized JSON can cause an entire structured reply to be replaced with a withheld event, destroying unrelated reply content and recovery information. 
+  trigger: A project uses the expression "reference"\s*:\s*"CASE-[0-9]+" to recognize a contextual value. A valid reply contains that field and unrelated findings. Neither the field name nor value matches separately. 
+  remedy: Distinguish reply documents from disposable event records. Preserve the reply schema and unrelated fields, and fail safely with recovery metadata when a contextual match cannot be redacted without discarding the document.
+   - crates/c3/src/pack/clean.rs:129-167,218-223,250-257 : After cleaning individual JSON strings, a remaining match in serialized text replaces the whole pretty document or compact record with a generic withheld event.
+   - crates/c3/src/pack/clean.rs:500-531,550-566 : The handoff fixer publishes this replacement as a successful clean whenever hits were found.
+   - crates/c3/src/consult/orchestrate/mod.rs:7072-7079,7091-7104 : The original-reply preservation path writes the cleaned raw text independently of the already parsed structured reply.
+
+## 12 blocker | A repository pre-commit hook can add a file after C3 has scanned and listed the index. The resulting commit includes the file while C3's report omits it. 
+  trigger: Finish a tracked edit to A in a repository with an ordinary pre-commit generator that creates and stages B. 
+  remedy: Bind the commit to the reviewed tree, allowing repository checks to complete before the final selection and validation. Reject unexpected tree changes and derive the successful report from the actual committed tree.
+   - crates/c3/src/finish/mod.rs:468-493 : The gate, generated-file calculation and staged list are taken before git commit. The committed paths are subsequently derived from that earlier list.
+   - crates/c3/src/finish/git.rs:155-166 : The implementation invokes ordinary git commit -m, leaving repository hooks in the commit flow.
+   - crates/c3/src/cli/finish.rs:147-154,174-177 : Both JSON and text output use the staged list supplied by finish.
+   - Git commit operation after the staged snapshot : A hook that stages a generated path changes the tree Git commits after C3 has already selected the paths reported to its caller.
+
+## 13 major | --staged-only validates the caller's index before configured checks, then accepts a changed index without repeating the never-commit validation. 
+  trigger: Stage A. A configured pre-finish formatter or generator stages another file while running successfully. Finish then commits the modified index. The added path may also belong to the never-commit set. 
+  remedy: Capture the requested index tree before invoking checks, compare it again afterward, and refuse drift. Revalidate forbidden paths against the final selection before publication.
+   - crates/c3/src/finish/mod.rs:376-389,408-418 : IndexOnly checks the forbidden paths first, then invokes repository-defined checks.
+   - crates/c3/src/finish/mod.rs:445-465 : IndexOnly skips both staging and the later never-commit inspection.
+   - README.md:981-990 : The documented contract promises exactly the index and describes configured checks as shell commands executed in the repository.
+
+## 14 major | Default finish can omit a changed tracked file silently when Git suppresses its working-tree changes. 
+  trigger: A tracked A has assume-unchanged set. Edit A and another ordinary tracked file B, then run default finish. Git stages B while the report can omit A entirely. 
+  remedy: Inspect hidden tracked paths and compare their working content and relevant modes with the index. Refuse or explicitly identify changed hidden paths without silently clearing the user's Git flags.
+   - crates/c3/src/finish/git.rs:46-52 : Tracked staging delegates to git add -u.
+   - crates/c3/src/finish/mod.rs:79-90,446-466 : Default staging populates the untracked list but sets the unstaged tracked list to empty unconditionally.
+   - crates/c3/src/work/isolate.rs:4739-4767 : The same release explicitly recognizes that Git does not report changes to paths carrying these index flags. Finish has no equivalent comparison.
+
+## 15 minor | Finish can create .gitignore during legacy project migration and then leave it untracked and absent from generated. 
+  trigger: Run default finish in a repository eligible for .eck to .c3 migration, with no existing .gitignore and an ordinary tracked edit. 
+  remedy: Propagate the migration's ignore-file creation result through Ensured and preserve it across the subsequent idempotent ensure call.
+   - crates/c3/src/state_dir.rs:416-424,1160-1174 : The migration itself ensures the ignore line and conveys a successful change through migration notes.
+   - crates/c3/src/state_dir.rs:494,632-643 : The later ensure call assigns gitignore_added from a second check, which returns false once the line exists.
+   - crates/c3/src/finish/mod.rs:422-423,444-453,479-482 : The special staging and generated reporting require both a previously absent file and gitignore_added.
+

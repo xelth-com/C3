@@ -1,0 +1,89 @@
+## 1 major | Cancelling a detached review from a process with a different temporary directory can report full cancellation and remove the recovery record while the original temporary outputs remain.
+  trigger: Start a detached Codex review without --rev using an absolute private TMPDIR A. Once its engine is running, cancel it from another shell on the same host with TMPDIR B. Both directories remain accessible and the processes stop normally.
+  remedy: Treat an existing recorded temporary output outside the current validated temporary root as unresolved cleanup. Preserve the reservation and explain how to retry from the original environment. Alternatively, persist sufficient trusted launch-time directory information to validate and release it safely.
+   - crates/c3/src/consult/release.rs 95
+   - crates/c3/src/consult/release.rs 103
+   - crates/c3/src/consult/release.rs 151
+   - crates/c3/src/consult/cancel.rs 307
+   - crates/c3/src/consult/cancel.rs 333
+   - crates/c3/src/consult/detach.rs 1913
+   - crates/c3/src/consult/detached.rs 478
+   - CHANGELOG.md 154
+
+## 2 minor | Normal completion silently ignores temporary-output removal failures after the reservation has already been removed, leaving no recovery record for those files.
+  trigger: A usable review finishes with no survivor and clean handoffs, but a temporary stderr or secondary output is temporarily locked against deletion or its directory loses write permission.
+  remedy: Include temporary removal results in normal settlement before choosing the recovery disposition, once all consumers have finished and the kept raw reply has been excluded. Preserve the usable reply exit and emit a warning naming each outstanding file.
+   - crates/c3/src/consult/release.rs 208
+   - crates/c3/src/consult/orchestrate/mod.rs 7159
+   - crates/c3/src/consult/orchestrate/mod.rs 7772
+   - crates/c3/src/consult/orchestrate/mod.rs 8316
+   - crates/c3/src/consult/orchestrate/mod.rs 8319
+   - crates/c3-core/src/store.rs 1119
+   - CHANGELOG.md 157
+
+## 3 minor | Secondary temporary paths are added to an in-memory record before launch but are first persisted through the running callback after spawn. A bridge interruption in between can leave unrecorded temporary files.
+  trigger: A continuation, format repair or engine retry opens its temporary outputs and starts. The bridge ends before the running callback publishes the updated pending record.
+  remedy: Persist and verify the full temporary path list with the secondary launching transition before opening the outputs. Refuse the secondary launch if its recovery metadata cannot be recorded.
+   - crates/c3/src/consult/orchestrate/secondary.rs 224
+   - crates/c3/src/consult/orchestrate/secondary.rs 259
+   - crates/c3/src/consult/orchestrate/secondary.rs 811
+   - crates/c3/src/consult/orchestrate/secondary.rs 1051
+   - crates/c3/src/consult/orchestrate/secondary.rs 1073
+   - crates/c3/src/consult/orchestrate/secondary.rs 1297
+   - crates/c3/src/consult/orchestrate/member.rs 442
+   - crates/c3/src/engines/subprocess.rs 920
+   - crates/c3/src/engines/subprocess.rs 933
+
+## 4 minor | When publication of a successful secondary Codex reply fails, the finalizer names and preserves the primary last-message path while deleting the secondary file that actually supplied the final reply.
+  trigger: A primary timeout is followed by a successful structured continuation, or a prose reply is successfully repaired. The handoff .reply.json destination then refuses publication and there are no survivors.
+  remedy: Track the source last-message path alongside the selected raw reply. On copy failure, exempt that exact path from both immediate and recovered cleanup, clean it when safe and report its actual location.
+   - crates/c3/src/consult/orchestrate/secondary.rs 811
+   - crates/c3/src/consult/orchestrate/secondary.rs 850
+   - crates/c3/src/consult/orchestrate/secondary.rs 900
+   - crates/c3/src/consult/orchestrate/secondary.rs 1126
+   - crates/c3/src/consult/orchestrate/mod.rs 7199
+   - crates/c3/src/consult/orchestrate/mod.rs 7209
+   - crates/c3/src/consult/orchestrate/mod.rs 8318
+   - crates/c3/src/engines/codex.rs 291
+
+## 5 minor | A failed quota refresh can discard the previous good reading when a regular cache is initially unreadable but becomes readable during the network request.
+  trigger: A transient file-sharing or permission restriction prevents the initial read of a valid cache. The restriction ends during the fetch, which returns a timeout.
+  remedy: Carry the initial regular-file read refusal through live_read and suppress that refresh's persistence, or reread and merge the newly readable cache before writing failure metadata.
+   - crates/c3/src/budget/mod.rs 2286
+   - crates/c3/src/budget/mod.rs 2313
+   - crates/c3/src/budget/mod.rs 2332
+   - crates/c3/src/budget/mod.rs 2372
+   - crates/c3/src/budget/mod.rs 2541
+   - crates/c3/src/budget/tests.rs 2294
+
+## 6 minor | The new explanatory suffixes are embedded in machine-readable staged_files and hook_changed entries, making their path component ambiguous for consumers of the documented status-and-path format.
+  trigger: A hook recreates a deleted path or removes an added path. A caller of finish --json extracts the filename following the status letter.
+  remedy: Keep machine-readable path fields exact. Render transition explanations in human output and expose them separately as structured transition metadata when needed.
+   - crates/c3/src/finish/mod.rs 215
+   - crates/c3/src/finish/mod.rs 230
+   - crates/c3/src/finish/mod.rs 508
+   - crates/c3/src/finish/mod.rs 688
+   - crates/c3/src/cli/finish.rs 151
+   - crates/c3/src/cli/finish.rs 157
+   - crates/c3-cli/tests/finish.rs 2055
+
+## 7 minor | A detached panel member's successful commit can leave a reservation behind with its cleanup warning visible only in the member log. The aggregate detached status omits it.
+  trigger: All required members return usable replies, but one member's pending record cannot be removed after its sessions.json commit. The operator reads --wait or --status instead of the raw panel log.
+  remedy: Carry post-commit cleanup warnings into the panel's member result and aggregate status, retaining the usable reply and panel exit policy.
+   - crates/c3/src/consult/orchestrate/mod.rs 7971
+   - crates/c3/src/consult/orchestrate/mod.rs 8290
+   - crates/c3/src/panel/run.rs 1787
+   - crates/c3/src/panel/run.rs 2007
+   - crates/c3/src/panel/run.rs 2051
+   - crates/c3/src/panel/run.rs 2264
+   - crates/c3/src/panel/run.rs 2333
+
+## 8 minor | The changelog promises that reconciliation and discard close the ledger when run.json is unreadable, but both commands can return before closing the ledger.
+  trigger: An otherwise recoverable interrupted isolated run has a regular run.json that the coordinator cannot read. Invoke --reconcile or --discard as an unprivileged user.
+  remedy: Document the actual refusal and retry behavior for unreadable files, or implement the promised ledger-only closure where the existing liveness and capture-preservation checks permit it.
+   - CHANGELOG.md 119
+   - crates/c3/src/work/isolate/reconcile.rs 513
+   - crates/c3/src/work/isolate/reconcile.rs 593
+   - crates/c3/src/work/isolate.rs 6744
+   - crates/c3/src/work/record.rs 396
+

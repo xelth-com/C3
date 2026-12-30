@@ -1,0 +1,458 @@
+{
+    "task_id":  "rev040-security",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  143
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  161
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  457
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  409
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/run_fs.rs",
+                                               "line":  309
+                                           }
+                                       ],
+                         "claim":  "Secret fixing follows symlinks in intermediate path components and can overwrite regular files outside the task and repository.",
+                         "trigger":  "A hostile checkout contains `.collab/t/handoffs` (or the task entry itself) as a symlink to an external directory with a regular file containing a secret-shaped string; the user runs `c3 consult --scan-secrets --task t --fix`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/scrub.rs:143-176",
+                                              "observation":  "Task discovery uses following `is_dir()` calls and then passes the unresolved path to `scan_handoffs`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:457-489 and 409-439",
+                                              "observation":  "Directory traversal uses `std::fs::read_dir`; only the final entry is checked with `symlink_metadata`, after which `clean_file` reads and renames through the unresolved path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/run_fs.rs:269-276,309-323,434-438",
+                                              "observation":  "Without an already-held ancestor, the safe wrappers fall back to ordinary filesystem open/rename operations; this scan establishes no held task root."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and inspect both the external file’s contents and identity before and after the command.",
+                         "remedy":  "Open the collaboration/task root with the repository’s contained-directory API, reject symlinked task and handoffs components, and perform enumeration, temporary-file creation, reading, and rename relative to held directory handles.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  172
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  212
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  411
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  433
+                                           }
+                                       ],
+                         "claim":  "The live-run guard does not protect cleaning from a run starting or a file changing after the guard, so cleaning can lose live stream or reply updates.",
+                         "trigger":  "A reviewer starts immediately after `has_live_run` returns false, or another process replaces/appends a handoff after `clean_file` reads it but before the temporary file is renamed onto it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/scrub.rs:168-176,212-222",
+                                              "observation":  "Liveness is inspected once without taking the task’s admission lock or holding protection through cleaning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:409-439",
+                                              "observation":  "The file is read, reopened for permissions, and later replaced by name without comparing identity or modification state; an existing writer remains attached to the old inode."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with synchronization around the liveness check and rename, then verify that every appended sentinel remains in the final stream.",
+                         "remedy":  "Serialize fixing with task admission and recheck liveness under the same lock; refuse replacement when file identity/version changes, and never rename a stream that has an active writer.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  16
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  329
+                                           }
+                                       ],
+                         "claim":  "An exact known key printed in fragments survives in run files unless the fragments happen to share one recognized JSON field and record type.",
+                         "trigger":  "Split a 32-character roster/environment key into two 16-character pieces on separate plain lines, or place the pieces in `command` and `aggregated_output` fields; neither piece independently matches a secret rule.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:16 and 329-406",
+                                              "observation":  "The implementation explicitly excludes keys split across different fields, and `clean_joined` groups text by field name rather than across fields; plain cleaning retains line breaks between fragments."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/secrets.rs:923-965",
+                                              "observation":  "The end-to-end split-key coverage uses fragments in the same `aggregated_output` field, so it does not cover these triggers."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and search every task file for both original fragments after end-of-run cleaning and `--scan-secrets --fix`.",
+                         "remedy":  "For installed exact keys, redact sufficiently long distinctive fragments as well as the whole value, or add safe cross-field/plain-line fragment handling; document any remaining fragmentation limit in the user-facing guarantee.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/finish/secret_gate.rs",
+                                               "line":  72
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/finish/mod.rs",
+                                               "line":  94
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/finish.rs",
+                                               "line":  144
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/finish.rs",
+                                               "line":  170
+                                           }
+                                       ],
+                         "claim":  "Secret-shaped pathnames are neither redacted in finish output nor rejected by the commit gate, allowing an exact key to reach logs, JSON, and git history.",
+                         "trigger":  "An untracked filename contains a known environment key and clean file contents; default finish lists it raw as left out, while `--include-untracked` or `--add` commits that pathname.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/finish/secret_gate.rs:68-125",
+                                              "observation":  "The gate scans added file content or blobs and key-container extensions, never the staged pathname itself."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/finish/mod.rs:94-121 and crates/c3/src/cli/finish.rs:144-178",
+                                              "observation":  "Text and JSON output interpolate raw staged and left-out paths without calling the installed redactor."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 with a harmless test key in the filename and inspect stdout, `--json`, and `git show --name-only`.",
+                         "remedy":  "Scan staged pathnames with the same secret rules and refuse secret-bearing names; redact path strings at every text/JSON presentation boundary while retaining raw paths internally for git operations.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-5",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1630
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  60
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  123
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  575
+                                           }
+                                       ],
+                         "claim":  "Preflight secret warnings inspect the live working tree even when the reviewer will read committed HEAD or another `--rev`, causing both missed warnings and false warnings.",
+                         "trigger":  "A key-bearing file is committed, then its live working-tree copy is cleaned or deleted before a Claude/other isolated review; the throwaway worktree still contains the committed key but preflight sees no key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1630 and crates/c3/src/panel/run.rs:52-60",
+                                              "observation":  "Both callers pass the main repository root to `before_start`; isolation only controls the separate outbound-link check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:575-614",
+                                              "observation":  "`key_files` lists the main index and reads each `root.join(rel)` working-tree file, with no revision or worktree input."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 and confirm that the isolated reviewer receives the committed key while no preflight key warning appears.",
+                         "remedy":  "Scan the actual review tree after worktree checkout, or read blobs from the exact selected revision; retain live-tree scanning only for live-checkout reviewers.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-6",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  532
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  600
+                                           }
+                                       ],
+                         "claim":  "A large tracked file skipped by preflight produces no warning unless a different small file already produced a key hit.",
+                         "trigger":  "The only key-bearing tracked file is larger than 1 MiB; it is skipped, `large` becomes positive, `files` stays empty, and `warning()` returns `None`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:526-535 and 600-604",
+                                              "observation":  "The large-file warning is conditioned on `!self.files.is_empty() \u0026\u0026 self.large \u003e 0`, although large files are skipped independently."
+                                          }
+                                      ],
+                         "verification":  "Run RC3’s large-file case and assert that the warning names the unchecked-file count even when `files` is empty.",
+                         "remedy":  "Emit the large-file warning whenever `large \u003e 0`; include unreadable-file failures in the same unchecked warning.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-7",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/finish/mod.rs",
+                                               "line":  442
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  51
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  978
+                                           }
+                                       ],
+                         "claim":  "Default finish can commit an untracked `.gitignore` that the caller never named, contrary to the unconditional new staging contract.",
+                         "trigger":  "Run default `c3 finish` in a repository with no `.gitignore`; state setup creates one and the tracked-staging branch appends it to the `--add` list automatically.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/finish/mod.rs:415-445",
+                                              "observation":  "When `ensured.gitignore_added \u0026\u0026 !had_gitignore`, `.gitignore` is explicitly staged outside the caller’s `add` list."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:51 and README.md:978-983",
+                                              "observation":  "The user-facing text says unnamed untracked files stay out and does not state this exception."
+                                          }
+                                      ],
+                         "verification":  "In a scratch repository without `.gitignore`, make one tracked edit, run default finish, and inspect the commit’s paths.",
+                         "remedy":  "Leave the generated `.gitignore` untracked unless named or `--include-untracked` is supplied, or explicitly document and report the tool-generated exception before committing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_8e9e8433-9798-4009-82b8-30671e3ab8a1",
+                                        "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                        "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T07:03:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d4aa15be28a8e982751ed623a2f4182236c16b9b",
+                                             "tree_sha256":  "e8d1daa3136089dacfd5f1cd5e868f8345a60cf2063547c7b8027fc1844e2dc1",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

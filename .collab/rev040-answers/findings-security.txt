@@ -1,0 +1,43 @@
+REJECT The secret cleaner can follow a symlinked task or handoffs directory and overwrite files outside the repository, and several major secrecy and cleanup gaps remain.
+
+## 1 blocker | Secret fixing follows symlinks in intermediate path components and can overwrite regular files outside the task and repository. 
+  trigger: A hostile checkout contains `.collab/t/handoffs` (or the task entry itself) as a symlink to an external directory with a regular file containing a secret-shaped string; the user runs `c3 consult --scan-secrets --task t --fix`. 
+  remedy: Open the collaboration/task root with the repository’s contained-directory API, reject symlinked task and handoffs components, and perform enumeration, temporary-file creation, reading, and rename relative to held directory handles.
+   - crates/c3/src/consult/scrub.rs:143-176 : Task discovery uses following `is_dir()` calls and then passes the unresolved path to `scan_handoffs`.
+   - crates/c3/src/pack/clean.rs:457-489 and 409-439 : Directory traversal uses `std::fs::read_dir`; only the final entry is checked with `symlink_metadata`, after which `clean_file` reads and renames through the unresolved path.
+   - crates/c3-core/src/run_fs.rs:269-276,309-323,434-438 : Without an already-held ancestor, the safe wrappers fall back to ordinary filesystem open/rename operations; this scan establishes no held task root.
+
+## 2 major | The live-run guard does not protect cleaning from a run starting or a file changing after the guard, so cleaning can lose live stream or reply updates. 
+  trigger: A reviewer starts immediately after `has_live_run` returns false, or another process replaces/appends a handoff after `clean_file` reads it but before the temporary file is renamed onto it. 
+  remedy: Serialize fixing with task admission and recheck liveness under the same lock; refuse replacement when file identity/version changes, and never rename a stream that has an active writer.
+   - crates/c3/src/consult/scrub.rs:168-176,212-222 : Liveness is inspected once without taking the task’s admission lock or holding protection through cleaning.
+   - crates/c3/src/pack/clean.rs:409-439 : The file is read, reopened for permissions, and later replaced by name without comparing identity or modification state; an existing writer remains attached to the old inode.
+
+## 3 major | An exact known key printed in fragments survives in run files unless the fragments happen to share one recognized JSON field and record type. 
+  trigger: Split a 32-character roster/environment key into two 16-character pieces on separate plain lines, or place the pieces in `command` and `aggregated_output` fields; neither piece independently matches a secret rule. 
+  remedy: For installed exact keys, redact sufficiently long distinctive fragments as well as the whole value, or add safe cross-field/plain-line fragment handling; document any remaining fragmentation limit in the user-facing guarantee.
+   - crates/c3/src/pack/clean.rs:16 and 329-406 : The implementation explicitly excludes keys split across different fields, and `clean_joined` groups text by field name rather than across fields; plain cleaning retains line breaks between fragments.
+   - crates/c3-cli/tests/secrets.rs:923-965 : The end-to-end split-key coverage uses fragments in the same `aggregated_output` field, so it does not cover these triggers.
+
+## 4 major | Secret-shaped pathnames are neither redacted in finish output nor rejected by the commit gate, allowing an exact key to reach logs, JSON, and git history. 
+  trigger: An untracked filename contains a known environment key and clean file contents; default finish lists it raw as left out, while `--include-untracked` or `--add` commits that pathname. 
+  remedy: Scan staged pathnames with the same secret rules and refuse secret-bearing names; redact path strings at every text/JSON presentation boundary while retaining raw paths internally for git operations.
+   - crates/c3/src/finish/secret_gate.rs:68-125 : The gate scans added file content or blobs and key-container extensions, never the staged pathname itself.
+   - crates/c3/src/finish/mod.rs:94-121 and crates/c3/src/cli/finish.rs:144-178 : Text and JSON output interpolate raw staged and left-out paths without calling the installed redactor.
+
+## 5 major | Preflight secret warnings inspect the live working tree even when the reviewer will read committed HEAD or another `--rev`, causing both missed warnings and false warnings. 
+  trigger: A key-bearing file is committed, then its live working-tree copy is cleaned or deleted before a Claude/other isolated review; the throwaway worktree still contains the committed key but preflight sees no key. 
+  remedy: Scan the actual review tree after worktree checkout, or read blobs from the exact selected revision; retain live-tree scanning only for live-checkout reviewers.
+   - crates/c3/src/consult/orchestrate/mod.rs:1630 and crates/c3/src/panel/run.rs:52-60 : Both callers pass the main repository root to `before_start`; isolation only controls the separate outbound-link check.
+   - crates/c3/src/pack/clean.rs:575-614 : `key_files` lists the main index and reads each `root.join(rel)` working-tree file, with no revision or worktree input.
+
+## 6 major | A large tracked file skipped by preflight produces no warning unless a different small file already produced a key hit. 
+  trigger: The only key-bearing tracked file is larger than 1 MiB; it is skipped, `large` becomes positive, `files` stays empty, and `warning()` returns `None`. 
+  remedy: Emit the large-file warning whenever `large > 0`; include unreadable-file failures in the same unchecked warning.
+   - crates/c3/src/pack/clean.rs:526-535 and 600-604 : The large-file warning is conditioned on `!self.files.is_empty() && self.large > 0`, although large files are skipped independently.
+
+## 7 minor | Default finish can commit an untracked `.gitignore` that the caller never named, contrary to the unconditional new staging contract. 
+  trigger: Run default `c3 finish` in a repository with no `.gitignore`; state setup creates one and the tracked-staging branch appends it to the `--add` list automatically. 
+  remedy: Leave the generated `.gitignore` untracked unless named or `--include-untracked` is supplied, or explicitly document and report the tool-generated exception before committing.
+   - crates/c3/src/finish/mod.rs:415-445 : When `ensured.gitignore_added && !had_gitignore`, `.gitignore` is explicitly staged outside the caller’s `add` list.
+   - CHANGELOG.md:51 and README.md:978-983 : The user-facing text says unnamed untracked files stay out and does not state this exception.

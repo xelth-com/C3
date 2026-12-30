@@ -1,0 +1,772 @@
+{
+    "task_id":  "rev040-panel",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  1199
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  831
+                                           }
+                                       ],
+                         "claim":  "The pre-start warning for a required panel reviewer whose quota window is \u003e= 80 % used is dead code because providers.rs searches verdict.reason for \"low quota: \", whereas both verdict_with_credential and budget_verdict write the low-quota note to verdict.quota_warning and verdict.label, leaving verdict.reason as cred.detail.",
+                         "trigger":  "Run `c3 consult --panel --require \u003centry\u003e ...` when the required reviewer is available with a fresh codex or live vendor quota window at 80-97 % used; no pre-start low-quota warning is printed and the reviewer starts unwarned despite the CHANGELOG guarantee.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:1199-1201",
+                                              "observation":  "Line 1199 parses `verdict.reason.find(\"low quota: \")` into `low_quota`, which panel/run.rs:831 uses to emit the required-reviewer low-quota warning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/verdict.rs:103,260-270",
+                                              "observation":  "`verdict_with_credential` sets `v.reason = cred.detail.clone()` (line 103) and puts `low` only in `v.label` and `v.quota_warning` (lines 266-267)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:2002-2016",
+                                              "observation":  "`budget_verdict` sets `v.quota_warning = low.clone()` and appends it to `v.label`, never mutating `v.reason`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:830-836",
+                                              "observation":  "`if p.required \u0026\u0026 !m.low_quota.is_empty() \u0026\u0026 !c3_core::spelling::plugin()` can never trigger while `m.low_quota` is always empty."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 consult --panel --require \u003centry\u003e --dry-run` against a fixture roster where `\u003centry\u003e` has a fresh 85 % quota window and observe whether `is likely to be cut before it answers` appears in stdout.",
+                         "remedy":  "Populate `low_quota` from `verdict.quota_warning` directly when `verdict.state == \"available\"` (instead of substring-parsing `verdict.reason`), and add a test covering a required panel member with a window \u003e= 80 % used.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  156
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  230
+                                           }
+                                       ],
+                         "claim":  "PatchScope::hidden_documents leaks tracked files under .c3/, .eck/, or .collab/ that are explicitly excluded by a subpath .gitignore rule (e.g. `.c3/private.md` or `.c3/.gitignore`), regressing v0.3.0\u0027s exclusion of those directories.",
+                         "trigger":  "In a repo whose `.gitignore` contains `.c3/` and `.c3/private.md` (or `.c3/.gitignore` contains `private.md`), force-track `.c3/private.md`, modify it, and run `c3 consult --diff HEAD~1..HEAD`; `.c3/private.md` is sent to the reviewer in the patch instead of being excluded.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/patch_scope.rs:156-182,230-245",
+                                              "observation":  "`hidden_documents` calls `deciding_rules` (`git check-ignore --no-index -v`), ignores any match where `names_whole_dir` is true, and then checks `bare` (path with `.c3/` stripped) via `ignore_excluded`."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/consult/patch_scope.rs:160-178",
+                                              "observation":  "When root `.gitignore` ignores `.c3/` (added by `c3 init`) and also has `.c3/private.md` (or `.c3/.gitignore` has `private.md`), `git check-ignore --no-index -v .c3/private.md` stops at the parent directory rule `.c3/` and never evaluates rules below `.c3/`, while checking stripped `private.md` at repo root matches neither `.c3/private.md` nor `.c3/.gitignore`."
+                                          }
+                                      ],
+                         "verification":  "In a temporary git repo with `.gitignore` containing `.c3/\\n.c3/private.md\\n` and a committed `.c3/private.md`, run `git check-ignore --no-index -v -z .c3/private.md` and observe that git reports only `.c3/`, then call `PatchScope::hidden` on `[\".c3/private.md\"]` and observe it returns empty.",
+                         "remedy":  "Evaluate `.gitignore` rules inside `.c3/`/`.collab/` without the whole-directory rule masking them (for instance, using a temporary index / `git check-ignore` with a negative override or parsing gitignore rules with the whole-dir rule stripped, and checking nested `.gitignore` files under the C3 directory).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  232
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  1165
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  1876
+                                           }
+                                       ],
+                         "claim":  "`--cancel` without `--member` races with a `starting` detached background and can exit 0 claiming the run is cancelled while the background process runs the full consultation/panel anyway.",
+                         "trigger":  "Run `c3 consult --task t --cancel --id \u003cid8\u003e` while the detached background takes \u003e 10 s to report `running` (or reaches lines 1165-1190 of `detach.rs` concurrently); `--cancel` prints `detached run \u003cid8\u003e is cancelled.` (exit 0) while the unkilled background runs the reviewer(s), spends quota, writes to the ledger, and overwrites the status record on exit.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:232-299",
+                                              "observation":  "`cancel_run` loops up to `START_WAIT` (10 s) while `rec.state == \"starting\"` and breaks out with `pid == 0` when the wait expires, skips `kill_tree_of`, calls `detach::record_cancelled`, and exits 0."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:1165-1197",
+                                              "observation":  "`detach::background` reads `rec` (`state == \"starting\"`) and writes `state = \"running\", pid = Some(pid)` without acquiring `take_status_lock`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:1876-1893",
+                                              "observation":  "`detach::record_cancelled` acquires `take_status_lock` and re-reads `rec`, checks only `if rec.state == \"done\"`, and overwrites `rec` to `done`/`cancelled` even if `rec.state` became `\"running\"` with a live `rec.pid`."
+                                          }
+                                      ],
+                         "verification":  "Pause `detach::background` via `CODEX_CONSULT_TEST_CONTAIN_RACE` at `background-started` (or between lines 1165 and 1190) for \u003e 10 s, invoke `c3 consult --task t --cancel --id \u003cid8\u003e`, and observe `--cancel` exiting 0 while the resumed background still executes the turn.",
+                         "remedy":  "Acquire `take_status_lock(\u0026task_dir)` in `detach::background` across reading `starting` and writing `running`, and make `record_cancelled` refuse/retry into the kill path if the re-read status record now has `state == \"running\"` or a live `pid`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2241
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  308
+                                           }
+                                       ],
+                         "claim":  "`panel/run.rs::cancel_asked` and `cancel.rs::committing` treat an unreadable recovery record as \"not committing\", allowing `--cancel` to kill a member mid-commit and leave orphan findings.",
+                         "trigger":  "A member\u0027s `.consult.pending-\u003cNN\u003e.json` transiently fails to read (e.g., Windows sharing violation during atomic replace into `state: \"committing\"`) when `--cancel` or the panel loop checks it; the member is killed mid-commit despite `cancel.rs`\u0027s guarantee that a committing result is never cut off.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2240-2244",
+                                              "observation":  "`cancel_asked` deletes `.consult.cancel-\u003cNN\u003e` and checks `!rd.record.is_some_and(|r| r.get(\"state\") == Some(\"committing\"))`, ignoring `rd.error`; when `read_pending_file` fails (`rd.record == None`), this evaluates to `true` and triggers `kill_tree`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:255-263,308-311",
+                                              "observation":  "`cancel::committing` ignores `rd.error` and returns `false` when `read_pending_file(path)` fails (`rd.record == None`), allowing `cancel_run` at line 258 to proceed to `kill_tree_of`."
+                                          }
+                                      ],
+                         "verification":  "Unit-test `cancel_asked` and `cancel::committing` with an unreadable or corrupt `.consult.pending-\u003cNN\u003e.json` and verify that both currently allow cancellation instead of failing closed.",
+                         "remedy":  "Fail closed on `rd.error.is_some()` in both `cancel::committing` (return `Err` / refuse cancel) and `panel/run.rs::cancel_asked` (do not kill and keep the cancel request until the record is readable again).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-5",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2232
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1528
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  166
+                                           }
+                                       ],
+                         "claim":  "`panel/run.rs::cancel_asked` never verifies the detach id written into `.consult.cancel-\u003cNN\u003e` and `schedule` does not clear stale cancel files for reserve substitutes, so a leftover request from an earlier timed-out `--cancel --member` immediately cancels a later panel\u0027s substitute seat.",
+                         "trigger":  "An earlier detached panel\u0027s `--cancel --id \u003cidA\u003e --member 03` times out (exit 3), leaving `.consult.cancel-03` containing `\u003cidA\u003e`. A later 2-seat panel (detached or foreground) starts on `nn = 01, 02` (clearing only `01` and `02`), seat 1 is turned away and promoted from reserve as `nn = 03`, and the panel immediately cancels seat 3 as \"cancelled by the operator\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:166-193",
+                                              "observation":  "`cancel_member` writes `run.id8` to `.consult.cancel-\u003cNN\u003e` and leaves the file on disk on timeout (exit 3: \"the request stays\")."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2232-2244",
+                                              "observation":  "`cancel_asked` checks only `run_fs::exists(\u0026request)` without reading or comparing the `id8` inside, and runs in foreground panels too."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:1319-1328,1520-1540",
+                                              "observation":  "`schedule` removes stale `.consult.cancel-\u003cNN\u003e` files only for initial seats (line 1321), never when a reserve substitute is promoted with a new `nn` (lines 1520-1540)."
+                                          }
+                                      ],
+                         "verification":  "Write `.collab/t/.consult.cancel-03` with a different id8, run a 2-seat panel where seat 1 is turned away and reserve promotes to `nn = 03`, and observe seat 3 being cancelled immediately.",
+                         "remedy":  "Have `cancel_asked` read `.consult.cancel-\u003cNN\u003e` and only act when this run is a detached panel whose own `id8` matches the file\u0027s contents (removing any stale file for another id, and also clearing any stale cancel file when promoting a substitute).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-6",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  3230
+                                           }
+                                       ],
+                         "claim":  "Auto-attaching a git range found in the brief/prompt for a no-shell reviewer refuses the entire run with exit 1 when that range only changes left-out files (e.g., `.c3/` or gitignored paths), even though `--diff` was never passed.",
+                         "trigger":  "Run any consultation (even `--purpose framing` or `decision`, or a mixed-engine panel) without `--diff` using a no-shell engine (`claude`, `grok`, `kimi`, etc.) when the brief mentions a valid git range like `HEAD~1..HEAD` whose only changed files are `.c3/CONTEXT.md` or gitignored files; the run fails with exit 1 (`--diff \u0027HEAD~1..HEAD\u0027: the patch would be empty...`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:3219-3243",
+                                              "observation":  "When `o.diff` is empty and `engine_runs_commands` is false, `build_context` takes the first range from `range_to_attach`; if `range_stat(\u0026repo_root, \u0026range).files \u003e 0` (raw git diff without exclusions), line 3230 calls `check_patch_not_empty(...).map_err(|m| (m, 1))?` and aborts the run instead of skipping auto-attach."
+                                          }
+                                      ],
+                         "verification":  "Commit a change only to `.c3/CONTEXT.md`, then run `c3 consult --task t --engine claude --model sonnet --purpose framing --prompt \"Background: HEAD~1..HEAD\" --dry-run` and observe exit 1 instead of a warning.",
+                         "remedy":  "For auto-attached ranges (when the user did not pass `--diff`), only set `o.diff = range` when `check_patch_not_empty` succeeds; when it reports an excluded-only range, skip auto-attach and emit a warning instead of refusing the run.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-7",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/compat_wave2b.rs",
+                                               "line":  1158
+                                           }
+                                       ],
+                         "claim":  "The Windows-only test `compat_wave2b::role_and_topic_are_slugs_lowercased_and_resolved` still asserts `-Topic \u0027a/b\u0027 is not a slug` even though `refuse` now rewrites `-Topic` to `--topic` via `flags::flags`.",
+                         "trigger":  "Run `cargo test -p c3-cli --test compat_wave2b` on Windows; `role_and_topic_are_slugs_lowercased_and_resolved` fails on line 1158.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/compat_wave2b.rs:25,1149-1159",
+                                              "observation":  "`compat_wave2b.rs` is `#![cfg(windows)]`; lines 1150-1156 were updated to `--role`/`--roles`, while line 1158 still asserts `refused(\u0026[\"--topic\", \"a/b\"], \"-Topic \u0027a/b\u0027 is not a slug\")`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/args.rs:437; crates/c3/src/consult/orchestrate/mod.rs:98; crates/c3/src/consult/flags.rs:35-55; crates/c3/src/cli/consult.rs:216",
+                                              "observation":  "`args::validate` returns `Err(\"-Topic \u0027a/b\u0027 is not a slug...\")`, `orchestrate::refuse` passes it through `flags::flags`, and `ConsultArgs` defines `--topic` (`pub topic: Vec\u003cString\u003e`), so `flags::spell` rewrites `-Topic` to `--topic`."
+                                          }
+                                      ],
+                         "verification":  "Run `cargo test -p c3-cli --test compat_wave2b role_and_topic_are_slugs_lowercased_and_resolved` on Windows.",
+                         "remedy":  "Update line 1158 of `compat_wave2b.rs` to assert `\"--topic \u0027a/b\u0027 is not a slug\"` and run all `#![cfg(windows)]` integration tests on Windows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-8",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  502
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  2842
+                                           }
+                                       ],
+                         "claim":  "In a detached panel (`--panel --detach`), `o.drawn_panel` bypasses protected-reserve (`reserve_percent`) holds that trip on non-required seated or reserve entries between `detach_foreground` and the background\u0027s `build()`.",
+                         "trigger":  "Start `--panel --detach` on a non-standing purpose without `--spend-reserve`; between foreground draw and background launch, another run pushes a non-required seated/reserve entry with `reserve_percent \u003e 0` past its reserve line; the background still launches that entry and spends its protected reserve.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:375,502-505; crates/c3/src/panel/plan.rs:1038-1056",
+                                              "observation":  "In background `build()`, `ctx.panel_members` marks a newly over-reserve entry as `skip_kind = \"reserve\"`, but lines 502-505 take `o.drawn_panel` verbatim after `check_given_seats` checks only position and lineage (not `skip_kind`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:2841-2849",
+                                              "observation":  "Each panel member child skips `entry_reserve_hold` because `orchestrate/mod.rs:2842` guards it with `member.is_none()`."
+                                          }
+                                      ],
+                         "verification":  "Use `CODEX_CONSULT_TEST_CONTAIN_RACE` at `background-started` to advance a protected non-required entry\u0027s quota past `reserve_percent` before the background runs `build()`, and observe that the entry still runs instead of being held/re-seated.",
+                         "remedy":  "In `panel/run.rs` when using `o.drawn_panel`, drop or mark as pre-start-lost any non-required seat (and skip any reserve entry) whose fresh background `selection.members` row is now `skip_kind == \"reserve\"` (so it is replaced from the reserve instead of launching into its protected reserve).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-9",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  998
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/awake.rs",
+                                               "line":  39
+                                           }
+                                       ],
+                         "claim":  "`subprocess.rs` resets `last_activity = Instant::now()` on an `Awake` gap (wiping pre-sleep silence instead of shifting by `gap`), and `Awake` relies on `Instant::now()` which does not advance during real OS suspend on Linux (`CLOCK_MONOTONIC`) or macOS (`mach_absolute_time`).",
+                         "trigger":  "(1) On Windows (or `SIGSTOP`), an engine stalls silently for 850 s of a 900 s `stall_sec`, the host sleeps 70 s, and wake resets silence to 0 s; periodic sleeps shorter than `stall_sec` prevent stall cut until `--timeout-sec`. (2) On Linux/macOS real S3 suspend, `Instant::now()` pauses so `Awake` never fires and the reply omits the promised sleep-duration note.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:995-1000",
+                                              "observation":  "Line 998 sets `last_activity = Instant::now()` while lines 997 and 999 shift `start += gap` and `tool_open_since.map(|t| t + gap)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/awake.rs:19-53; crates/c3-cli/tests/consult_rounds.rs:997-1044",
+                                              "observation":  "`Awake` measures elapsed time purely via `std::time::Instant::now()`; the test `a_sleep_of_the_machine_is_no_stall` simulates sleep with `kill -STOP`/`-CONT` (where `CLOCK_MONOTONIC` advances) rather than OS suspend."
+                                          }
+                                      ],
+                         "verification":  "Simulate 2 s silence, 4 s `SIGSTOP`, and 2 s more silence with `--stall-sec 4` and `CODEX_CONSULT_TEST_SLEEP_GAP_SEC=3` to observe the turn surviving 4 s of awake silence; separately suspend a Linux/macOS host \u003e 60 s during a turn and observe no `(the machine slept?)` note.",
+                         "remedy":  "Shift `last_activity += gap` (preserving pre-sleep silence rather than resetting to zero), and to report real OS sleep duration on Linux/macOS compare a wall/boottime clock (e.g. `SystemTime` or `CLOCK_BOOTTIME` on Linux) alongside `Instant`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-10",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  78
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  196
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/reviewed.rs",
+                                               "line":  2033
+                                           }
+                                       ],
+                         "claim":  "Windows/macOS path handling bugs in `patch_scope.rs` (case-sensitive collab/manifest/file checks) and `reviewed.rs::artifact_rel` (uncanonicalized `cwd` / junction / symlink mismatch with canonicalized `repo_root`).",
+                         "trigger":  "(1) On Windows/macOS, tracked `.c3/context.md` or `.Collab/t/Sessions.json` (or untracked files under `.Collab/` with `--diff-untracked`) enter the diff patch. (2) On Windows inside a junction/`subst` checkout (`Z:\\repo`), `--rev HEAD --artifact .c3/HOOK.md` falsely warns the artifact lies outside the repository and omits it from the worktree.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/patch_scope.rs:78,91,195-214",
+                                              "observation":  "`patch_scope.rs` omits `icase` on `collab` `untracked_excludes` (line 78), uses case-sensitive `strip_prefix` for `collab` (line 91), and uses case-sensitive checks on `STUB_MANIFESTS`, `STATE_FILES`, `TASK_ENTRIES`, `.md`, and `last-report` (lines 196-214), unlike `STATE_DIRS` (`names_equal`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/reviewed.rs:2033-2057; crates/c3/src/providers.rs:3442-3459; crates/c3-core/src/paths.rs:13-30",
+                                              "observation":  "`artifact_rel` resolves relative paths against `cwd` before `repo_root`, does not strip `\\\\?\\` from `repo_root.canonicalize()`, and compares lexical `clean` only against `repo_root` and `repo_root.canonicalize()`. When `cwd` uses a Windows junction/subst (`Z:\\repo` -\u003e `C:\\real\\repo`) or an absolute path passes through a symlinked ancestor (e.g. macOS `/tmp/repo`), `repo_relative` returns `None`."
+                                          }
+                                      ],
+                         "verification":  "On Windows (or via a `subst` drive / junction), run `artifact_rel(\".c3/HOOK.md\", Path::new(r\"Z:\\repo\"), Path::new(r\"C:\\real\\repo\"))` and observe `None`; call `PatchScope::c3_writes(\".c3/context.md\")` on Windows/macOS and observe `false`.",
+                         "remedy":  "Use `state_dir::names_equal` and `icase` consistently across `patch_scope.rs` for `collab`, `STUB_MANIFESTS`, `STATE_FILES`, and `TASK_ENTRIES`; in `artifact_rel`, canonicalize `cwd` (and apply `dunce_simplify`) before joining relative paths, and strip any symlinked ancestor prefix of `repo_root` (without canonicalizing links inside the repo) when resolving absolute artifact paths.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-11",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1975
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2110
+                                           }
+                                       ],
+                         "claim":  "When a panel seat is re-seated twice (seat 0 -\u003e substitute slot 2 -\u003e substitute slot 3), `render_summary` renders slot 2 as failed instead of replaced and emits a bogus empty `WARNING: panel incomplete - no usable reply from ` line (and exit 1 in plugin-compat mode).",
+                         "trigger":  "Run a 2-seat panel on a 4-entry roster (`--panel-size 2 --panel-order roster`) where both `#1` and `#3` are turned away (402) and `#2` and `#4` answer usably; the summary marks `#3` as failed and prints `WARNING: panel incomplete - no usable reply from `.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:1926-1980,2110-2125",
+                                              "observation":  "Lines 1975-1980 iterate `for \u0026(_, sub_slot) in replaced` without skipping `sub_slot` entries present in `lost`, so a replaced substitute sets `all_usable = false`. Line 2110 then builds `short_of` filtering `!lost.contains_key(i)` -\u003e empty list, printing `WARNING: panel incomplete - no usable reply from `."
+                                          }
+                                      ],
+                         "verification":  "Extend `a_seat_turned_away_before_a_reply_is_filled_from_the_reserve` with `e.mode(\"m3\", TURNED_AWAY)` and observe the empty `WARNING: panel incomplete - no usable reply from ` line.",
+                         "remedy":  "In `render_summary`\u0027s `for \u0026(_, sub_slot) in replaced` loop, check `if let Some(sub_shown) = lost.get(\u0026sub_slot)` (just like the initial-seats loop at line 1958) to render `\"replaced by {sub_shown}\"` without clearing `all_usable`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-12",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1437
+                                           }
+                                       ],
+                         "claim":  "`mcp::Drain` detaches its reader thread after `PIPE_GRACE` (5 s) while still appending all subsequent pipe bytes into an unbounded `Vec\u003cu8\u003e` inside the long-lived MCP server process.",
+                         "trigger":  "An MCP tool invokes a `c3` command whose grandchild inherits stdout/stderr and keeps writing output after `c3` exits; the `c3 mcp` process grows in memory unboundedly for the lifetime of the grandchild.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:1437-1460",
+                                              "observation":  "`Drain::of` spawns a thread that appends every chunk into `Arc\u003cMutex\u003cVec\u003cu8\u003e\u003e\u003e` until EOF; `Drain::take` returns after `PIPE_GRACE` without signalling the thread to stop buffering."
+                                          }
+                                      ],
+                         "verification":  "Inspect `Drain::of` and `Drain::take` or spawn a child in a test that writes continuously after parent exit and monitor memory of the `Arc\u003cMutex\u003cVec\u003cu8\u003e\u003e\u003e` buffer after `take` returns.",
+                         "remedy":  "Share an `Arc\u003cAtomicBool\u003e` (`done`) between `Drain` and its reader thread; set it before `take` returns so the reader thread switches to discarding bytes (keeping the pipe drained so the grandchild never blocks/SIGPIPEs without growing memory).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-13",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  3686
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  3699
+                                           }
+                                       ],
+                         "claim":  "Replay-guard warnings (`stopped_by_c3` and `g.warning`) are still printed twice on a normal run (and twice in detached foreground), contradicting the CHANGELOG guarantee that each warning is printed once.",
+                         "trigger":  "Resume a codex thread whose rollout is \u003e= 128 KB (or \u003e 512 KB after a `--budget` stop); the `WARNING:` line is printed once before launch and again before the final summary (and twice on stdout in `--detach` foreground).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:3681-3701,7844-7850",
+                                              "observation":  "Lines 3686 and 3699 print `WARNING:` inside `build_context` without checking `!o.detach` and without pushing to `said_warnings`, unlike the six other warnings updated in `build_context` (lines 3185, 3205, 3297, 3325, 3367, 3409), so `finish` (line 7844) and `start_detached_run` print them a second time."
+                                          }
+                                      ],
+                         "verification":  "In `only_a_budget_that_was_given_stops_a_run`, assert `t.matches(\"C3 itself stopped the last run of thread\").count() == 1` and observe a count of 2.",
+                         "remedy":  "Guard both prints with `if !o.dry_run \u0026\u0026 !o.detach` and record them in `said_warnings.push(...)` matching the other `build_context` warnings.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "f6731002-39ee-44f6-ac08-832f3aa88a0d",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:19:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

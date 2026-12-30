@@ -1,0 +1,53 @@
+## 1 blocker | Detached pruning can remove a throwaway worktree while its reviewer process is still alive. 
+  trigger: Start a detached single review with --rev HEAD. The bridge dies while its recorded engine continues. Run --status --prune before the engine exits. 
+  remedy: Require an inactive pending assessment before either cleaning files or releasing the tree. Preserve the recovery record and tree when liveness is unknown or positive.
+   - crates/c3/src/consult/detached.rs:522-546 : The detached record becomes died when the background bridge PID is gone.
+   - crates/c3/src/consult/detach.rs:2224-2243 : The pending-active test guards dead_run only. release_worktree is called outside that condition with the same record.
+   - crates/c3/src/setup/branches.rs:948-954,1067-1076,1139-1158 : The recorded owner is the C3 process. Its absence makes the registered tree removable without checking the remaining engine.
+   - crates/c3-cli/tests/consult_rounds.rs:755-786 : The existing regression stops both bridge and engine and waits for both to end before pruning.
+
+## 2 blocker | The normal finalization path can rewrite a surviving turn's files and dispose of its worktree even when C3 has retained evidence that processes of that turn are still running. 
+  trigger: A timeout, stall or kick ends the primary launcher but leaves a recorded survivor using the review tree or writing an already-open handoff file. 
+  remedy: Compute the combined survivor disposition before file publication and disposal. Defer rewriting potentially live files and transfer the worktree to recovery ownership whenever a stop leaves live or unverifiable descendants.
+   - crates/c3/src/consult/orchestrate/mod.rs:6493-6526,6581-6603 : The stop paths retain survivors and unverified descendants through the kill assessment.
+   - crates/c3/src/consult/orchestrate/mod.rs:7070-7078,7616-7674 : run_files runs unconditionally before the final choice to retain a survivors record. That choice controls pending-record disposition.
+   - crates/c3/src/consult/reviewed.rs:307-308 and crates/c3/src/engines/worktree.rs:664-676,913-918 : ReviewTree owns the automatic removal guard. Fresh trees default to removal on drop. The reviewed finalization path does not transfer it to retained ownership.
+   - crates/c3/src/pack/clean.rs:518-526 : Replacing a file while a surviving writer has its old handle open can leave subsequently written bytes outside the published file.
+
+## 3 blocker | --cancel --member can return 0 after the panel has failed to clean the member's files or release its reservation. 
+  trigger: Cancel a running detached panel member before it commits a result while one of its matching handoff files cannot be cleaned. The waiting-member path also ignores a failed reservation removal. 
+  remedy: Propagate the cleanup result into a distinct terminal member outcome. Return 1 and name the incomplete cleanup when release fails, preserving the retry record through the panel's final sweep.
+   - crates/c3/src/consult/cancel.rs:66-85 : release returns Err on a live process, a cleaning failure or a failed pending-record removal.
+   - crates/c3/src/panel/run.rs:1480-1505,1652-1661,2319-2323 : The parent prints the release error but retains the cancelled flag. The waiting path discards the unlink result. Both publish cancelled.
+   - crates/c3/src/consult/cancel.rs:189-193,328-336 : Member cancellation returns 0 solely from the cancelled state. Whole-run cancellation has a separate incomplete result and returns 1.
+   - crates/c3/src/consult/scrub.rs:65-96,102-113 : An uncleanable handoff causes dead_run to return an error and explicitly requires keeping the record.
+
+## 4 major | A failed worktree removal is converted to an informational string, allowing cancellation to succeed and recovery to discard the record needed for another attempt. 
+  trigger: A stopped review has clean files but removal of its registered throwaway worktree fails, for example because Git cannot enumerate worktrees or the directory is temporarily busy. 
+  remedy: Return a typed removal result that distinguishes absent, removed and failed. Keep the retry metadata and report incomplete cancellation when removal fails.
+   - crates/c3/src/consult/recovery.rs:61-73 : Both successful removal and removal failure are returned as Some(String).
+   - crates/c3/src/consult/cancel.rs:70-85,310-336 : The returned string goes into the successful output. Only a separate error adds to the incomplete list and prevents a zero exit.
+   - crates/c3/src/consult/orchestrate/mod.rs:5010-5019,5047-5053 and crates/c3/src/panel/run.rs:1355-1373 : Recovery consumption depends on cleaning success independently of tree removal. The panel can remove the pending record before attempting tree removal.
+
+## 5 major | A panel member dying during worktree preparation can leave a registered tree with no remaining task recovery record. 
+  trigger: A member creates a worktree while its record is still reserved. The member process dies before the transition to launching, with the panel parent continuing to its summary. 
+  remedy: Treat a reserved record with a recorded worktree as potentially owning resources. Run inactive-record cleanup before removing it and preserve the record on failure.
+   - crates/c3/src/consult/orchestrate/mod.rs:5154-5181,5195-5213 : The worktree path is recorded before preparation and the state stays reserved through preparation and the collab snapshot.
+   - crates/c3/src/panel/run.rs:1463-1494,1787-1825 : Explicit release is conditional on member cancellation. The final sweep deletes every remaining reserved record as unused without releasing its recorded tree.
+   - crates/c3/src/consult/detach.rs:2224-2245 : The special prune recovery loop only runs when the detached run itself is judged died. A panel that reports its own completion does not enter it.
+
+## 11 major | A detached single invocation using an ambiguous provider label can run a different roster model from the one announced at launch. 
+  trigger: Two active models share a provider label. Launch a detached single review with that label and no model. Between foreground selection and background context construction, change the session roster to retain only the other model. 
+  remedy: Persist the resolved roster identity for explicit provider selections as well as roster walks. Validate it in the background and refuse a changed selection before starting a turn.
+   - crates/c3/src/consult/orchestrate/mod.rs:1559-1562,1610-1623,1644-1648 : The starter builds context from a cloned option set, announces the resolved lineage and copies back only ctx.drawn.
+   - crates/c3/src/consult/orchestrate/mod.rs:1831-1838,2011-2024,2051-2076,2121-2126,2282-2290 : Explicit-provider resolution chooses the model retained by the current session. DrawnReviewer is populated in the roster-walk branch.
+   - crates/c3/src/consult/detach.rs:432,448,481-482 : DetachArgs serializes the original model and provider options, with the optional drawn selection.
+   - crates/c3/src/consult/orchestrate/mod.rs:5075-5093 : A changed lineage prints an error, replaces the status lineage and proceeds with running the changed selection.
+
+## 21 major | A tracked project document under a C3 directory can be omitted from --diff because an ignore rule matches a different path after the directory component is removed. 
+  trigger: The root .gitignore contains .c3/ and /notes.md. A commit changes tracked .c3/notes.md and an ordinary source file. The root-only rule does not name the actual nested document. 
+  remedy: Evaluate other exclusions against the actual repository-relative path with only the whole-directory rule removed. Eliminate the synthetic bare-path exclusion.
+   - crates/c3/src/consult/patch_scope.rs:162-190 : hidden_documents constructs a bare path with the C3 directory removed and excludes the real document whenever that synthetic path is ignored.
+   - crates/c3/src/consult/reviewed.rs:1007-1022 : ignore_excluded evaluates repository and context ignore rules on the paths supplied to it.
+   - crates/c3/src/consult/patch_scope.rs:277-322 : OtherRules already evaluates the real path hierarchy with the whole-directory exclusion removed.
+   - crates/c3/src/consult/reviewed.rs:2398-2434 : The existing document test exercises a directory rule and a general extension rule, without a root-anchored collision.

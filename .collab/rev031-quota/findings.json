@@ -1,0 +1,274 @@
+{
+    "task_id":  "rev031-quota",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  344
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  335
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/retention.rs",
+                                               "line":  51
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/verdict.rs",
+                                               "line":  180
+                                           }
+                                       ],
+                         "claim":  "A spent-balance hold on a vendor other than Grok (mimo, qwen, Kimi) ends only by its own 24 h out-window: nothing starts the usable reply the verdict names, no reading can clear it (only a message containing \"usage balance\" is judged against a reading, and mimo and qwen have no live source), and no command clears a provider-health record.",
+                         "trigger":  "mimo answers \"[1113][Insufficient balance or no resource package. Please recharge.]\" at 10:00; the operator recharges at 10:30; until the next day 10:00 every c3 consult refuses the seat with \"out until \u003chit+24h\u003e or until a reply succeeds\" and starts nothing (0.3.0 kept it out one hour).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:335-352",
+                                              "observation":  "The balance branch of judge_hold returns Cleared only for a message containing \"usage balance\", read after the hit, with the long window under 80 %; every other balance gets Until(the long window\u0027s reset) or Keep."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:713-741",
+                                              "observation":  "credential_key knows kimi, zai, minimax, muse, grok and claude only: a mimo or qwen entry has no live group, so judge_hold sees no window and Keeps the record for its whole out-window."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/verdict.rs:180-181",
+                                              "observation":  "The refusal promises \"out until {until} or until a reply succeeds\"; the preflight starts no run, so no reply can arrive without -SkipPreflight."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep for forget|clear-health over crates/c3/src",
+                                              "observation":  "Only arena and telemetry have a forget; nothing clears a health record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/retention.rs:51-53",
+                                              "observation":  "The comment on BALANCE_OUT_MINUTES says a payment or the plan\u0027s next period brings the endpoint back; for these vendors a payment does not."
+                                          }
+                                      ],
+                         "verification":  "Record a mimo 402, recharge the account, then run `c3 providers`: the seat reads \"balance spent or plan refused ... out until \u003chit+24h\u003e\"; `c3 consult` starts nothing; `c3 consult --SkipPreflight` on that seat succeeds and only then clears it.",
+                         "remedy":  "Let a later successful live read of the plan clear a balance hold (a 2xx from /usages or the quota endpoint after the hit proves the account answers), or cap the hold at a few hours for vendors without a room reading; at least name the forced run (\"pass -SkipPreflight once after paying\") in the refusal and the README.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-zcode-reply.md",
+                                        "thread":  "sess_9b18ef6f-2d92-43f3-9219-934452235207",
+                                        "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                        "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T05:40:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                             "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/health.rs",
+                                               "line":  1280
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/health.rs",
+                                               "line":  1315
+                                           }
+                                       ],
+                         "claim":  "On read, a ledger row of class unknown whose message is a billing refusal becomes a quota record of kind balance with until = hit + 24 h, so rows that 0.3.0 stored as unknown (which held nobody) keep the seat out for a day after the upgrade.",
+                         "trigger":  "Kimi refuses the plan at 09:00 under 0.3.0 (class unknown, no hold); the operator upgrades the plan at 09:30 and C3 to 0.3.1 at 10:00: Kimi is unavailable until 09:00 the next day.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/health.rs:1279-1282",
+                                              "observation":  "A record of class auth or unknown whose message is a billing refusal is re-read as quota."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/health.rs:1304-1319",
+                                              "observation":  "kind comes from failure_kind and until from kind_out_minutes (1440 for balance) whenever the row stores no until; a ledger row stores none."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/health.rs:5918-5936",
+                                              "observation":  "The test a_billing_refusal_holds_a_day_and_a_reply_ends_it asserts this on an class-unknown row on purpose."
+                                          }
+                                      ],
+                         "verification":  "Put a ledger row with provider_failure.class unknown and Kimi\u0027s message, dated two hours ago, into a test context and run the verdict: unavailable, kind quota-unknown-reset, until hit+24h.",
+                         "remedy":  "Apply the balance window only to rows whose stored kind is balance (or whose until this build wrote); leave pre-0.3.1 unknown rows as they were.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-zcode-reply.md",
+                                        "thread":  "sess_9b18ef6f-2d92-43f3-9219-934452235207",
+                                        "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                        "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T05:40:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                             "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/health.rs",
+                                               "line":  139
+                                           }
+                                       ],
+                         "claim":  "failure_kind names balance for any quota-class text with a bare 402 token, not only a 402 status, so such a reset-less failure is held 24 h instead of 60 min.",
+                         "trigger":  "A usage-limit message with no parseable reset that carries 402 as a count or a delay in seconds, e.g. \"usage limit reached: 402 requests this hour\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/health.rs:138-142",
+                                              "observation":  "The test `billing_refusal(text) || (?i)\\b402\\b|payment[ _]required` runs before the burst and window checks."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/retention.rs:216-221",
+                                              "observation":  "kind_out_minutes(\"balance\") is 1440; every other reset-less kind gets 60 or 10."
+                                          }
+                                      ],
+                         "verification":  "Evaluate failure_kind(\"quota\", \"usage limit reached: 402 requests this hour\") in a unit test: it returns \"balance\".",
+                         "remedy":  "Match the status form only (402 beside status / HTTP / error / code, or the record\u0027s own code being 402) and keep the billing words.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-zcode-reply.md",
+                                        "thread":  "sess_9b18ef6f-2d92-43f3-9219-934452235207",
+                                        "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                        "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T05:40:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                             "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  695
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "The changelog says kimi-for-coding-highspeed \"is sent none\", but with --native-effort a value is still sent verbatim on api.kimi.ai; only the default sends none.",
+                         "trigger":  "c3 consult --native-effort low on api.kimi.ai with kimi-for-coding-highspeed: effort.sent is \"low\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:694-695",
+                                              "observation":  "The per-model exception is filtered out whenever native is set, except for engine:agy."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs, test a_model_without_an_effort_level_is_sent_nothing",
+                                              "observation":  "It asserts sent == Some(\"low\") for that model with an explicit value, so the behaviour is meant."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:34",
+                                              "observation":  "\"kimi-for-coding-highspeed, which has no effort levels, is sent none.\""
+                                          }
+                                      ],
+                         "verification":  "Run c3 consult --dry-run --native-effort low on that seat and read the effort basis: it says -NativeEffort, sent verbatim.",
+                         "remedy":  "Say \"is sent none by default\" in the changelog, or drop the effort for that model whatever was asked (the existing warning already says so).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-zcode-reply.md",
+                                        "thread":  "sess_9b18ef6f-2d92-43f3-9219-934452235207",
+                                        "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                        "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T05:40:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                             "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

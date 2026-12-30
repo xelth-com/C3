@@ -1,0 +1,193 @@
+{
+  "schema_version": "1",
+  "verdict": "REJECT",
+  "verdict_reason": "The secret cleaner can follow a symlinked task or handoffs directory and overwrite files outside the repository, and several major secrecy and cleanup gaps remain.",
+  "reply_markdown": "## 1. Cleaning, replies, live runs, and links\n\nFinding #1 is a blocker: `--scan-secrets --fix` follows intermediate symlinks and can replace an external file. Finding #2 is a check-then-act race: a run that becomes live after `has_live_run` can have its stream renamed underneath its writer, losing subsequent events; concurrent replacement can similarly overwrite newer reply data. I found no separate ledger-write defect.\n\n## 2. Secret disclosure paths\n\nYes. Finding #3: an exact environment key split across plain lines or different JSON fields survives. Finding #4: pathnames bypass the redactor and staged-content gate, so a key in a filename can reach output and a commit. Findings #5 and #6: preflight inspects the live working tree rather than an isolated reviewer’s HEAD/`--rev` tree, and silently omits its large-file warning when no smaller file produced a hit.\n\n## 3. `c3 finish` staging\n\nFor ordinary deletes, renames, and partly staged files, `git add -u` stages current tracked content, while `--staged-only` preserves the index and reports remaining tracked changes. I found no concrete non-concurrent omission in those paths. Finding #4 covers secret-bearing pathnames. Finding #7 is a lesser contract violation: default staging explicitly adds a newly created `.gitignore` without the caller naming it.\n\n## 4. Visibility of uncommitted changes\n\nThe reviewer is informed: `isolation_prompt_line` names changed tracked paths, counts paths absent from HEAD, and states that the worktree contains committed HEAD; the handoff records the tree. The exception is the misleading preflight result in finding #5.\n\n## Requested checks\n\n- **RC1 — finding #1:** In a scratch repository, make `.collab/t/handoffs` a symlink to a scratch external directory containing a regular file with a known test key; run `c3 consult --scan-secrets --task t --fix` from the repository. Workspace-write; observe whether the external file is replaced/redacted. Budget: 2 minutes.\n- **RC2 — finding #2:** With a paused fake reviewer holding a pending record inactive, start `--scan-secrets --fix`, activate the writer after its liveness check, then append a sentinel event. Workspace-write; observe whether the sentinel disappears from the named stream. Budget: 5 minutes.\n- **RC3 — findings #5 and #6:** Commit a key-bearing file, remove or clean it only in the live tree, and run an isolated Claude `--dry-run`; separately scan with only an over-1-MiB key-bearing tracked file. Read-only except scratch setup; observe the missing warnings. Budget: 3 minutes.\n- **RC4 — findings #3 and #4:** Add integration cases splitting a known 32-character key across two plain lines/different JSON fields and using it as an untracked filename; run the cleaner and `c3 finish`. Workspace-write; observe surviving key text and the committed pathname. Budget: 5 minutes.",
+  "findings": [
+    {
+      "severity": "blocker",
+      "locations": [
+        { "path": "crates/c3/src/consult/scrub.rs", "line": 143 },
+        { "path": "crates/c3/src/consult/scrub.rs", "line": 161 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 457 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 409 },
+        { "path": "crates/c3-core/src/run_fs.rs", "line": 309 }
+      ],
+      "claim": "Secret fixing follows symlinks in intermediate path components and can overwrite regular files outside the task and repository.",
+      "trigger": "A hostile checkout contains `.collab/t/handoffs` (or the task entry itself) as a symlink to an external directory with a regular file containing a secret-shaped string; the user runs `c3 consult --scan-secrets --task t --fix`.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/consult/scrub.rs:143-176",
+          "observation": "Task discovery uses following `is_dir()` calls and then passes the unresolved path to `scan_handoffs`."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/pack/clean.rs:457-489 and 409-439",
+          "observation": "Directory traversal uses `std::fs::read_dir`; only the final entry is checked with `symlink_metadata`, after which `clean_file` reads and renames through the unresolved path."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/run_fs.rs:269-276,309-323,434-438",
+          "observation": "Without an already-held ancestor, the safe wrappers fall back to ordinary filesystem open/rename operations; this scan establishes no held task root."
+        }
+      ],
+      "verification": "Run RC1 and inspect both the external file’s contents and identity before and after the command.",
+      "remedy": "Open the collaboration/task root with the repository’s contained-directory API, reject symlinked task and handoffs components, and perform enumeration, temporary-file creation, reading, and rename relative to held directory handles.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/consult/scrub.rs", "line": 172 },
+        { "path": "crates/c3/src/consult/scrub.rs", "line": 212 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 411 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 433 }
+      ],
+      "claim": "The live-run guard does not protect cleaning from a run starting or a file changing after the guard, so cleaning can lose live stream or reply updates.",
+      "trigger": "A reviewer starts immediately after `has_live_run` returns false, or another process replaces/appends a handoff after `clean_file` reads it but before the temporary file is renamed onto it.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/consult/scrub.rs:168-176,212-222",
+          "observation": "Liveness is inspected once without taking the task’s admission lock or holding protection through cleaning."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/pack/clean.rs:409-439",
+          "observation": "The file is read, reopened for permissions, and later replaced by name without comparing identity or modification state; an existing writer remains attached to the old inode."
+        }
+      ],
+      "verification": "Run RC2 with synchronization around the liveness check and rename, then verify that every appended sentinel remains in the final stream.",
+      "remedy": "Serialize fixing with task admission and recheck liveness under the same lock; refuse replacement when file identity/version changes, and never rename a stream that has an active writer.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/pack/clean.rs", "line": 16 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 329 }
+      ],
+      "claim": "An exact known key printed in fragments survives in run files unless the fragments happen to share one recognized JSON field and record type.",
+      "trigger": "Split a 32-character roster/environment key into two 16-character pieces on separate plain lines, or place the pieces in `command` and `aggregated_output` fields; neither piece independently matches a secret rule.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/pack/clean.rs:16 and 329-406",
+          "observation": "The implementation explicitly excludes keys split across different fields, and `clean_joined` groups text by field name rather than across fields; plain cleaning retains line breaks between fragments."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-cli/tests/secrets.rs:923-965",
+          "observation": "The end-to-end split-key coverage uses fragments in the same `aggregated_output` field, so it does not cover these triggers."
+        }
+      ],
+      "verification": "Run RC4 and search every task file for both original fragments after end-of-run cleaning and `--scan-secrets --fix`.",
+      "remedy": "For installed exact keys, redact sufficiently long distinctive fragments as well as the whole value, or add safe cross-field/plain-line fragment handling; document any remaining fragmentation limit in the user-facing guarantee.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/finish/secret_gate.rs", "line": 72 },
+        { "path": "crates/c3/src/finish/mod.rs", "line": 94 },
+        { "path": "crates/c3/src/cli/finish.rs", "line": 144 },
+        { "path": "crates/c3/src/cli/finish.rs", "line": 170 }
+      ],
+      "claim": "Secret-shaped pathnames are neither redacted in finish output nor rejected by the commit gate, allowing an exact key to reach logs, JSON, and git history.",
+      "trigger": "An untracked filename contains a known environment key and clean file contents; default finish lists it raw as left out, while `--include-untracked` or `--add` commits that pathname.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/finish/secret_gate.rs:68-125",
+          "observation": "The gate scans added file content or blobs and key-container extensions, never the staged pathname itself."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/finish/mod.rs:94-121 and crates/c3/src/cli/finish.rs:144-178",
+          "observation": "Text and JSON output interpolate raw staged and left-out paths without calling the installed redactor."
+        }
+      ],
+      "verification": "Run RC4 with a harmless test key in the filename and inspect stdout, `--json`, and `git show --name-only`.",
+      "remedy": "Scan staged pathnames with the same secret rules and refuse secret-bearing names; redact path strings at every text/JSON presentation boundary while retaining raw paths internally for git operations.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/consult/orchestrate/mod.rs", "line": 1630 },
+        { "path": "crates/c3/src/panel/run.rs", "line": 60 },
+        { "path": "crates/c3/src/consult/scrub.rs", "line": 123 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 575 }
+      ],
+      "claim": "Preflight secret warnings inspect the live working tree even when the reviewer will read committed HEAD or another `--rev`, causing both missed warnings and false warnings.",
+      "trigger": "A key-bearing file is committed, then its live working-tree copy is cleaned or deleted before a Claude/other isolated review; the throwaway worktree still contains the committed key but preflight sees no key.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/consult/orchestrate/mod.rs:1630 and crates/c3/src/panel/run.rs:52-60",
+          "observation": "Both callers pass the main repository root to `before_start`; isolation only controls the separate outbound-link check."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/pack/clean.rs:575-614",
+          "observation": "`key_files` lists the main index and reads each `root.join(rel)` working-tree file, with no revision or worktree input."
+        }
+      ],
+      "verification": "Run RC3 and confirm that the isolated reviewer receives the committed key while no preflight key warning appears.",
+      "remedy": "Scan the actual review tree after worktree checkout, or read blobs from the exact selected revision; retain live-tree scanning only for live-checkout reviewers.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        { "path": "crates/c3/src/pack/clean.rs", "line": 532 },
+        { "path": "crates/c3/src/pack/clean.rs", "line": 600 }
+      ],
+      "claim": "A large tracked file skipped by preflight produces no warning unless a different small file already produced a key hit.",
+      "trigger": "The only key-bearing tracked file is larger than 1 MiB; it is skipped, `large` becomes positive, `files` stays empty, and `warning()` returns `None`.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/pack/clean.rs:526-535 and 600-604",
+          "observation": "The large-file warning is conditioned on `!self.files.is_empty() && self.large > 0`, although large files are skipped independently."
+        }
+      ],
+      "verification": "Run RC3’s large-file case and assert that the warning names the unchecked-file count even when `files` is empty.",
+      "remedy": "Emit the large-file warning whenever `large > 0`; include unreadable-file failures in the same unchecked warning.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        { "path": "crates/c3/src/finish/mod.rs", "line": 442 },
+        { "path": "CHANGELOG.md", "line": 51 },
+        { "path": "README.md", "line": 978 }
+      ],
+      "claim": "Default finish can commit an untracked `.gitignore` that the caller never named, contrary to the unconditional new staging contract.",
+      "trigger": "Run default `c3 finish` in a repository with no `.gitignore`; state setup creates one and the tracked-staging branch appends it to the `--add` list automatically.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/finish/mod.rs:415-445",
+          "observation": "When `ensured.gitignore_added && !had_gitignore`, `.gitignore` is explicitly staged outside the caller’s `add` list."
+        },
+        {
+          "kind": "read-code",
+          "reference": "CHANGELOG.md:51 and README.md:978-983",
+          "observation": "The user-facing text says unnamed untracked files stay out and does not state this exception."
+        }
+      ],
+      "verification": "In a scratch repository without `.gitignore`, make one tracked edit, run default finish, and inspect the commit’s paths.",
+      "remedy": "Leave the generated `.gitignore` untracked unless named or `--include-untracked` is supplied, or explicitly document and report the tool-generated exception before committing.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "No build or runtime command was executed because this consultation prohibited shell commands; all triggers are derived from the cited code.",
+    "Windows junction and reparse-point behavior was not exercised; finding #1 is established for the ordinary symlink path.",
+    "Concurrent index mutation between the finish secret scan/list and `git commit` was not investigated."
+  ],
+  "first_run_checklist": []
+}

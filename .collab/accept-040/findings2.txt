@@ -1,0 +1,105 @@
+## 1 major | Cleaning a non-engine JSON Lines file can replace a valid scalar record with invalid JSON, lose its value and report successful cleaning.
+  trigger: Create cases.jsonl with the three lines {"n":1}, 12345678 and {"n":2}. Configure the literal project expression 12345678 and run --scan-secrets --fix on the otherwise clean task.
+  remedy: At JSON and JSON Lines file boundaries recognize every valid JSON value. Route scalar records through document-preserving cleaning, keep non-string values unchanged and report residual matches. Validate each originally valid record before publication.
+   - crates/c3/src/pack/clean.rs 144
+   - crates/c3/src/pack/clean.rs 345
+   - crates/c3/src/pack/clean.rs 377
+   - crates/c3/src/pack/clean.rs 816
+   - crates/c3/src/pack/redact.rs 155
+   - crates/c3/src/consult/scrub.rs 382
+   - CHANGELOG.md 40
+   * crates/c3/src/pack/clean.rs:144-146,329-350,371-403 : is_document accepts only objects and arrays. clean_records sends the numeric line through clean_reply's raw-text replacement branch.
+   * crates/c3/src/pack/redact.rs:117-126,143-155,488-505 : A literal nonempty expression is accepted. Its entire matching span is replaced with the unquoted marker [REDACTED:project].
+   * crates/c3/src/pack/clean.rs:789-816,850-855 and crates/c3/src/consult/scrub.rs:379-403 : The changed text is published by rename. With no remaining match, the file has no error and contributes nothing to the failing exit count.
+   * crates/c3/src/pack/clean.rs:1415-1434 : The new JSON Lines fixture covers objects and incomplete text. It contains no valid scalar record.
+
+## 2 major | A reviewer patch can include a tracked project document that Git's case-insensitive ignore rules exclude. Removing the synthetic-path check leaves the fallback matcher dependent on the host OS.
+  trigger: Use Linux with a repository configured with core.ignoreCase=true, as can occur with a checkout shared with Windows. Put private.md and .c3/ in the root .gitignore. Change tracked .c3/PRIVATE.md and an ordinary source file, then request their commit range through --diff.
+  remedy: Read the effective core.ignoreCase through the existing Git configuration helper, use it for all fallback matchers, and treat a configuration read failure as undecidable. Keep matching the actual path.
+   - crates/c3/src/consult/patch_scope.rs 162
+   - crates/c3/src/consult/patch_scope.rs 175
+   - crates/c3/src/consult/patch_scope.rs 295
+   - crates/c3/src/consult/reviewed.rs 1134
+   * Supplied patch for crates/c3/src/consult/patch_scope.rs, hidden_documents : The change removes the additional Git ignore evaluation of the basename. Rules covered by the enclosing directory now depend on OtherRules.
+   * crates/c3/src/consult/patch_scope.rs:162-177,225-273,294-315,394-408 : The enclosing directory rule is exempted. The remaining rules are matched with case_insensitive enabled only for Windows and macOS. No effective core.ignoreCase setting is read.
+   * crates/c3/src/consult/reviewed.rs:1128-1145 : The computed hidden list determines what the range patch omits.
+   * Case-insensitive repository on Linux with the specified rules : Git stops at the enclosing .c3/ rule. Once that rule is exempted, the Linux matcher misses the differently cased private.md exclusion and the document reaches the patch.
+
+## 3 major | The new generation-aware writers can replace an existing unreadable run.json because they collapse read errors into absence. This can destroy another generation's public record during worker finalization.
+  trigger: While a worker is running, restore a different generation's valid run.json under its public run directory with permissions that deny the coordinator read access. Leave the directory writable. Let the worker complete under an unprivileged Unix account.
+  remedy: Accept absence only on NotFound or Step::Missing. Propagate other read failures and refuse an existing destination whose generation cannot be established. Share this fallible check between both writers.
+   - crates/c3/src/work/record.rs 425
+   - crates/c3/src/work/record.rs 446
+   - crates/c3/src/work/record.rs 539
+   - crates/c3/src/work/record.rs 555
+   - crates/c3/src/work/mod.rs 2378
+   * crates/c3/src/work/record.rs:412-448,532-555 : Both writers convert destination read failures with .ok(). refuse_foreign accepts None, and the contained writer allows an existing regular file through its metadata check.
+   * crates/c3/src/work/mod.rs:2375-2395 : Finalization publishes the in-memory record under the trusted generation through this writer.
+   * crates/c3/src/contain.rs:109-115,328-333,710-730 : File classification uses metadata, reading requires opening the file, and publication renames the staged file over the destination.
+   * Unix destination permissions : A regular file can remain unreadable while its containing directory permits replacement. Both generation checks can consequently accept the unreadable destination.
+
+## 4 major | A restored foreign-generation run.json can still be overwritten during reconciliation if it arrives after the last ownership check and before publication.
+  trigger: Start reconciliation or retry public_sync_pending with the expected record present. A restore or synchronization process replaces run.json with a different generation while C3 verifies its staged temporary file, after the destination generation check.
+  remedy: Bind publication to the destination bytes whose generation was checked. Use the existing strict exchange machinery with MustExist or MustNotExist as appropriate, preserving a displaced concurrent replacement and refusing the stale write.
+   - crates/c3/src/work/isolate/reconcile.rs 352
+   - crates/c3/src/work/record.rs 538
+   - crates/c3/src/work/record.rs 569
+   - crates/c3/src/contain.rs 1052
+   - crates/c3/src/contain.rs 713
+   - crates/c3/src/contain.rs 720
+   * crates/c3/src/work/isolate/reconcile.rs:337-352,451-466,605-613 : Both reconciliation paths use the checked writer and clear the pending synchronization after successful publication.
+   * crates/c3/src/work/record.rs:532-577 : The writer checks the current destination through the publish callback and delegates replacement to contain::publish.
+   * crates/c3/src/contain.rs:1024-1059,710-730 : BeforeRename runs inside stage_temp. After that check, publish_with reaches the publish race point, verifies the temporary file, then performs an unconditional destination rename. The subsequent verification checks the newly published file.
+   * crates/c3/src/contain.rs:2921-2936 and crates/c3/src/work/isolate/tests_r14.rs:397-420 : The existing race hook supports a write at the identified point. The foreign-generation fixture installs its foreign record before reconciliation starts.
+
+## 5 major | The survivor decision protects the worktree and handoff files but still permits immediate unlinking of temporary output files that a recorded surviving process is writing.
+  trigger: A primary or format-repair turn times out with a recorded surviving helper that inherited stderr. For a Codex repair turn the helper also inherits the temporary event output. Let the helper write again after C3 finishes the turn.
+  remedy: Include temporary turn outputs in the same deferred cleanup decision. Record owned temporary paths for recovery before launch, settle secondary kills before cleanup, and remove those files only after liveness is resolved.
+   - crates/c3/src/consult/orchestrate/mod.rs 7131
+   - crates/c3/src/consult/orchestrate/mod.rs 8305
+   - crates/c3/src/consult/orchestrate/mod.rs 8307
+   - crates/c3/src/consult/orchestrate/secondary.rs 1234
+   - crates/c3/src/consult/orchestrate/secondary.rs 1237
+   - crates/c3/src/consult/orchestrate/secondary.rs 1575
+   - crates/c3/src/engines/subprocess.rs 839
+   * crates/c3/src/engines/subprocess.rs:820-841 : The launcher receives open files for stdout and stderr. A helper can inherit those handles.
+   * crates/c3/src/consult/orchestrate/mod.rs:7131-7155,7712-7729,8302-8307 : The primary path recognizes retained survivors and defers handoff and worktree cleanup, then unconditionally removes stderr and normally removes the last-message file.
+   * crates/c3/src/consult/orchestrate/secondary.rs:639,1048-1088,1232-1239,1575-1576 and crates/c3/src/consult/orchestrate/kill.rs:853-854 : A repair turn can record survivors before removing its temporary outputs. The engine retry removes stderr before settling the kill outcome.
+   * Unix inherited output handles : Later writes through an open, unlinked file remain outside the named output and disappear when the final handle closes.
+
+## 6 minor | The finish report can describe a file as deleted even though a further hook commit recreated it.
+  trigger: Finish a tracked deletion of generated.txt. A post-commit generator recreates generated.txt and commits it with recursive hooks disabled. Both commits succeed.
+  remedy: Preserve ordered deletion-to-addition transitions when combining commit changes. At minimum compare against the most recent status of that path and retain every transition between present and absent.
+   - crates/c3/src/finish/mod.rs 412
+   - crates/c3/src/finish/mod.rs 428
+   - crates/c3/src/finish/mod.rs 478
+   - crates/c3/src/finish/mod.rs 646
+   - crates/c3/src/cli/finish.rs 151
+   * crates/c3/src/finish/git.rs:82-96 and crates/c3/src/finish/mod.rs:408-435 : C3 walks first-parent commits chronologically and accumulates their changes.
+   * crates/c3/src/finish/mod.rs:475-482,641-647 : add_changes suppresses any subsequent non-deletion status for a previously seen path. An initial D therefore suppresses a later A.
+   * crates/c3/src/cli/finish.rs:147-157 : The accumulated statuses are exposed through staged_files and hook_changed.
+
+## 7 minor | A network-enabled quota refresh can overwrite a refused regular cache, including on a failed vendor refresh that should preserve the last good reading.
+  trigger: An existing quota cache is a valid JSON regular file containing a previous reading and enough whitespace to exceed MAX_READ. The next permitted live refresh returns a timeout.
+  remedy: Carry a distinct refused-cache state through live_read and suppress persistence to that destination. Name the refused path while allowing an in-memory reading if appropriate.
+   - crates/c3/src/budget/mod.rs 2286
+   - crates/c3/src/budget/mod.rs 2316
+   - crates/c3/src/budget/mod.rs 2344
+   - crates/c3/src/budget/mod.rs 2493
+   - crates/c3/src/budget/mod.rs 2513
+   - crates/c3/src/budget/tests.rs 2276
+   * crates/c3/src/budget/mod.rs:2270-2293,2481-2515 : A read refusal produces an unreadable state with no body or timestamps. It does not satisfy the recent-failure condition, so a permitted refresh proceeds and writes its outcome.
+   * crates/c3/src/budget/mod.rs:2311-2348 and crates/c3-core/src/store.rs:598-623 : The failure writer preserves a body only when it was successfully read. Atomic rename then replaces the old cache.
+   * crates/c3/src/budget/tests.rs:2273-2287 : The fixture deliberately allows a refused pipe to be replaced. It does not exercise preservation of an oversized regular file during a failed refresh.
+
+## 8 minor | A usable consultation can leave its reservation behind without the promised cleanup warning because the orchestration layer discards CommitReceipt.cleanup_warning.
+  trigger: A successful review reaches the sessions.json commit point, but another program temporarily prevents deletion of its pending record, for example through a Windows sharing lock.
+  remedy: Append the receipt's cleanup_warning to the run warnings and include it in the detached summary when applicable. Preserve the successful reply exit code.
+   - crates/c3-core/src/store.rs 1117
+   - crates/c3/src/consult/orchestrate/mod.rs 7942
+   - crates/c3/src/consult/orchestrate/mod.rs 7957
+   - crates/c3/src/consult/orchestrate/mod.rs 8271
+   - CHANGELOG.md 157
+   * crates/c3-core/src/store.rs:1109-1133 : A pending-record removal failure after the ledger commit is returned as cleanup_warning on a successful receipt.
+   * crates/c3/src/consult/orchestrate/mod.rs:7766-7781,7942-7957,8266-8272,8309-8313 : The pending note is chosen before the removal attempt, the receipt is discarded, and the output prints run_warnings before returning 0 for a usable reply.
+

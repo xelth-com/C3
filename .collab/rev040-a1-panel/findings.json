@@ -1,0 +1,541 @@
+{
+    "task_id":  "rev040-a1-panel",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  291
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  219
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  1938
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detached.rs",
+                                               "line":  441
+                                           }
+                                       ],
+                         "claim":  "Partial `--cancel` on a detached run marks the status file `state = \"done\"` (`cancelled by the operator`) even when `release::release` returned `Release::Kept`, causing `--status` to falsely report clean cancellation while an orphan reviewer or kept worktree/files remain and causing a subsequent retry of `--cancel` to refuse with `has already ended`.",
+                         "trigger":  "Start a detached run whose reviewer outlives the bridge or whose worktree/file cannot be removed (as in `a_live_reviewer_keeps_the_worktree_of_its_dead_run` or `a_worktree_that_stays_is_not_forgotten`), run `c3 consult --task t --cancel --id \u003cid\u003e` (exits 1), then inspect `c3 consult --task t --status --id \u003cid\u003e` or clear the obstacle/stop the orphan and re-run `c3 consult --task t --cancel --id \u003cid\u003e`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:219-224,277-302",
+                                              "observation":  "`cancel_run` collects `Release::Kept(why)` into `kept` (lines 283-286), then unconditionally calls `detach::record_cancelled(task_dir, \u0026run.path, rec.pid)` at line 291 before checking `if !kept.is_empty()` at line 299. At the top of `cancel_run` (lines 219-224), `if rec.state == \"done\"` immediately fails with `has already ended` without releasing kept records."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:1933-1954",
+                                              "observation":  "`record_cancelled` writes `rec.cancelled = Some(iso_now())`, sets pending/running members to `state = \"cancelled\"` with plain `outcome = CANCELLED` (no `NOT_RELEASED` suffix), and calls `complete_record(\u0026mut rec, 1, \u0026line)` which sets `rec.state = \"done\"`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detached.rs:441-460; crates/c3/src/consult/release.rs:5-6",
+                                              "observation":  "`judgement()` checks `if record.state == \"done\"` first and reports `cancelled by the operator at \u003cwhen\u003e` without inspecting pending records; `release.rs:5-6` documents that on `Release::Kept` the record stays and \"the next start, cancel or prune tries again\"."
+                                          }
+                                      ],
+                         "verification":  "Extend `a_live_reviewer_keeps_the_worktree_of_its_dead_run` in `crates/c3-cli/tests/consult_rounds.rs` to run `--status` immediately after the exit-1 `--cancel` (checking that it does not claim clean cancellation) and to re-run `--cancel` after `end(engine)` (confirming it currently fails with `has already ended` instead of exiting 0 and removing the worktree).",
+                         "remedy":  "When `!kept.is_empty()` in `cancel_run`, either skip marking `rec.state = \"done\"` (or persist an explicit `not_released` / partial-cancel marker that `--status` surfaces and that `cancel_run` permits re-entering to re-run `release::release` without refusing on `rec.state == \"done\"`), matching `cancel_member`\u0027s `NOT_RELEASED` behavior.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1338
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1371
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/store.rs",
+                                               "line":  902
+                                           }
+                                       ],
+                         "claim":  "In `panel/run.rs`, new panel-member reservations overwrite colliding dead pending records on disk BEFORE `release::release` reads them, regressing against pre-patch recovery and leaking the dead run\u0027s worktree and unscrubbed secrets whenever `is_member_own` is true.",
+                         "trigger":  "A dead `.consult.pending-01.json` whose JSON `nn` is empty/unparseable (e.g. from `member_accept`\u0027s `NotFound =\u003e PendingRecord::default()` path) names a throwaway worktree and a raw event stream containing a secret; a subsequent `c3 consult --panel` starts on the task, allocates `nn=1`, overwrites `.consult.pending-01.json` at line 1338, and calls `release::release` on the overwritten reservation at line 1371.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:1327-1375",
+                                              "observation":  "Lines 1327-1350 write every new slot\u0027s `reserved_record` via `store.write_pending(\u0026pref, \u0026rec)`. Only afterwards (lines 1352-1374) does the panel loop over `assessed.items`, compute `is_member_own`, set `by = By::Prune`, and call `release::release(\u0026repo_root, \u0026task_dir, \u0026item.path, by)`, which re-reads `\u0026item.path` from disk. Pre-patch code read `item.reply` and `item.worktree` captured in `assessed.items` before line 1338."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/member.rs:384-397; crates/c3-core/src/store.rs:901-905",
+                                              "observation":  "`member_accept` falls back to `PendingRecord::default()` (empty `nn: \"\"`) on `NotFound` and writes it to `.consult.pending-\u003cNN\u003e.json`, while `FilesStore::next_numbers` only parses `rp.record.nn.parse::\u003cu32\u003e()` (ignoring the filename\u0027s `NN`), allowing a new panel slot to allocate the same `NN` and overwrite the dead file."
+                                          }
+                                      ],
+                         "verification":  "Add a test seeding a dead `.consult.pending-01.json` with `nn: \"\"`, a valid `worktree`, and a `reply` whose events file holds a secret token, run a panel on that task, and observe that the worktree remains and the secret stays unredacted.",
+                         "remedy":  "Consume dead `assessed.items` through `release::release(..., By::Recovery)` BEFORE writing the new panel members\u0027 `reserved_record` files (moving any kept colliding record aside or refusing, as `orchestrate/mod.rs:5027-5064` does), and also include `rp.nn` from the filename in `FilesStore::next_numbers`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1633
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1668
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  7138
+                                           }
+                                       ],
+                         "claim":  "`run_engine_denial_retry` breaks the release invariant: it passes `on_kill: None, on_running: None` and discards `TimedOut`/`Stopped` `survivors` and `kill` checks, so `finish()` treats `alive` as `None`, removes the throwaway worktree and scrubs `\u003cstem\u003e.*` while a surviving `agy` process is still alive, and removes the recovery record.",
+                         "trigger":  "Run an `agy` consultation (e.g. with `--rev HEAD`) whose primary turn hits an auto-denied tool with empty output; the resulting denial-retry turn times out and leaves a surviving child process (or unconfirmed kill).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/secondary.rs:1633-1677",
+                                              "observation":  "`run_engine_denial_retry` invokes `run_engine_secondary` with `None, None, None` for `on_kill`, `kick`, `on_running` (lines 1633-1644). Its `match outcome` (lines 1650-1677) has only `Completed` and `_ =\u003e`, never inspecting `TimedOut`/`Stopped` `survivors` or `kill` and never calling `secondary_kill`, leaving `sec.kept_kill` as `None`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:7138-7158,7730-7765",
+                                              "observation":  "`finish()` computes `alive` solely from `register_failure_text` and `merged_kept(main_kept, sec.kept_kill)`, so with `sec.kept_kill == None`, `release::at_the_end` removes `ctx.review_tree` and scrubs `\u003cstem\u003e.*` and `store.commit` deletes the pending record (`RecoveryDisposition::Remove`)."
+                                          }
+                                      ],
+                         "verification":  "Run an `agy` consultation with `--rev HEAD` and `CODEX_CONSULT_TEST_SURVIVORS=\u003clive pid\u003e` where the fake `agy` emits a denial on turn 1 and hangs on the denial-retry turn; observe that `finish()` removes the worktree, scrubs `*.denial-retry.events.jsonl`, and deletes the pending record while the survivor is still alive.",
+                         "remedy":  "Wire `sec.kill_site` (`hook(\"denial retry\")`), `kick_path`, and `continuation_on_running` into `run_engine_denial_retry`\u0027s `run_engine_secondary` call, and handle `AttemptOutcome::TimedOut` / `AttemptOutcome::Stopped` via `secondary_kill` so survivors or unconfirmed kills set `sec.kept_kill`, keep the worktree/files untouched, and retain the recovery record.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  217
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  224
+                                           }
+                                       ],
+                         "claim":  "`OtherRules::new` in `patch_scope.rs` ignores the exit status of `git config --type=path --get core.excludesFile`, treating a failed git config read (exit \u003e 1) as \"unset\" and failing open so tracked ignored files under `.c3/` or `.collab/` leak into `--diff` patches.",
+                         "trigger":  "A tracked file under `.c3/` or `.collab/` (e.g. `.c3/local.env`) is covered by `.c3/` in `.gitignore` and excluded by `core.excludesFile`, while `git config --type=path --get core.excludesFile` fails with exit 128 (e.g. unreadable/malformed `~/.gitconfig` or unexpandable path); `c3 consult --diff \u003crange\u003e` includes the file in the patch instead of hiding it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/patch_scope.rs:217-241",
+                                              "observation":  "`line` runs `git_cmd(repo).args(args).output()` and returns `Ok(String::from_utf8_lossy(\u0026o.stdout).trim().to_string())` without checking `o.status`. On exit \u003e 1 (e.g. exit 128 for corrupt/unreadable config or bad `core.excludesFile`), stdout is empty, so `if p.is_empty()` falls back to `$XDG_CONFIG_HOME/git/ignore` / `~/.config/git/ignore` (`Ok(Vec::new())` when absent) instead of returning `Err`, causing `OtherRules::excludes` to return `Ok(false)`."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in `crates/c3/src/consult/patch_scope.rs` with `GIT_CONFIG_GLOBAL` pointing to a malformed config file (making `git config --type=path --get core.excludesFile` exit 128) and verify `PatchScope::hidden` currently returns `Ok(vec![])` for `.c3/local.env` instead of hiding it and reporting it in `undecided`.",
+                         "remedy":  "Check `o.status.code()` in `OtherRules::new`: for `git config --get`, treat only exit `0` as a value and exit `1` as unset; return `Err(...)` for any other exit code (and for any non-zero exit from `git rev-parse --git-path info/exclude`), so unreadable/invalid ignore config fails closed (hidden and reported in `undecided`).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-5",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  91
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  167
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/patch_scope.rs",
+                                               "line":  346
+                                           }
+                                       ],
+                         "claim":  "When `collab_root` is `.c3/collab` and `.gitignore` contains `.c3/`, `PatchScope::hidden_documents` falsely hides every tracked project document under `.c3/collab/` (or refuses the review with an empty patch) because `inside()` sets `dir = \".c3/collab\"`, which `names_whole_dir(\".c3/\", \"\", \".c3/collab\")` rejects.",
+                         "trigger":  "In a repository with `--collab-dir .c3/collab` and `.c3/` in `.gitignore`, track and modify `.c3/collab/t/decision.md` (`git add -f`) and run `c3 consult --diff HEAD~1..HEAD`; the file is dropped from the patch and `check_patch_not_empty` refuses the run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/patch_scope.rs:66-103,167-176,277,346-352",
+                                              "observation":  "`patch_scope` adds `\".c3/collab\"` to `self.collab` (lines 71-75). `inside()` checks `self.collab` before state components (lines 91-103), returning `Inside { above: \"\", dir: \".c3/collab\", below: \"t/decision.md\", ledger: true }` for `.c3/collab/t/decision.md`. `deciding_rules` reports `.c3/` from `.gitignore`, and `names_whole_dir(\".c3/\", \"\", \".c3/collab\")` compares `\".c3\"` against `\".c3/collab\"` and returns `false`, making both `own_rule` (line 167) and `OtherRules::excludes` (line 175) return `true`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/patch_scope.rs:384,404",
+                                              "observation":  "`patch_scope.rs:384,404` explicitly models `collab_root = /r/.c3/collab` and asserts `.c3/collab/t/decision.md` is a project document (`!s.c3_writes(...)`), matching `AGENTS.md`\u0027s layout."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in `crates/c3/src/consult/patch_scope.rs` creating a git repo with `.c3/` in `.gitignore`, tracking `.c3/collab/t/decision.md`, and calling `patch_scope(\u0026r, \u0026r.join(\".c3/collab\")).hidden(\u0026r, \u0026[\".c3/collab/t/decision.md\".into()])`; observe it currently hides the document.",
+                         "remedy":  "In `names_whole_dir` (and when filtering whole-directory rules for `OtherRules`), also recognize a rule naming any ancestor C3 state directory of `above`/`dir` (e.g. `.c3/` or `.eck/` when `dir` is `.c3/collab`), or pass all enclosing C3 directory rules to exclude.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-6",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  191
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  2248
+                                           }
+                                       ],
+                         "claim":  "`cancel::records_of` matches pending records by bare `m.handoff == nn`, and `detach::prune` now runs on `done` runs while skipping only `j.state == \"done\" \u0026\u0026 written_by_a_live_run(\u0026path)`; when a later run reuses an uncommitted `nn`, an ended run\u0027s `prune` or `--cancel` can act on or be blocked by the later run\u0027s record (including scrubbing a cross-host live run\u0027s handoffs or deleting another run\u0027s dead/kept record).",
+                         "trigger":  "Detached Run A gets `nn = \"01\"`, withdraws `.consult.pending-01.json` on a pre-launch refusal (or cancel) without committing, and ends `done` (or `died` before writing `done`); Run B then takes `nn = \"01\"` and either runs on another host in `reserved`/`launching` while Host A runs `--status --prune`, or leaves a dead/kept record while `--cancel --id \u003cRunA\u003e` runs, or runs live while Run A (`died`) is pruned.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:171-203",
+                                              "observation":  "`records_of` pushes any pending record whose `nn` equals any `m.handoff` of `rec`, without checking `pid`/`start_time` or `panel.parent_pid`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:2226-2267; crates/c3/src/liveness/pending.rs:936-938",
+                                              "observation":  "`prune` runs on `j.state == \"died\" || j.state == \"done\"` and skips `path` only when `j.state == \"done\" \u0026\u0026 written_by_a_live_run(\u0026path)` (which is false when `j.state == \"died\"`, when the newer run\u0027s bridge died with a live reviewer, or when the newer run is on another host where `test_pending_active` sets `writer_alive = false`)."
+                                          }
+                                      ],
+                         "verification":  "Write a test where detached Run A is `died` with `members[0].handoff = \"01\"` and a different `pid`, while Run B has a live or dead `.consult.pending-01.json` with Run B\u0027s `pid`, and verify `--status --prune` and `--cancel --id \u003cRunA\u003e` match Run B\u0027s record.",
+                         "remedy":  "Match records in `records_of` by writer identity (`pid` + `start_time` matching `rec.pid` + `rec.start_time`) or panel parent identity (`panel.parent_pid` + `panel.parent_start_time` matching `rec.pid` + `rec.start_time`, which `reserved_record` already writes at `panel/run.rs:2903-2904`), instead of bare `m.handoff == nn`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-7",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  5561
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  5172
+                                           }
+                                       ],
+                         "claim":  "`withdraw()` in `orchestrate/mod.rs` calls `tree.remove()` directly outside `consult/release.rs` before calling `release::release`, causing duplicate removal attempts/error output on failure and deleting the recovery record (forgetting an unremovable worktree) when `\"worktree\"` was not persisted (e.g. in plugin-compat mode where line 5172 skips writing it).",
+                         "trigger":  "A run creates a throwaway worktree whose removal fails (e.g. locked subdirectory) and then fails a pre-launch check calling `withdraw()` (lines 5239, 5250, 5262, 5291, or 5423): in normal mode removal runs twice with duplicate stderr errors; under `C3_PLUGIN_COMPAT=1` (or if the line-5185 write failed), `release::release` sees no `worktree` field and removes the recovery record while the worktree stays on disk.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:5172-5186,5531,5549-5578",
+                                              "observation":  "`withdraw()` calls `tree.remove()` directly (lines 5561-5563) and then calls `release::release(..., By::Recovery)` (line 5565), which runs `remove_tree` again if the directory still exists. Meanwhile, `orchestrate/mod.rs:5172` gates recording `worktree`/`worktree_new` on `!c3_core::spelling::plugin()` (and ignores write errors at line 5185), while `prepare_review_inputs:5531` unconditionally calls `tree.retain()`."
+                                          }
+                                      ],
+                         "verification":  "Trigger a pre-launch refusal after `prepare_review_inputs` (e.g. `cmd_argv_hazard` or dead panel parent) with a locked directory inside the worktree and observe duplicate removal messages (and record deletion under `C3_PLUGIN_COMPAT=1`).",
+                         "remedy":  "Pass `ctx.review_tree.as_mut()` into a single `consult/release.rs` entrypoint (and stamp `worktree` onto `rec` before persisting/releasing regardless of `plugin()`) so `withdraw()` never calls `tree.remove()` outside `release.rs` and never deletes the record when `tree.remove()` fails.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-8",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2853
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1985
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  5073
+                                           }
+                                       ],
+                         "claim":  "Queued members of a detached (or foreground) panel whose roster entry omits `model` silently run a newly edited `config.toml` model instead of refusing, violating the announced-reviewer rule.",
+                         "trigger":  "Start a detached panel with `--panel-concurrency 1` (or two seats in the same concurrency group) where seat 2 is a roster entry without a `model` field (inheriting `m1` from `config.toml`); while seat 1 runs, edit `config.toml` from `model = \"m1\"` to `model = \"m2\"`; seat 2 runs `m2` while the detached panel status still reports `m1`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2851-2854; crates/c3/src/consult/orchestrate/mod.rs:1985-1988,5067-5078",
+                                              "observation":  "`panel/run.rs:2853` populates `MemberSpec.model` with `ru.entry.model.clone()` (which is `\"\"` for an entry that inherits `config.toml`), not the resolved model from `ru.shown`. In the member subprocess, `orchestrate/mod.rs:1985-1988` compares `e.model == m.model` (`\"\" == \"\"` -\u003e true), resolves the new model from `config.toml`, and never runs the `own_lineage(1)` guard (which is only in the non-member `else` branch at line 5073)."
+                                          }
+                                      ],
+                         "verification":  "Run a 2-seat detached panel with `--panel-concurrency 1` where seat 2 omits `model` in the roster, change `config.toml` `model` during seat 1\u0027s turn, and inspect seat 2\u0027s committed ledger entry vs the detached status file\u0027s announced lineage.",
+                         "remedy":  "Carry the announced/resolved lineage (e.g. `ru.shown`) in `MemberSpec` and verify that the member\u0027s resolved `format_reviewer_lineage(\u0026ctx.identity.provider, \u0026ctx.identity.model, \u0026ctx.engine)` matches it before launching, refusing otherwise.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-9",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/branches.rs",
+                                               "line":  1202
+                                           }
+                                       ],
+                         "claim":  "On Windows, `remove_recorded_worktree` calls `std::fs::remove_dir(path)` in the unregistered `own_path` branch without checking `ThrowawayPath::of(path) == ThrowawayPath::Dir`, deleting a junction or directory symlink instead of leaving links alone.",
+                         "trigger":  "On Windows, a run with `worktree_new: true` dies before `git worktree add` registers the worktree; if a directory junction or directory symlink sits at `path`, recovery/cancel/prune calls `remove_recorded_worktree(..., true)` and deletes the junction instead of leaving it alone.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/branches.rs:1191-1210; README.md:1173",
+                                              "observation":  "Line 1191 checks only `ThrowawayPath::of(path) == ThrowawayPath::Gone`. When `path` is not in `git worktree list --porcelain`, line 1202 runs `if own_path \u0026\u0026 std::fs::remove_dir(path).is_ok() { return Ok(true); }` before `throwaway_verdict` (line 1207) ever checks `ThrowawayPath::Link`. On Windows, `RemoveDirectoryW` (`std::fs::remove_dir`) removes junctions and directory symlinks, contradicting the link-safety contract in `README.md:1173` and `branches.rs:1012`."
+                                          }
+                                      ],
+                         "verification":  "On Windows, create a directory junction at a throwaway-shaped temp path not registered with git and call `remove_recorded_worktree(repo, \u0026junction, true)`; observe it returns `Ok(true)` and deletes the junction instead of returning `Err` (`LINK_LEFT_ALONE`).",
+                         "remedy":  "Guard the fallback with `ThrowawayPath::of(path) == ThrowawayPath::Dir` (or open with `Root::open(path)` and remove through `contain::remove_root`) before removing an unregistered directory.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "28fe5e57-a618-4aef-af89-9e30fcad2baa",
+                                        "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                        "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T10:33:46+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7a1bc7bd153256e4f8a8cee4c02c11b3e0bb26e8",
+                                             "tree_sha256":  "cde345f9845569b262c8b052e659e8b69d94850ea96d38d57610c262a6e193fe",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

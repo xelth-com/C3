@@ -1,0 +1,159 @@
+{
+    "task_id":  "rev031-workers",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  899
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  668
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1221
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  47
+                                           }
+                                       ],
+                         "claim":  "A vibe worker with exit 0, no export.json, one damaged line, and a committed message as its last deed with no tool call open is classified died. The changelog says a damaged line no longer fails a run that has the engine\u0027s own end, and defines that end, without an export, as this last-deed rule.",
+                         "trigger":  "Vibe worker, exit code 0, export None, a line that starts with \u0027{\u0027 and is not JSON, then a committed assistant message and no in-flight or later completed non-todo tool.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:668-672 and 899-903",
+                                              "observation":  "A Damaged line sets malformed unless it is the excused last line. With no export, vibe_worker_verdict returns Err on any malformed string before it calls unfinished."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:827-852",
+                                              "observation":  "unfinished is empty when there is a non-blank committed message, no in-flight effect, and no later completed non-todo effect. That path is not reached once malformed is set."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3122-3147 and 7130-7143",
+                                              "observation":  "classify_attempt maps that Err to status died. The new damage test asserts done only for a codex turn.completed after a damaged line."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:47 and docs/work-mode.md:359",
+                                              "observation":  "Both say a damaged line no longer fails a run that has the engine\u0027s own end, and that a vibe worker with no export is done when a message was the last thing it did and no tool call was open."
+                                          }
+                                      ],
+                         "verification":  "Call classify_attempt(WorkerEngine::Vibe, a stream of one broken \u0027{\u0027 line plus a committed message, stderr empty, timed_out false, exit Some(0), export None) and observe status died. The same stream without the broken line returns done.",
+                         "remedy":  "When export is absent and unfinished is empty and at least one record exists, return Ok(true) and leave the damaged line to stream_damage. Keep the error when the last-deed rule fails, or when a damaged line is the only candidate for an end.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-grok-reply.md",
+                                        "thread":  "01a2c52d-b4b7-7580-b553-1846704655a6",
+                                        "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                        "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T05:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                             "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1233
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/grok.rs",
+                                               "line":  492
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/grok.rs",
+                                               "line":  716
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  49
+                                           }
+                                       ],
+                         "claim":  "A grok worker end whose stopReason is missing or not a string is done. The changelog says done only on end_turn. The reviewer fails that same end. work-mode.md documents the empty case as success, and 0.3.0 treated every grok end as success.",
+                         "trigger":  "Grok worker, exit 0, a single {\"type\":\"end\"} or an end whose stopReason is a number or object.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1227-1238 and 1524-1538",
+                                              "observation":  "Success when stop_reason is empty or end_turn. The test asserts {\"type\":\"end\"} is Success and max_turn_requests is Error."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/grok.rs:484-496 and 716-722",
+                                              "observation":  "A non-string stopReason is stored as \"\". The reviewer fails any stop_reason other than end_turn, including empty, as grok stopped: (none)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:49 and docs/work-mode.md:359",
+                                              "observation":  "The changelog says only end_turn. work-mode.md says end_turn or none recorded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/rev031-workers/handoffs/01-claude-diff.fb3c6dc09c30411e4cb11f44976578fde5e22bd847c43db66c31cfb16357b84c.patch around the removed Grok arm",
+                                              "observation":  "0.3.0 returned Success for every grok stream with has_end, whatever the stop reason."
+                                          }
+                                      ],
+                         "verification":  "Call verdict(WorkerEngine::Grok, \"{\\\"type\\\":\\\"end\\\"}\", false, None) and the same with stopReason set to a JSON number; both outcomes are Success, while read_grok_events plus the reviewer check at grok.rs 716 fails the empty reason.",
+                         "remedy":  "Treat only the string end_turn as Success, and name an empty or non-string stopReason as died, matching the reviewer and the changelog sentence. If an omitted reason is meant to be success, put that exception in the changelog.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-grok-reply.md",
+                                        "thread":  "01a2c52d-b4b7-7580-b553-1846704655a6",
+                                        "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                        "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T05:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d907b5af2efb18eb69f86b7fd8b79a06c26fbecd",
+                                             "tree_sha256":  "c4737394d1093b08157b55b67dcb28ee03e52f1a0a4146e8cf237b98c1f63b1a",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,183 @@
+{
+    "task_id":  "rev040-close-overlay",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/doctor.rs",
+                                               "line":  660
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  4440
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  4487
+                                           }
+                                       ],
+                         "claim":  "A timed-out Muse skill repair on Windows can leave the actual installer running after C3 reports that installation did not finish.",
+                         "trigger":  "Muse resolves to a `.cmd` or `.bat` launcher and `muse skills install` exceeds 60 seconds while its child process remains alive.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/doctor.rs:657-674",
+                                              "observation":  "The repair delegates each installation to run_with_timeout with a 60-second limit and reports None as a timeout."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:4439-4457",
+                                              "observation":  "A batch launcher is explicitly wrapped as cmd.exe /c, making cmd.exe the direct child."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:4486-4491",
+                                              "observation":  "Timeout handling calls child.kill() on that direct child and waits only for the root; it does not enumerate or kill descendants."
+                                          }
+                                      ],
+                         "verification":  "Run the Windows fake-launcher heartbeat procedure in RC2 and inspect the child after C3 returns.",
+                         "remedy":  "Use the existing checked process-tree termination mechanism for repair subprocesses, confirm descendants are gone before returning, and report any survivors.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-reply.md",
+                                        "thread":  "session_090f5c70-5080-4a6e-9933-2a7d9a09c884",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/effort.rs",
+                                               "line":  193
+                                           }
+                                       ],
+                         "claim":  "A valid TOML comment attached to the last support_efforts string causes that effort to be discarded, silently lowering or removing the selected Kimi effort.",
+                         "trigger":  "The final array element has no trailing comma and is followed by a comment, for example `\"max\" # highest` before the closing bracket.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/effort.rs:184-197",
+                                              "observation":  "The parser splits raw array text on commas and accepts only trimmed alphanumeric tokens; a token containing the valid comment is discarded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/config.rs:452-486",
+                                              "observation":  "The surrounding TOML scanner explicitly skips comments and recognizes such an array as valid."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/consult/effort.rs:203-224",
+                                              "observation":  "With max discarded, top_of selects high for a requested max review."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test with low, high, and an uncommented-trailing-comma-free `\"max\" # highest`; kimi_listed must return all three and kimi_level(max) must return max.",
+                         "remedy":  "Decode TOML array elements rather than filtering raw comma-separated text, preserving valid comments and string syntax.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-reply.md",
+                                        "thread":  "session_090f5c70-5080-4a6e-9933-2a7d9a09c884",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  5152
+                                           }
+                                       ],
+                         "claim":  "Kimi sign-in output names the default credentials path even when a custom KIMI_CODE_HOME was checked.",
+                         "trigger":  "KIMI_CODE_HOME is set and providers reports either successful or missing sign-in.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:5151-5170",
+                                              "observation":  "The check uses home.join(\"credentials\") but both messages interpolate the constant ~/.kimi-code/credentials."
+                                          }
+                                      ],
+                         "verification":  "Run c3 providers with KIMI_CODE_HOME pointing to a temporary custom home and verify that the reported credentials path is under that directory.",
+                         "remedy":  "Build the displayed path from the resolved Kimi home, or explicitly label the default-path text as an example.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-reply.md",
+                                        "thread":  "session_090f5c70-5080-4a6e-9933-2a7d9a09c884",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:44+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

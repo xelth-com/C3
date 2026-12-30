@@ -1,0 +1,106 @@
+{
+  "schema_version": "1",
+  "verdict": "HOLD",
+  "verdict_reason": "Two major defects remain: a timed-out Windows Muse repair can leave its installer running, and valid commented Kimi effort arrays can silently select the wrong effort.",
+  "reply_markdown": "1. **Prior findings:** the referenced `.collab/rev040-close-overlay/findings*.txt` files are absent from this worktree; only the brief and two handoff patches are present. I therefore cannot make a per-finding closed/partly/not-closed judgment.\n\n2. **Review of the fixes:**\n   - **Finding #1 (major):** `c3 doctor --fix` can return after the 60-second Muse timeout while the actual installer continues modifying skills. On Windows, `.cmd`/`.bat` launchers are wrapped in `cmd.exe`; timeout handling kills only that immediate process. A subsequent repair can consequently overlap the orphaned installation.\n   - **Finding #2 (major):** Kimi's raw array parser drops a valid final effort followed by a TOML comment. For `support_efforts = [\"low\", \"high\", \"max\" # highest\n]`, `max` fails the alphanumeric filter and a default `max` review is sent at `high` instead.\n   - **Finding #3 (minor):** with `KIMI_CODE_HOME` set, sign-in checks read the custom directory but still report `~/.kimi-code/credentials`, directing the user to the wrong path.\n\nThe session-own/project roster copying and clearing, partial required-label filtering, UNC conversion, and normal Kimi environment forwarding showed no additional concrete fault in the code read.\n\n## Requested checks\n- **RC1:** From the repository root, with workspace-write permission, run `cargo test -p c3 -p c3-cli`; all tests should pass after adding regressions for findings #1 and #2. Budget: 15 minutes.\n- **RC2:** For finding #1, on Windows use a temporary fake `muse.cmd` that starts a child writing a heartbeat, then run `c3 doctor --fix` against a temporary stale Muse home. After the timeout, check whether the heartbeat continues; it must stop before C3 returns. Budget: 90 seconds.",
+  "findings": [
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/setup/doctor.rs",
+          "line": 660
+        },
+        {
+          "path": "crates/c3/src/providers.rs",
+          "line": 4440
+        },
+        {
+          "path": "crates/c3/src/providers.rs",
+          "line": 4487
+        }
+      ],
+      "claim": "A timed-out Muse skill repair on Windows can leave the actual installer running after C3 reports that installation did not finish.",
+      "trigger": "Muse resolves to a `.cmd` or `.bat` launcher and `muse skills install` exceeds 60 seconds while its child process remains alive.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/setup/doctor.rs:657-674",
+          "observation": "The repair delegates each installation to run_with_timeout with a 60-second limit and reports None as a timeout."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/providers.rs:4439-4457",
+          "observation": "A batch launcher is explicitly wrapped as cmd.exe /c, making cmd.exe the direct child."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/providers.rs:4486-4491",
+          "observation": "Timeout handling calls child.kill() on that direct child and waits only for the root; it does not enumerate or kill descendants."
+        }
+      ],
+      "verification": "Run the Windows fake-launcher heartbeat procedure in RC2 and inspect the child after C3 returns.",
+      "remedy": "Use the existing checked process-tree termination mechanism for repair subprocesses, confirm descendants are gone before returning, and report any survivors.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/consult/effort.rs",
+          "line": 193
+        }
+      ],
+      "claim": "A valid TOML comment attached to the last support_efforts string causes that effort to be discarded, silently lowering or removing the selected Kimi effort.",
+      "trigger": "The final array element has no trailing comma and is followed by a comment, for example `\"max\" # highest` before the closing bracket.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/consult/effort.rs:184-197",
+          "observation": "The parser splits raw array text on commas and accepts only trimmed alphanumeric tokens; a token containing the valid comment is discarded."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/config.rs:452-486",
+          "observation": "The surrounding TOML scanner explicitly skips comments and recognizes such an array as valid."
+        },
+        {
+          "kind": "inferred",
+          "reference": "crates/c3/src/consult/effort.rs:203-224",
+          "observation": "With max discarded, top_of selects high for a requested max review."
+        }
+      ],
+      "verification": "Add a unit test with low, high, and an uncommented-trailing-comma-free `\"max\" # highest`; kimi_listed must return all three and kimi_level(max) must return max.",
+      "remedy": "Decode TOML array elements rather than filtering raw comma-separated text, preserving valid comments and string syntax.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": "crates/c3/src/providers.rs",
+          "line": 5152
+        }
+      ],
+      "claim": "Kimi sign-in output names the default credentials path even when a custom KIMI_CODE_HOME was checked.",
+      "trigger": "KIMI_CODE_HOME is set and providers reports either successful or missing sign-in.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/providers.rs:5151-5170",
+          "observation": "The check uses home.join(\"credentials\") but both messages interpolate the constant ~/.kimi-code/credentials."
+        }
+      ],
+      "verification": "Run c3 providers with KIMI_CODE_HOME pointing to a temporary custom home and verify that the reported credentials path is under that directory.",
+      "remedy": "Build the displayed path from the resolved Kimi home, or explicitly label the default-path text as an example.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "Closure of earlier findings could not be assessed because findings*.txt was not supplied.",
+    "No Rust tests or builds were run because this consultation prohibited shell commands.",
+    "The Windows orphaned-installer reproduction was not executed."
+  ],
+  "first_run_checklist": []
+}

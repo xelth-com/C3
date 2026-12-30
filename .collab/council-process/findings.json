@@ -1,0 +1,797 @@
+{
+    "task_id":  "council-process",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  216
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  145
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/consult/SKILL.md defines when to trigger review consultations and states that only a judged blocker or major is a proven problem, but defines no stopping rule for review waves, allowing tail waves after judged blocker/major findings reach zero while carrying 13 lines (145-157) of manual routing prose duplicated by the automated budget-weighted router.",
+                         "trigger":  "A checkpoint, diff-review, core-contract, or acceptance wave yields HOLD or minor/note findings only, prompting the coordinator to run wave k+1 after local minor/note edits.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:24-35, 183-216",
+                                              "observation":  "Lists seven consultation purposes and defines `Only a judged blocker or major is a proven problem`, but specifies no wave-termination rule once judged blocker/major findings reach zero."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:49, 83-107, 145-157",
+                                              "observation":  "Line 49 warns one review can spend a 5-hour quota window; lines 83-107 specify automated budget and leaderboard routing, which lines 145-157 manually restate."
+                                          }
+                                      ],
+                         "verification":  "Join `\u003ccollab\u003e/*/sessions.json` with `findings.json` across the last 15 multi-wave tasks and count review consultations launched immediately after a wave on the same task that yielded zero canonical judged `blocker` or `major` findings.",
+                         "remedy":  "Delete `plugin/skills/consult/SKILL.md` lines 145-157 (13 lines) and add after line 216 (4 lines, net -9 lines):\u000a\u000a**When to stop review waves.** Judge every finding\u0027s severity before planning another wave.\u000aStop waves once the latest wave yields **zero judged `blocker` or `major` findings** and no\u000a`core-contract` interface changed since its `revision` (except one acceptor pass when a tag\u000aawaits one). Verify `minor`/`note` fixes locally; never run a wave just to re-check them.\u000a\u000aMetric \u0026 ledger read: share of Wave k\u003e=2 review runs (`checkpoint|diff-review|core-contract|acceptance`) in `\u003ccollab\u003e/\u003ctask\u003e/sessions.json` whose Wave k-1 produced 0 canonical `judged` `blocker|major` (non-`rejected`) findings in `findings.json` (target 0%), plus `tokens` per proven `blocker|major`. Sunset: remove after 15 multi-wave tasks if tail-wave share drops \u003c50% or post-finish defect tasks rise.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply-gemini.md",
+                                        "thread":  "97f70f50-2902-4fbd-8d78-c2d1409731d1",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  225
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/workers.md",
+                                               "line":  18
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/coordinate/SKILL.md lines 225-233 instruct workers to wait via repeated `\u003c4 min` commands to keep an Anthropic-specific 5-minute subagent cache warm, burning multi-turn replay tokens across the 10 non-Claude `c3 work` engines and prolonging checkout lockouts while isolated workers run.",
+                         "trigger":  "A `c3 work` or subagent worker waits on a slow check, lock, or external job by executing serial `\u003c4 min` polling commands inside the LLM turn loop instead of exiting after one stage.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:27-29, 225-233",
+                                              "observation":  "Line 229 prescribes `one waiting command after the other, each under 4 minutes, two lines of output. That keeps the five-minute cache warm`, although line 28 notes other hosts and providers differ."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/workers.md:6-10, 18-20",
+                                              "observation":  "Lists 10 non-Claude `c3 work` engines (`codex`, `kimi`, `grok`, `agy`, `vibe`, `zcode`, `mcode`, `mimo`, `qwen`, `muse`) and forbids checkout edits or git branch operations while an isolated worker runs."
+                                          }
+                                      ],
+                         "verification":  "Inspect `\u003ccollab\u003e/*/work/` run logs and `c3 work --record` entries to measure worker turn counts, median token consumption, and `quota`/timeout interruptions on runs with multi-minute waits.",
+                         "remedy":  "Replace `plugin/skills/coordinate/SKILL.md` lines 225-233 (9 lines) with (3 lines, net -6 lines):\u000a\u000a**How a worker waits (one brief line).** Run your check once in the foreground; never loop or\u000arun `\u003c4 min` cache-warming polls. If blocked on an external job, lock, detached run, or slow\u000await, write state/report and exit; `--wait` or a shell wait wakes the next stage for free.\u000a\u000aMetric \u0026 ledger read: median `tokens`, `duration_sec`, and `quota`/timeout rate per run in `\u003ccollab\u003e/\u003ctask\u003e/work/` (`c3 work --record`), keeping `--mark as_asked` share non-decreasing. Sunset: remove after 20 `c3 work` runs if median tokens or timeout/`quota` rate drops \u003c15%, or if `corrected`+`redone` rises \u003e10 percentage points.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply-gemini.md",
+                                        "thread":  "97f70f50-2902-4fbd-8d78-c2d1409731d1",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  66
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/consult/SKILL.md lines 66-71 tell the coordinator a reviewer reads `the repository (and the task files staged for it)` without warning that throwaway `HEAD` worktrees omit untracked `.collab/\u003ctask\u003e/context/` and `.c3/` files, inducing broken citations in briefs.",
+                         "trigger":  "A coordinator runs `c3 consult` on a worktree-isolated reviewer engine with a `--brief` pointing at untracked files under `.collab/\u003ctask\u003e/context/` or `.c3/`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:66-71",
+                                              "observation":  "States `It reads the repository (and the task files staged for it) and nothing else` without naming the tracked-`HEAD` + `--brief` + `--diff` boundary of throwaway worktrees."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/state-visibility.md:33-38, 189-198",
+                                              "observation":  "Defines `.c3/` and `.collab/` as private untracked layers excluded from git index staging."
+                                          }
+                                      ],
+                         "verification":  "Run `git ls-files --error-unmatch .collab/council-process/context/skills-digest.md` in the live checkout and confirm git reports the path as untracked.",
+                         "remedy":  "Replace `plugin/skills/consult/SKILL.md` lines 66-71 (6 lines) with (3 lines, net -3 lines):\u000a\u000a**Worktree reviewers see ONLY tracked `HEAD`, `--brief`, and `--diff`.** Throwaway worktrees\u000aomit untracked `.collab/\u003ctask\u003e/context/`, old handoffs, `.c3/`, MCP stores, and memory. Inline\u000aneeded excerpts in `--brief` (one page) and check cited paths via `git ls-files --error-unmatch`.\u000a\u000aMetric \u0026 ledger read: count of `sessions.json` runs with missing-file `RC`/`unproven` items or `findings.json` ratings (`--useful partly|no`) citing unstaged context (target 0). Sunset: remove after 15 consultations if wasted runs stay flat or once `c3 consult` auto-stages or preflight-rejects untracked brief citations.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply-gemini.md",
+                                        "thread":  "97f70f50-2902-4fbd-8d78-c2d1409731d1",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/council-process/brief.md",
+                                               "line":  4
+                                           }
+                                       ],
+                         "claim":  "Throwaway worktree staging copied `.collab/council-process/brief.md` into `/tmp/c3-kimi-wt-7060820aea944035bba1a791cf5d2877` (`9c67becae1b5`), but omitted `.collab/council-process/context/skills-digest.md`, `waves-by-severity.md`, and `workers-that-wait.md`, leaving worktree-isolated panel reviewers unable to inspect the 13 digest candidates and numbered rules 0-5.",
+                         "trigger":  "Launching a consultation or panel on `council-process` with worktree-isolated reviewer engines after `.collab/` became untracked.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/council-process/brief.md:4",
+                                              "observation":  "Directs the reviewer to read `.collab/council-process/context/skills-digest.md`, `waves-by-severity.md`, and `workers-that-wait.md`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/council-process/context/skills-digest.md, .collab/council-process/context/waves-by-severity.md, .collab/council-process/context/workers-that-wait.md",
+                                              "observation":  "`read_file` returned `file does not exist` for all three paths (plus `.collab/council-process/*.md` and `docs/*.md`), while succeeding on `.collab/council-process/brief.md` and 11 tracked files."
+                                          }
+                                      ],
+                         "verification":  "Inspect worktree-isolated panel replies on `council-process` or trace `crates/c3/src/engines/worktree.rs` to confirm `\u003ccollab\u003e/\u003ctask\u003e/context/` is not copied into `/tmp/c3-*-wt-*`.",
+                         "remedy":  "Execute `RC1` (`--mode fork` with an inlined brief) to collect line-by-line dispositions on the three context files, and update C3\u0027s worktree staging / preflight (`crates/c3/src/engines/worktree.rs` and `crates/c3/src/consult/`) to either stage `\u003ccollab\u003e/\u003ctask\u003e/context/` (bounded, secret-scrubbed) or warn/refuse when `--brief` references untracked paths outside `--brief` and `--diff`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply-gemini.md",
+                                        "thread":  "97f70f50-2902-4fbd-8d78-c2d1409731d1",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-5",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mod.rs",
+                                               "line":  12
+                                           }
+                                       ],
+                         "claim":  "When `agy` denies a single `read_file` call on a protected path (`.git`), C3\u0027s `agy` denial-retry prompt falsely claims headless print mode lacks `read_file` permission altogether and forbids all further `read_file` calls, cutting off repository inspection even after prior `read_file` calls succeeded in the same run.",
+                         "trigger":  "An `agy` reviewer invokes `read_file` on `.git` during a read-only consultation after reading normal tracked files.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:1-275, docs/state-visibility.md:1-337",
+                                              "observation":  "`read_file` succeeded on 12 files (`brief.md`, `Cargo.toml`, skills, templates, `docs/state-visibility.md`, `crates/c3/src/...`) before `read_file(\\\".../.git\\\")` failed with a path permission check."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/mod.rs:1-15 and consultation 60413e9e-8588-4b01-9d12-65c0ac5bc2b5 retry prompt",
+                                              "observation":  "Following the `.git` denial, C3 resumed the conversation stating `the tool read_file was auto-denied (headless print mode has no \\\"read_file\\\" permission). Do NOT call it again`, treating a path-level denial as global tool unavailability."
+                                          }
+                                      ],
+                         "verification":  "Check `.collab/council-process/handoffs/*-agy-*.events.jsonl` for consultation `60413e9e-8588-4b01-9d12-65c0ac5bc2b5` and verify 12 `read_file` successes preceded the `.git` denial.",
+                         "remedy":  "In `crates/c3/src/engines/agy.rs`, inspect `.events.jsonl` before emitting the blanket `no \\\"read_file\\\" permission` retry message: when earlier `read_file` calls in the session succeeded or the denied target is `.git`/outside-workspace, instruct the retry turn to skip only the denied path.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply-gemini.md",
+                                        "thread":  "97f70f50-2902-4fbd-8d78-c2d1409731d1",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:33+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-1",
+                         "status":  "proposed",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/council-process/brief.md",
+                                               "line":  4
+                                           }
+                                       ],
+                         "claim":  "The three context files the brief names (skills-digest.md with 13 candidates, waves-by-severity.md with rules 0-5, workers-that-wait.md) are absent from the consultation worktree and from the live checkout, so no reviewer given this path can rank the candidates or the rules; question 1 is unanswerable as posed.",
+                         "trigger":  "Any council member opens .collab/council-process/context/ in a worktree of HEAD 9c67bec or in /home/radxa/C3.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Glob `.collab/council-process/**` in the worktree",
+                                              "observation":  "Only brief.md is listed; there is no context/ directory."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Glob `**/*` at /home/radxa/C3/.collab/council-process (the main checkout named by the worktree\u0027s .git file)",
+                                              "observation":  "File not found: the directory does not exist in the live checkout either."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep `skills-digest|waves-by-severity|workers-that-wait` over the worktree",
+                                              "observation":  "Only .collab/council-process/brief.md matches."
+                                          }
+                                      ],
+                         "verification":  "In /home/radxa/C3 run `ls -la .collab/council-process/ .collab/council-process/context/` (read-only).",
+                         "remedy":  "Stage the three files into every council worktree and re-run the council on them; before reading any reply, check it names at least three digest candidates - a reply that ranks them without the files invented them.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-zcode-reply-zai.md",
+                                        "thread":  "sess_e46bba25-cc10-4e3f-8ca1-d041c7a32ea4",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  214
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  129
+                                           },
+                                           {
+                                               "path":  ".collab/workers-waves-1-3/sessions.json",
+                                               "line":  6094
+                                           }
+                                       ],
+                         "claim":  "Pick 1. consult/SKILL.md says when a finding is proven (a judged blocker or major) but never when a review chain ends; the flagship ledger shows the gap (24 acceptance consults, 15 waves) and that only an evidence-based stop is safe (ten consecutive holds were backed by 238 verified findings).",
+                         "trigger":  "A task whose acceptance waves pass five.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md lines 203-214",
+                                              "observation":  "`--same-as` and the severity judgment are defined; no sentence says when a chain ends."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep of `verdict`, `lineage`, `blocker`, `major`, `when` in .collab/workers-waves-1-3/sessions.json",
+                                              "observation":  "24 acceptance consults from 2026-12-14 00:32 to 2026-12-15 18:15; consults 7-16 are all REJECT or HOLD, nine of them `openai :: gpt-6.3-astra` claiming 5-9 blockers and 7-12 majors (the tenth, claude-opus-5-5-high, 1/1); consults 23-24 ACCEPT with 0 findings."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep counts in .collab/workers-waves-1-3/findings.json",
+                                              "observation":  "258 finding ids, 238 top-level `verified`, 0 left `implemented`, 20 in other statuses, 210 carrying blocker or major severity."
+                                          }
+                                      ],
+                         "verification":  "Run RC3: count the findings of consults 17-22 that are new, verified and blocker/major; that is the tail pick 1 can remove.",
+                         "remedy":  "Add after plugin/skills/consult/SKILL.md line 214 (6 lines):\u000a**When a review chain ends.** Judge a wave by what it adds, never by its number. After each\u000aacceptance or diff-review wave, link every finding that restates an earlier one (`--same-as`)\u000aand judge the rest. A wave that leaves no NEW judged blocker or major ends the chain: the\u000aacceptor\u0027s ACCEPT stands, and a HOLD of the same wave reopens it only with a new judged\u000ablocker or major. Ten holds in a row are no reason to stop; one wave without a new proven\u000aproblem is.\u000aOut: lines 129-135 (the lab-ladder sentences) to reference.md, leaving one line: \u0027On a weighty purpose a family above the coordinator\u0027s may sit; ladders: reference.md.\u0027 Number: tail waves per task, read from .collab/\u003ctask\u003e/sessions.json (codex.consults[]: purpose, when, finding_ids) joined to findings.json (status, severity, same-as link). Judged after 10 tasks; removed if the tail shrank by under one wave.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-zcode-reply-zai.md",
+                                        "thread":  "sess_e46bba25-cc10-4e3f-8ca1-d041c7a32ea4",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  15
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/hook_codex.rs",
+                                               "line":  110
+                                           }
+                                       ],
+                         "claim":  "Pick 2. Every plugin/skills/*/SKILL.md is held under 20,000 characters by the test every_skill_md_survives_a_compaction_whole, so a council rule appended without displaced text fails the build; coordinate/SKILL.md lines 15-26 carry twelve lines of Claude-Code-only waiting detail that hosts.md line 28 largely repeats.",
+                         "trigger":  "Adding pick 1, pick 3 or any digest candidate without naming the text it replaces.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/hook_codex.rs lines 106-114",
+                                              "observation":  "LIMIT 20_000 for every SKILL.md under plugin/skills; \u0027more belongs in a file beside it\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md lines 15-26",
+                                              "observation":  "Twelve lines of WAITING RULE, Claude Code only, ending \u0027(The SessionStart hook prints the same rule.)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/hosts.md line 28",
+                                              "observation":  "The Claude Code section already states the 1800 s ScheduleWakeup heartbeat and its cache reason."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "plugin/skills/consult/SKILL.md (275 lines) and plugin/skills/coordinate/SKILL.md (233 lines)",
+                                              "observation":  "Character headroom was not measured: no shell in this consultation."
+                                          }
+                                      ],
+                         "verification":  "Run RC2: `wc -c plugin/skills/*/SKILL.md`.",
+                         "remedy":  "Replace plugin/skills/coordinate/SKILL.md lines 15-26 with (3 lines):\u000a**WAITING RULE (Claude Code; the operator\u0027s standing instruction, every session).** Before you end\u000aa turn with anything of yours still running, call `ScheduleWakeup` with `delaySeconds` 1800 and a\u000aone-line prompt. Why, and what it overrides: `hosts.md`, *Claude Code*.\u000aOut: the other nine lines to hosts.md\u0027s Claude Code section (add there the \u0027why\u0027 and the \u0027overrides the tool\u0027s own advice\u0027 sentences, which line 28 lacks). Number: headroom in characters per SKILL.md, read with `wc -c`; judged at once by the size test, not by a ledger - no ledger records coordinator context (finding #5).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-zcode-reply-zai.md",
+                                        "thread":  "sess_e46bba25-cc10-4e3f-8ca1-d041c7a32ea4",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  73
+                                           },
+                                           {
+                                               "path":  ".collab/workers-waves-1-3/sessions.json",
+                                               "line":  910
+                                           }
+                                       ],
+                         "claim":  "Pick 3, conditional. The flagship chain opened on a 341,817-byte, 25-file patch; consult/SKILL.md caps the brief at one page but not the change under review, so one first review can be handed more than a wave can settle.",
+                         "trigger":  "An acceptance or diff-review brief whose diff.bytes is in the hundreds of KB.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/workers-waves-1-3/sessions.json lines 905-912",
+                                              "observation":  "diff.files 25, diff.bytes 341817 for consult 1, whose verdict is REJECT with 7 blockers and 14 majors."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md line 73",
+                                              "observation":  "\u0027Keep it to one page\u0027 is the only size rule, and it is about the brief, not the patch."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "The single task ledger above",
+                                              "observation":  "That patch size predicts wave count is deduced from one task; not checked across ledgers."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 across every task ledger: first acceptance diff.bytes against acceptance waves.",
+                         "remedy":  "Add only if RC4 shows large first patches taking twice the waves. Add after plugin/skills/consult/SKILL.md line 73 (2 lines):\u000aA diff-review or acceptance brief names a patch under 150 KB (`diff.bytes` in `sessions.json`); a\u000alarger change is reviewed per invariant, one brief each, and accepted in one wave of those.\u000aThe 150 KB is a placeholder for RC4\u0027s break point. Out: nothing if pick 1\u0027s removal (lines 129-135) landed first. Number: acceptance waves per task and uncached reviewer input tokens (usage.input_tokens minus usage.cached_input_tokens), both in .collab/\u003ctask\u003e/sessions.json. Judged after 10 tasks; removed if the median did not drop.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-zcode-reply-zai.md",
+                                        "thread":  "sess_e46bba25-cc10-4e3f-8ca1-d041c7a32ea4",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/workers-waves-1-3/sessions.json",
+                                               "line":  6
+                                           }
+                                       ],
+                         "claim":  "C3\u0027s ledgers record children only (consults in sessions.json, work runs in run.json); the coordinator\u0027s own context - the cost a rule adds to every session - is recorded nowhere, so a rule can be judged only by its benefit.",
+                         "trigger":  "Judging any council rule after N tasks.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/workers-waves-1-3/sessions.json lines 4-30",
+                                              "observation":  "Ledger entries are consults with reviewer, usage and tokens; nothing measures the coordinator\u0027s turn size."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md line 199",
+                                              "observation":  "`c3 findings --stats` prints cost and finding counts per consultation - per consultation, not per coordinator session."
+                                          }
+                                      ],
+                         "verification":  "Check whether `c3 findings --task workers-waves-1-3 --stats --json` carries any coordinator context figure; none means the cost side stays unmeasured.",
+                         "remedy":  "Accept it for this council: state every number as benefit-only, and keep a rule out of files read every session unless its benefit number moves.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-zcode-reply-zai.md",
+                                        "thread":  "sess_e46bba25-cc10-4e3f-8ca1-d041c7a32ea4",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:25:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  210
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  269
+                                           }
+                                       ],
+                         "claim":  "First pick, and the prerequisite: judge every open blocker or major claim before the next wave (proposed rules 0 and 2 merged into one sentence). The skill only makes a judged blocker/major \u0027proven\u0027 and never requires the judgment before planning the next wave; an unjudged claim must count as open, so it blocks a release without by itself triggering a full wave. Metric: share of open blocker/major claims carrying a judged severity before the next wave; base 786/8,286 findings judged (9.5%); target \u003e=90% over 10 reviewed tasks; remove the rule after 10 tasks if the share is still below 50%.",
+                         "trigger":  "A task whose next wave is planned while the previous wave\u0027s blocker/major claims are unjudged; today the coordinator can plan the wave and later release on an ACCEPT without ever judging them.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:203-214",
+                                              "observation":  "The text says \u0027Only a judged blocker or major is a proven problem; settle it lower when the check says so\u0027 but nowhere requires the judgment before the next wave is planned."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:475-477",
+                                              "observation":  "proven(c) is true only for a canonical finding judged blocker or major and not rejected; an unjudged claim is not proven, so a release using that definition has nothing to stand on until the judgment is made."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/council-process/context/waves-by-severity.md:2-11",
+                                              "observation":  "208 task ledgers, 1732 consultations, 16 tasks with \u003e=10 waves; 786 of 8,286 findings judged (9.5%); of 63 post-wave-2 blocker claims later judged, 6 stayed blockers, 24 major, 33 minor; release-0.2.23 ran 12 waves/8.5h after every confirmed finding was minor."
+                                          }
+                                      ],
+                         "verification":  "For three tasks with \u003e=5 waves, read findings.json and sessions.json: map each blocker/major finding\u0027s F\u003cNN\u003e to the raising reply and count those still without a judged severity when the next consultation began. If \u003e=90% were already judged, the premise is weak.",
+                         "remedy":  "In plugin/skills/consult/SKILL.md:210-211 replace the sentence \u0027Only a judged blocker or major is a proven problem; settle it lower when the check says so.\u0027 with: \u0027Before the next wave, every open blocker or major claim gets `--severity` with `--evidence`; an unjudged claim counts as open and never releases a tag. Lower it only with that evidence, after one question to the reviewer who raised it or another lab - not a wave.\u0027 Also delete consult\u0027s \u0027Telling C3\u0027s makers something\u0027 section (duplicated in plugin/skills/coordinate/SKILL.md, which keeps the rule) to pay the added bytes. Judge it after 10 reviewed tasks; if the judged share is still below 50%, remove the rule.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "0c02cb4c-d08c-4a89-a053-6e71fc9106b6",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  241
+                                           }
+                                       ],
+                         "claim":  "Second pick: a release tag waits for judged blockers and majors, not for an ACCEPT; a new full wave needs an open proven problem, and with only minor left the coordinator fixes or notes them, runs one short delta check, and releases. Replace the ACCEPT-wait clause at consult/SKILL.md:240-241 with the remedy text. Metric: full review waves after the last finding later judged blocker/major, per task; base release-0.2.23 ran 12 waves/8.5h after its last confirmed problem and 16/208 tasks had \u003e=10 waves; target median tail \u003c=1 over 10 acceptance tasks; remove after 10 if the tail has not halved or if a release shipped with an unjudged blocker/major.",
+                         "trigger":  "An acceptance task whose open findings are all judged minor; today the coordinator still waits for the raising reviewer\u0027s ACCEPT.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:240-241",
+                                              "observation":  "The text says \u0027Acceptance authority stays with the reviewer who raised the findings - a stand-in\u0027s ACCEPT is recorded, the tag waits\u0027; nothing ties the wait to judged severity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/council-process/context/waves-by-severity.md:3-7",
+                                              "observation":  "release-0.2.23: 14 waves, ~10h; after wave 2 every confirmed finding was judged minor and 12 more waves (~8.5h) ran until Astra said ACCEPT. 16 of 208 tasks have \u003e=10 waves."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/council-process/context/waves-by-severity.md:6",
+                                              "observation":  "Of 63 blockers raised after wave 2 and later judged, 6 stayed blockers, 24 became major, 33 minor: most blocked nothing once judged."
+                                          }
+                                      ],
+                         "verification":  "Replay release-0.2.23 from sessions.json and findings.json: list every consultation after wave 2 and the judged severities at that time; confirm no later finding was judged blocker/major. If one was, the 8.5h tail was not waste.",
+                         "remedy":  "In plugin/skills/consult/SKILL.md:240-241 replace \u0027a stand-in\u0027s ACCEPT is recorded, the tag waits.\u0027 with: \u0027a stand-in\u0027s ACCEPT is recorded; a tag waits for judged blockers and majors, not an ACCEPT. A new full wave needs an open proven problem; with only minor left, fix or note them, one short delta check, release.\u0027 Judge it after 10 acceptance tasks; if the median tail has not halved, or a release shipped with an unjudged blocker/major, remove the rule.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "0c02cb4c-d08c-4a89-a053-6e71fc9106b6",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/prompt.rs",
+                                               "line":  523
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/reviewer.rs",
+                                               "line":  31
+                                           }
+                                       ],
+                         "claim":  "Third pick: define blocker, major, minor and note in the reviewer prompt so the labels the release gate uses mean one thing. The prompt currently explains only blocker, and the http engine\u0027s pack duplicates the block, so a one-site change would not reach every engine. Replace both with the remedy text and add a test that the two agree. Metric: exact agreement of claimed severity and judged severity on judged findings; base 22/84 judged blockers kept their label (26%) and 6/63 post-wave-2 blockers did (9.5%); target \u003e=50% over 10 reviewed tasks; remove if agreement rises by less than 15 points or if claimed majors per review halve.",
+                         "trigger":  "A reviewer choosing between major and minor: the prompt explains only blocker, so the label is unanchored.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/prompt.rs:518-535",
+                                              "observation":  "The severity line is \u0027blocker (must be fixed before acceptance) | major | minor | note.\u0027; major, minor and note have no meaning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/reviewer.rs:23-31",
+                                              "observation":  "REPLY_SCHEMA duplicates the field-meaning block for the http engine and carries the same bare \u0027severity (blocker | major | minor | note)\u0027 phrase; its doc requires the two to change together."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:124-169",
+                                              "observation":  "The finding stores the reviewer\u0027s claimed severity and the coordinator\u0027s judged severity separately, so exact agreement is computable from findings.json."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/council-process/context/waves-by-severity.md:6-7",
+                                              "observation":  "22 of 84 judged blockers stayed blockers (26%); 6 of 63 post-wave-2 blockers did (9.5%)."
+                                          }
+                                      ],
+                         "verification":  "Across .collab/*/findings.json, count findings whose severity and judged.severity agree exactly. If \u003e=50% already agree, the definition adds nothing.",
+                         "remedy":  "In crates/c3/src/consult/prompt.rs:523 replace the severity line with: \u0027  - severity: blocker (breaks correctness, security or data; cannot be accepted) | major (real defect with a concrete trigger; must be fixed before a tag) | minor (real but bounded; may ship noted) | note (no defect).\u0027 Apply the same wording in crates/c3/src/pack/reviewer.rs:31 (its REPLY_SCHEMA duplicates the field-meaning block for the http engine) and add a test that the two texts agree. Judge it after 10 reviewed tasks; remove if exact agreement rises by less than 15 points or if claimed majors per review halve.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "0c02cb4c-d08c-4a89-a053-6e71fc9106b6",
+                                        "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                        "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:22:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9c67becae1b569c32cbe986d346dd7947faca84c",
+                                             "tree_sha256":  "5b25715a8903252061238efad3b95d6cbd839400075878a83a24ba308f682c90",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

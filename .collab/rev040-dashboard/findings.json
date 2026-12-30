@@ -1,0 +1,401 @@
+{
+    "task_id":  "rev040-dashboard",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  837
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  858
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  891
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  677
+                                           }
+                                       ],
+                         "claim":  "Claude model-family quota groups are merged by the display name `Claude`, and only the first group\u0027s window with a given name is retained, so the dashboard can omit a spent window and show another family\u0027s healthier reading instead.",
+                         "trigger":  "At least two Claude login model families have same-named windows such as `week` with different usage or reset times.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:673-701",
+                                              "observation":  "Claude entries deliberately receive family-specific keys because a model may have its own window."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/collect.rs:837-860 and 886-893",
+                                              "observation":  "Every `claude@login...` key maps to `Claude`; groups are found by that display name and a later window is discarded whenever its name already exists."
+                                          }
+                                      ],
+                         "verification":  "Collect a fixture with two Claude families whose `week` readings are 20% and 100%; confirm that only one reading survives.",
+                         "remedy":  "Retain the budget-group key as row identity and render family-specific rows, or combine windows without discarding distinct groups; add a two-family regression test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_d5552c59-d37f-4b21-955d-377b164580c8",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:16:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/dashboard/server.rs",
+                                               "line":  23
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/server.rs",
+                                               "line":  39
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/server.rs",
+                                               "line":  213
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/server.rs",
+                                               "line":  227
+                                           }
+                                       ],
+                         "claim":  "The dashboard is accessible to every OS user sharing the host\u0027s loopback interface, exposing all serialized project roots, task names, model usage and health to other local accounts.",
+                         "trigger":  "While one user runs the dashboard, another local user requests the default or discovered port with `Host: 127.0.0.1:\u003cport\u003e`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/server.rs:23-53",
+                                              "observation":  "The listener uses a predictable default range on IPv4 loopback."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/server.rs:213-242",
+                                              "observation":  "Routing checks only Host, method and path; there is no authentication or per-run secret."
+                                          }
+                                      ],
+                         "verification":  "Perform RC1 from a second local account.",
+                         "remedy":  "Require a cryptographically random per-run capability in addition to the Host check, and document that loopback alone is not a user boundary.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_d5552c59-d37f-4b21-955d-377b164580c8",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:16:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  322
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/server.rs",
+                                               "line":  145
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/server.rs",
+                                               "line":  160
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/page.html",
+                                               "line":  344
+                                           }
+                                       ],
+                         "claim":  "A single ledger read or parse can block every `/api/state` request without a time bound because collection runs under the shared state mutex and reads whole files without a type or size guard.",
+                         "trigger":  "A listed ledger is extremely large, or on Unix its `sessions.json` is a FIFO with no writer.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/collect.rs:320-334",
+                                              "observation":  "`std::fs::read` consumes the entire path before parsing, with no regular-file check, size cap or deadline."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/server.rs:144-163",
+                                              "observation":  "The mutex remains held throughout `Collector::collect`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/page.html:339-356",
+                                              "observation":  "The polling fetch has no abort timeout and `busy` prevents replacement requests while it remains pending."
+                                          }
+                                      ],
+                         "verification":  "Perform RC2 and observe both the first request and a concurrent second request.",
+                         "remedy":  "Accept only bounded regular files, cap collection work, and use deadline-aware single-flight collection outside the response mutex while serving the last good state.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_d5552c59-d37f-4b21-955d-377b164580c8",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:16:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  657
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  676
+                                           },
+                                           {
+                                               "path":  "docs/state-visibility.md",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "docs/dashboard.md",
+                                               "line":  30
+                                           }
+                                       ],
+                         "claim":  "The current repository is silently omitted when its only ledger is under the supported `.c3/collab` layout and it is not already in `projects.json`.",
+                         "trigger":  "Upgrade an existing repository containing `.c3/collab/\u003ctask\u003e/sessions.json` but no `.collab` or project-list entry, then run the dashboard there before starting another run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/state-visibility.md:30-36",
+                                              "observation":  "`.c3/collab` is the consolidated ledger location and `.collab` is legacy."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/collect.rs:646-680",
+                                              "observation":  "The current-repository fallback requires `.collab`, and only `.collab` is added automatically to each project\u0027s stored collab paths."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/dashboard.md:29-31",
+                                              "observation":  "The documentation says the repository where the command starts is shown too."
+                                          }
+                                      ],
+                         "verification":  "Run `--once --json` in a fresh fixture with only `.c3/collab/t/sessions.json`; the project and consultation are absent.",
+                         "remedy":  "Discover current and legacy ledger locations through the same resolver used by consultations, including `.c3/collab`, rather than hard-coding `.collab`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_d5552c59-d37f-4b21-955d-377b164580c8",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:16:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-5",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  289
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/dashboard/page.html",
+                                               "line":  305
+                                           }
+                                       ],
+                         "claim":  "An unreadable roster makes availability unknown, but the health section affirmatively reports that everybody is available.",
+                         "trigger":  "The roster exists but cannot be parsed or read.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/collect.rs:289-295",
+                                              "observation":  "The error path records a problem and leaves `out` defaulted to empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/page.html:301-306",
+                                              "observation":  "Every empty `health.out` array renders the `all` message, whose English text is `Everybody is available.`"
+                                          }
+                                      ],
+                         "verification":  "Run against a malformed roster and inspect the health section alongside the roster problem warning.",
+                         "remedy":  "Represent roster/availability failure explicitly and render an unknown-health message for that state.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_d5552c59-d37f-4b21-955d-377b164580c8",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:16:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-6",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/dashboard/collect.rs",
+                                               "line":  470
+                                           },
+                                           {
+                                               "path":  "docs/dashboard.md",
+                                               "line":  31
+                                           }
+                                       ],
+                         "claim":  "The same live detached consultation is displayed once per copied worktree rather than once overall.",
+                         "trigger":  "Main and linked-worktree collab directories carry the same non-done detached status record.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/dashboard/collect.rs:371-515",
+                                              "observation":  "Detached records have a stable `id`, but every encountered live record is pushed without consulting the `seen` set used for finished ledger entries."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/dashboard.md:29-31",
+                                              "observation":  "The documentation promises that a consultation carried by several worktrees counts once."
+                                          }
+                                      ],
+                         "verification":  "Copy one running detached status record into two listed worktrees and collect; two identical running rows result.",
+                         "remedy":  "Deduplicate detached consultations by stable record id before updating live state or pushing rows.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-kimi-reply.md",
+                                        "thread":  "session_d5552c59-d37f-4b21-955d-377b164580c8",
+                                        "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                        "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T06:16:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "72292adaa96ae33d523fec67dd64ef59ae2690ba",
+                                             "tree_sha256":  "802f31e4ddc4d6029dff4a0be3d3b3a54e31587528660106c793321de0a52c7f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,35 @@
+## 16 major | Dashboard collection bypasses its regular-file and 64 MB limits for maintenance state and live-reading caches. A nonregular input can block collection indefinitely. 
+  trigger: The maintenance state path or a configured plan's cache is a FIFO with no writer, or is an oversized regular file. Run dashboard --once --json or allow the page to collect its first state. 
+  remedy: Route all dashboard input reads through a shared bounded regular-file reader, including maintenance and cache helpers. Surface refused inputs as named problems with unknown dependent fields.
+   - crates/c3/src/dashboard/collect.rs:753-767,1187-1206 : The dashboard has a bounded reader but obtains maintenance state through the independent recorded_state reader.
+   - crates/c3/src/maintain/mod.rs:82-91,111-123 : recorded_state calls std::fs::read on the maintenance state path without checking its kind or length.
+   - crates/c3/src/budget/mod.rs:1095-1104,2245-2249,2270-2275,2443-2445,2479-2482 : Cache reading uses read_to_string before the no-network return and has no file-kind or size limit.
+   - crates/c3/src/cli/dashboard.rs:64-71 and docs/dashboard.md:34-35 : The once command waits synchronously for collection. The documentation promises only regular files up to 64 MB are read.
+
+## 17 major | The launcher timeout remains unbounded when the launcher exits before a helper closes inherited stdout or stderr. 
+  trigger: A Muse installation wrapper starts a helper that inherits an output pipe and exits immediately. The helper keeps the pipe open beyond the requested timeout. 
+  remedy: Apply the same deadline to output drainage after launcher exit. Use bounded completion notifications or the existing bounded subprocess machinery instead of unconditional reader joins.
+   - crates/c3/src/providers.rs:4472-4499 : Output threads read until EOF. When try_wait observes launcher exit the code joins both threads without a deadline. The new tree stop is reached only while the launcher is still running.
+   - crates/c3/src/setup/doctor.rs:658-672 : Muse installation uses this helper with a 60-second limit and reports failure in terms of that deadline.
+   - crates/c3/src/providers.rs:6674-6694 : The regression launcher waits for its helper, so the launcher remains alive at timeout.
+
+## 18 major | Balance handling treats the low-quota warning threshold as exhaustion, so a later Grok reading with substantial remaining capacity can fail to clear the hold. 
+  trigger: Record a Grok usage-balance refusal without a reset. During the same weekly period obtain a newer reading showing 85 percent used and 15 percent remaining. 
+  remedy: Use the actual exhaustion predicate consistently when deciding whether a balance refusal belongs to a long window. Keep the warning threshold for low-quota messaging.
+   - crates/c3/src/budget/mod.rs:338-362 : The Grok clearing condition and the fallback to the original balance hold both use QUOTA_WARN_PERCENT. A reading at 85 percent returns Hold::Until the long reset.
+   - crates/c3-core/src/retention.rs:75-77 and README.md:456-459,472-475 : The warning threshold is 80 percent and the blocking threshold is 98 percent. The documentation distinguishes remaining allowance from exhaustion.
+   - crates/c3/src/providers.rs:1905-1939 : Hold::Until produces an unavailable verdict naming the supplied reset.
+   - crates/c3/src/budget/tests.rs:2211-2241,2301-2312 : The same-period fixtures exercise 2 and 100 percent usage. The 90 percent example begins a new period.
+
+## 19 minor | Reset discrepancies between ten and eleven minutes are treated as within ten minutes because the comparison discards fractional minutes. 
+  trigger: The named reset is 10 minutes and 30 seconds later than a qualifying observed window reset. 
+  remedy: Compare the absolute duration directly with chrono::Duration::minutes(SAME_RESET_MINUTES).
+   - crates/c3/src/budget/mod.rs:288,381-391 : The decision uses num_minutes().abs() <= 10 before choosing the earlier reset and formatting both times.
+   - The duration comparison at crates/c3/src/budget/mod.rs:381 : A difference of 630 seconds becomes ten whole minutes, giving Hold::Keep even though the promised boundary has been exceeded.
+
+## 20 minor | The shipped consultation skill still instructs coordinators to expect a 24-hour balance hold when no reset is available. 
+  trigger: A coordinator follows the skill after a balance refusal for which no used-up long window is available. 
+  remedy: Update the skill to six hours and describe the qualifying window and early-clear conditions consistently with the implementation.
+   - plugin/skills/consult/SKILL.md:51-56 : The guidance says the fallback is 24 hours.
+   - crates/c3-core/src/retention.rs:51-54 and CHANGELOG.md:63-65 : The implementation and release promise specify six hours.
+

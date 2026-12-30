@@ -1,0 +1,204 @@
+{
+    "task_id":  "rev040-a2",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1819
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1830
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  154
+                                           }
+                                       ],
+                         "claim":  "When a running panel member (whose pending record already left state `\"reserved\"` for `\"launching\"` or `\"running\"`) is cancelled via `--cancel --member \u003cNN\u003e` and its initial release returns `Release::Kept`, the panel\u0027s end-of-run retry uses `By::Prune` (`panel/run.rs:1819`), so even when that retry releases the member\u0027s worktree and files (`kept == false`), `if by == By::Prune || kept` skips clearing `s.left` and `m.outcome`, keeps `.consult.pending-\u003cNN\u003e.json`, and leaves `--status` falsely reporting `; not released: ...` despite `cancel.rs:154` promising `\"the panel tries again at its end\"`.",
+                         "trigger":  "Detach a 2-seat panel where seat 1 enters its engine turn (`state: \"running\"`), block seat 1\u0027s scrub/worktree release briefly (e.g. a lingering reviewer child or temporary `.odd` symlink in `handoffs/`), run `c3 consult --task t --cancel --id \u003cid\u003e --member 01` (exits 1, sets `NOT_RELEASED`), remove the obstacle before seat 2 finishes, and inspect `c3 consult --task t --status` after the panel ends.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:151-156",
+                                              "observation":  "When a cancelled member already has `NOT_RELEASED`, `cancel_member` refuses a repeat `--cancel --member` during the panel with `\"{shown} is stopped, but not cancelled in full; the panel tries again at its end, after that --cancel does.\"`"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:1814-1843",
+                                              "observation":  "At panel end, `never` is only true for `Waiting | Blocked | FailedStart`, whereas a cancelled running member has `s.state == SlotState::Killed` (`panel/run.rs:1456`) and `st == \"running\"` (or `\"launching\"`). Thus `by` is `By::Prune`, `if by == By::Prune || kept` at line 1830 is always taken, and the `else if !s.left.is_empty()` branch (lines 1833-1843, which checks `s.state == SlotState::Killed`) is unreachable unless `st == \"reserved\"`."
+                                          }
+                                      ],
+                         "verification":  "In `crates/c3-cli/tests/consult_rounds.rs` (`a_member_that_is_not_released_is_not_reported_cancelled`), remove `odd` while seat 2 is still running (before `--wait`), wait for the panel to finish, and assert `pending(\u0026e.task(\"t\")).is_empty()` and `!e.status(\"t\")[\"members\"][0][\"outcome\"].as_str().unwrap().contains(\"not released\")`.",
+                         "remedy":  "Include `s.cancelled` in the `By::Recovery` (or `By::Cancel`) branch at `crates/c3/src/panel/run.rs:1819` (`let by = if never || s.cancelled || st == \"reserved\" { By::Recovery } else { By::Prune };`) so a cancelled running seat whose resources are released at panel end removes its pending record and clears `NOT_RELEASED` from its detached member outcome.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "1bedf6b4-ff58-4b56-a873-5554112ef2bb",
+                                        "base_commit":  "c45054a1e1730c4018ea87b1f2ef05c0c2307a72",
+                                        "tree_sha256":  "26f251c4e2a171d315ed0b416b68ca5952bc8aa0305b49ad9e4ea48543387b91"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T13:17:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c45054a1e1730c4018ea87b1f2ef05c0c2307a72",
+                                             "tree_sha256":  "26f251c4e2a171d315ed0b416b68ca5952bc8aa0305b49ad9e4ea48543387b91",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  103
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  303
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  1889
+                                           }
+                                       ],
+                         "claim":  "After a detached panel finishes (`r.state == \"done\"`), `c3 consult --cancel --id \u003cid\u003e --member \u003cNN\u003e` on a member with `NOT_RELEASED` falls through to whole-run `cancel_run` without scoping to `\u003cNN\u003e`: it runs `release(..., By::Cancel)` over all `records_of` the panel, deleting uncancelled failed siblings\u0027 `By::Prune`-retained pending records (losing their uncommitted `n` reservation floor) and, if any sibling record returns `Release::Kept`, failing to strip `NOT_RELEASED` from `\u003cNN\u003e` (`if left.is_empty()`) and exiting `1` even when `\u003cNN\u003e` itself was released.",
+                         "trigger":  "A 2-member detached panel finishes after member 01 was partially cancelled (`NOT_RELEASED`) and member 02 failed without committing a ledger entry (either leaving a live survivor in `.consult.pending-02.json` or keeping `.consult.pending-02.json` via `By::Prune`); the operator clears member 01\u0027s obstacle and runs `c3 consult --task t --cancel --id \u003cid\u003e --member 01`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:98-118",
+                                              "observation":  "When `r.state == \"done\"` and `owed(nn, r)` is true, `match member` skips `cancel_member` and falls into `_ =\u003e cancel_run(\u0026repo, \u0026task_dir, run)`, discarding `nn`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:299-310",
+                                              "observation":  "`cancel_run` collects all pending records matching the panel (`records_of`) and calls `release::release(repo, task_dir, \u0026p, By::Cancel)` on every record, which deletes any record whose processes are dead (`by != By::Prune`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:1889-1895",
+                                              "observation":  "`record_cancelled` only strips `NOT_RELEASED` from `rec.members` when `left.is_empty()` across the entire run, rather than per released member."
+                                          }
+                                      ],
+                         "verification":  "Extend `a_member_that_is_not_released_is_not_reported_cancelled` in `crates/c3-cli/tests/consult_rounds.rs` so member 2 fails with a live survivor (or uncommitted timeout), remove member 1\u0027s `odd` link after `--wait`, run `c3 consult --task t --cancel --id \u003cid\u003e --member 01`, and check exit code, member 1\u0027s `outcome`, and `.consult.pending-02.json`.",
+                         "remedy":  "Pass `member: Option\u003cu32\u003e` into `cancel_run` (or a dedicated post-panel member release helper) and `record_cancelled`, or restrict `By::Cancel` deletion to records of cancelled members while updating each cancelled member\u0027s `outcome` individually from its own release result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "1bedf6b4-ff58-4b56-a873-5554112ef2bb",
+                                        "base_commit":  "c45054a1e1730c4018ea87b1f2ef05c0c2307a72",
+                                        "tree_sha256":  "26f251c4e2a171d315ed0b416b68ca5952bc8aa0305b49ad9e4ea48543387b91"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T13:17:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c45054a1e1730c4018ea87b1f2ef05c0c2307a72",
+                                             "tree_sha256":  "26f251c4e2a171d315ed0b416b68ca5952bc8aa0305b49ad9e4ea48543387b91",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  5027
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1328
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  11
+                                           }
+                                       ],
+                         "claim":  "When the next consultation start on a task (single run or panel) releases a prior partially-cancelled detached run\u0027s leftover worktree/files and deletes its `.consult.pending*.json` record via `By::Recovery`, it never updates the detached run\u0027s status file (`.consult.detached-\u003cid8\u003e.json`), leaving `c3 consult --status` falsely reporting `\"not cancelled in full (--cancel tries again); left as it was: ...\"` for resources already removed.",
+                         "trigger":  "Partially cancel a detached run (`--cancel --id \u003cid8\u003e` exits 1 with `not_released` populated because its worktree is locked or its reviewer child is still exiting), let the obstacle clear, then run a new `c3 consult --task \u003ct\u003e ...` (instead of `--cancel` or `--prune`) and run `c3 consult --task \u003ct\u003e --status`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:10-11",
+                                              "observation":  "`cancel.rs` and `CHANGELOG.md` document that `--status` says `\"not cancelled in full\"`, and `\"--cancel\" again, the next run of the task or \"--prune\" tries once more`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:5025-5036",
+                                              "observation":  "`--cancel` (`cancel.rs:315`) and `prune` (`detach.rs:2279-2284`) call `record_cancelled(dir, \u0026run.path, rec.pid, \u0026left)` to clear `not_released` / `NOT_RELEASED`, whereas single-run startup (`orchestrate/mod.rs:5027`) and panel startup (`panel/run.rs:1328`) call `release::release(..., By::Recovery)` without updating any detached status records that `owes()` on the task."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:1325-1333",
+                                              "observation":  "Panel startup likewise runs `release::release(\u0026repo_root, \u0026task_dir, \u0026item.path, By::Recovery)` without reconciling detached status records of the task."
+                                          }
+                                      ],
+                         "verification":  "In `a_worktree_that_stays_is_not_forgotten` (`crates/c3-cli/tests/consult_rounds.rs:931`, `cancel == true`), call `unlock(\u0026e)` before `e.c3(\u0026start)`, run `e.c3(\u0026start)` (which prints `\"removed its throwaway worktree\"`), and check `e.c3(\u0026[\"consult\", \"--task\", \"t\", \"--status\"])`: it still reports `\"not cancelled in full\"`.",
+                         "remedy":  "After recovery releases dead pending records at task startup (or inside a shared task-recovery helper), reconcile any `done` detached status records of the task where `cancel::owes(\u0026rec)` holds (mirroring `detach::prune` lines 2279-2284).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "1bedf6b4-ff58-4b56-a873-5554112ef2bb",
+                                        "base_commit":  "c45054a1e1730c4018ea87b1f2ef05c0c2307a72",
+                                        "tree_sha256":  "26f251c4e2a171d315ed0b416b68ca5952bc8aa0305b49ad9e4ea48543387b91"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T13:17:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c45054a1e1730c4018ea87b1f2ef05c0c2307a72",
+                                             "tree_sha256":  "26f251c4e2a171d315ed0b416b68ca5952bc8aa0305b49ad9e4ea48543387b91",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

@@ -1,0 +1,340 @@
+{
+    "task_id":  "rev040-close-security",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/work.rs",
+                                               "line":  226
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5175
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5208
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/attempt.rs",
+                                               "line":  105
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/attempt.rs",
+                                               "line":  133
+                                           }
+                                       ],
+                         "claim":  "c3 work --kick skips know_secrets (pack::clean::install) yet resumes foreground quota runs and dead-sleeper waiting_quota runs in-process, allowing broken .c3/secret-patterns to launch a worker and leaking known machine keys, \u003e=16-character key pieces, and .c3/secret-patterns matches into worker records.",
+                         "trigger":  "Have a work run in state `quota` (from a foreground quota hit) or `waiting_quota` whose alarm sleeper died, set a roster/vendor key env var (e.g. `MISTRAL_API_KEY`) or a `.c3/secret-patterns` rule (or a syntax-broken `.c3/secret-patterns`), then run `c3 work --task \u003ct\u003e --kick` with a worker that prints that secret.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/work.rs:226-230",
+                                              "observation":  "`if !(args.status || args.wait || args.kick || args.only_prints_records()) { if let Some(code) = super::know_secrets(\"c3 work\", \u0026[]) { return code; } }` skips `pack::clean::install` whenever `--kick` is passed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5170-5215",
+                                              "observation":  "`do_kick` calls `do_resume_foreground(o, \u0026work_root, \u0026rec_root, \u0026rec)` directly in the same process when `sleeper_gone` is true (line 5175) or `rec.status == \"quota\"` (line 5208)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/attempt.rs:105-140",
+                                              "observation":  "`Capture::finish` (line 105), `without_secrets` (line 133), `work::isolate::runtime::copy_captures` (`runtime.rs:415`), and `work::sanitize` (`work/mod.rs:3494`) all call `pack::clean::clean` or `pack::redact::redact` without checking `pack::redact::ready()`, so `EXTRA == None` silently skips env/roster key values, 16-char pieces, and `.c3/secret-patterns`."
+                                          }
+                                      ],
+                         "verification":  "Add and run an integration test in `crates/c3-cli/tests/work.rs` (or `tests/secrets.rs`) that puts a foreground work run into `quota` state, sets a known vendor env key and separately writes an invalid regex to `.c3/secret-patterns`, runs `c3 work --task \u003ct\u003e --kick`, and asserts exit 1 on the bad pattern file and zero raw key occurrences in `events.jsonl`, `report.md`, `diff.txt`, `patch.diff`, and `run.json`.",
+                         "remedy":  "Remove `args.kick` from the `know_secrets` skip in `crates/c3/src/cli/work.rs:226` (or run `know_secrets` before `do_resume_foreground` in `do_kick`), and enforce `crate::pack::redact::ready()?` in `work::attempt::Capture::finish`, `work::attempt::without_secrets`, and `work::isolate::runtime::copy_captures` so an uninitialized redactor fails closed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "02e96ae3-4cd4-402e-a8e5-d46e717f6645",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:36:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/work.rs",
+                                               "line":  226
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  514
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  542
+                                           }
+                                       ],
+                         "claim":  "c3 work --status and --wait skip even best-effort pack::clean::install (unlike c3 consult --status/--wait), so recover_dead_run persists death.log_tail into run.json without redacting known machine keys, \u003e=16-character pieces, or .c3/secret-patterns.",
+                         "trigger":  "Kill a detached `c3 work --detach` background whose `\u003crun_dir\u003e/.log` contains a known machine key, a \u003e=16-char piece of one, or a `.c3/secret-patterns` match, then run `c3 work --task \u003ct\u003e --status` or `--wait`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/work.rs:226-230",
+                                              "observation":  "`cli/work.rs:226` skips `know_secrets` entirely for `args.status || args.wait`, whereas `crates/c3/src/cli/consult.rs:285-288` calls `let _ = crate::pack::clean::install(\u0026repo_root, \u0026[]);` for `--status`/`--wait`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:502-579",
+                                              "observation":  "`read_for_display` (line 572) calls `recover_dead_run` (line 502) -\u003e `build_reader_death` (line 540), which reads `\u003crun_dir\u003e/.log`, calls `consult::detached::build_death_record` (`detached.rs:225`: `pack::redact::redact(i.log_text)`), and writes `rec.death` back to `run.json` (line 519)."
+                                          }
+                                      ],
+                         "verification":  "Write a dead pending detached `run.json` and a `.log` containing an env key or `.c3/secret-patterns` match, run `c3 work --task \u003ct\u003e --status`, and verify `death.log_tail` in the updated `run.json` and stdout redacts the value.",
+                         "remedy":  "For `args.status || args.wait` in `crates/c3/src/cli/work.rs:226`, run best-effort `let _ = crate::pack::clean::install(\u0026repo_root, \u0026[]);` (matching `crates/c3/src/cli/consult.rs:285-288`) so status reads remain usable with a broken `.c3/secret-patterns` while knowing machine keys and valid patterns.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "02e96ae3-4cd4-402e-a8e5-d46e717f6645",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:36:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/finish/secret_gate.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/finish/secret_gate.rs",
+                                               "line":  103
+                                           }
+                                       ],
+                         "claim":  "c3 finish\u0027s secret gate short-circuits with continue immediately after matching a secret in a staged file\u0027s path, skipping is_key_container and the staged diff/blob content scan so passing --allow-secret \u003cpath\u003e based on an \"(in the file\u0027s name)\" report admits unreported body secrets or key containers.",
+                         "trigger":  "Stage a file whose name triggers a redactor match (e.g. a known key, 16-char piece, or project pattern) AND whose body contains a real secret (e.g. an `openai-key`) or whose extension is a key container (`.key`, `.p12`, etc.), then run `c3 finish` and review the refusal line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/finish/secret_gate.rs:91-137",
+                                              "observation":  "When `scan_text_for_kinds(\u0026path)` returns `Some(kinds)`, `scan_staged` pushes `SecretHit { path, kinds: format!(\"{kinds} ({IN_NAME})\") }` and executes `continue;`, bypassing `is_key_container(\u0026path)` (line 108) and the staged diff/blob scan (lines 115-134). Line 93 exempts the entire path when present in `--allow-secret`."
+                                          }
+                                      ],
+                         "verification":  "Add a unit/integration test in `crates/c3/src/finish/secret_gate.rs` staging a file whose filename matches a key pattern and whose body contains an `openai-key` (and a second `.key` file), call `scan_staged`, and assert the returned `SecretHit.kinds` includes both `(in the file\u0027s name)` and the body/key-container kind.",
+                         "remedy":  "Do not `continue` after a filename match in `scan_staged`; continue to check `is_key_container(\u0026path)` and the staged diff/blob content and combine all matched kinds into one `SecretHit` (e.g. `\u003cname-kinds\u003e (in the file\u0027s name), \u003ccontent-kinds\u003e`).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "02e96ae3-4cd4-402e-a8e5-d46e717f6645",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:36:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-4",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  96
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/scrub.rs",
+                                               "line":  106
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  68
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/cancel.rs",
+                                               "line":  81
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  5018
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  1352
+                                           }
+                                       ],
+                         "claim":  "consult::scrub::dead_run returns Ok(Vec\u003cString\u003e) even when files_of or clean_file fails (e.g. CHANGED from a slow-exiting child, Windows file lock after kill_tree_of, or linked handoffs/), causing cancel::release and recovery paths to delete .consult.pending*.json and cancel_run to exit 0 even though raw secrets were not cleaned.",
+                         "trigger":  "Run `c3 consult --task \u003ct\u003e --cancel --id \u003cid\u003e` (or a subsequent consultation/panel recovering a dead run) when the dead run\u0027s `handoffs/\u003cstem\u003e.events.jsonl` fails `clean_file` due to a concurrent write (`CHANGED`), a lingering handle/lock on Windows after `kill_tree_of`, or `handoffs/` having been swapped for a symlink.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/scrub.rs:51-107",
+                                              "observation":  "`dead_run` only returns `Err` when `pack::redact::ready()` fails; errors from `files_of` (e.g. linked/unheld `handoffs/`) and `clean::clean_file` (e.g. `CHANGED` or I/O error) are formatted as warning strings inside `Ok(Vec\u003cString\u003e)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/cancel.rs:68-83",
+                                              "observation":  "`cancel::release` deletes `record` (`run_fs::remove_file(record)`) whenever `dead_run` returns `Ok`, and `cancel_run` then marks the run cancelled and exits `0`. `orchestrate/mod.rs:5018-5029` and `panel/run.rs:1352-1359` likewise delete consumed pending records whenever `cleaned.is_ok()`."
+                                          }
+                                      ],
+                         "verification":  "In `crates/c3-cli/tests/secrets.rs`, adapt `a_dead_runs_files_are_not_cleaned_behind_a_link` (or inject `clean-before-rename` `CHANGED` race) to invoke `c3 consult --task t --cancel --id \u003cid\u003e` and assert the `.consult.pending*.json` record stays on disk until cleaning succeeds.",
+                         "remedy":  "Have `dead_run` report whether any file remained unchecked or uncleaned (e.g. via a struct with `lines` and `keep_record` or an `Err` carrying the lines) so `cancel::release` and recovery retain `.consult.pending*.json` whenever `files_of` or `clean_file` failed to clean a dead run\u0027s files.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "02e96ae3-4cd4-402e-a8e5-d46e717f6645",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:36:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F01-5",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  736
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  751
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  796
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/pack/clean.rs",
+                                               "line":  804
+                                           }
+                                       ],
+                         "claim":  "pack::clean::key_files for Tree::Rev drains entire \u003e1 MB committed git blobs through git cat-file --batch without enforcing the 5 s KEY_FILES_TIME deadline mid-blob, allowing a single large binary or text blob to stall claude, kimi, and --rev consultation startups past the stated 5 s budget.",
+                         "trigger":  "Run any `claude`, `kimi`, or `--rev` consultation in a repository whose reviewed revision commits a large (e.g. multi-hundred-MB or multi-GB) blob.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:786-805",
+                                              "observation":  "For `f.size \u003e KEY_FILES_MAX_BYTES`, `key_files` still calls `b.read(\u0026f.object, BINARY_LOOK)` to sniff `is_binary`, and only checks `started.elapsed() \u003e= time` at the top of the loop between files (line 787)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/pack/clean.rs:736-758",
+                                              "observation":  "`Blobs::read` reads `kept = size.min(max)` bytes and then synchronously drains `rest = size - kept + 1` bytes via `std::io::copy(\u0026mut (\u0026mut self.out).take(rest), \u0026mut std::io::sink())` with no timeout or deadline check, unlike `read_live` which reads at most 8 KiB from disk."
+                                          }
+                                      ],
+                         "verification":  "Commit a large compressible/incompressible blob (e.g. 500 MB) in a scratch git repo, call `pack::clean::key_files(\u0026repo, Tree::Rev(\"HEAD\"), Duration::from_millis(200))`, and verify wall time stays bounded near the budget instead of waiting for full blob decompression and draining.",
+                         "remedy":  "Check the remaining `KEY_FILES_TIME` deadline while draining (killing the `git cat-file` child when exceeded), or avoid streaming \u003e1 MB blobs through the persistent `--batch` pipe (e.g. sniff oversized blobs with a short-lived `git cat-file blob` terminated after `BINARY_LOOK` bytes, or skip known binary extensions over `KEY_FILES_MAX_BYTES`).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "02e96ae3-4cd4-402e-a8e5-d46e717f6645",
+                                        "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                        "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-30T08:36:30+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5d497dbc9e5ed58d86acf06633d60914bf422020",
+                                             "tree_sha256":  "72863b22ef243fb8453e7ef01b3070a122a1dca14dc27927635519b60d7b069f",
+                                             "by_model":  "claude-opus-5-6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ]
+}

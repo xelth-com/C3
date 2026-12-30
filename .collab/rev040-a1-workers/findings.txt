@@ -1,0 +1,22 @@
+## 8 blocker | A content edit under an already-set assume-unchanged or skip-worktree flag can pass an isolated check without being reported or carried over by apply. 
+  trigger: The baseline check sets assume-unchanged on an otherwise clean tracked input and fails. The worker changes that input with the flag still set and also edits a visible file. The final check passes only with the hidden input change. 
+  remedy: Include existence, content fingerprint and relevant mode in the baseline for each hidden tracked input. Compare those snapshots before accepting checks and before apply checks.
+   - crates/c3/src/work/mod.rs:1751-1777,6166-6171,6581-6584 : C3 captures the unseen baseline after the initial check. A passing final check becomes check_failed only when the comparison reports an unproven difference.
+   - crates/c3/src/work/isolate.rs:4676-4693,4743-4779,4793-4802 : Candidates come from Git status and overlays. The unseen snapshot stores flag and mode descriptions without file content or existence fingerprints. An unchanged flag gives equal descriptions.
+   - crates/c3/src/work/isolate/own_changes.rs:715-725 : The apply check relies on the same unseen_changes comparison.
+   - crates/c3/src/work/isolate/tests_r14.rs:259-278 : The regression adds flags after an empty baseline. It does not change contents under a preexisting flag.
+
+## 9 major | The hidden executable-bit check misses an owner-execute change when another execute bit stays set. 
+  trigger: On Unix with core.fileMode=false, start with a tracked executable mode 0755 and change it to 0655. The owner's execute permission changes while group and other execute permissions remain set. 
+  remedy: Compare the owner-execute bit used for Git's executable classification and retain sufficient actual mode information to detect changes affecting the check.
+   - crates/c3/src/work/isolate.rs:2269-2274,4768-4775 : The implementation reduces the complete executable mask to whether any of 0111 is set and compares that Boolean with the index mode.
+   - crates/c3/src/work/isolate.rs:4793-4802 : Both 0755 and 0655 produce true for that test, so their unseen descriptions can be identical even though the owner's execution behavior changed.
+
+## 10 blocker | Reconciliation can overwrite another generation's public run.json with a died status even after recognizing that it belongs to another run. 
+  trigger: An interrupted isolated ledger row has no live worker. Its public directory contains a readable record with the same task and run ID but a different nonempty generation, such as a restored record. Reconcile it or retry a pending public synchronization. 
+  remedy: Pass the expected generation through every public synchronization operation and refuse mismatches before mutating the public record. Treat foreign identity separately from a recoverable capture-copy failure.
+   - crates/c3/src/work/isolate/reconcile.rs:352-365,580-590 : The foreign-generation check prevents capture copying, but the isolated branch turns its error into a warning and continues closing the row.
+   - crates/c3/src/work/isolate/reconcile.rs:336-347,463-470,604-610 : Both public synchronization paths call sync_public_died, which changes status, end time, arguments and error, then writes the record.
+   - crates/c3/src/work/record.rs:424-440 : read_record_for_root validates task and run ID only.
+   - crates/c3/src/work/isolate/tests_r14.rs:13-20,99-115 : The foreign-generation regression explicitly builds a non-isolated row.
+
