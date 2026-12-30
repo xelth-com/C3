@@ -72,7 +72,7 @@ pub fn eval_capture_env() -> Vec<(String, String)> {
 /// `has_minimax_api_key` is true, wires `minimaxModelSource: minimax_api_key` and
 /// `apiKey: "${MINIMAX_API_KEY}"` using `mcode`'s native env interpolation so no secret value is
 /// ever written to disk.
-pub fn render_mcode_ro_yaml(has_minimax_api_key: bool) -> String {
+pub fn render_mcode_ro_yaml(has_minimax_api_key: bool, model: &str) -> String {
     let mut yaml = String::new();
     if has_minimax_api_key {
         yaml.push_str(
@@ -81,6 +81,22 @@ pub fn render_mcode_ro_yaml(has_minimax_api_key: bool) -> String {
                apiKey: \"${MINIMAX_API_KEY}\"\n  \
                baseURL: \"https://api.minimax.io/anthropic\"\n",
         );
+        if let Some(id) = unlisted_model(model) {
+            yaml.push_str(&format!(
+                "provider:\n  \
+                   minimax:\n    \
+                     models:\n      \
+                       \"{id}\":\n        \
+                         name: \"{id}\"\n        \
+                         attachment: false\n        \
+                         reasoning: true\n        \
+                         temperature: true\n        \
+                         tool_call: true\n        \
+                         limit: {{context: 128000, output: 32000}}\n        \
+                         modalities: {{input: [text], output: [text]}}\n        \
+                         thinking: {{effortOptions: [low, medium, high, xhigh, max], defaultEffort: high}}\n"
+            ));
+        }
     }
     yaml.push_str(
         "agents:\n  \
@@ -108,15 +124,26 @@ pub fn render_mcode_ro_yaml(has_minimax_api_key: bool) -> String {
     yaml
 }
 
+/// The model of the turn when MiniMax Code's built-in table (the `MiniMax-` ids) does not list it: with an
+/// API key the CLI knows that table only, and refuses `--effort` for any other model until the config
+/// describes it (measured on mcode 0.8.8 with `DeepSeek-Flash`). `None` for a model of another
+/// provider and for a name that could not stand in the YAML as it is.
+fn unlisted_model(model: &str) -> Option<&str> {
+    let id = model.strip_prefix("minimax/").unwrap_or(model);
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
+    let built_in = id.to_ascii_lowercase().starts_with("minimax-");
+    (!id.is_empty() && id.chars().all(plain) && !built_in).then_some(id)
+}
+
 struct TempMcodeConfig(PathBuf);
 
 impl TempMcodeConfig {
-    fn create(has_minimax_api_key: bool) -> std::io::Result<Self> {
+    fn create(has_minimax_api_key: bool, model: &str) -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!(
             "c3-mcode-cfg-{}.yaml",
             uuid::Uuid::new_v4().simple()
         ));
-        let yaml = render_mcode_ro_yaml(has_minimax_api_key);
+        let yaml = render_mcode_ro_yaml(has_minimax_api_key, model);
         c3_core::store::write_text_atomic(&path, yaml.as_bytes())?;
         Ok(Self(path))
     }
@@ -232,7 +259,7 @@ impl McodeEngine {
         let has_key = std::env::var("MINIMAX_API_KEY")
             .map(|v| !v.trim().is_empty())
             .unwrap_or(false);
-        let cfg = TempMcodeConfig::create(has_key).map_err(|e| {
+        let cfg = TempMcodeConfig::create(has_key, &turn.request.model).map_err(|e| {
             EngineError::Precheck(format!("could not write temporary mcode config YAML: {e}"))
         })?;
         args.push("--cwd".into());
@@ -1025,15 +1052,45 @@ mod tests {
 
     #[test]
     fn temp_config_uses_env_placeholder_and_locks_tools() {
-        let with_key = render_mcode_ro_yaml(true);
+        let with_key = render_mcode_ro_yaml(true, "MiniMax-M3");
         assert!(with_key.contains("minimaxModelSource: minimax_api_key"));
         assert!(with_key.contains("${MINIMAX_API_KEY}"));
         assert!(with_key.contains("tools: [read, grep, glob]"));
         assert!(!with_key.contains("sk-"));
 
-        let oauth_only = render_mcode_ro_yaml(false);
+        let oauth_only = render_mcode_ro_yaml(false, "DeepSeek-Flash");
         assert!(!oauth_only.contains("minimax_api"));
         assert!(oauth_only.contains("tools: [read, grep, glob]"));
+    }
+
+    #[test]
+    fn a_model_outside_the_built_in_table_is_described_in_the_config() {
+        for model in ["DeepSeek-Flash", "minimax/DeepSeek-Flash"] {
+            let yaml = render_mcode_ro_yaml(true, model);
+            assert!(
+                yaml.contains(
+                    "provider:\n  minimax:\n    models:\n      \"DeepSeek-Flash\":\n        name:"
+                ),
+                "{yaml}"
+            );
+            assert!(
+                yaml.contains("effortOptions: [low, medium, high, xhigh, max]"),
+                "{yaml}"
+            );
+        }
+        for model in [
+            "MiniMax-M3",
+            "minimax/MiniMax-M3.1-Flash",
+            "other/x",
+            "a\"b",
+            "",
+        ] {
+            assert!(
+                !render_mcode_ro_yaml(true, model).contains("provider:"),
+                "{model}"
+            );
+        }
+        assert!(!render_mcode_ro_yaml(false, "DeepSeek-Flash").contains("provider:"));
     }
 
     #[test]
