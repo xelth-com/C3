@@ -198,10 +198,10 @@ pub fn is_enabled(config: &Config) -> bool {
 pub fn status(config: &Config) -> String {
     let sw = switch(config.telemetry);
     if sw.on {
-        format!(
-            "telemetry: on (spool {} pending)",
-            default_spool().pending()
-        )
+        match default_spool().pending_checked() {
+            Some(n) => format!("telemetry: on (spool {n} pending)"),
+            None => "telemetry: on (the spool cannot be read)".to_string(),
+        }
     } else if sw.source == "-Telemetry" {
         "telemetry: off (--telemetry off)".to_string()
     } else if sw.source == "CODEX_CONSULT_TELEMETRY" {

@@ -471,6 +471,35 @@ pub(crate) fn deletion_refusal(paths: &LocalPaths) -> Option<String> {
 
 // --------------------------------------------------------------------------- the last record
 
+/// What is at the last flush's record.
+pub(crate) enum LastRecord {
+    Absent,
+    Read(Value),
+    /// Read, and no record: it holds nothing that could be kept.
+    Broken(String),
+    /// It is there and cannot be read now.
+    Unreadable(String),
+}
+
+pub(crate) fn last_record(path: &Path) -> LastRecord {
+    match fs::read(path) {
+        Ok(b) => match serde_json::from_str(&String::from_utf8_lossy(&b)) {
+            Ok(v) => LastRecord::Read(v),
+            Err(e) => LastRecord::Broken(c3_core::one_line(&e.to_string())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LastRecord::Absent,
+        Err(e) => LastRecord::Unreadable(c3_core::one_line(&e.to_string())),
+    }
+}
+
+/// The note of a record that replaced one that held no record.
+pub(crate) fn broken_note(why: &str) -> String {
+    format!(
+        "{} the previous record was not a record ({why}): its notes and its not-spooled baseline are lost",
+        now_iso()
+    )
+}
+
 /// The last flush's record, or `None` (none, or it cannot be read).
 pub(crate) fn read_last(path: &Path) -> Option<Value> {
     let t = read_shared(path)?;
@@ -558,6 +587,10 @@ pub(crate) fn write_last(path: &Path, v: &Value) -> crate::telemetry::Result<()>
 /// the spool lock (every writer of the record does). Best effort.
 pub(crate) fn add_last_note(paths: &LocalPaths, text: &str) {
     if text.is_empty() {
+        return;
+    }
+    // a record that cannot be read now is not written over
+    if matches!(last_record(&paths.last), LastRecord::Unreadable(_)) {
         return;
     }
     let before = read_last(&paths.last);

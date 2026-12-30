@@ -2853,6 +2853,10 @@ fn build_context(
     if !effort.error.is_empty() && identity.resolved {
         return Err((effort.error, 1));
     }
+    // neither the command nor the roster named a stall cut: the default follows the effort sent
+    if !r.stall_given && !roster_applied.iter().any(|k| k == "stall_sec") {
+        stall_sec = stall_for_effort(stall_sec, effort.sent.as_deref());
+    }
     let transport = resolve_transport(&identity, &r);
 
     // Peak window (evaluated once now — the early check). A malformed schedule refuses (naming
@@ -3881,6 +3885,22 @@ fn peak_display(provider: &str, st: &c3_core::peak::PeakStatus) -> (String, Stri
     };
     (warning, label)
 }
+
+fn stall_for_effort(default_sec: i64, sent: Option<&str>) -> i64 {
+    let deep = sent.is_some_and(|e| {
+        let e = e.trim();
+        e.eq_ignore_ascii_case("max") || e.eq_ignore_ascii_case("xhigh")
+    });
+    if deep {
+        STALL_SEC_DEEP
+    } else {
+        default_sec
+    }
+}
+
+/// The default stall cut of a turn that runs at `max` or `xhigh`: such a reviewer thinks longer without
+/// an event than the 900 s default was measured for.
+const STALL_SEC_DEEP: i64 = 1800;
 
 fn effort_requested(o: &Options, _r: &Resolved) -> String {
     if !o.effort.is_empty() {
@@ -9065,5 +9085,23 @@ mod reservation_tests {
         let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
         assert_eq!(kept["n"], b.n);
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod stall_tests {
+    use super::stall_for_effort;
+
+    #[test]
+    fn the_default_stall_cut_follows_the_effort_sent() {
+        for (sent, want) in [
+            (Some("max"), 1800),
+            (Some("xhigh"), 1800),
+            (Some("high"), 900),
+            (Some("low"), 900),
+            (None, 900),
+        ] {
+            assert_eq!(stall_for_effort(900, sent), want, "{sent:?}");
+        }
     }
 }

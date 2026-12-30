@@ -293,6 +293,13 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// Print to the standard output. A reader that has gone (`c3 arena | head`) is no error: the command
+/// goes on, so that the votes' stage after the output still runs, and ends with 0.
+fn say(text: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = std::io::stdout().lock().write_fmt(text);
+}
+
 fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Result<i32, String> {
     let votes = crate::telemetry::votes::Run::read(None);
     let (collab_root, tasks) = show(collab_dir, task, json, show_cases)?;
@@ -304,7 +311,7 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     });
     match said {
         Some(l) if json => eprintln!("{l}"),
-        Some(l) => println!("{l}"),
+        Some(l) => say(format_args!("{l}\n")),
         None => {}
     }
     Ok(0)
@@ -356,28 +363,27 @@ fn show(
                 .collect(),
             notes: &records.notes,
         };
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?
-        );
+        let text = serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?;
+        say(format_args!("{text}\n"));
         return Ok((collab_root, read));
     }
 
     for n in &records.notes {
-        println!("{TOOL}: {n}");
+        say(format_args!("{TOOL}: {n}\n"));
     }
     if table.is_empty() {
-        println!("{TOOL}: no model has a counted case yet.");
+        say(format_args!("{TOOL}: no model has a counted case yet.\n"));
     } else {
-        print!("{}", format_table(&table));
+        say(format_args!("{}", format_table(&table)));
     }
-    println!("{}", summary_line(counted, silent, &records.waiting));
+    let summary = summary_line(counted, silent, &records.waiting);
+    say(format_args!("{summary}\n"));
     if let Some(line) = older_line(records.older) {
-        println!("{line}");
+        say(format_args!("{line}\n"));
     }
     if show_cases {
         for (c, d) in records.cases.iter().zip(&duels) {
-            println!("{}", case_line(c, d));
+            say(format_args!("{}\n", case_line(c, d)));
         }
     }
     Ok((collab_root, read))

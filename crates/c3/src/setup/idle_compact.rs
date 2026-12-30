@@ -778,7 +778,13 @@ pub fn hook_lines(get: Env<'_>) -> Vec<String> {
 fn missing_line(get: Env<'_>) -> Option<String> {
     let dir = config_dir(get).ok()??;
     let beside = beside(&dir, None).ok()?;
-    let name = *beside.earlier().first()?;
+    // no settings file and anything C3 left beside it: said, not only for a version that was displaced
+    let earlier = beside.earlier();
+    let name = match earlier.first() {
+        Some(name) => *name,
+        None if beside.missing => beside.left.first()?.as_str(),
+        None => return None,
+    };
     Some(short_line(&dir, name, MAY_HOLD))
 }
 
@@ -812,9 +818,26 @@ fn short_line(dir: &Path, name: &str, what: &str) -> String {
     if line.chars().count() + 4 <= crate::hook::MAX_LINE_CHARS {
         line
     } else {
+        const BESIDE: &str = " (beside settings.json, in the same folder)";
         let name = shown(name);
-        format!("{name} (beside settings.json, in the same folder){what}")
+        let room = crate::hook::MAX_LINE_CHARS - 4 - BESIDE.len() - what.len();
+        format!("{}{BESIDE}{what}", shortened(&name, room))
     }
+}
+
+/// `name` in at most `room` characters: its start and its end with `...` between them, so that what a
+/// person must do stays on the line.
+fn shortened(name: &str, room: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= room {
+        return name.to_string();
+    }
+    let (head, tail) = (room.saturating_sub(3) * 2 / 3, room.saturating_sub(3) / 3);
+    chars[..head]
+        .iter()
+        .chain(&['.'; 3])
+        .chain(&chars[chars.len() - tail..])
+        .collect()
 }
 
 /// The line about an edit C3's write displaced and kept as `name` (I6). `unproven`: why it may be the
@@ -1499,6 +1522,25 @@ mod tests {
         assert!(w.line().ends_with("=off keeps C3 out)"), "{}", w.line());
     }
 
+    // (F13-5) a name a person made with one of C3's prefixes, too long for a line: it is shortened and
+    // what to do stays.
+    #[test]
+    fn a_very_long_name_leaves_what_to_do_on_the_line() {
+        let dir = PathBuf::from("d".repeat(100));
+        let name = format!("{KEPT_PREFIX}{}end", "k".repeat(400));
+        let line = kept_line(&dir, &name, None);
+        let printed = crate::hook::capped_line(&format!("c3: {line}"));
+        assert!(printed.ends_with("merge it by hand"), "{printed}");
+        assert!(
+            printed.starts_with(&format!("c3: {KEPT_PREFIX}kk")),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("...") && printed.contains("kkend ("),
+            "{printed}"
+        );
+    }
+
     // (Unix allows a line break in a name.) Each message stays one line of the hook and names the file.
     #[test]
     fn a_control_character_in_a_path_splits_no_line() {
@@ -1644,10 +1686,16 @@ mod tests {
             }
             let env = h.env(&[]);
             assert_eq!(fix(&env), None, "{old:?} {left:?}");
-            // a session start speaks only where the settings may be in the file beside
+            // a session start speaks while the settings file is missing beside anything of C3's
             match hook_line(&env) {
-                Some(l) => assert!(earlier && l.contains(ASIDE) && !l.contains('\n'), "{l}"),
-                None => assert!(!earlier, "{old:?} {left:?}"),
+                Some(l) => {
+                    let named = if earlier { ASIDE } else { TMP };
+                    assert!(
+                        old.is_none() && l.contains(named) && !l.contains('\n'),
+                        "{l}"
+                    );
+                }
+                None => assert!(old.is_some(), "{old:?} {left:?}"),
             }
             assert_eq!(h.file().exists(), old.is_some(), "{left:?}");
             if let Some(old) = old {

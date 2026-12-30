@@ -9,6 +9,15 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+- `c3 doctor` names the old `.agents/skills/eck-*` skill copies, and `--fix` removes those still as shipped.
+- `c3 doctor` warns when Muse's skill lock is stale and when a task's `state.md` waits on the operator's word without a question; it no longer looks at `opencode.json`.
+- `c3 arena` with a closed pipe (`c3 arena | head`) still queues and sends the votes, and ends with 0.
+- A consultation at effort `max` or `xhigh` is cut for silence after 1800 s instead of 900 s; a given limit wins.
+- The session-start line about a missing `settings.json` speaks beside any leftover of C3's write, and a very long file name no longer cuts off what to do.
+- The plugin's PowerShell hook no longer fails under Windows PowerShell 5.1 when the event names no source.
+- Telemetry: a flush record or spool that cannot be read is no longer taken for empty; a record written after `forget-me`, and a refused event's note, no longer name the deleted instance.
+- The command `c3 suggest` prints quotes a path that holds a quote or `$`.
+
 ## [0.3.0] - 2026-12-30
 
 The release that closes the list planned for 0.3.0: a native engine for Qwen Code, a run's records bound to the

@@ -1132,3 +1132,29 @@ fn the_session_start_sets_the_idle_compaction_threshold_once() {
     let _ = std::fs::remove_dir_all(&repo);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+// The old `.agents/skills/eck-*` copies are findings; `--fix` leaves the one a person changed. A Muse
+// lock that lost a skill file is a warning.
+#[test]
+fn doctor_names_old_eck_skills_and_a_stale_muse_lock() {
+    let repo = scratch_repo("eck-skills");
+    let home = repo.join("home");
+    let skill = repo.join(".agents/skills/eck-scout");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "changed by hand\n").unwrap();
+    let muse = home.join(".config/muse/skills");
+    std::fs::create_dir_all(muse.join(".muse")).unwrap();
+    std::fs::create_dir_all(muse.join("consult")).unwrap();
+    std::fs::write(muse.join("consult/SKILL.md"), "new\n").unwrap();
+    std::fs::write(muse.join(".muse/lock.json"), "0".repeat(64)).unwrap();
+    let at = home.to_string_lossy().into_owned();
+    let (code, out, err) = run_c3_env(&repo, &["doctor", "--fix"], &[("HOME", &at)]);
+    assert_eq!(code, 1, "{out}\n{err}");
+    assert!(
+        out.contains(".agents/skills/eck-scout duplicates") && out.contains("remove it by hand"),
+        "{out}"
+    );
+    assert!(out.contains("[warn] Muse's skill lock"), "{out}");
+    assert!(skill.join("SKILL.md").is_file());
+    let _ = std::fs::remove_dir_all(&repo);
+}

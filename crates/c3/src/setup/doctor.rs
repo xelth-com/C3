@@ -3,15 +3,18 @@
 //! It reports: C3's project folder (`.c3/` missing, only the legacy `.eck/`, or both -
 //! [`crate::state_dir::Layout`]); `[STUB` markers left in `.c3/*.md` (or in `.eck/*.md` until a
 //! writing command moved it); whether `c3 mcp` is registered in `.mcp.json`; leftovers of the old
-//! tool (an `eck-core` server in `.mcp.json` / `.codex/config.toml` / `opencode.json`, which C3
-//! does not need, and any `.claude/rules/*.md` that still names an `eck_*` tool); a C3-written
+//! tool (an `eck-core` server in `.mcp.json` / `.codex/config.toml`, which C3
+//! does not need, any `.claude/rules/*.md` that still names an `eck_*` tool, and the
+//! `.agents/skills/eck-*` copies of the plugin's `c3-scout` / `c3-fetch`, [`eck_skills`]); a C3-written
 //! rules file that still carries an old template sentence naming `.eck/`
 //! ([`crate::setup::rules::scan_state_sentences`]); any
 //! `.claude/agents/*.md` whose frontmatter pins a concrete model id instead of a floating
 //! alias; branches not merged and without a recorded state, worktrees without one, an unknown
 //! default branch and a kimi review's stale throwaway worktree ([`crate::setup::branches`]); and
 //! the size and file count of `.c3/snapshots/`. Exit 0 when
-//! there is nothing to fix, 1 otherwise. The folder notes, the snapshot-folder size and the start
+//! there is nothing to fix, 1 otherwise. Two warnings never force exit 1: a Muse skill lock that does not
+//! hold the installed skill files ([`muse_lock_problem`]) and a task `state.md` that waits on the
+//! operator's word without the question ([`waiting_states`]). The folder notes, the snapshot-folder size and the start
 //! folder's branch / uncommitted changes are diagnostic context only and never force exit 1.
 
 use std::path::{Path, PathBuf};
@@ -59,6 +62,10 @@ pub struct DoctorReport {
     pub eck_core_in: Vec<String>,
     /// `.claude/rules/*.md` files that still name an `eck_*` tool (repo-relative).
     pub eck_rule_files: Vec<String>,
+    /// `.agents/skills/eck-*`: the old copies of the plugin's `c3-scout` / `c3-fetch`.
+    pub eck_skills: Vec<EckSkill>,
+    /// Task `state.md` files that wait on the operator's word without the question (a warning).
+    pub waiting_states: Vec<String>,
     /// `.claude/agents/*.md` files whose `model:` pins a concrete id instead of an alias.
     pub pinned_agents: Vec<PinnedAgent>,
     /// Number of `*.md` files in `.c3/snapshots/`.
@@ -151,6 +158,7 @@ impl DoctorReport {
             && self.mcp_registered
             && self.eck_core_in.is_empty()
             && self.eck_rule_files.is_empty()
+            && self.eck_skills.is_empty()
             && self.pinned_agents.is_empty()
             && !self.delegation_rule.is_finding()
             && !self.state_sentences.iter().any(|s| s.is_finding())
@@ -379,7 +387,7 @@ pub fn mcp_json_has_eck_core(mcp_json: &str) -> bool {
 }
 
 /// Whether a config body (TOML / JSON) still mentions `eck-core`. A plain substring test —
-/// enough to flag the leftover in `.codex/config.toml` or `opencode.json`.
+/// enough to flag the leftover in `.codex/config.toml`.
 pub fn config_mentions_eck_core(content: &str) -> bool {
     content.contains(ECK_CORE)
 }
@@ -429,12 +437,11 @@ pub fn scan(repo_root: &Path) -> DoctorReport {
         }
     }
 
-    // eck-core leftovers in the codex / opencode configs.
-    for rel in [".codex/config.toml", "opencode.json"] {
-        if let Ok(text) = std::fs::read_to_string(repo_root.join(rel)) {
-            if config_mentions_eck_core(&text) {
-                report.eck_core_in.push(rel.to_string());
-            }
+    // eck-core leftovers in the codex config.
+    let codex = ".codex/config.toml";
+    if let Ok(text) = std::fs::read_to_string(repo_root.join(codex)) {
+        if config_mentions_eck_core(&text) {
+            report.eck_core_in.push(codex.to_string());
         }
     }
     report.eck_core_in.sort();
@@ -459,6 +466,9 @@ pub fn scan(repo_root: &Path) -> DoctorReport {
         names.sort();
         report.eck_rule_files = names;
     }
+
+    report.eck_skills = eck_skills(repo_root);
+    report.waiting_states = waiting_states(repo_root);
 
     // `.claude/agents/*.md` pinning a concrete model id instead of a floating alias.
     let agents = repo_root.join(".claude").join("agents");
@@ -503,6 +513,166 @@ pub fn scan(repo_root: &Path) -> DoctorReport {
     report.branches = branches::quick_scan(repo_root, true);
 
     report
+}
+
+/// SHA-256 of the `eck-fetch` and `eck-scout` `SKILL.md` as eckSnapshot and C3 shipped them (line
+/// ends as LF): only a copy that still is one of these is C3's to remove.
+const SHIPPED_ECK_SKILLS: &[&str] = &[
+    "f9d8c464c788e77ec856b5206fb00ad4af58f9942b19925c6d1b9edd2e44b755",
+    "24697a8ae6b5a5d4131d8678f382030707cd63110564b634bb6ba9a09ac1e922",
+];
+
+/// One `.agents/skills/eck-*` entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EckSkill {
+    /// Repo-relative, `.agents/skills/eck-fetch`.
+    pub dir: String,
+    /// It holds one shipped `SKILL.md` and nothing else, with no link on the way: `--fix` removes it.
+    pub shipped: bool,
+}
+
+/// Whether `path` is a real folder (no link, no reparse point).
+fn plain_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|m| m.is_dir() && !crate::setup::repo_models::is_link(&m))
+}
+
+fn is_shipped_skill(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let names: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
+    if names != ["SKILL.md"] {
+        return false;
+    }
+    let file = dir.join("SKILL.md");
+    let plain = std::fs::symlink_metadata(&file)
+        .is_ok_and(|m| m.is_file() && !crate::setup::repo_models::is_link(&m));
+    plain
+        && std::fs::read_to_string(&file).is_ok_and(|text| {
+            let lf = text.replace("\r\n", "\n");
+            SHIPPED_ECK_SKILLS.contains(&c3_core::sha256_hex(lf.as_bytes()).as_str())
+        })
+}
+
+/// The `.agents/skills/eck-*` entries of the repository, sorted.
+pub fn eck_skills(repo_root: &Path) -> Vec<EckSkill> {
+    let agents = repo_root.join(".agents");
+    let skills = agents.join("skills");
+    let Ok(entries) = std::fs::read_dir(&skills) else {
+        return Vec::new();
+    };
+    let linked = !plain_dir(&agents) || !plain_dir(&skills);
+    let mut out: Vec<EckSkill> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with("eck-").then(|| {
+                let dir = skills.join(&name);
+                EckSkill {
+                    dir: format!(".agents/skills/{name}"),
+                    shipped: !linked && plain_dir(&dir) && is_shipped_skill(&dir),
+                }
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
+    out
+}
+
+/// Remove the shipped copies: `(removed, not removed and why)`. Any other `eck-*` entry is left.
+pub fn remove_eck_skills(repo_root: &Path) -> (Vec<String>, Vec<(String, String)>) {
+    let (mut removed, mut failed) = (Vec::new(), Vec::new());
+    for skill in eck_skills(repo_root).into_iter().filter(|s| s.shipped) {
+        let dir = repo_root.join(&skill.dir);
+        match std::fs::remove_file(dir.join("SKILL.md")).and_then(|()| std::fs::remove_dir(&dir)) {
+            Ok(()) => removed.push(skill.dir),
+            Err(e) => failed.push((skill.dir, c3_core::one_line(&e.to_string()))),
+        }
+    }
+    (removed, failed)
+}
+
+/// The skills of C3's plugin, as Muse installs them under `~/.config/muse/skills/`.
+const PLUGIN_SKILLS: &[&str] = &[
+    "c3-fetch",
+    "c3-scout",
+    "consult",
+    "coordinate",
+    "setup-providers",
+];
+
+/// Muse keeps a SHA-256 of every installed skill file in `skills/.muse/lock.json`, and a plugin
+/// refresh by copying leaves it stale. `home`: the user's home. `Some`: a line naming the installed C3
+/// skill files whose hash the lock does not hold. Silent without a lock, or with one that holds no
+/// such hash at all (then its form is not the one C3 knows). Reads only.
+pub fn muse_lock_problem(home: &Path) -> Option<String> {
+    let skills = home.join(".config").join("muse").join("skills");
+    let lock = skills.join(".muse").join("lock.json");
+    let text = std::fs::read_to_string(&lock).ok()?.to_ascii_lowercase();
+    let holds_hashes = text
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .any(|w| w.len() == 64);
+    if !holds_hashes {
+        return None;
+    }
+    let mut stale = Vec::new();
+    for name in PLUGIN_SKILLS {
+        let Ok(files) = std::fs::read_dir(skills.join(name)) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let Ok(bytes) = std::fs::read(file.path()) else {
+                continue;
+            };
+            if !text.contains(&c3_core::sha256_hex(&bytes)) {
+                stale.push(format!("{name}/{}", file.file_name().to_string_lossy()));
+            }
+        }
+    }
+    stale.sort();
+    let first = stale.first()?;
+    Some(format!(
+        "Muse's skill lock {} does not hold {} installed C3 skill file(s) (first: {first}) - install the skill again with `muse skills install <C3 checkout>/plugin/skills/<name> --scope user`",
+        lock.display(),
+        stale.len()
+    ))
+}
+
+/// The task `state.md` files of `.collab/` with a paragraph that waits on the operator's word and asks
+/// nothing: the question that is waited on belongs there. Repo-relative, sorted.
+pub fn waiting_states(repo_root: &Path) -> Vec<String> {
+    let Ok(tasks) = std::fs::read_dir(repo_root.join(".collab")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = tasks
+        .flatten()
+        .filter_map(|task| {
+            let text = std::fs::read_to_string(task.path().join("state.md")).ok()?;
+            waits_without_a_question(&text)
+                .then(|| format!(".collab/{}/state.md", task.file_name().to_string_lossy()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn waits_without_a_question(text: &str) -> bool {
+    let text = text
+        .replace("\r\n", "\n")
+        .replace('\u{2019}', "'")
+        .to_lowercase();
+    text.split("\n\n").any(|paragraph| {
+        let words = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+        let waits = [
+            "on the operator's word",
+            "for the operator's word",
+            "awaits the operator's word",
+        ]
+        .iter()
+        .any(|w| words.contains(w));
+        waits && !words.contains('?')
+    })
 }
 
 /// Resolve the `.c3/snapshots` path (for messages/tests).
@@ -748,5 +918,94 @@ mod tests {
             pinned_agent_model("---\nmodel:claude-opus-4-8\n---\n"),
             None
         );
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("c3-doctor-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put(root: &Path, rel: &str, text: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    const ECK_FETCH: &str = "---\nname: eck-fetch\ndescription: Fetches specific source code files from an external repository using glob patterns.\nwhenToUse: Use this after running eck-scout when you need to see the exact implementation of specific files.\narguments:\n  - name: path\n    description: Path to the external repository.\n  - name: glob\n    description: Glob pattern matching the files (e.g., \"**/api.ts\").\ndisable-model-invocation: false\n---\n# Fetch Protocol\nTo fetch files, I will execute:\n```bash\ncd ${path} && eck-snapshot fetch \"${glob}\"\n```\n";
+
+    #[test]
+    fn only_a_shipped_eck_skill_is_removed() {
+        let root = scratch("eck");
+        put(
+            &root,
+            ".agents/skills/eck-fetch/SKILL.md",
+            &ECK_FETCH.replace('\n', "\r\n"),
+        );
+        put(&root, ".agents/skills/eck-scout/SKILL.md", "my own words\n");
+        put(&root, ".agents/skills/other/SKILL.md", "x\n");
+        let found = eck_skills(&root);
+        let shipped: Vec<bool> = found.iter().map(|s| s.shipped).collect();
+        assert_eq!(shipped, [true, false], "{found:?}");
+        let (removed, failed) = remove_eck_skills(&root);
+        assert_eq!(
+            (removed, failed),
+            (vec![".agents/skills/eck-fetch".to_string()], vec![])
+        );
+        assert!(!root.join(".agents/skills/eck-fetch").exists());
+        assert!(root.join(".agents/skills/eck-scout/SKILL.md").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_muse_lock_that_lost_a_file_is_named() {
+        let home = scratch("muse");
+        assert_eq!(muse_lock_problem(&home), None);
+        put(&home, ".config/muse/skills/consult/SKILL.md", "new\n");
+        put(&home, ".config/muse/skills/consult/reference.md", "ref\n");
+        let lock = ".config/muse/skills/.muse/lock.json";
+        put(&home, lock, "{\"v\":1}");
+        assert_eq!(muse_lock_problem(&home), None, "no hashes: an unknown form");
+        let hash = |t: &str| c3_core::sha256_hex(t.as_bytes());
+        put(
+            &home,
+            lock,
+            &format!("[\"{}\",\"{}\"]", hash("old\n"), hash("ref\n")),
+        );
+        let line = muse_lock_problem(&home).unwrap();
+        assert!(
+            line.contains("1 installed C3 skill file(s) (first: consult/SKILL.md)"),
+            "{line}"
+        );
+        put(
+            &home,
+            lock,
+            &format!("[\"{}\",\"{}\"]", hash("new\n"), hash("ref\n")),
+        );
+        assert_eq!(muse_lock_problem(&home), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_state_that_waits_without_a_question_is_named() {
+        let root = scratch("waits");
+        put(
+            &root,
+            ".collab/a/state.md",
+            "# a\n\nBuilding starts on the operator\u{2019}s\nword.\n",
+        );
+        put(
+            &root,
+            ".collab/b/state.md",
+            "Waits for the operator's word: ship it today?\n",
+        );
+        put(
+            &root,
+            ".collab/c/state.md",
+            "The operator's word was given.\n",
+        );
+        assert_eq!(waiting_states(&root), [".collab/a/state.md"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
