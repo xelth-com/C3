@@ -11,6 +11,7 @@
 //! This module is engine-agnostic: it delivers the prompt and captures the streams; parsing
 //! the events into an [`crate::engines`] outcome is the engine adapter's job ([`super::codex`]).
 
+use super::turn_mark;
 use c3_core::run_fs;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -130,14 +131,27 @@ impl BudgetWatch {
 #[derive(Debug)]
 pub enum KillEvent<'a> {
     /// The tree is about to be killed: the root and its descendants from the kill's one read of the
-    /// process table, each with the start time read then (`""` unreadable, `"<gone>"` exited
-    /// meanwhile), or why they could not be enumerated. Nothing is stopped yet.
+    /// process table, or why they could not be enumerated. Nothing is stopped yet.
     Before {
         root: u32,
-        tree: &'a Result<Vec<(u32, String)>, String>,
+        tree: &'a Result<Vec<(u32, Listed)>, String>,
     },
     /// The kill returned (its check is known); the caller has not recorded its result yet.
     After,
+}
+
+/// What the enumeration before a kill knows of one process below the root ([`KillEvent::Before`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listed {
+    /// Of the tree, with the start time (ISO) that identifies it: whoever has the pid with another one
+    /// is somebody else.
+    Runs(String),
+    /// It has exited meanwhile, or its pid is another process's already.
+    Gone,
+    /// Its start time cannot be read.
+    StartUnread,
+    /// Its start time is known; whether it belongs to the tree is not.
+    ParentUnknown,
 }
 
 /// (Wave 7, F30-2) What the caller's write at [`KillEvent::Before`] came to - told back to the
@@ -698,7 +712,7 @@ pub fn run_turn_guarded(req: &SpawnRequest, guard: StreamGuard<'_>) -> TurnResul
 fn read_guard_lines(
     path: &Path,
     offset: &mut u64,
-    carry: &mut String,
+    carry: &mut Vec<u8>,
     discarding: &mut bool,
 ) -> Vec<(String, bool)> {
     use std::io::{Seek, SeekFrom};
@@ -717,34 +731,43 @@ fn read_guard_lines(
         return out;
     };
     *offset += n as u64;
-    let mut chunk = String::from_utf8_lossy(&buf).into_owned();
-    if *discarding {
-        match chunk.find('\n') {
-            Some(nl) => {
-                *discarding = false;
-                chunk = chunk[nl + 1..].to_string();
-            }
-            None => return out,
-        }
-    }
-    carry.push_str(&chunk);
-    while let Some(nl) = carry.find('\n') {
-        let line: String = carry.drain(..=nl).collect();
+    for line in whole_lines(&buf, carry, discarding) {
         let line = line.trim();
         if !line.is_empty() {
             out.push((line.to_string(), false));
         }
     }
     if carry.len() > STREAM_CARRY_CAP {
-        let mut cut = STREAM_CARRY_CAP;
-        while !carry.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        out.push((carry[..cut].to_string(), true));
+        let head = String::from_utf8_lossy(&carry[..STREAM_CARRY_CAP]).into_owned();
+        out.push((head, true));
         carry.clear();
         *discarding = true;
     }
     out
+}
+
+/// The lines `buf` completes, framed as the final reader frames them ([`stream_lines`]: a line feed or
+/// a carriage return ends one). What is unfinished stays in `carry` as bytes: a poll may cut a line
+/// anywhere, inside a BOM or a letter too, and only a whole line is decoded. `discarding`: the rest of
+/// an over-long line is skipped up to its end.
+///
+/// [`stream_lines`]: crate::engines::stream::stream_lines
+fn whole_lines(buf: &[u8], carry: &mut Vec<u8>, discarding: &mut bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut parts = buf.split(|b| matches!(b, b'\n' | b'\r'));
+    let mut part = parts.next().unwrap_or_default();
+    for next in parts {
+        if !std::mem::take(discarding) {
+            carry.extend_from_slice(part);
+            lines.push(String::from_utf8_lossy(carry).into_owned());
+            carry.clear();
+        }
+        part = next;
+    }
+    if !*discarding {
+        carry.extend_from_slice(part);
+    }
+    lines
 }
 
 /// (C3, qwen) One pass of the stream guard over the lines written since its last read; `ended`:
@@ -755,13 +778,14 @@ fn guard_pass(
     guard: &mut dyn FnMut(&str, bool) -> Option<String>,
     path: &Path,
     offset: &mut u64,
-    carry: &mut String,
+    carry: &mut Vec<u8>,
     discarding: &mut bool,
     ended: bool,
 ) -> Option<String> {
     let mut lines = read_guard_lines(path, offset, carry, discarding);
     if ended {
-        let tail = carry.trim();
+        let tail = String::from_utf8_lossy(carry);
+        let tail = tail.trim();
         if !tail.is_empty() && !*discarding {
             lines.push((tail.to_string(), false));
         }
@@ -874,6 +898,10 @@ fn run_turn_inner(
         }
     }
 
+    // what the child starts carries the turn's mark too, however far it is from the child by then
+    let mark = turn_mark::new_mark();
+    cmd.env(turn_mark::TURN_ENV, &mark);
+
     // (C3 0.2.5, F13-1) The sub-agent guard's launch boundary, taken just BEFORE the spawn (whole
     // milliseconds - a rollout stamps its lines to the millisecond): a line the child writes from its
     // first moment on - even while a slow `on_running` still holds the watch back - is of this turn,
@@ -898,10 +926,11 @@ fn run_turn_inner(
     // waited on. The pid is the launcher's; on Windows the real codex is a descendant of the
     // `cmd /c` wrapper, so a mid-run crash leaves the record naming this pid and the next run
     // scans the tree — matching the plugin recording `$proc.Id`.
+    let started_iso = crate::liveness::proc::process_start_iso(child.id()).unwrap_or_default();
+    // what a stop goes by when the process table gives no start for the child then
+    let started = parse_start(&started_iso);
     if let Some(cb) = req.on_running {
-        let pid = child.id();
-        let start = crate::liveness::proc::process_start_iso(pid).unwrap_or_default();
-        cb(pid, start, launch);
+        cb(child.id(), started_iso, launch);
     }
 
     // Feed stdin. muse gets an empty stdin; codex/agy get their text. Closing the handle
@@ -923,7 +952,7 @@ fn run_turn_inner(
     // stream grew, the count of tool calls currently in flight, and the last event time seen.
     let stall_on = req.stall_sec > 0;
     let mut offset: u64 = 0;
-    let mut line_buf = String::new();
+    let mut line_buf = Vec::new();
     let mut last_activity = Instant::now();
     let mut open_tools = ToolCalls::default();
     let mut open_tool_labels = String::new();
@@ -942,7 +971,7 @@ fn run_turn_inner(
     let mut subagent_hit: Option<c3_core::quota::SubagentSignal> = None;
     // (C3, qwen) the stream guard's own read position, carry and refusal
     let mut guard_offset: u64 = 0;
-    let mut guard_carry = String::new();
+    let mut guard_carry = Vec::new();
     let mut guard_discarding = false;
     let mut guard_hit: Option<String> = None;
     let mut budget_thread = String::new();
@@ -956,7 +985,10 @@ fn run_turn_inner(
         // cannot be enumerated: only the root is stopped, its children are left running as orphans
         // and the kill is not confirmed.
         // (wave 3e, F30-2) the caller writes the record that names the tree BEFORE the kill
-        let (mut s, check) = kill_tree_checked(child, launch, req.on_kill);
+        let (mut s, mut check) = kill_tree_checked(child, launch, started, req.on_kill);
+        if !check.not_killed {
+            name_marked(&mut check, &mark, &s);
+        }
         // TEST HOOK: CODEX_CONSULT_TEST_SURVIVORS=<pid>[,<pid>] — these pids, when alive, are
         // reported as survivors of this kill (no test can make a real process outlive a kill).
         // Only ever adds (a stricter outcome), matching `$env:CODEX_CONSULT_TEST_SURVIVORS`.
@@ -1227,7 +1259,7 @@ fn run_turn_inner(
 fn read_stream_growth(
     path: &Path,
     offset: &mut u64,
-    line_buf: &mut String,
+    line_buf: &mut Vec<u8>,
     tool_flight: Option<&dyn Fn(&str) -> ToolFlight>,
     open_tools: &mut ToolCalls,
     oversized: &mut u64,
@@ -1258,20 +1290,7 @@ fn read_stream_growth(
     }
     *offset += n as u64;
     if let Some(flight) = tool_flight {
-        let mut chunk = String::from_utf8_lossy(&buf).into_owned();
-        // (wave 27c, D5) if we are discarding the tail of an over-long line, skip to its end.
-        if *discarding {
-            match chunk.find('\n') {
-                Some(nl) => {
-                    *discarding = false;
-                    chunk = chunk[nl + 1..].to_string();
-                }
-                None => return true, // still no line end — keep discarding; the stream grew
-            }
-        }
-        line_buf.push_str(&chunk);
-        while let Some(nl) = line_buf.find('\n') {
-            let line: String = line_buf.drain(..=nl).collect();
+        for line in whole_lines(&buf, line_buf, discarding) {
             // (F33-5) stripped as the final reader strips it
             let line = crate::engines::stream::live_line(&line);
             if !line.is_empty() {
@@ -1299,7 +1318,7 @@ fn iso_now() -> String {
 #[derive(Debug, Default, PartialEq)]
 struct Found {
     /// As the kill's record names them ([`KillEvent::Before`]).
-    listed: Vec<(u32, String)>,
+    listed: Vec<(u32, Listed)>,
     /// The ones that had ended since the process table was read, with the start time it gives: the stop
     /// must not take whoever has their pid now for them.
     gone: Vec<crate::bounded::Started>,
@@ -1311,10 +1330,9 @@ struct Found {
 }
 
 /// (wave 28c, D8) `Get-DescendantTree`: the descendants of `root` in the process table `table`
-/// ([`crate::liveness::proc::descendants_since`]: by lineage and start time), each listed with the start
-/// time read now - `"<gone>"` when it exited meanwhile or its pid is another process's already, `""`
-/// when it cannot be read. A process with a parent in that tree that only may be its child, and what is
-/// below it, are listed with `""`: they are never killed ([`crate::bounded::doubtful_children`],
+/// ([`crate::liveness::proc::descendants_since`]: by lineage and start time), each listed as
+/// [`Listed`] says. A process with a parent in that tree that only may be its child, and what is
+/// below it, are listed as in doubt: they are never killed ([`crate::bounded::doubtful_children`],
 /// [`crate::bounded::unreadable_below`]).
 fn descendant_tree(
     table: &[crate::liveness::proc::ScanProc],
@@ -1327,14 +1345,14 @@ fn descendant_tree(
         // one read decides: what cannot be read is not gone (F22-2 of release-0.2.23)
         let now = process_start_iso(pid);
         let st = match crate::bounded::identity_at(now.as_deref(), created) {
-            PidIdentity::Alive => now.unwrap_or_default(),
-            PidIdentity::Unknown => String::new(),
+            PidIdentity::Alive => Listed::Runs(now.unwrap_or_default()),
+            PidIdentity::Unknown => Listed::StartUnread,
             PidIdentity::Gone => {
                 found.gone.push((pid, created));
-                "<gone>".to_string()
+                Listed::Gone
             }
         };
-        if st != "<gone>" {
+        if st != Listed::Gone {
             found.tree.push(crate::bounded::InTree {
                 pid,
                 created,
@@ -1348,7 +1366,10 @@ fn descendant_tree(
     let parents = known.iter().map(|&(d, _)| d).chain([root.pid]).collect();
     let never = crate::liveness::proc::own_line(table, std::process::id());
     found.unknown = crate::bounded::unreadable_below(table, &parents, &doubtful, &never);
-    let unknown = found.unknown.iter().map(|&(p, _)| (p, String::new()));
+    let unknown = found.unknown.iter().map(|&(p, start)| match start {
+        Some(_) => (p, Listed::ParentUnknown),
+        None => (p, Listed::StartUnread),
+    });
     found.listed.extend(unknown);
     found
 }
@@ -1404,7 +1425,8 @@ pub(crate) fn root_exited_within(child: &mut Child, ms: u64) -> bool {
 
 /// (wave 27c D16; 28b D14; 28c D8; 28e E1/E23) `Stop-ProcessTreeChecked`: kill the process AND its
 /// descendants (the launcher is usually a shim: cmd.exe or node in front of the real codex), and
-/// say what the kill could confirm. `spawned_at` is a moment just before the child was started. The
+/// say what the kill could confirm. `spawned_at` is a moment just before the child was started, `started` its start time as read right
+/// after. The
 /// root is stopped by its handle, then everything below it - by lineage AND start time, each pid only
 /// while it still is the process that was enumerated - round after round, until a look at the process
 /// table finds nothing more ([`crate::bounded::stop_descendants`]). `taskkill /T` is never used: it
@@ -1429,12 +1451,13 @@ pub(crate) fn root_exited_within(child: &mut Child, ms: u64) -> bool {
 fn kill_tree_checked(
     child: &mut Child,
     spawned_at: chrono::DateTime<chrono::Utc>,
+    started: Option<chrono::DateTime<chrono::Utc>>,
     on_kill: Option<&dyn Fn(KillEvent<'_>) -> KillRecord>,
 ) -> (Vec<u32>, c3_core::engine::KillCheck) {
     let root = child.id();
     let table = table_before_kill();
-    // what is known of the root's start is asked once, here (F32-1 of release-0.2.23)
-    let held = crate::bounded::HeldRoot::find(&table, root, spawned_at);
+    // what is known of the root's start is settled once, here (F32-1 of release-0.2.23)
+    let held = crate::bounded::HeldRoot::find(&table, root, spawned_at, started);
     let found = match &table {
         Ok(t) => Ok(descendant_tree(t, &held.child)),
         Err(why) => Err(why.clone()),
@@ -1520,6 +1543,29 @@ fn kill_tree_checked(
     (alive, check)
 }
 
+/// A start time as [`crate::liveness::proc::process_start_iso`] gives it.
+pub(crate) fn parse_start(iso: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let at = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
+    Some(at.with_timezone(&chrono::Utc))
+}
+
+/// A kill after which something still carries the turn's `mark` is not confirmed: each is named as one
+/// that may still run, beside the `survivors` and the doubtful ones the kill named itself.
+fn name_marked(check: &mut c3_core::engine::KillCheck, mark: &str, survivors: &[u32]) {
+    let left = turn_mark::left_by(mark, &[survivors, &check.unverified].concat());
+    if left.is_empty() {
+        return;
+    }
+    check.confirmed = false;
+    let why = turn_mark::told(&left);
+    check.why = if check.why.is_empty() {
+        why
+    } else {
+        format!("{}; {why}", check.why)
+    };
+    check.unverified.extend(left.iter().map(|(p, _)| *p));
+}
+
 /// (Wave 7b, F38-1) The kill that does not happen - its record could be written nowhere (`why`):
 /// the tree is left alive as the evidence. Its survivors are the root and the descendants of the
 /// enumeration still alive with the start time of the process table; one whose start time cannot be
@@ -1571,15 +1617,27 @@ fn kill_spared_pids() -> Vec<u32> {
 /// caller holds and which was spawned just after `spawned_at`: [`crate::bounded::stop_held_tree`].
 /// Used where only the child's pid is known (the registration-failure path: the `Child` handle is
 /// owned by the running turn) or no confirmation is asked for.
+/// `started`: its start time, where the caller read it at the launch.
 /// `Some(why)` when it cannot be said that nothing of the tree is left (F09-4).
 pub(crate) fn kill_tree_by_pid(
     pid: u32,
     spawned_at: chrono::DateTime<chrono::Utc>,
+    started: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Option<String> {
     if pid == 0 {
         return None;
     }
-    crate::bounded::stop_held_tree(pid, spawned_at).incomplete(pid)
+    let mark = turn_mark::of(pid);
+    let stopped = crate::bounded::stop_known_tree(pid, spawned_at, started);
+    let left = &stopped.left;
+    let named = [&left.alive[..], &left.unread, &left.unsure].concat();
+    let marked = mark.map(|m| turn_mark::left_by(&m, &named));
+    let marked = marked.filter(|l| !l.is_empty());
+    let why: Vec<String> = [stopped.incomplete(pid), marked.map(|l| turn_mark::told(&l))]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!why.is_empty()).then(|| why.join("; "))
 }
 
 /// Kill the tree of a process the caller does not hold, only while `pid` still is the process that
@@ -1888,12 +1946,12 @@ mod tests {
         let td: Option<&dyn Fn(&str) -> ToolFlight> = Some(&flight);
 
         let mut offset = 0u64;
-        let mut line_buf = String::new();
+        let mut line_buf = Vec::new();
         let mut open = ToolCalls::default();
         let mut oversized = 0u64;
         let mut discarding = false;
         let grow = |offset: &mut u64,
-                    line_buf: &mut String,
+                    line_buf: &mut Vec<u8>,
                     open: &mut ToolCalls,
                     oversized: &mut u64,
                     discarding: &mut bool| {
@@ -1980,7 +2038,7 @@ mod tests {
         let td: Option<&dyn Fn(&str) -> ToolFlight> = Some(&flight);
 
         let mut offset = 0u64;
-        let mut line_buf = String::new();
+        let mut line_buf = Vec::new();
         let mut open = ToolCalls::default();
         let mut oversized = 0u64;
         let mut discarding = false;
@@ -2041,7 +2099,7 @@ mod tests {
         let flight = |line: &str| crate::engines::mcode::mcode_tool_flight(line);
         let td: Option<&dyn Fn(&str) -> ToolFlight> = Some(&flight);
         let mut offset = 0u64;
-        let mut line_buf = String::new();
+        let mut line_buf = Vec::new();
         let mut open = ToolCalls::default();
         let mut oversized = 0u64;
         let mut discarding = false;
@@ -2066,6 +2124,32 @@ mod tests {
         }
         assert_eq!(counts, [1, 0, 1, 0]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (@997) A poll may end anywhere: inside a BOM, inside a letter, between the two bytes of a line
+    /// end. The line is judged whole, and a lone carriage return ends one as it does for the final
+    /// reader; what follows an over-long line is read again.
+    #[test]
+    fn a_line_cut_by_a_poll_is_read_whole() {
+        let text = "\u{feff}{\"a\":\"\u{e9}\"}\r\n{\"b\":1}\r{\"c\":\"\u{1f600}\"}\ntail";
+        let bytes = text.as_bytes();
+        for at in 0..=bytes.len() {
+            let (mut carry, mut skip) = (Vec::new(), false);
+            let mut lines = whole_lines(&bytes[..at], &mut carry, &mut skip);
+            lines.extend(whole_lines(&bytes[at..], &mut carry, &mut skip));
+            lines.retain(|l| !l.is_empty());
+            let want: Vec<&str> = crate::engines::stream::stream_lines(text)
+                .into_iter()
+                .filter(|l| !l.is_empty() && *l != "tail")
+                .collect();
+            assert_eq!(lines, want, "cut at {at}");
+            assert_eq!(carry, b"tail");
+        }
+        let (mut carry, mut skip) = (Vec::new(), true);
+        assert!(whole_lines(b"still too long", &mut carry, &mut skip).is_empty());
+        assert!(skip && carry.is_empty());
+        assert_eq!(whole_lines(b"end\rnext\n", &mut carry, &mut skip), ["next"]);
+        assert!(!skip);
     }
 
     // (wave 2b) the launcher quoting: a plain argument (the plugin's bare-token set, `=` included)
@@ -2565,7 +2649,7 @@ mod tests {
             reaped_at: None,
         };
         let found = Found {
-            listed: vec![(child, "<gone>".to_string()), (unknown, String::new())],
+            listed: vec![(child, Listed::Gone), (unknown, Listed::StartUnread)],
             gone: vec![(child, at(101).unwrap())],
             tree: vec![],
             unknown: vec![(unknown, None)],
@@ -2578,7 +2662,10 @@ mod tests {
             assert_eq!(found.unknown, [(child, at(101)), (unknown, None)]);
             assert_eq!(
                 found.listed,
-                [(child, String::new()), (unknown, String::new())]
+                [
+                    (child, Listed::ParentUnknown),
+                    (unknown, Listed::StartUnread)
+                ]
             );
             assert!(found.gone.is_empty() && found.tree.is_empty());
         }
@@ -2683,7 +2770,7 @@ mod tests {
         let spawned_at = chrono::Utc::now();
         let mut child = sleeper();
         let root = child.id();
-        let (survivors, check) = kill_tree_checked(&mut child, spawned_at, Some(&lost));
+        let (survivors, check) = kill_tree_checked(&mut child, spawned_at, None, Some(&lost));
         assert_eq!(told.get(), root, "the hook heard the kill before it");
         let still = child.try_wait().ok().flatten().is_none();
         let _ = child.kill();
@@ -2700,7 +2787,7 @@ mod tests {
         let durable = |_: KillEvent<'_>| KillRecord::Durable { fallback: true };
         let spawned_at = chrono::Utc::now();
         let mut child = sleeper();
-        let (_, check) = kill_tree_checked(&mut child, spawned_at, Some(&durable));
+        let (_, check) = kill_tree_checked(&mut child, spawned_at, None, Some(&durable));
         assert!(check.confirmed, "{check:?}");
     }
 
@@ -2866,6 +2953,29 @@ mod tests {
         (r, told)
     }
 
+    /// (@661, @931) A helper whose parent had ended before the stop has no lineage left to the turn, only
+    /// its mark: it is named, not stopped, and the kill is not confirmed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stop_names_the_orphan_that_still_carries_the_turns_mark() {
+        let dir = stream_guard_dir("orphan");
+        let stub = dir.join("orphan.sh");
+        let script = "(setsid sleep 60 >/dev/null 2>&1 </dev/null &)\nexec sleep 60";
+        std::fs::write(&stub, script).unwrap();
+        let argv = [stub.display().to_string()];
+        let (r, _) = stream_guarded(&dir, "sh", &argv, 2);
+        assert_eq!(r.stop, TurnStop::Timeout, "{r:?}");
+        let check = r.kill.clone().expect("a kill check");
+        let [orphan] = check.unverified[..] else {
+            panic!("one orphan: {r:?}");
+        };
+        crate::liveness::proc::terminate_pid(orphan);
+        assert!(!check.confirmed && r.survivors.is_empty(), "{r:?}");
+        let why = format!("pid {orphan} (sleep) still carries this turn's mark");
+        assert!(check.why.starts_with(&why), "{}", check.why);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// (C3, qwen, F03-2) An over-long line reaches the guard as its first 1 MiB with `cut` true,
     /// once; the lines after it are whole again.
     #[test]
@@ -2874,7 +2984,7 @@ mod tests {
         let path = dir.join("events.jsonl");
         let blob = "y".repeat(STREAM_CARRY_CAP + 10);
         std::fs::write(&path, format!("first\n{blob}")).unwrap();
-        let (mut off, mut carry, mut disc) = (0u64, String::new(), false);
+        let (mut off, mut carry, mut disc) = (0u64, Vec::new(), false);
         let a = read_guard_lines(&path, &mut off, &mut carry, &mut disc);
         assert_eq!(a.len(), 2);
         assert_eq!(a[0], ("first".to_string(), false));

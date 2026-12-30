@@ -309,16 +309,9 @@ pub(crate) fn compaction_count(paths: &[&Path]) -> u64 {
             if !line.to_ascii_lowercase().contains("ompact") {
                 continue;
             }
-            let t = line.trim();
-            if !t.starts_with('{') {
-                continue;
-            }
-            let Ok(o) = serde_json::from_str::<serde_json::Value>(t) else {
+            let Some(o) = crate::engines::stream::record(line) else {
                 continue;
             };
-            if !o.is_object() {
-                continue;
-            }
             let ty = o.get("type").and_then(|v| v.as_str()).unwrap_or("");
             if EVENT_TYPES.contains(&ty) {
                 n += 1;
@@ -4845,6 +4838,7 @@ fn run_live(mut ctx: Context) -> i32 {
                 r.child_start_time = child_start;
                 r.events = cb_events.clone();
                 r.note = String::new();
+                let started = crate::engines::subprocess::parse_start(&r.child_start_time);
                 let write = if forced {
                     Err("injected: registration write failed".to_string())
                 } else {
@@ -4855,7 +4849,8 @@ fn run_live(mut ctx: Context) -> i32 {
                 if let Err(err) = write {
                     // Fail closed: stop the child tree by pid, leave the record at `launching`.
                     // The turn that started it still holds it.
-                    let left = crate::engines::subprocess::kill_tree_by_pid(child_pid, launch);
+                    let left =
+                        crate::engines::subprocess::kill_tree_by_pid(child_pid, launch, started);
                     r.state = PendingState::Launching;
                     r.child_pid = None;
                     r.child_start_time = String::new();

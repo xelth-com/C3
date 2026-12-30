@@ -8,6 +8,7 @@
 //! ([`main_kill_check`], [`secondary_kill`]) live here too.
 
 use super::*;
+use crate::engines::subprocess::Listed;
 use c3_core::run_fs;
 
 /// (wave 28e, E1 / E18 / E23) What a tree kill left behind that keeps the recovery record (state
@@ -326,41 +327,60 @@ fn pre_kill_note(turn: &str, root: u32) -> String {
 
 /// (wave 3e, F30-2) The record a kill writes BEFORE it stops anything: `prior` (the record on disk)
 /// in state `survivors`, naming the root and every live descendant of the kill's enumeration
-/// (`{pid, start_time, name}`; one whose start time could not be read in `unverified[]` `{pid,
-/// why}`), with `kill_unconfirmed` ([`pre_kill_why`], unless the record already holds one). A tree
+/// (`{pid, start_time, name}`, by the identity the enumeration read: whoever got such a pid since is not
+/// recorded; one in doubt in `unverified[]` `{pid, why}`), with `kill_unconfirmed` ([`pre_kill_why`], unless the record already holds one). A tree
 /// that could not be enumerated names the root only - the unknown-tree scan covers the rest.
 fn pre_kill_record(
     prior: &PendingRecord,
     turn: &str,
     root: u32,
-    tree: &Result<Vec<(u32, String)>, String>,
+    tree: &Result<Vec<(u32, Listed)>, String>,
 ) -> PendingRecord {
     let mut r = prior.clone();
     r.state = PendingState::Survivors;
-    let mut known = vec![root];
-    let mut unknown: Vec<u32> = Vec::new();
-    if let Ok(descendants) = tree {
-        for (pid, start) in descendants {
-            match start.as_str() {
-                "<gone>" => {}
-                "" => unknown.push(*pid),
-                _ => known.push(*pid),
-            }
-        }
-    }
     let named = |list: &[serde_json::Value], pid: u32| {
         list.iter()
             .any(|e| e.get("pid").and_then(|p| p.as_u64()) == Some(u64::from(pid)))
     };
-    for e in survivor_entries(&known) {
+    let mut running = survivor_entries(&[root]);
+    let (mut unread, mut unsure) = (Vec::new(), Vec::new());
+    for (pid, listed) in tree.iter().flatten() {
+        match listed {
+            Listed::Gone => {}
+            Listed::StartUnread => unread.push(*pid),
+            Listed::ParentUnknown => unsure.push(*pid),
+            Listed::Runs(start) => {
+                for mut e in survivor_entries(&[*pid]) {
+                    let now = e["start_time"].as_str().unwrap_or_default();
+                    if now.is_empty() || crate::liveness::proc::same_start_time(now, start) {
+                        e["start_time"] = start.as_str().into();
+                        running.push(e);
+                    }
+                }
+            }
+        }
+    }
+    for e in running {
         let pid = e.get("pid").and_then(|p| p.as_u64()).unwrap_or(0) as u32;
         if !named(&r.survivors, pid) {
             r.survivors.push(e);
         }
     }
-    if !unknown.is_empty() {
-        let why = format!("start time of pid {} unreadable", join_pids(&unknown));
-        for pid in &unknown {
+    let doubts = [
+        (
+            &unread,
+            format!("start time of pid {} unreadable", join_pids(&unread)),
+        ),
+        (
+            &unsure,
+            format!(
+                "whether pid {} belongs to the stopped tree cannot be told",
+                join_pids(&unsure)
+            ),
+        ),
+    ];
+    for (pids, why) in doubts {
+        for pid in pids {
             if !named(&r.unverified, *pid) {
                 r.unverified
                     .push(serde_json::json!({ "pid": pid, "why": why }));
@@ -459,7 +479,7 @@ impl KillSite {
         &self,
         turn: &str,
         root: u32,
-        tree: &Result<Vec<(u32, String)>, String>,
+        tree: &Result<Vec<(u32, Listed)>, String>,
     ) -> crate::engines::subprocess::KillRecord {
         use crate::engines::subprocess::KillRecord;
         let path = store_pending_path(&self.store, &self.pending);
@@ -1122,9 +1142,33 @@ mod kill_record_tests {
         let (store, pending, path, base) = running_store("prekill", me);
         let site = KillSite::new(store, pending, base.clone(), "");
         let hook = site.hook("timeout continuation");
-        let tree: Result<Vec<(u32, String)>, String> = Ok(vec![
-            (4_000_001, String::new()),
-            (4_000_002, "<gone>".into()),
+        let sleeper = || {
+            let mut cmd = if cfg!(windows) {
+                std::process::Command::new("ping")
+            } else {
+                std::process::Command::new("sleep")
+            };
+            if cfg!(windows) {
+                cmd.args(["-n", "60", "127.0.0.1"]);
+            } else {
+                cmd.arg("60");
+            }
+            cmd.stdout(std::process::Stdio::null()).spawn().unwrap()
+        };
+        let (reused, below) = (sleeper(), sleeper());
+        let seen = crate::liveness::proc::process_info(below.id()).expect("it runs");
+        let (below_start, below_name) = (seen.start, seen.name);
+        // (@938, @940) a live pid with another start than the enumeration read is somebody else's; the
+        // two kinds of doubt are told apart
+        let tree: Result<Vec<(u32, Listed)>, String> = Ok(vec![
+            (4_000_001, Listed::StartUnread),
+            (4_000_002, Listed::Gone),
+            (4_000_003, Listed::ParentUnknown),
+            (
+                reused.id(),
+                Listed::Runs("2020-01-01T00:00:00.0000000Z".into()),
+            ),
+            (below.id(), Listed::Runs(below_start.clone())),
         ]);
         hook(crate::engines::subprocess::KillEvent::Before {
             root: me,
@@ -1136,11 +1180,21 @@ mod kill_record_tests {
         assert_eq!(r["child_pid"], me);
         assert_eq!(
             r["survivors"],
-            serde_json::json!([{ "pid": me, "start_time": info.start, "name": info.name }])
+            serde_json::json!([
+                { "pid": me, "start_time": info.start, "name": info.name },
+                { "pid": below.id(), "start_time": below_start, "name": below_name }
+            ])
         );
+        for mut child in [reused, below] {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
         assert_eq!(
             r["unverified"],
-            serde_json::json!([{ "pid": 4_000_001, "why": "start time of pid 4000001 unreadable" }])
+            serde_json::json!([
+                { "pid": 4_000_001, "why": "start time of pid 4000001 unreadable" },
+                { "pid": 4_000_003, "why": "whether pid 4000003 belongs to the stopped tree cannot be told" }
+            ])
         );
         assert_eq!(
             r["kill_unconfirmed"],
