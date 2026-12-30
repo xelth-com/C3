@@ -467,7 +467,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   times lie more than ten minutes apart the earlier one counts and the verdict names both. (z.ai prints
   its own time zone without saying so; C3 reads it as UTC+8.) A spent balance or a refused subscription
   (HTTP 402, `usage balance exhausted`, `insufficient balance`, a plan that does not cover the CLI) keeps
-  the reviewer out until its weekly or monthly window resets when that is known, else for 24 hours; a
+  the reviewer out until its weekly or monthly window resets when that window reads as used up, else for 6 hours; a
   usable reply ends it at once.
 - **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
   than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon

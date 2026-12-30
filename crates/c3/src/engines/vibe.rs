@@ -650,6 +650,7 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
     let mut acted: Vec<usize> = Vec::new();
     let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
+    let mut last_damage: Option<usize> = None;
 
     for (i, raw) in lines.iter().enumerate() {
         let t = raw.trim();
@@ -667,6 +668,7 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
             }
             StreamLine::Damaged => {
                 let is_last = Some(i) == last_idx;
+                last_damage = Some(i);
                 if (!is_last || !allow_partial_last) && r.malformed.is_empty() {
                     r.malformed = format!("line {} is not a JSON object", i + 1);
                 }
@@ -789,7 +791,7 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
         r.error = "the vibe stream holds an error record".to_string();
         r.error_silent = true;
     }
-    r.unfinished = unfinished(&items, &acted);
+    r.unfinished = unfinished(&items, &acted, last_damage);
     // (0.2.16, F02-4) The answer is the committed text after the last COMPLETED READ: a denied,
     // failed, cancelled or skipped call, or Vibe's own bookkeeping (a todo, a tool discovery), after
     // the final message read nothing, so it does not void the answer. A call keeps the place it was
@@ -823,8 +825,9 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
 
 /// Why a stream does not end as a worker's finished turn does (`acted`: the record each of `items`
 /// last did something in), `''` when it does. A call that did nothing - failed, denied, cancelled,
-/// skipped - or only kept the todo list after the last message does not count against it.
-fn unfinished(items: &[VibeItem], acted: &[usize]) -> String {
+/// skipped - or only kept the todo list after the last message does not count against it. A damaged line
+/// after that message does: nobody knows what it held.
+fn unfinished(items: &[VibeItem], acted: &[usize], last_damage: Option<usize>) -> String {
     let in_flight = items
         .iter()
         .any(|it| matches!(it, VibeItem::Effect { status, .. } if !effect_closed(status)));
@@ -847,6 +850,8 @@ fn unfinished(items: &[VibeItem], acted: &[usize]) -> String {
         "it holds no committed message"
     } else if other > committed {
         "its last committed message is not the last thing the session did"
+    } else if last_damage > committed {
+        "a damaged line follows its last committed message"
     } else {
         ""
     }
@@ -859,8 +864,8 @@ pub type WorkerExport = Result<VibeExport, String>;
 /// Whether a Vibe WORKER's turn finished, and why not. An error in the stream or the export: no. With
 /// an export its `outcome` decides - only `finished` is done, whatever text the stream ends with (a turn
 /// stopped at `--max-turns` has one too); it is the engine's own end record, so a damaged line elsewhere
-/// does not undo it. Without one the stream has to be whole and to end as [`VibeEvents::unfinished`]
-/// asks. `Ok(false)`: nothing at all shows an end.
+/// does not undo it. Without one the stream has to end as [`VibeEvents::unfinished`]
+/// asks; that end excuses a damaged line before it as well. `Ok(false)`: nothing at all shows an end.
 pub fn vibe_worker_verdict(
     events: &VibeEvents,
     export: Option<&WorkerExport>,
@@ -896,17 +901,16 @@ pub fn vibe_worker_verdict(
             named(&e.stop_reason)
         ));
     }
-    if !events.malformed.is_empty() {
-        return Err(format!(
-            "the vibe event stream is damaged: {}",
-            events.malformed
-        ));
-    }
-    if events.records == 0 {
+    if events.records == 0 && events.malformed.is_empty() {
         return Ok(false);
     }
     if events.unfinished.is_empty() {
         Ok(true)
+    } else if !events.malformed.is_empty() {
+        Err(format!(
+            "the vibe event stream is damaged: {}; {}",
+            events.malformed, events.unfinished
+        ))
     } else {
         Err(format!(
             "vibe wrote no export.json, and its event stream does not end as a finished turn: {}",
@@ -1912,6 +1916,11 @@ mod tests {
         let silent = format!("{}\n{{\"type\":\n", done("e1", "completed"));
         assert_eq!(verdict(&silent, Some(EXPORT)), Ok(true));
         assert!(verdict(&silent, None).unwrap_err().contains("line 2"));
+        // without one a damaged line before the last message is excused, one after it is not
+        let before = format!("{{\"type\":\n{spoken}");
+        assert_eq!(verdict(&before, None), Ok(true));
+        let why = verdict(&format!("{spoken}\n{{\"type\":\n"), None).unwrap_err();
+        assert!(why.contains("line 3") && why.contains("follows"), "{why}");
         // without one: a call in flight, a call done after the message, a message not settled
         let announced = [say("m1", "I will edit it."), done("e1", "running")];
         let why = verdict(&announced.join("\n"), None).unwrap_err();

@@ -28,8 +28,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 ### Changed
 
 - A spent balance or a refused subscription (HTTP 402, "usage balance exhausted", "insufficient balance", Kimi's "your
-  subscription does not have access") keeps the reviewer out until its weekly or monthly window resets when that is known,
-  else for 24 hours instead of one. A usable reply ends it, and so does a new window or, for Grok, a later reading with room.
+  subscription does not have access") keeps the reviewer out until its weekly or monthly window resets when that window reads as
+  used up, else for 6 hours instead of one. A usable reply ends it, and so does a new window or, for Grok, a later reading with room.
 - When the reset a refusal named and the plan's window disagree by more than ten minutes, the earlier one counts and the
   verdict names both; a new window ends the hold.
 - `c3 doctor` names the old `.agents/skills/eck-*` skill copies, and `--fix` removes those still as shipped.
@@ -43,7 +43,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.
-- `kimi-for-coding-highspeed`, which has no effort levels, is sent none.
+- `kimi-for-coding-highspeed`, which has no effort levels, is sent none unless `--native-effort` asks for one.
 - Grok reviews at `xhigh` when `max` or `xhigh` is asked and its own model list names that level (it was `high`).
 - `c3 arena` with a closed pipe (`c3 arena | head`) still queues and sends the votes, and ends with 0.
 - The session-start line about a missing `settings.json` speaks beside any leftover of C3's write, and a very long file name no longer cuts off what to do.
@@ -52,7 +52,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - The command `c3 suggest` prints quotes a path that holds a quote or `$`.
 - A damaged line in a worker's event stream is named with its line number, in `run.json` (`stream_damage`), the summary and `--status`. It no longer fails a run that has its engine's own end; a run without one says that its stream is damaged.
 - A `vibe` worker is `done` only when Vibe's own export says `finished`, or, without an export, when a message was the last thing it did and no tool call was open. A structured `error` in its stream counts as an error.
-- A `grok` worker is `done` only on the stop reason `end_turn`; another reason is `died` and is named.
+- A `grok` worker is `done` on the stop reason `end_turn`, or when its end names none; another reason is `died` and is named.
 - A `mimo` worker with an `endpoint` entry is refused before anything starts, as a `qwen` one is. The reviewer keeps that mode.
 - A `mimo` turn waits at most 60 seconds for C3's own mimo home when another turn holds it, as `qwen` does; before, up to its whole time limit.
 - `--kick` and `--resume` no longer pick a discarded run, and say so when it is named.
