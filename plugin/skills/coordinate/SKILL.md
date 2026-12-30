@@ -151,6 +151,8 @@ these advise, these work", set it yourself (the MCP tool `c3_roster` has the sam
   snapshot, optionally a git delta since the last full snapshot's anchor (kept in `.c3/anchor`);
   `--state` writes the hand-off snapshot into `.c3/snapshots/` for a web reviewer that has no
   bridge (`c3 finish` writes none unless given `--snapshot`).
+- `c3 finish` commits the tracked changes and names the untracked files it left out: add one with `--add <path>`,
+  all with `--include-untracked`; `--staged-only` commits the index as it is (MCP: `add`, `include_untracked`, `staged_only`).
 - `c3 index build|rebuild|query|stats` — the local code index (embedded SurrealDB, per project; opt-in: `cargo install --features index-surreal`, else it reports `none`).
   Never required for a consultation; `query` is BM25 + reciprocal-rank with a bounded 1-hop
   expansion.

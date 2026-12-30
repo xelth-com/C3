@@ -6,8 +6,8 @@
 //! with `git hash-object -w` for its `patch.diff` baseline, but no ref or commit). Each of the
 //! three first makes sure C3's project folder `.c3/` is in place ([`crate::state_dir::ensure`]:
 //! an existing `.eck/` is moved once). [`run_finish`] writes the agent report
-//! (`.c3/last-report.md`), prepends a journal entry, stages everything with
-//! `git add -A`, unstages the machine-local never-commit set ([`never_commit`]), runs the
+//! (`.c3/last-report.md`), prepends a journal entry, stages what [`Staging`]
+//! says (never an untracked file nobody named: those are left out and listed), unstages the machine-local never-commit set ([`never_commit`]), runs the
 //! secret gate over the staged content ([`secret_gate`]), commits, and - only when asked
 //! (`--snapshot`, 0.2.5) - writes a delta snapshot into the hand-off folder. (0.2.5) Before any of
 //! that it runs the repository's own pre-finish checks ([`checks`]: `"finish_checks"` in
@@ -29,6 +29,98 @@ use crate::pack::snapshot::{self, SnapshotOpts};
 use crate::state_dir;
 use secret_gate::SecretHit;
 
+/// What `c3 finish` puts into the commit. A file that is already in the index (`git add`) counts as
+/// named by the caller in every mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Staging {
+    /// The changes of the tracked files, plus the untracked files and folders named here
+    /// (`--add`, repo-relative).
+    Tracked { add: Vec<String> },
+    /// `--include-untracked`: `git add -A`.
+    All,
+    /// `--staged-only`: exactly the index as the caller left it.
+    IndexOnly,
+}
+
+impl Staging {
+    /// From the flags of the command line or the MCP tool; two that contradict each other are refused.
+    pub fn from_flags(
+        include_untracked: bool,
+        add: Vec<String>,
+        staged_only: bool,
+    ) -> Result<Staging, String> {
+        match (include_untracked, staged_only) {
+            (true, true) => Err("--staged-only and --include-untracked exclude each other".into()),
+            (false, true) if !add.is_empty() => {
+                Err("--staged-only and --add exclude each other".into())
+            }
+            (false, true) => Ok(Staging::IndexOnly),
+            (true, false) => Ok(Staging::All),
+            (false, false) => Ok(Staging::Tracked { add }),
+        }
+    }
+}
+
+/// How many left-out paths the text names before it counts the rest.
+const LEFT_OUT_SHOWN: usize = 20;
+
+/// What a finish did not commit and nobody asked it to leave: said in every outcome, so that a new
+/// file is never lost silently.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Untracked, not ignored files outside the never-commit set.
+    pub untracked: Vec<String>,
+    /// (`--staged-only`) Tracked files with changes that are not in the index.
+    pub unstaged: Vec<String>,
+}
+
+impl LeftOut {
+    /// Read from the repository once the staging is done.
+    fn read(repo: &Path, staging: &Staging) -> Result<LeftOut, String> {
+        Ok(LeftOut {
+            untracked: git::untracked(repo)?
+                .into_iter()
+                .filter(|p| !never_commit::is_never_commit(p))
+                .collect(),
+            unstaged: if *staging == Staging::IndexOnly {
+                git::unstaged_changes(repo)?
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    /// The lines the text output carries; empty when nothing was left out.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut section = |head: String, paths: &[String]| {
+            if paths.is_empty() {
+                return;
+            }
+            out.push(head);
+            out.extend(paths.iter().take(LEFT_OUT_SHOWN).map(|p| format!("  {p}")));
+            if paths.len() > LEFT_OUT_SHOWN {
+                out.push(format!("  ... and {} more", paths.len() - LEFT_OUT_SHOWN));
+            }
+        };
+        section(
+            format!(
+                "NOT committed: {} untracked file(s) (name one with --add <path>, or take all with --include-untracked):",
+                self.untracked.len()
+            ),
+            &self.untracked,
+        );
+        section(
+            format!(
+                "NOT committed: {} tracked file(s) with changes that are not staged (--staged-only):",
+                self.unstaged.len()
+            ),
+            &self.unstaged,
+        );
+        out
+    }
+}
+
 /// Options for [`run_finish`].
 #[derive(Debug, Clone)]
 pub struct FinishOpts {
@@ -45,6 +137,8 @@ pub struct FinishOpts {
     pub allow_secret: Vec<String>,
     /// Go on without the pre-finish checks (`--skip-checks`); said in the output and the journal.
     pub skip_checks: bool,
+    /// What goes into the commit.
+    pub staging: Staging,
 }
 
 /// What became of the pre-finish checks of a successful [`run_finish`].
@@ -103,6 +197,8 @@ pub struct FinishResult {
     pub staged: Vec<String>,
     /// The never-commit paths that were unstaged.
     pub unstaged: Vec<String>,
+    /// What stayed out of the commit and is not in the never-commit set.
+    pub left_out: LeftOut,
     pub snapshot_path: Option<PathBuf>,
     pub snapshot_note: Option<String>,
     pub pruned: usize,
@@ -125,8 +221,8 @@ pub struct FailResult {
 /// Why `c3 finish` refused or failed.
 #[derive(Debug)]
 pub enum FinishError {
-    /// Nothing was staged and `--allow-empty` was not given.
-    NothingToCommit,
+    /// Nothing was staged and `--allow-empty` was not given; what was left out.
+    NothingToCommit(LeftOut),
     /// Staged files carry secret-shaped values; nothing was unstaged.
     Secrets(Vec<SecretHit>),
     /// The commit MESSAGE carries a secret-shaped value (the kinds). `--allow-secret` cannot
@@ -141,8 +237,12 @@ pub enum FinishError {
 impl std::fmt::Display for FinishError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FinishError::NothingToCommit => {
-                write!(f, "nothing to commit (use --allow-empty to commit anyway)")
+            FinishError::NothingToCommit(left) => {
+                write!(f, "nothing to commit (use --allow-empty to commit anyway)")?;
+                for line in left.lines() {
+                    write!(f, "\n{line}")?;
+                }
+                Ok(())
             }
             FinishError::Secrets(hits) => {
                 // The unreadable-staged-LIST pseudo-hit is not a real file, so --allow-secret can
@@ -260,6 +360,29 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         return Err(FinishError::MessageSecret(kinds));
     }
 
+    // 0-1. The staging is refused before anything runs or is written: a named path that is not there,
+    //      an index the caller wants committed as it is although it holds machine-local files.
+    match &opts.staging {
+        Staging::Tracked { add } => {
+            git::add_paths(repo, add, true).map_err(FinishError::Other)?;
+        }
+        Staging::IndexOnly => {
+            let held: Vec<String> = git::staged_name_status(repo)
+                .map_err(FinishError::Other)?
+                .into_iter()
+                .filter(|(c, p)| *c != 'D' && never_commit::is_never_commit(p))
+                .map(|(_, p)| p)
+                .collect();
+            if !held.is_empty() {
+                return Err(FinishError::Other(format!(
+                    "refusing to finish: --staged-only, and the index holds machine-local run files that are never committed: {} - unstage them (git restore --staged <path>)",
+                    held.join(", ")
+                )));
+            }
+        }
+        Staging::All => {}
+    }
+
     // 0a. (0.2.5) The repository's own pre-finish checks, before anything is written or staged: a
     //     failing one refuses with nothing changed. `--skip-checks` goes on and says so.
     let configured = checks::configured(repo);
@@ -289,6 +412,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
 
     // 0b. The project folder (an existing `.eck/` moved once, stubs, the `.gitignore` line - before
     //     the staging, so a `.gitignore` change is part of the commit).
+    let had_gitignore = repo.join(".gitignore").exists();
     let ensured = state_dir::ensure(repo, Some(&opts.collab_root)).map_err(FinishError::Other)?;
 
     // 1-2. Report + journal (before any git write, so they are part of the commit). Skipped checks
@@ -308,13 +432,30 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     let state = state_dir::moved_with_folder(repo, &state);
     let collab = state_dir::moved_with_folder(repo, &opts.collab_root);
 
-    // 3. Stage everything (honours .gitignore).
-    git::add_all(repo).map_err(FinishError::Other)?;
+    // 3. Stage what was asked for (honours .gitignore). A `.gitignore` this very run created is C3's
+    //    own file and goes along.
+    match &opts.staging {
+        Staging::All => git::add_all(repo).map_err(FinishError::Other)?,
+        Staging::Tracked { add } => {
+            git::add_tracked(repo).map_err(FinishError::Other)?;
+            let mut add = add.clone();
+            if ensured.gitignore_added && !had_gitignore {
+                add.push(".gitignore".to_string());
+            }
+            git::add_paths(repo, &add, false).map_err(FinishError::Other)?;
+        }
+        Staging::IndexOnly => {}
+    }
 
-    // 4. Unstage the never-commit set.
-    let status_z = git::status_porcelain_z(repo).map_err(FinishError::Other)?;
-    let to_unstage = never_commit::paths_to_unstage(&status_z);
+    // 4. Unstage the never-commit set (an index taken as it is holds none, see 0-1).
+    let to_unstage = if opts.staging == Staging::IndexOnly {
+        Vec::new()
+    } else {
+        let status_z = git::status_porcelain_z(repo).map_err(FinishError::Other)?;
+        never_commit::paths_to_unstage(&status_z)
+    };
     git::unstage(repo, &to_unstage).map_err(FinishError::Other)?;
+    let left_out = LeftOut::read(repo, &opts.staging).map_err(FinishError::Other)?;
 
     // 5. Secret gate over the STAGED content. On a hit, nothing is unstaged.
     let hits = secret_gate::scan_staged(repo, &opts.allow_secret);
@@ -325,7 +466,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     // 6. The staged list; refuse an empty commit unless --allow-empty.
     let staged_entries = git::staged_name_status(repo).map_err(FinishError::Other)?;
     if staged_entries.is_empty() && !opts.allow_empty {
-        return Err(FinishError::NothingToCommit);
+        return Err(FinishError::NothingToCommit(left_out));
     }
     let staged: Vec<String> = staged_entries
         .iter()
@@ -336,7 +477,12 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     git::commit(repo, &opts.message, opts.allow_empty).map_err(FinishError::Other)?;
     let commit = git::head(repo).unwrap_or_default();
     let committed_paths: Vec<String> = staged_entries.into_iter().map(|(_, p)| p).collect();
-    crate::work::record::record_finish_survival(repo, &collab, &committed_paths);
+    crate::work::record::record_finish_survival(
+        repo,
+        &collab,
+        &committed_paths,
+        &left_out.untracked,
+    );
 
     // 8. The hand-off snapshot, only when asked (`--snapshot`).
     let (snapshot_path, snapshot_note, pruned) = if opts.snapshot {
@@ -349,6 +495,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         commit,
         staged,
         unstaged: to_unstage,
+        left_out,
         snapshot_path,
         snapshot_note,
         pruned,

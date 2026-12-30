@@ -653,7 +653,21 @@ impl KeyScrub {
         s
     }
 
-    fn marker(&self) -> String {
+    /// The variable's name.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Where `text` holds the value as it is written.
+    pub(crate) fn places(&self, text: &str) -> Vec<std::ops::Range<usize>> {
+        self.forms
+            .iter()
+            .flat_map(|f| text.match_indices(f.as_str()))
+            .map(|(i, m)| i..i + m.len())
+            .collect()
+    }
+
+    pub(crate) fn marker(&self) -> String {
         format!("<redacted:{}>", self.name)
     }
 
@@ -922,7 +936,7 @@ fn answer_texts(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
 
 /// Every string in `v`, in order, with the names of the fields it lies in. A part of a list is named
 /// by its `type` too.
-fn each_text(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
+pub(crate) fn each_text(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
     fn walk(v: &mut Value, field: &str, f: &mut dyn FnMut(&str, &mut String)) {
         match v {
             Value::String(s) => f(field, s),
@@ -948,7 +962,7 @@ fn each_text(v: &mut Value, f: &mut dyn FnMut(&str, &mut String)) {
 }
 
 /// `s` with one level of JSON string escapes decoded; `None` when it has none.
-fn unescaped(s: &str) -> Option<String> {
+pub(crate) fn unescaped(s: &str) -> Option<String> {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     let mut found = false;

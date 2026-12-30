@@ -159,7 +159,7 @@ fn mcp_finish_task_lets_an_allowed_secret_file_through() {
     };
     let r = call(
         1,
-        json!({ "status": "done", "message": "chore: allowed secret" }),
+        json!({ "status": "done", "message": "chore: allowed secret", "add": ["cfg.txt"] }),
     );
     assert_eq!(r["result"]["isError"], true, "{r}");
     let text = r["result"]["content"][0]["text"].as_str().unwrap_or("");
@@ -169,7 +169,7 @@ fn mcp_finish_task_lets_an_allowed_secret_file_through() {
     let r = call(
         2,
         json!({ "status": "done", "message": "chore: allowed secret",
-            "allow_secret": ["cfg.txt"] }),
+            "add": ["cfg.txt"], "allow_secret": ["cfg.txt"] }),
     );
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(

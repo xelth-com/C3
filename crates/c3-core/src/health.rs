@@ -134,7 +134,7 @@ pub fn failure_kind(class: &str, text: &str) -> String {
         return String::new();
     }
     if billing_refusal(text)
-        || Regex::new(r"(?i)\b402\b|payment[ _]required")
+        || Regex::new(r#"(?i)(status|http|error|code)[^0-9a-z]{0,8}(code[^0-9a-z]{0,4})?402\b|^\W*402\b|payment[ _]required"#)
             .unwrap()
             .is_match(text)
     {
@@ -5880,7 +5880,7 @@ mod retry_after_tests {
 mod failure_class_tests {
     use super::*;
 
-    // Real refusals of vendors that want to be paid: class quota, kind balance, a day without a reset
+    // Real refusals of vendors that want to be paid: class quota, kind balance
     #[test]
     fn a_billing_refusal_is_quota_of_kind_balance() {
         for m in [
@@ -5905,6 +5905,15 @@ mod failure_class_tests {
             assert_eq!(provider_failure_class(m), "quota", "{m}");
             assert_eq!(failure_kind("quota", m), "", "{m}");
         }
+        // 402 is a status only where it stands as one
+        for (m, kind) in [
+            (r#"{"code":402,"message":"plan"}"#, "balance"),
+            ("exceeded quota: HTTP 402", "balance"),
+            ("402 quota exceeded", "balance"),
+            ("usage limit reached: 402 requests this hour", ""),
+        ] {
+            assert_eq!(failure_kind("quota", m), kind, "{m}");
+        }
         assert_eq!(failure_kind("quota", "429 too many requests"), "burst");
         assert_ne!(
             provider_failure_class("the subscription list was not found"),
@@ -5915,7 +5924,7 @@ mod failure_class_tests {
     // the record of an earlier build, which kept Kimi's refusal as `unknown`, holds the seat too; a
     // later usable reply ends it
     #[test]
-    fn a_billing_refusal_holds_a_day_and_a_reply_ends_it() {
+    fn a_billing_refusal_holds_six_hours_and_a_reply_ends_it() {
         let run = |when: &str, outcome: &str, pf: Value| {
             serde_json::json!({"n": 1, "when": when, "finished_at": when, "bridge_outcome": outcome,
                 "reviewer": {"provider_fingerprint": "fp"}, "provider_failure": pf})
@@ -5930,9 +5939,9 @@ mod failure_class_tests {
         let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
         let quota = |runs: &[Value], now: &str| endpoint_health(runs, "fp", at(now)).quota;
         let one = [refused.clone()];
-        let q = quota(&one, "2026-12-30T09:00:00+00:00").unwrap();
+        let q = quota(&one, "2026-12-29T15:59:00+00:00").unwrap();
         assert_eq!((q.class.as_str(), q.kind.as_str()), ("quota", "balance"));
-        assert!(quota(&one, "2026-12-30T10:01:00+00:00").is_none());
+        assert!(quota(&one, "2026-12-29T16:01:00+00:00").is_none());
         let ok = run("2026-12-29T12:00:00+00:00", "usable reply", Value::Null);
         assert!(quota(&[refused, ok], "2026-12-29T13:00:00+00:00").is_none());
     }

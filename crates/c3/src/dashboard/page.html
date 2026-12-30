@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>C3</title>
+<link rel="icon" href="data:,">
+<style nonce="{{nonce}}">
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --line: #e7e7e7;
+  --accent: #257de0; --accent-track: #cce3fd; --warn: #fbb315; --warn-track: #fdeec8;
+  --bad: #dc3c3d; --bad-track: #f8d8d8; --good: #0aac23;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #303030;
+    --accent: #338ced; --accent-track: #0f3260; --warn-track: #4a3710; --bad-track: #4d1c1d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main, header { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+header { display: flex; align-items: center; gap: 12px; padding-top: 14px; padding-bottom: 6px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 17px; margin: 0; }
+h3 { font-size: 14px; margin: 18px 0 6px; font-weight: 600; }
+section { margin: 26px 0; scroll-margin-top: 12px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.dim { color: var(--ink-2); }
+.small { font-size: 13px; }
+#when { flex: 1; }
+button {
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; min-height: 34px; cursor: pointer;
+}
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.group { display: flex; gap: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+.tile, .card, .box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.tile { padding: 10px 14px; text-decoration: none; color: inherit; }
+.tile b { display: block; font-size: 26px; line-height: 1.2; font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.card { padding: 12px 14px; min-width: 0; }
+.card h3 { margin: 0; font-size: 15px; }
+.card .models { overflow-wrap: anywhere; }
+.win { margin-top: 12px; }
+.row { display: flex; justify-content: space-between; gap: 10px; }
+.meter { position: relative; height: 8px; border-radius: 4px; background: var(--accent-track); margin: 5px 0; }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+.meter u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.meter.warn { background: var(--warn-track); } .meter.warn i { background: var(--warn); }
+.meter.bad { background: var(--bad-track); } .meter.bad i { background: var(--bad); }
+.meter.off { background: var(--line); } .meter.off i { background: var(--ink-2); }
+.mark { display: inline-block; width: 1.25em; font-weight: 700; }
+.mark.bad { color: var(--bad); } .mark.good { color: var(--good); }
+.key { display: inline-block; width: 2px; height: 12px; background: var(--ink); vertical-align: -1px; margin: 0 6px 0 16px; }
+.key.fill { width: 18px; height: 8px; border-radius: 4px; background: var(--accent); vertical-align: 1px; margin-left: 0; }
+.box { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 12px; white-space: nowrap; vertical-align: top; }
+th { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+tbody tr { border-top: 1px solid var(--line); }
+.num { text-align: right; }
+.wrap { white-space: normal; min-width: 150px; }
+.stick { position: sticky; left: 0; background: var(--surface); }
+.bar { height: 4px; border-radius: 2px; background: var(--accent); margin-top: 5px; min-width: 2px; }
+.note { border: 1px solid var(--warn); border-radius: 10px; padding: 10px 14px; margin-top: 12px; overflow-wrap: anywhere; }
+details { margin-top: 10px; } summary { cursor: pointer; color: var(--ink-2); padding: 6px 0; }
+.empty { padding: 12px 14px; color: var(--ink-2); }
+footer { color: var(--ink-2); font-size: 13px; margin: 30px 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  th, td { padding: 7px 9px; }
+  td.stick { min-width: 132px; max-width: 160px; white-space: normal; overflow-wrap: break-word; }
+}
+</style>
+</head>
+<body>
+<header><h1>C3</h1><span id="when" class="dim small"></span><button id="lang" type="button"></button></header>
+<main id="main"></main>
+<script nonce="{{nonce}}">
+"use strict";
+const TEXT = {
+  en: {
+    other: "Русский", updated: "updated", loading: "loading ...", gone: "No answer from c3 dashboard.", locked: "open the address that c3 dashboard printed", old: "not refreshed since", notKnown: "Not known.",
+    running: "running", parked: "waiting for a limit", short: "limits that will not last", spare: "limits with some to spare",
+    plans: "Limits", passed: "time passed", noData: "No reading",
+    resets: "resets", readAt: "read", used: "used",
+    win: { "5h": "5 hours", week: "Week", wk: "Week", month: "Month", mo: "Month", day: "Day" },
+    left: "about {0} will be left", on_track: "on track", enough: "enough", early: "too early to say",
+    runs_out: "used up by {0}", ran_out: "probably used up already", spent: "used up", stale: "old reading",
+    reset: "began anew, no reading yet", unknown: "no forecast",
+    models: "Models", days: "{0} days", model: "Model", consults: "Reviews", work: "Tasks",
+    tokens: "Tokens in / out", time: "Time", failures: "Failed", last: "Last used", unused: "Not used in this period",
+    notInRoster: "not in the roster", off: "off", never: "never", least: "at least",
+    flow: "Runs", now: "Now", waiting: "Waiting for a limit", recent: "Last finished", none: "Nothing.",
+    project: "Project", task: "Task", what: "What", who: "Who", since: "Since", done: "Done", goesOn: "Goes on",
+    result: "Result", when: "When", soon: "soon",
+    purpose: { work: "task", framing: "framing", decision: "decision", checkpoint: "checkpoint", "diff-review": "code review",
+      "core-contract": "core", acceptance: "acceptance", stuck: "stuck", chore: "chore" },
+    verdict: { ACCEPT: "accepted", HOLD: "needs work", REJECT: "rejected", ADVISE: "advice" },
+    outcome: { usable: "answered", done: "done", check_failed: "check failed", died: "died", timeout: "timed out",
+      refused: "refused", quota: "limit", burst: "too many requests", budget: "stopped at the limit", stalled: "went silent",
+      stopped: "stopped by hand", "files-changed": "files changed meanwhile", auth: "sign-in", permission: "not allowed",
+      capability: "cannot do it", transport: "connection", failed: "failed" },
+    health: "Health", out: "Out now", all: "Everybody is available.", why: "Why", until: "Until", open: "not known",
+    reason: { quota: "limit used up", "quota-unknown-reset": "limit used up", auth: "sign-in", model: "model not offered",
+      identity: "setup", unresolved: "setup", credentials: "sign-in", reserve: "kept in reserve" },
+    engines: "Programs", name: "Name", version: "Version", pass: "Last check for updates", next: "next", maintainOff: "Updates are switched off.",
+    projects: "Projects", missing: "folders gone: {0}", problems: "The page is incomplete.",
+    problem: { file: "could not be read", skipped: "not read (not a file, or over 64 MB)", health: "the records of who is out cannot be read", list: "the project list cannot be read (delete it to start a new one)", roster: "the list of models cannot be used, see c3 providers", maintain: "the update record cannot be read" }, more: "and {0} more",
+    h: "h", m: "min", s: "s"
+  },
+  ru: {
+    other: "English", updated: "обновлено", loading: "загрузка ...", gone: "c3 dashboard не отвечает.", locked: "откройте адрес, который напечатал c3 dashboard", old: "не обновлялось с", notKnown: "Неизвестно.",
+    running: "идёт сейчас", parked: "ждут лимита", short: "лимитов не хватит", spare: "лимитов с остатком",
+    plans: "Лимиты", passed: "прошло времени", noData: "Нет данных",
+    resets: "сброс", readAt: "данные от", used: "израсходовано",
+    win: { "5h": "5 часов", week: "Неделя", wk: "Неделя", month: "Месяц", mo: "Месяц", day: "День" },
+    left: "останется около {0}", on_track: "в самый раз", enough: "хватает", early: "рано судить",
+    runs_out: "кончится {0}", ran_out: "вероятно, уже кончился", spent: "кончился", stale: "данные устарели",
+    reset: "начался заново, данных ещё нет", unknown: "без прогноза",
+    models: "Модели", days: "{0} дней", model: "Модель", consults: "Проверки", work: "Задачи",
+    tokens: "Токены: вход / выход", time: "Время", failures: "Сбои", last: "Последний раз", unused: "Не использовались за этот срок",
+    notInRoster: "нет в списке", off: "выключена", never: "никогда", least: "не меньше",
+    flow: "Запуски", now: "Сейчас", waiting: "Ждут лимита", recent: "Последние завершённые", none: "Ничего.",
+    project: "Проект", task: "Дело", what: "Что", who: "Кто", since: "Начало", done: "Готово", goesOn: "Продолжит",
+    result: "Итог", when: "Когда", soon: "скоро",
+    purpose: { work: "задача", framing: "постановка", decision: "решение", checkpoint: "сверка", "diff-review": "проверка кода",
+      "core-contract": "основа", acceptance: "приёмка", stuck: "тупик", chore: "мелочь" },
+    verdict: { ACCEPT: "принято", HOLD: "доработать", REJECT: "отклонено", ADVISE: "совет" },
+    outcome: { usable: "ответ получен", done: "сделано", check_failed: "проверка не прошла", died: "оборвалось", timeout: "не успела",
+      refused: "отказ", quota: "лимит", burst: "слишком часто", budget: "остановлено у лимита", stalled: "замолчала",
+      stopped: "остановлено вручную", "files-changed": "файлы изменились", auth: "вход", permission: "нет разрешения",
+      capability: "не умеет", transport: "связь", failed: "сбой" },
+    health: "Состояние", out: "Сейчас недоступны", all: "Доступны все.", why: "Почему", until: "До", open: "неизвестно",
+    reason: { quota: "лимит кончился", "quota-unknown-reset": "лимит кончился", auth: "вход", model: "модель не предлагается",
+      identity: "настройка", unresolved: "настройка", credentials: "вход", reserve: "бережём запас" },
+    engines: "Программы", name: "Название", version: "Версия", pass: "Последняя проверка обновлений", next: "следующая", maintainOff: "Обновления выключены.",
+    projects: "Проекты", missing: "папок больше нет: {0}", problems: "Страница неполная.",
+    problem: { file: "не читается", skipped: "не прочитан (не файл или больше 64 МБ)", health: "записи о недоступных не читаются", list: "список проектов не читается (удалите файл, начнётся новый)", roster: "список моделей негоден, см. c3 providers", maintain: "запись об обновлениях не читается" }, more: "и ещё {0}",
+    h: "ч", m: "мин", s: "с"
+  }
+};
+const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+let lang = keep("lang");
+if (lang !== "ru" && lang !== "en") lang = (navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en";
+let days = keep("days") === "30" ? 30 : 7;
+let state = null, shown = "", lost = "";
+// the key of this run: out of the address bar, history and bookmarks, into the header; this tab keeps it for a reload
+let key = new URLSearchParams(location.search).get("k") || "";
+try { if (key) sessionStorage.setItem("key", key); else key = sessionStorage.getItem("key") || ""; } catch (e) {}
+history.replaceState(null, "", "/");
+
+const t = (k, ...a) => a.reduce((s, x, i) => s.replace("{" + i + "}", x), TEXT[lang][k]);
+const word = (map, k) => (Object.hasOwn(TEXT[lang][map], k) ? TEXT[lang][map][k] : k);
+// Every text goes in as text; nothing on this page is ever read as markup.
+function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== "") e.append(k);
+  return e;
+}
+const pct = x => new Intl.NumberFormat(lang, { style: "percent" }).format(x);
+const num = x => new Intl.NumberFormat(lang, { notation: "compact", maximumFractionDigits: 1 }).format(x);
+function at(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return "";
+  const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  if (d.toDateString() === new Date().toDateString()) return new Intl.DateTimeFormat(lang, time).format(d);
+  const day = { day: "numeric", month: "short" };
+  if (Math.abs(d - Date.now()) > 180 * 864e5) day.year = "numeric";
+  const near = Math.abs(d - Date.now()) < 8 * 864e5;
+  return new Intl.DateTimeFormat(lang, near ? { ...day, ...time } : day).format(d);
+}
+function span(sec) {
+  if (sec < 60) return Math.round(sec) + " " + t("s");
+  if (sec < 5400) return Math.round(sec / 60) + " " + t("m");
+  return new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(sec / 3600) + " " + t("h");
+}
+// "provider :: model [engine]" -> the model
+const who = line => { const m = /^.*? :: (.*?)(?: \[[^\]]*\])?$/.exec(line); return m ? m[1] : line; };
+
+function table(id, heads, rows) {
+  const box = el("div", "box");
+  box.id = id; box.tabIndex = 0;
+  const cell = (tag, c, i) => {
+    const e = el(tag, heads[i][1] || "", c);
+    if (tag === "th") e.scope = "col";
+    return e;
+  };
+  box.append(el("table", "",
+    el("thead", "", el("tr", "", heads.map((h, i) => cell("th", h[0], i)))),
+    el("tbody", "", rows.map(r => el("tr", "", r.map((c, i) => cell("td", c, i)))))));
+  return box;
+}
+const empty = text => el("div", "box empty", text);
+function section(id, title, side, ...kids) {
+  const s = el("section", "", el("div", "head", el("h2", "", title), side), kids);
+  s.id = id;
+  return s;
+}
+function tile(n, text, to) {
+  const a = el("a", "tile", el("b", "", String(n)), el("span", "dim small", text));
+  a.href = "#" + to;
+  return a;
+}
+
+function forecast(w) {
+  const long = !/^\d+h/.test(w.name);
+  switch (w.state) {
+    case "spent": return ["bad", "■", t("spent")];
+    case "runs_out": return new Date(w.runs_out_at) <= Date.now() ? ["bad", "!", t("ran_out")] : ["warn", "!", t("runs_out", at(w.runs_out_at))];
+    case "left": return ["", "+", t("left", pct(w.left))];
+    case "on_track": return ["", "✓", t(long ? "on_track" : "enough")];
+    case "early": return ["", "·", t("early")];
+    default: return ["off", "?", t(w.state) || w.state];
+  }
+}
+function planWindow(w) {
+  const [tone, icon, text] = forecast(w);
+  const m = /^(\S+)(.*)$/.exec(w.name) || ["", w.name, ""];
+  const fill = el("i"), passed = el("u"), meter = el("div", "meter " + tone, fill);
+  fill.style.width = Math.min(100, w.used * 100) + "%";
+  if (w.elapsed !== null && tone !== "off") {
+    passed.style.left = "calc(" + Math.min(100, w.elapsed * 100) + "% - 1px)";
+    meter.append(passed);
+  }
+  meter.setAttribute("role", "img");
+  meter.setAttribute("aria-label", t("used") + " " + pct(w.used));
+  const fact = tone === "off" ? t("readAt") + " " + at(w.observed_at) : w.resets_at ? t("resets") + " " + at(w.resets_at) : "";
+  const mark = el("span", "mark" + (tone === "bad" ? " bad" : ""), icon);
+  mark.setAttribute("aria-hidden", "true");
+  return el("div", "win",
+    el("div", "row", el("span", "", word("win", m[1]) + m[2]), el("b", "", pct(w.used))), meter,
+    el("div", "row small", el("span", "", mark, text), el("span", "dim", fact)));
+}
+function plans() {
+  const read = state.plans.filter(p => p.windows.length), blind = state.plans.filter(p => !p.windows.length);
+  return section("plans", t("plans"), null,
+    state.plans.length ? null : empty(t("notKnown")),
+    read.length ? el("p", "dim small", el("span", "key fill"), t("used"), el("span", "key"), t("passed")) : null,
+    read.length ? el("div", "cards", read.map(p => el("div", "card",
+      el("h3", "", p.name), el("div", "dim small models", p.models.join(", ")), p.windows.map(planWindow)))) : null,
+    blind.length ? el("p", "dim small", t("noData") + ": " + blind.map(p => p.name).join(", ")) : null);
+}
+
+function models() {
+  const key = "d" + days, sum = m => m[key].tokens_in + m[key].tokens_out, runs = m => m[key].consults + m[key].worker_runs;
+  const used = state.models.filter(m => runs(m) > 0).sort((a, b) => sum(b) - sum(a) || runs(b) - runs(a));
+  const idle = state.models.filter(m => m.position !== null && runs(m) === 0);
+  const top = Math.max(1, ...used.map(sum));
+  const about = m => [m.provider, m.engine === m.provider ? "" : m.engine, m.position === null ? t("notInRoster") : m.off ? t("off") : ""].filter(Boolean).join(" · ");
+  const tokens = m => {
+    const u = m[key], n = runs(m);
+    if (u.tokens_unknown === n) return el("span", "dim", "—");
+    const bar = el("div", "bar"), cell = el("div", "", num(u.tokens_in) + " / " + num(u.tokens_out), bar);
+    bar.style.width = (100 * sum(m) / top) + "%";
+    if (u.tokens_unknown) { cell.prepend("≥ "); cell.title = t("least"); }
+    return cell;
+  };
+  const pick = el("div", "group", [7, 30].map(d => {
+    const b = el("button", "", t("days", d));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(d === days));
+    b.addEventListener("click", () => { days = d; keep("days", String(d)); draw(true); });
+    return b;
+  }));
+  const fold = el("details", "", el("summary", "", t("unused") + ": " + idle.length),
+    el("p", "small dim", idle.map(m => m.model + " (" + (m.off ? t("off") : m.last_use ? at(m.last_use) : t("never")) + ")").join(", ")));
+  fold.id = "idle";
+  return section("models", t("models"), pick,
+    used.length ? table("t-models",
+      [[t("model"), "stick"], [t("tokens"), ""], [t("consults"), "num"], [t("work"), "num"], [t("failures"), "num"], [t("time"), "num"], [t("last"), "num"]],
+      used.map(m => [el("div", "", m.model, el("div", "dim small", about(m))), tokens(m), String(m[key].consults), String(m[key].worker_runs),
+        String(m[key].failures), span(m[key].wall_seconds), at(m.last_use)])) : empty(t("none")),
+    idle.length ? fold : null);
+}
+
+function flow() {
+  const f = state.flow, what = r => word("purpose", r.purpose), names = r => r.reviewers.map(who).join(", ");
+  const place = r => el("div", "", r.project, el("div", "dim small", r.task));
+  const head = t("project") + " / " + t("task");
+  const result = r => {
+    const mark = r.ok ? !r.verdict || r.verdict === "ACCEPT" ? el("span", "mark good", "✓") : el("span", "mark", "•") : el("span", "mark bad", "✕");
+    mark.setAttribute("aria-hidden", "true");
+    return el("span", "", mark, r.verdict ? word("verdict", r.verdict) : word("outcome", r.outcome));
+  };
+  return section("flow", t("flow"), null,
+    el("h3", "", t("now")),
+    f.running.length ? table("t-now", [[head, "stick"], [t("what"), ""], [t("who"), "wrap"], [t("done"), "num"], [t("since"), "num"]],
+      f.running.map(r => [place(r), what(r), names(r), r.finished + " / " + r.of, at(r.started)])) : empty(t("none")),
+    f.parked.length ? [el("h3", "", t("waiting")), table("t-parked", [[head, "stick"], [t("who"), "wrap"], [t("goesOn"), "num"]],
+      f.parked.map(r => [place(r), names(r), r.resume_at ? at(r.resume_at) : t("soon")]))] : null,
+    el("h3", "", t("recent")),
+    f.recent.length ? table("t-recent", [[head, "stick"], [t("result"), ""], [t("who"), ""], [t("what"), ""], [t("when"), "num"], [t("time"), "num"]],
+      f.recent.map(r => [place(r), result(r), who(r.reviewer), what(r), at(r.at), r.wall_seconds ? span(r.wall_seconds) : ""])) : empty(t("none")));
+}
+
+function health() {
+  const h = state.health;
+  return section("health", t("health"), null,
+    el("h3", "", t("out")),
+    h.out === null ? empty(t("notKnown")) : h.out.length ? table("t-out", [[t("model"), "stick"], [t("why"), ""], [t("until"), "num"]],
+      h.out.map(o => [el("div", "", o.model, el("div", "dim small", o.provider)), word("reason", o.why), o.until ? at(o.until) : t("open")])) : empty(t("all")),
+    el("h3", "", t("engines")),
+    !h.maintain_known ? empty(t("notKnown")) : h.engines.length ? table("t-engines", [[t("name"), "stick"], [t("version"), ""]], h.engines.map(e => [e.name, e.version])) : empty(t("none")),
+    !h.maintain_known ? null : el("p", "dim small", h.maintain_on ? t("pass") + ": " + (at(h.last_pass) || t("never")) + (h.next_due ? ", " + t("next") + " " + at(h.next_due) : "") : t("maintainOff")));
+}
+
+function draw(force) {
+  document.documentElement.lang = lang;
+  document.getElementById("lang").textContent = t("other");
+  document.getElementById("when").textContent = lost ? t(lost) : state ? t(Date.now() - new Date(state.generated_at) > 6e4 ? "old" : "updated") + " " + new Intl.DateTimeFormat(lang, { timeStyle: "medium" }).format(new Date(state.generated_at)) : t("loading");
+  if (!state) return;
+  // the same content is not drawn again: a selection, an open list and a scrolled table stay as they are
+  const now = JSON.stringify({ ...state, generated_at: "", took_ms: 0, minute: Math.floor(Date.now() / 6e4) });
+  if (!force && now === shown) return;
+  shown = now;
+  const main = document.getElementById("main");
+  const scrolled = [...main.querySelectorAll(".box[id]")].map(b => [b.id, b.scrollLeft]);
+  const open = [...main.querySelectorAll("details[open]")].map(d => d.id);
+  const all = state.plans.flatMap(p => p.windows), roster = !state.problems.some(p => p.what === "roster");
+  const windows = (...states) => roster ? all.filter(w => states.includes(w.state)).length : "?";
+  const live = state.problems.some(p => p.what === "health") ? "?" : state.flow.running.length;
+  const some = state.problems.slice(0, 5), rest = state.problems.length - some.length;
+  main.replaceChildren(
+    el("div", "tiles",
+      tile(live, t("running"), "flow"), tile(state.flow.parked.length, t("parked"), "flow"),
+      tile(windows("spent", "runs_out"), t("short"), "plans"),
+      tile(windows("left"), t("spare"), "plans")),
+    some.length ? el("div", "note small", el("b", "", t("problems")), some.map(p => el("div", "", word("problem", p.what) + (p.path ? ": " + p.path : ""))), rest > 0 ? el("div", "", t("more", rest)) : null) : "",
+    plans(), models(), flow(), health(),
+    el("footer", "", t("projects") + ": " + (state.projects.map(p => p.name).join(", ") || "0")
+      + (state.projects_missing ? " (" + t("missing", state.projects_missing) + ")" : "") + " · C3 " + state.version));
+  for (const [id, x] of scrolled) { const b = document.getElementById(id); if (b) b.scrollLeft = x; }
+  for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
+}
+
+let busy = false;
+async function load() {
+  if (busy || document.hidden) return;
+  busy = true;
+  try {
+    const r = await fetch("/api/state", { cache: "no-store", headers: { "X-C3-Key": key }, signal: AbortSignal.timeout(25000) });
+    if (!r.ok) throw new Error(String(r.status));
+    state = await r.json();
+    lost = "";
+  } catch (e) { lost = e.message === "403" ? "locked" : "gone"; }
+  busy = false;
+  draw(false);
+}
+document.getElementById("lang").addEventListener("click", () => { lang = lang === "ru" ? "en" : "ru"; keep("lang", lang); draw(true); });
+document.addEventListener("visibilitychange", load);
+draw(false);
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

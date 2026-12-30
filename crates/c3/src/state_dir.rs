@@ -1719,6 +1719,7 @@ pub fn begin_run(
         let held = run_dirs(repo_root, collab_root, task, dirs)
             .map_err(|why| format!("{why}; nothing was started"))?;
         contain::race_point("run-started");
+        crate::dashboard::projects::record(repo_root, collab_root);
         Ok(RunStart { lock, _held: held })
     };
     if crate::engines::child_or_reviewer_worktree().is_some() {

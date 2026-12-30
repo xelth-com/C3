@@ -8,4 +8,4 @@ C3 (`c3` on PATH, MCP server `c3`) is this machine's reviewer bridge and task to
 - Compaction: at a wave boundary compact with `/compress keep the task <id>, the detach id <id8> and the coordinator record`; after compaction the SessionStart hook re-hydrates the coordinator record - re-read the `c3:coordinate` skill and `c3 consult --status` the detached runs before the next wave.
 - Live-member rule: while an `agy` or `muse` reviewer runs, write nothing in the working tree or the collab directory and run no git command.
 - Workers: a roster model through `c3 work` (near-free: `--provider meta`; ordinary coding: the GLM/DeepSeek endpoint workers; complex: `openai :: gpt-6.2-sol`), or the host's own subagents. Brief once, precisely; verify the report yourself.
-- Finishing: commit only through `c3 finish` (or the `c3_finish_task` tool); a blocked task is `c3 fail`. Never push unless the operator asks.
+- Finishing: commit only through `c3 finish` (or the `c3_finish_task` tool); name every new file with `--add <path>`, an untracked file nobody named is left out and listed; a blocked task is `c3 fail`. Never push unless the operator asks.

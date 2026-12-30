@@ -54,7 +54,8 @@ What it makes, and when
   case id and tokens per §1 and §8 from the values of the two files (R20), the task as its directory entry is spelled; the sent outcome by `case_vote`, each
   player named `player_key(token)` per E9 from the build's own tables (R5, R22), contested by player keys before
   anyone is left out (E8), `arena` compared after §8's trimming, byte for byte (R6); empty unless whole (E5) or when
-  two names coincide (R22); `over` past a limit of §7. `RULES = 1` (R19). (§1, §7, §8, R25, R34) [L, L2, B]
+  two names coincide (R22); `over` past a limit of §7. `RULES = 2` since 0.4.0, 1 before (R19): more
+  names, the same counting. (§1, §7, §8, R25, R34) [L, L2, B]
 - **K11** Stage 1 - for the snapshot and the local table alike - takes a case's replies in the order (`n`,
   `consult_id`), replays status, judged severity and link from the history as R21 says (it wins over stored members),
   and the evidence follows every link any event ever named. Only the local table also counts a stored link of a finding
@@ -128,7 +129,7 @@ The switch
     1's, of the key it grouped the case by (R34). [B, L2]
   - `cases` (records feature): for EVERY group of eligible replies (`ledger-e8-left-out` is contested with one player,
     which stage 1 does not list as a case) the predicates, the evidence and `snapshot -> NotMine | NotContested |
-    NotDecided | Message(CaseMessage) | Refused(error)` (a rules number of 0 or no token: cannot occur while `RULES` is 1
+    NotDecided | Message(CaseMessage) | Refused(error)` (a rules number of 0 or no token: cannot occur while `RULES` is not 0
     and a case that is mine has a reply) through `CaseMessage::snapshot`; stage 1's order and replay from `c3-core`
     (R21); the build's name function (in `c3`: closed lists, an EMPTY published set, R5, R22) enters as an input.
     [L, L2]
@@ -174,7 +175,7 @@ The switch
 - O7 -> **R16**: no separate switch.
 - O8 -> **R17**: per member; once per panel.
 - O9 -> **R18**: level 2, new text.
-- O10 -> **R19**: `RULES = 1`, pinned.
+- O10 -> **R19**: `RULES` pinned to the lists and the counting (1; 2 since 0.4.0).
 - O11 -> **R20**: string, integer, else empty.
 - O12 -> **R21**: one replay function.
 - O13 -> **R22**: `player_key(token)`; duplicates empty.

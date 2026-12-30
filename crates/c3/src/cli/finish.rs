@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 
-use crate::finish::{self, FinishError, FinishOpts};
+use crate::finish::{self, FinishOpts, Staging};
 use crate::providers;
 
 /// Arguments of `c3 finish`.
@@ -30,6 +30,17 @@ pub struct FinishArgs {
     /// Accepted for older callers; does nothing (no snapshot is the default).
     #[arg(long, hide = true)]
     pub no_snapshot: bool,
+    /// Commit this untracked file or folder too (repeatable; repo-relative path). Without it only the
+    /// changes of tracked files and what is already staged are committed; every other untracked file
+    /// is left out and named.
+    #[arg(long = "add", value_name = "PATH")]
+    pub add: Vec<String>,
+    /// Commit every untracked file that no ignore rule covers (what `git add -A` stages).
+    #[arg(long, conflicts_with = "staged_only")]
+    pub include_untracked: bool,
+    /// Commit exactly what is in the index; nothing is staged by C3.
+    #[arg(long, conflicts_with = "add")]
+    pub staged_only: bool,
     /// Commit even when nothing is staged.
     #[arg(long)]
     pub allow_empty: bool,
@@ -77,6 +88,14 @@ pub fn run(args: FinishArgs) -> i32 {
         }
     };
 
+    let staging = match Staging::from_flags(args.include_untracked, args.add, args.staged_only) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("c3 finish: {e}");
+            return 1;
+        }
+    };
+
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
     let collab_root = providers::resolve_collab_root(&repo_root, &args.collab_dir);
@@ -91,10 +110,12 @@ pub fn run(args: FinishArgs) -> i32 {
         allow_empty: args.allow_empty,
         allow_secret: args.allow_secret,
         skip_checks: args.skip_checks,
+        staging,
     };
 
     match finish::run_finish(&opts) {
         Ok(r) => {
+            crate::dashboard::projects::record(&repo_root, &opts.collab_root);
             crate::state_dir::print_notes("c3 finish", &r.folder_notes, args.json);
             // After the commit: name the branches and worktrees that have no recorded state, and an
             // unknown default branch (a note, never a refusal; read-only - no optional git locks -,
@@ -125,6 +146,8 @@ pub fn run(args: FinishArgs) -> i32 {
                     "staged": r.staged.len(),
                     "staged_files": r.staged,
                     "unstaged": r.unstaged,
+                    "left_out_untracked": r.left_out.untracked,
+                    "left_out_unstaged": r.left_out.unstaged,
                     "snapshot": r.snapshot_path.as_ref().map(|p| p.display().to_string()),
                     "snapshot_note": r.snapshot_note,
                     "pruned": r.pruned,
@@ -151,6 +174,9 @@ pub fn run(args: FinishArgs) -> i32 {
                 if !r.unstaged.is_empty() {
                     println!("Unstaged {} never-commit file(s).", r.unstaged.len());
                 }
+                for line in r.left_out.lines() {
+                    println!("{line}");
+                }
                 match (&r.snapshot_path, &r.snapshot_note) {
                     (Some(p), _) => {
                         let pruned = if r.pruned > 0 {
@@ -175,13 +201,7 @@ pub fn run(args: FinishArgs) -> i32 {
         Err(e) => {
             // The refusal text names the files/kinds but never the values.
             eprintln!("c3 finish: {e}");
-            match e {
-                FinishError::NothingToCommit
-                | FinishError::Secrets(_)
-                | FinishError::MessageSecret(_)
-                | FinishError::CheckFailed(_)
-                | FinishError::Other(_) => 1,
-            }
+            1
         }
     }
 }

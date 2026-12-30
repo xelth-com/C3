@@ -44,7 +44,23 @@ const UNREADABLE_RECORD: &str = "unreadable";
 /// `votes`: the run is allowed to vote, which its members take over.
 pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     match build(&o, &r) {
-        Ok(built) => schedule(o, r, Built { votes, ..built }),
+        Ok(mut built) => {
+            // (0.3.1) what a reviewer can read that it should not, said once for the panel
+            let (mut reads, mut live_tree) = (false, false);
+            for e in built.runners.iter().map(|m| m.engine.as_str()) {
+                let isolated = !o.rev.trim().is_empty()
+                    || c3_core::lineage::engine_spec(e).is_some_and(|s| s.worktree_isolated);
+                reads |= e != "http";
+                live_tree |= e != "http" && !isolated;
+            }
+            if reads {
+                let root = providers::resolve_repo_root(&built.caller_cwd);
+                built
+                    .warnings
+                    .extend(crate::consult::scrub::before_start(&root, live_tree));
+            }
+            schedule(o, r, Built { votes, ..built })
+        }
         Err((msg, code)) => {
             eprintln!("{TOOL}: {}", crate::consult::flags::flags(&msg));
             code
@@ -1328,6 +1344,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 &providers::resolve_repo_root(&b.caller_cwd),
                 &item.worktree,
             ) {
+                println!("{TOOL}: {line}");
+            }
+            for line in crate::consult::scrub::dead_run(&store.task_dir(&b.task), &item.reply) {
                 println!("{TOOL}: {line}");
             }
         }

@@ -684,8 +684,10 @@ pub fn recommend_worker(
         .map(|m| ((m.provider.as_str(), m.model.as_str()), m))
         .collect();
 
-    // whom this session's roster leaves out of `c3 work` is no candidate
-    let out = |e: &RosterEntry| e.session_out[c3_core::roster::SessionRole::Worker as usize];
+    // whom this session's roster leaves out of `c3 work` is no candidate, nor who is taken only by name
+    let out = |e: &RosterEntry| {
+        e.on_request || e.session_out[c3_core::roster::SessionRole::Worker as usize]
+    };
     let mut worker_entries: Vec<(WorkerTier, Option<SpareAllowance>, &RosterEntry)> = roster
         .active_entries()
         .filter(|e| can_work(e) && !out(e))
@@ -1060,6 +1062,12 @@ mod tests {
         out.insert("meta".to_string());
         let rec2 = recommend_worker(&collab_clean, None, None, &roster, &out, &no_spare).unwrap();
         assert_eq!(rec2.chosen.as_ref().unwrap().provider, "xiaomi");
+        // one taken only by name is never the recommendation
+        let mut by_name = roster.clone();
+        by_name.entries[0].on_request = true;
+        let none = HashSet::new();
+        let rec = recommend_worker(&collab_clean, None, None, &by_name, &none, &no_spare).unwrap();
+        assert_eq!(rec.chosen.as_ref().unwrap().provider, "xiaomi");
         let _ = std::fs::remove_dir_all(&collab_clean);
 
         // 2. Escalate past high rework (>= 0.45) and low survival (< 0.50) and tampered (> 0)

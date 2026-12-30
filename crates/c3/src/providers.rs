@@ -501,6 +501,56 @@ type GroupTrigger = (
     String,
 );
 
+/// A roster entry that is out now, by what is recorded.
+pub(crate) struct OutNow {
+    pub provider: String,
+    pub model: String,
+    /// The verdict's kind, or `reserve` for an entry held back by its protected reserve.
+    pub kind: String,
+    pub until: Option<DateTime<Utc>>,
+}
+
+/// One budget group ([`crate::budget::budget_key`]) with its windows as they were last read.
+pub(crate) struct PlanGroup {
+    /// The group's key; the provider for entries without a group (`grouped` is false).
+    pub key: String,
+    pub grouped: bool,
+    pub models: Vec<String>,
+    pub windows: Vec<crate::budget::BudgetWindow>,
+    pub failure: String,
+}
+
+/// What is recorded about the roster, for a view.
+#[derive(Default)]
+pub(crate) struct Recorded {
+    /// Every entry, the switched-off ones too.
+    pub entries: Vec<RosterEntry>,
+    pub out: Vec<OutNow>,
+    pub plans: Vec<PlanGroup>,
+}
+
+/// The roster judged by the machine-wide health records and the cached quota windows alone: no vendor
+/// CLI is started, no quota read, no network call. Whether somebody is signed in is therefore not
+/// looked at.
+pub(crate) fn recorded_state(now: DateTime<Utc>) -> Result<Recorded, String> {
+    let roster = read_reviewer_roster()?;
+    let mut ctx = Ctx::for_consult(
+        read_codex_config(&get_codex_config_path()),
+        machine_health_consults(),
+        roster,
+        resolve_codex_launcher("").unwrap_or_default(),
+        std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
+        now,
+    );
+    ctx.no_network = true;
+    let (out, plans) = ctx.recorded();
+    Ok(Recorded {
+        entries: ctx.roster.entries,
+        out,
+        plans,
+    })
+}
+
 struct Walk {
     entry: Option<RosterEntry>,
     identity: Option<ReviewerIdentity>,
@@ -1929,6 +1979,56 @@ impl Ctx {
         crate::budget::unspent_plans(&plans, self.utc_now)
     }
 
+    /// Every active entry that is out by what is recorded, and the windows of every budget group.
+    /// [`recorded_state`] says what is not looked at.
+    fn recorded(&self) -> (Vec<OutNow>, Vec<PlanGroup>) {
+        let (mut out, mut plans): (Vec<OutNow>, Vec<PlanGroup>) = Default::default();
+        for e in self.roster.active_entries() {
+            let id = self.identity_of(e);
+            let v = verdict_pre_credential(&id).unwrap_or_else(|| {
+                let h = endpoint_health(&self.consults, &id.fingerprint, self.utc_now);
+                let signed_in = CredentialResult::ok("sign-in not checked");
+                let v = verdict_with_credential(&id, Some(&h), signed_in, true);
+                self.plan_verdict(v, e, &id, true)
+            });
+            let key = crate::budget::budget_key(e);
+            let (windows, failure) = if key.is_empty() {
+                Default::default()
+            } else {
+                self.budget_windows(&key, e)
+            };
+            let held = crate::budget::reserve_hold(&windows, e.reserve_percent, self.utc_now);
+            let gone = |kind: &str, until| OutNow {
+                provider: e.provider.clone(),
+                model: e.model.clone(),
+                kind: kind.to_string(),
+                until,
+            };
+            if v.state == "unavailable" {
+                out.push(gone(&v.kind, v.until.map(|t| t.to_utc())));
+            } else if let Some(w) = held {
+                out.push(gone("reserve", Some(w.resets_at)));
+            }
+            // an entry without a budget group: its plan has no reading, or it names none
+            let grouped = !key.is_empty();
+            let key = if grouped { &key } else { &e.provider };
+            match plans
+                .iter_mut()
+                .find(|p| p.key == *key && p.grouped == grouped)
+            {
+                Some(p) => p.models.push(e.model.clone()),
+                None => plans.push(PlanGroup {
+                    key: key.clone(),
+                    grouped,
+                    models: vec![e.model.clone()],
+                    windows,
+                    failure,
+                }),
+            }
+        }
+        (out, plans)
+    }
+
     /// The budget group of `entry` whose live windows judge its availability: `None` for none and
     /// for the codex account (the health verdict judges those windows from the same reading).
     fn live_budget_key(entry: &RosterEntry) -> Option<String> {
@@ -2149,6 +2249,16 @@ impl Ctx {
                     id.model.clone(),
                     entry_engine.to_string(),
                     why,
+                ));
+                continue;
+            }
+            // as in the walk of a run: such an entry is taken only by name
+            if e.on_request {
+                skipped.push((
+                    e.provider.clone(),
+                    id.model.clone(),
+                    entry_engine.to_string(),
+                    "on request only".to_string(),
                 ));
                 continue;
             }
@@ -3971,6 +4081,14 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
     }
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     roster_from_text(&path, &text)
+}
+
+/// The roster file's text as it lies there; `None`: no roster, or it cannot be read.
+pub(crate) fn roster_text() -> Option<String> {
+    let (path, _, disabled) = get_roster_path();
+    (!disabled && !path.is_empty())
+        .then(|| std::fs::read_to_string(&path).ok())
+        .flatten()
 }
 
 /// The roster as `text` gives it, by every rule a run applies - what [`read_reviewer_roster`] loads
@@ -6437,6 +6555,10 @@ wire_api = \"responses\"
         assert_eq!(sel.members[1].skip_kind, "request");
         assert_eq!(sel.members[0].skip_kind, "standin");
         assert!(ctx.walk_full("", "", false).entry.is_none());
+        // "would select" passes over it as the walk does
+        let shown = ctx.select_roster_reviewer();
+        let why = |r: &str| shown.skipped.iter().any(|s| s.3 == r);
+        assert!(why("on request only"), "{:?}", shown.skipped);
         // the reserve and every other policy kind: the rule over judged rows keeps it out
         let ctx = standin_ctx(false, |_, _| {});
         let mut sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);

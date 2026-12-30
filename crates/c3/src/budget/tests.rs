@@ -2213,7 +2213,7 @@ fn a_spent_balance_lasts_until_the_window_resets() {
     let text = "API error (status 402 Payment Required): Grok Build usage balance exhausted";
     let q = hold_of("2026-12-30T10:00:00+00:00", None, text, now);
     assert_eq!(q.kind, "balance");
-    assert_eq!(q.until, q.hit + chrono::Duration::hours(24));
+    assert_eq!(q.until, q.hit + chrono::Duration::hours(6));
     let reset = "2027-01-04T15:00:00Z";
     let spent = live("week", 1.0, "2026-12-30T11:55:00Z", reset);
     assert!(matches!(judge_hold(&[spent], &q, now), Hold::Until(at, _) if at == utc(reset)));
@@ -2221,15 +2221,15 @@ fn a_spent_balance_lasts_until_the_window_resets() {
     let back = live("week", 0.02, "2026-12-30T11:55:00Z", reset);
     assert!(matches!(judge_hold(&[back], &q, now), Hold::Cleared(_)));
     let earlier = live("week", 0.02, "2026-12-30T09:00:00Z", reset);
-    assert!(matches!(judge_hold(&[earlier], &q, now), Hold::Until(..)));
+    assert_eq!(judge_hold(&[earlier], &q, now), Hold::Keep);
     // a new week began after the hit
     let new = live("week", 0.9, "2026-12-30T11:55:00Z", "2027-01-06T11:00:00Z");
     assert!(matches!(judge_hold(&[new], &q, now), Hold::Cleared(_)));
-    // no window: a day. A 5-hour window says nothing about a balance
+    // no window: the six hours. A 5-hour window says nothing about a balance
     assert_eq!(judge_hold(&[], &q, now), Hold::Keep);
     let five = live("5h", 0.0, "2026-12-30T11:55:00Z", "2026-12-30T16:00:00Z");
     assert_eq!(judge_hold(&[five], &q, now), Hold::Keep);
-    // another vendor's refusal is not lifted by a window that has room
+    // another vendor's refusal is not lifted by a window that has room, nor tied to its reset
     let other = hold_of(
         "2026-12-30T10:00:00+00:00",
         None,
@@ -2237,7 +2237,7 @@ fn a_spent_balance_lasts_until_the_window_resets() {
         now,
     );
     let room = live("week", 0.02, "2026-12-30T11:55:00Z", reset);
-    assert!(matches!(judge_hold(&[room], &other, now), Hold::Until(..)));
+    assert_eq!(judge_hold(&[room], &other, now), Hold::Keep);
 }
 
 /// The whole way: a recorded 402 on the grok seat, and the verdict with the billing answer beside it.

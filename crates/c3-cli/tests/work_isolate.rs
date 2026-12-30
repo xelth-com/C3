@@ -772,6 +772,7 @@ fn finish_updates_arena_survival_and_rework_metrics() {
     let fin = e.run_c3(
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "Commit worker work",
             "--status",
@@ -2641,6 +2642,7 @@ fn unrelated_finish_leaves_other_task_survival_none() {
     let fin = e.run_c3(
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "Commit only b",
             "--status",

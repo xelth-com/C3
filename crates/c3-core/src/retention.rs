@@ -48,9 +48,10 @@ use chrono::{DateTime, Duration, Utc};
 pub const BURST_OUT_MINUTES: i64 = 10;
 /// Minutes a reset-less usage-limit failure keeps the endpoint out (`$script:QuotaOutMinutes`).
 pub const QUOTA_OUT_MINUTES: i64 = 60;
-/// Minutes a spent balance or a refused subscription that named no reset keeps the endpoint out (24 h):
-/// nothing comes back within the hour, a payment or the plan's next period does.
-pub const BALANCE_OUT_MINUTES: i64 = 24 * 60;
+/// Minutes a spent balance or a refused subscription that named no reset keeps the endpoint out (6 h):
+/// nothing comes back within the hour, but most vendors show no reading that would tell of a payment, and a
+/// refused call costs nothing.
+pub const BALANCE_OUT_MINUTES: i64 = 6 * 60;
 /// (wave 9, D4) A 429 that came back in less than this many seconds is an INSTANT 429 - the
 /// evidence the plan-cap detector counts.
 pub const INSTANT_429_SECS: f64 = 2.0;
@@ -546,7 +547,7 @@ mod tests {
         assert_eq!(out_minutes(true), BURST_OUT_MINUTES);
         assert_eq!(out_minutes(false), QUOTA_OUT_MINUTES);
         assert_eq!(kind_out_minutes("burst"), BURST_OUT_MINUTES);
-        assert_eq!(kind_out_minutes("balance"), 24 * 60);
+        assert_eq!(kind_out_minutes("balance"), 6 * 60);
         assert_eq!(kind_out_minutes(""), QUOTA_OUT_MINUTES);
 
         assert!(is_instant_429(1.99));

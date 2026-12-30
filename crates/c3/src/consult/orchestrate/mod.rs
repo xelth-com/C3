@@ -1632,6 +1632,17 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
     match built {
         Ok(mut ctx) => {
             ctx.votes = Some(votes.clone());
+            // (0.3.1) said before the reviewer starts; a panel says it once for its members
+            let refused = !ctx.o.dry_run && ctx.preflight_refusal.is_some();
+            if ctx.engine != "http" && ctx.panel_member.is_none() && !refused {
+                for w in super::scrub::before_start(&ctx.repo_root, ctx.isolation.is_none()) {
+                    if !ctx.o.dry_run {
+                        println!("WARNING: {}", super::flags::flags(&w));
+                        ctx.said_warnings.push(w.clone());
+                    }
+                    ctx.run_warnings.push(w);
+                }
+            }
             // The http engine sends one OpenAI-compatible request built from a reviewer pack; it
             // has no CLI launcher, so it takes its own dry-run render and live run path and is
             // exempt from the launcher-not-found refusal below (`consult::http`, M7b-b).
@@ -3125,8 +3136,7 @@ fn build_context(
     }
 
     // (B1) The throwaway worktree this run's reviewer reads: `--rev` (a revision git does not know
-    // refuses here, nothing started), the engine's own isolation (kimi), or a claude diff-review /
-    // acceptance (a frozen worktree of HEAD). (R5, F19-1) Under `--rev` the http engine builds its
+    // refuses here, nothing started) or the engine's own isolation. (R5, F19-1) Under `--rev` the http engine builds its
     // pack from that worktree - never from the live tree.
     let mut isolation = super::reviewed::plan_isolation(
         &repo_root,
@@ -3279,15 +3289,48 @@ fn build_context(
             run_warnings.push(w);
         }
     }
+    // (0.3.1) Claude Code looks for a session under the directory it was made in: a thread that ran in
+    // the live checkout (before 0.3.1 all but a diff-review and an acceptance did) is not found from a
+    // throwaway worktree, so the run starts a new one and says why.
+    if isolation.is_some()
+        && engine_name == "claude"
+        && (effective_mode == "fork" || effective_mode == "resume")
+        && !parent_thread.is_empty()
+    {
+        let at = ledger_entries
+            .iter()
+            .rfind(|e| e.thread == parent_thread)
+            .and_then(|e| e.extra.get("worktree"))
+            .and_then(|w| w.get("path"))
+            .and_then(|p| p.as_str())
+            .unwrap_or_default();
+        if at.is_empty() {
+            let reason = format!(
+                "the thread {parent_thread} ran in the live checkout, where this reviewer no longer runs: Claude Code does not find it from a throwaway worktree"
+            );
+            println!("codex-consult: mode {effective_mode} -> new: {reason}");
+            mode_fallback = Some(c3_core::ledger::ModeFallback {
+                from: effective_mode.clone(),
+                to: "new".into(),
+                reason,
+                extra: Default::default(),
+            });
+            effective_mode = "new".into();
+            parent_thread = String::new();
+        }
+    }
     // (0.2.5 D7) A run that RESUMES a thread of a worktree-isolated engine (kimi, agy; a panel
     // member too) makes its throwaway worktree at the path of the parent run's worktree: such an
     // engine binds its session to the directory it was made in (kimi refuses a session "created
     // under a different directory"). A path of another shape is not used (a fresh path and a run
     // warning); a parent without a recorded path gets a fresh path as before. Whether the path is
     // free is decided when the worktree is made (a taken path refuses the seat before launch).
-    // `--mode new` (and the resume -> new fallback above) is unchanged; these engines have no fork.
+    // `--mode new` (and the resume -> new fallback above) is unchanged; of these engines only claude forks.
     if let Some(iso) = isolation.as_mut() {
-        if spec.worktree_isolated && effective_mode == "resume" && !parent_thread.is_empty() {
+        // (0.3.1) a claude fork reads its parent's session the same way
+        let continues =
+            effective_mode == "resume" || (engine_name == "claude" && effective_mode == "fork");
+        if spec.worktree_isolated && continues && !parent_thread.is_empty() {
             let parent_entry = ledger_entries.iter().rfind(|e| e.thread == parent_thread);
             if let Some(w) =
                 super::reviewed::plan_resume_worktree(iso, &parent_thread, parent_entry)
@@ -4889,6 +4932,12 @@ fn run_live(mut ctx: Context) -> i32 {
                     super::recovery::release_worktree(&ctx.repo_root, &item.worktree)
                 {
                     println!("{TOOL}: {line}");
+                }
+                // (0.3.1) a turn that never ended left its stream as it came
+                let task_dir = store.task_dir(&ctx.task);
+                for line in super::scrub::dead_run(&task_dir, &item.reply) {
+                    println!("{TOOL}: {line}");
+                    ctx.recovery_lines.push(line);
                 }
                 let is_own = item
                     .path
@@ -6534,10 +6583,26 @@ fn finish(args: Finish) -> i32 {
         ..Secondary::default()
     };
     // (C3, B1) the `Isolation:` line of the throwaway worktree the reviewer ran in (any engine:
-    // kimi, `--rev`, a claude diff-review / acceptance) - recorded whatever the outcome, so a
+    // its own isolation or `--rev`) - recorded whatever the outcome, so a
     // failed/timed-out run still shows where it ran and which revision it read.
     if let (Some(plan), Some(t)) = (&ctx.isolation, &ctx.review_tree) {
         sec.isolation = Some(t.isolation_line(plan));
+    } else {
+        // (0.3.1) the record says which tree was read for every engine
+        sec.isolation = Some(if ctx.engine == "http" {
+            "Tree: the reviewer read no tree, only the files C3 packed from the live checkout."
+                .to_string()
+        } else {
+            format!(
+                "Tree: the reviewer ran in the live checkout `{}`{}.",
+                ctx.repo_root.display(),
+                match (ctx.revision.base_commit.as_str(), ctx.revision.dirty) {
+                    ("", _) => " (no commit)".to_string(),
+                    (sha, true) => format!(" at {sha} with uncommitted changes"),
+                    (sha, false) => format!(" at {sha}"),
+                }
+            )
+        });
     }
     // (0.6.0, wave 29) the claude main turn: its resolved model is what every later turn sends
     // (D4); a KILLED turn is judged by its init and model like any turn (E12) - a proof problem is
@@ -6902,6 +6967,27 @@ fn finish(args: Finish) -> i32 {
         });
     }
 
+    // (0.3.1) No turn runs any more: the secrets the reviewer read go out of the files it left and out
+    // of everything the records below are made of.
+    let stem = format!("{:02}-{}-{}", ctx.nn, ctx.file_prefix, ctx.reply_name);
+    ctx.run_warnings
+        .extend(super::scrub::run_files(&ctx.handoffs_dir, &stem));
+    let main_events_text = crate::pack::clean::clean(&main_events_text).text;
+    raw_text = crate::pack::clean::clean(&raw_text).text;
+    if let Some(s) = structured.as_mut() {
+        super::scrub::value(s);
+    }
+    let (mut main_stderr, mut main_event_error) = (main_stderr, main_event_error);
+    for t in [
+        &mut main_stderr,
+        &mut main_event_error,
+        &mut bridge_outcome,
+        &mut validation_error,
+    ] {
+        super::scrub::text(t);
+    }
+    sec.engine_warnings.iter_mut().for_each(super::scrub::text);
+
     // (F04-11) Preserve the raw reply as `.reply.json` at the handoff path BEFORE the write lock
     // (README "Write order": `.reply.json` first), so a crash during the commit still leaves the
     // raw reply recoverable. `raw_text` is now final (after any continuation and format repair).
@@ -6929,6 +7015,12 @@ fn finish(args: Finish) -> i32 {
             usable = false;
             validation_error = String::new();
             keep_last_msg = true;
+            if let Err(why) = crate::pack::clean::clean_file(&ctx.last_msg_path) {
+                ctx.run_warnings.push(format!(
+                    "{} could NOT be cleaned of secrets ({why})",
+                    ctx.last_msg_path.display()
+                ));
+            }
         }
     }
 
@@ -7005,6 +7097,10 @@ fn finish(args: Finish) -> i32 {
         } else {
             codex_failure_pf(&bridge_outcome, &main_event_error, &main_stderr)
         });
+    }
+
+    if let Some(pf) = provider_failure.as_mut() {
+        super::scrub::value(pf);
     }
 
     // (`codex-consult.ps1:4106`) a usable reply produced by the continuation says so everywhere.
@@ -7270,7 +7366,7 @@ fn finish(args: Finish) -> i32 {
     }
 
     // Render the handoff markdown (and the salvaged partial file, when a turn was killed).
-    let (handoff_md, partial_md) = render_handoff(RenderHandoff {
+    let (mut handoff_md, mut partial_md) = render_handoff(RenderHandoff {
         ctx: &ctx,
         bridge_outcome: &bridge_outcome,
         wall: wall_seconds,
@@ -7290,6 +7386,11 @@ fn finish(args: Finish) -> i32 {
         prior_blockers: &prior_blocker_lines,
         verdict_warning: verdict_warning_line.as_deref(),
     });
+    // (0.3.1) whatever text of a turn came here another way
+    super::scrub::text(&mut handoff_md);
+    if let Some(p) = partial_md.as_mut() {
+        super::scrub::text(p);
+    }
     let handoff_rel = ctx.hf("md");
     let events_rel = ctx.hf("events.jsonl");
     // `.reply.json` was already written (or its failure handled as a total bridge failure) above,
@@ -7384,6 +7485,7 @@ fn finish(args: Finish) -> i32 {
         entry.validation_error = semantics.validation_error();
     }
 
+    super::scrub::value(&mut entry);
     // Keep a copy for telemetry (the entry is moved into the commit below).
     let entry_for_telemetry = if ctx.telemetry_enabled {
         Some(entry.clone())
@@ -7966,7 +8068,8 @@ fn finish(args: Finish) -> i32 {
     {
         println!("WARNING: {}", super::flags::flags(w));
     }
-    let rendered = summary::render_summary(&s);
+    let mut rendered = summary::render_summary(&s);
+    rendered.iter_mut().for_each(super::scrub::text);
     for line in &rendered {
         println!("{line}");
     }

@@ -6,6 +6,7 @@ pub mod arena;
 pub mod branches;
 pub mod budget;
 pub mod consult;
+pub mod dashboard;
 pub mod doctor;
 pub mod explain;
 pub mod fail;
@@ -82,6 +83,21 @@ pub enum ChildGate {
     SelfHandled,
     /// Writes, sends or starts something: refused, the refusal line naming this tool.
     Refused(&'static str),
+}
+
+/// (0.3.1) Before a command that writes or sends anything: the redactor learns this machine's keys (by
+/// value) and this repository's own patterns. `Some(exit code)`: the patterns cannot be used, which has
+/// been said, and nothing may start.
+pub fn know_secrets(tool: &str, more: &[&str]) -> Option<i32> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let repo_root = crate::providers::resolve_repo_root(&cwd);
+    match crate::pack::clean::install(&repo_root, more) {
+        Ok(()) => None,
+        Err(why) => {
+            eprintln!("{tool}: {why}.");
+            Some(1)
+        }
+    }
 }
 
 impl ChildGate {

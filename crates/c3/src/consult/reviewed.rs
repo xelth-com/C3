@@ -2,9 +2,9 @@
 //!
 //! * Which run gets a throwaway worktree ([`plan_isolation`]): `c3 consult --rev <rev>` for every
 //!   engine (codex, agy, muse, claude, grok, kimi run in it; (R5, F19-1) the http engine builds its
-//!   pack from it); the kimi engine always (a worktree of HEAD: it has no tool-restriction flag); a
-//!   claude-engine reviewer on a `diff-review` / `acceptance` purpose (a frozen worktree of HEAD, so
-//!   a parallel session editing the tree cannot change what it reads).
+//!   pack from it); always the engines whose spec says `worktree_isolated` (a worktree of HEAD): those
+//!   without a sandbox of their own for reads and writes, (0.3.1) claude among them, and so a parallel
+//!   session editing the tree cannot change what they read. codex, muse and grok read the live tree.
 //! * Making it and staging the brief, the task's `handoffs/` and `state.md` into it at their
 //!   repo-relative paths ([`setup_review_tree`]; nothing is ever read through a link), and - after
 //!   the last turn - the reviewer's own writes in it ([`ReviewTree::changes`], git-ignored paths
@@ -31,7 +31,8 @@ use crate::consult::patch_scope::PatchScope;
 use crate::consult::revision::{self, RevisionInfo};
 use crate::engines::worktree::{self, ThrowawayWorktree};
 
-/// The purposes on which a claude-engine reviewer reads a frozen worktree of HEAD by default.
+/// The purposes whose claude-engine run is recorded as `frozen-head` (it read a frozen worktree before
+/// 0.3.1 too, when its other purposes did not).
 pub const FROZEN_HEAD_PURPOSES: [&str; 2] = ["diff-review", "acceptance"];
 
 /// Why a run reads a throwaway worktree (the ledger's `worktree.reason`).
@@ -39,7 +40,7 @@ pub const FROZEN_HEAD_PURPOSES: [&str; 2] = ["diff-review", "acceptance"];
 pub enum Reason {
     /// `--rev <rev>`.
     Rev,
-    /// The engine never runs in the live checkout (kimi).
+    /// The engine never runs in the live checkout.
     Engine,
     /// A claude-engine diff-review / acceptance: a frozen tree of HEAD.
     FrozenHead,
@@ -136,8 +137,8 @@ pub fn resolve_rev(repo: &Path, rev: &str) -> Result<String, String> {
 }
 
 /// Which throwaway worktree (if any) a run of `engine` on `purpose` reads: `--rev` (resolved; a
-/// revision git does not know is refused), else the engine's own isolation (`spec_isolated`: kimi),
-/// else a claude-engine diff-review / acceptance (frozen HEAD), else none. (R5, F19-1) The http
+/// revision git does not know is refused), else the engine's own isolation (`spec_isolated`), else
+/// none. (R5, F19-1) The http
 /// engine gets one under `--rev` only: its pack is built from that worktree, never from the live
 /// tree; without `--rev` its pack is of the live tree as before.
 pub fn plan_isolation(
@@ -161,17 +162,13 @@ pub fn plan_isolation(
         return Ok(None);
     }
     if spec_isolated {
+        let frozen = engine == "claude" && FROZEN_HEAD_PURPOSES.contains(&purpose);
         return Ok(Some(IsolationPlan {
-            reason: Reason::Engine,
-            rev: "HEAD".into(),
-            sha: head(),
-            at: None,
-            resume_note: String::new(),
-        }));
-    }
-    if engine == "claude" && FROZEN_HEAD_PURPOSES.contains(&purpose) {
-        return Ok(Some(IsolationPlan {
-            reason: Reason::FrozenHead,
+            reason: if frozen {
+                Reason::FrozenHead
+            } else {
+                Reason::Engine
+            },
             rev: "HEAD".into(),
             sha: head(),
             at: None,
@@ -2637,8 +2634,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(r.parent().unwrap());
     }
 
-    // (B1) the plan: --rev for every local engine (refused when unknown), kimi always, claude on
-    // diff-review / acceptance only, never http; the worktree stages the task files and watches
+    // (B1) the plan: --rev for every local engine (refused when unknown), kimi and (0.3.1) claude
+    // always, never http; the worktree stages the task files and watches
     // the reviewer's own writes.
     #[test]
     fn the_isolation_plan_and_the_staged_review_tree() {
@@ -2667,18 +2664,13 @@ mod tests {
                 .reason,
             Reason::Engine
         );
-        for (purpose, frozen) in [
-            ("acceptance", true),
-            ("diff-review", true),
-            ("framing", false),
+        for (purpose, reason) in [
+            ("acceptance", Reason::FrozenHead),
+            ("diff-review", Reason::FrozenHead),
+            ("framing", Reason::Engine),
         ] {
-            assert_eq!(
-                plan_isolation(&r, "claude", purpose, "", false)
-                    .unwrap()
-                    .is_some(),
-                frozen,
-                "{purpose}"
-            );
+            let p = plan_isolation(&r, "claude", purpose, "", true).unwrap();
+            assert_eq!(p.map(|p| p.reason), Some(reason), "{purpose}");
         }
         assert!(plan_isolation(&r, "codex", "acceptance", "", false)
             .unwrap()

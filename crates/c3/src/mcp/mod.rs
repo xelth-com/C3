@@ -1019,19 +1019,28 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 v.push("--snapshot".into());
             }
             // (0.2.5) the CLI's `--allow-secret`, one per reviewed repo-relative path (never the
-            // commit message); a path that leaves the working directory is refused
-            if args.get("allow_secret").is_some_and(|a| {
-                !a.as_array()
-                    .is_some_and(|items| items.iter().all(Value::is_string))
-            }) {
-                return Err(
-                    "allow_secret argument must be an array of repo-relative paths".to_string(),
-                );
+            // commit message), and (0.3.1) its `--add`; a path that leaves the working directory is
+            // refused
+            for (key, flag) in [("allow_secret", "--allow-secret"), ("add", "--add")] {
+                if args.get(key).is_some_and(|a| {
+                    !a.as_array()
+                        .is_some_and(|items| items.iter().all(Value::is_string))
+                }) {
+                    return Err(format!(
+                        "{key} argument must be an array of repo-relative paths"
+                    ));
+                }
+                for p in opt_arr(args, key) {
+                    reject_escape(&p)?;
+                    v.push(flag.into());
+                    v.push(p);
+                }
             }
-            for p in opt_arr(args, "allow_secret") {
-                reject_escape(&p)?;
-                v.push("--allow-secret".into());
-                v.push(p);
+            if opt_bool(args, "include_untracked") {
+                v.push("--include-untracked".into());
+            }
+            if opt_bool(args, "staged_only") {
+                v.push("--staged-only".into());
             }
             if opt_bool(args, "skip_checks") {
                 v.push("--skip-checks".into());
@@ -1964,7 +1973,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_finish_task",
-            "description": "Supervisor-only: workers never call it. Finish the current task: make sure C3's project folder .c3/ is in place (created with stub manifests when missing), write the agent report to .c3/last-report.md and prepend a journal entry to .c3/JOURNAL.md, `git add -A` then unstage the machine-local never-commit set (consult/work event streams, lock files, a work run's .log/.stderr), gate on secrets in the STAGED content (a secret-shaped value refuses the commit, naming the file and KIND, never the value; `allow_secret` lets reviewed files through), and commit with the message verbatim. Before all of that it runs the repository's own pre-finish checks (\"finish_checks\" in .c3/config.json): one that fails refuses with nothing written or staged (`skip_checks` goes on without them). No snapshot unless `snapshot` is true (then a delta snapshot goes into .c3/snapshots/ and .c3/lastsnapshot/ - for a web reviewer that has no bridge). Use ONLY once, when the task is complete and tested.",
+            "description": "Supervisor-only: workers never call it. Finish the current task: make sure C3's project folder .c3/ is in place (created with stub manifests when missing), write the agent report to .c3/last-report.md and prepend a journal entry to .c3/JOURNAL.md, stage every change of a tracked file (an untracked file only when `add` names it or `include_untracked` is true; the output names the ones left out; `staged_only` commits the index as it is), unstage the machine-local never-commit set (consult/work event streams, lock files, a work run's .log/.stderr), gate on secrets in the STAGED content (a secret-shaped value refuses the commit, naming the file and KIND, never the value; `allow_secret` lets reviewed files through), and commit with the message verbatim. Before all of that it runs the repository's own pre-finish checks (\"finish_checks\" in .c3/config.json): one that fails refuses with nothing written or staged (`skip_checks` goes on without them). No snapshot unless `snapshot` is true (then a delta snapshot goes into .c3/snapshots/ and .c3/lastsnapshot/ - for a web reviewer that has no bridge). Use ONLY once, when the task is complete and tested.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1972,6 +1981,9 @@ fn tool_defs() -> Value {
                     "message": { "type": "string", "description": "The commit message (verbatim; the coordinator adds its own trailers)." },
                     "snapshot": { "type": "boolean", "description": "Also write the hand-off snapshot into .c3/snapshots/ (default false)." },
                     "allow_secret": { "type": "array", "items": { "type": "string" }, "description": "Repo-relative paths of staged files you have reviewed that the secret gate lets through (the CLI's --allow-secret, one per path). It never exempts the commit message." },
+                    "add": { "type": "array", "items": { "type": "string" }, "description": "Repo-relative untracked files to commit too (the CLI's --add, one per path)." },
+                    "include_untracked": { "type": "boolean", "description": "Commit every untracked file that is not ignored (the CLI's --include-untracked; default false)." },
+                    "staged_only": { "type": "boolean", "description": "Commit exactly what the index holds, staging nothing (the CLI's --staged-only; not with add or include_untracked)." },
                     "skip_checks": { "type": "boolean", "description": "Finish without the repository's pre-finish checks (\"finish_checks\" in .c3/config.json; the CLI's --skip-checks). The output and the journal entry say they were skipped." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
@@ -2951,6 +2963,35 @@ mod tests {
                 "{bad} was accepted"
             );
         }
+    }
+
+    // (0.3.1) what is staged beyond the tracked files is named by the caller
+    #[test]
+    fn finish_task_passes_the_untracked_choice() {
+        let argv = |extra: Value| {
+            let mut a = json!({ "status": "done", "message": "m" });
+            a.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            build_argv("c3_finish_task", &a).map(|(argv, _)| argv)
+        };
+        let plain = argv(json!({})).unwrap();
+        for flag in ["--add", "--include-untracked", "--staged-only"] {
+            assert!(!plain.iter().any(|a| a == flag), "{plain:?}");
+        }
+        let named = argv(json!({ "add": ["src/new.rs", "b.txt"] })).unwrap();
+        let paths: Vec<&str> = named
+            .windows(2)
+            .filter(|w| w[0] == "--add")
+            .map(|w| w[1].as_str())
+            .collect();
+        assert_eq!(paths, ["src/new.rs", "b.txt"]);
+        let all = argv(json!({ "include_untracked": true })).unwrap();
+        assert!(all.iter().any(|a| a == "--include-untracked"), "{all:?}");
+        let index = argv(json!({ "staged_only": true })).unwrap();
+        assert!(index.iter().any(|a| a == "--staged-only"), "{index:?}");
+        assert!(argv(json!({ "add": ["../outside.rs"] })).is_err());
+        assert!(argv(json!({ "add": "src/new.rs" })).is_err());
     }
 
     #[test]

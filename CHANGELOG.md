@@ -14,6 +14,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 roster session only|also|role|show|clear` (and the `session_` actions of `c3_roster`): whom this session uses - only
   these, these too (an on-request one by `#n`), these as reviewer, advisor or worker. The roster file is not changed. It
   ends with the session, or 12 hours after the last run that used it. Each run, `c3 providers` and the session start say it.
+- `c3 dashboard`: a read-only page on this machine (port 7833; the printed address holds a key that is new with every start) with the plans' limits and a forecast at the
+  present pace, tokens, time and failures per model, what runs now and last finished across projects, and who is out until
+  when. English and Russian, light and dark, usable on a phone's width. It starts no vendor CLI and asks no network; it runs until
+  Ctrl-C. `--open` opens the browser, `--port` names the port, `--once --json` prints the document the page reads.
+- C3 keeps a list of the projects it ran in (`<codex home>/c3/projects.json`, at most 200, never sent): `consult`, `work` and
+  `finish` add theirs, `c3 dashboard --add <dir>` adds one by hand.
 - Grok's weekly window is read from the CLI itself (`grok agent stdio`, its billing method; no model runs), so QUOTA is
   filled without a TUI session. Kept for 5 minutes; the TUI's log counts when it is the newer reading.
 - The windows a `claude` run on the Anthropic sign-in is told are kept: QUOTA, the draw and the verdict use them. A model's
@@ -21,17 +27,33 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 maintain` learns the models of Vibe from the catalog Vibe keeps on the machine, without a request.
 - `c3 maintain` reads the newest Antigravity CLI version from the vendor's release manifest and names it. It does not
   install it: `agy update` takes no version, so a bad release could not be rolled back.
+- `c3 finish --add <path>` commits a named untracked file, `--include-untracked` all of them, `--staged-only` exactly the
+  index (`c3_finish_task`: `add`, `include_untracked`, `staged_only`).
+- `c3 consult --scan-secrets [--task T]` lists secret-shaped values in the handoffs by file, line and kind, never the value,
+  and exits 1 when there are any; `--fix` takes them out in place.
+- `.c3/secret-patterns`: the project's own patterns for the redactor, one regular expression per line. A bad line is named by
+  its number and refuses the command before anything starts.
+- Before a reviewer starts, tracked files that hold a key are named, and for a reviewer in the live checkout tracked links
+  that lead out of the repository. A warning, not a stop.
+- The reply file says for every engine which tree the reviewer saw.
+- Reviews through the `qwen` engine, and through Alibaba's `qianwenaiapi.com` and `qwencloudapi.com` addresses, take part in
+  the public arena. So do `k3.2-flash`, `k3.1-pro-highspeed` on an endpoint entry, and Alibaba's `glm-5.4` and
+  `deepseek-v4.1-flash-1214`; telemetry names these models too instead of `other`. Votes carry counting rules 2; the
+  votes already sent keep counting, and a case whose records are read again is sent once more under the new number.
 
 ### Changed
 
 - A spent balance or a refused subscription (HTTP 402, "usage balance exhausted", "insufficient balance", Kimi's "your
-  subscription does not have access") keeps the reviewer out until its weekly or monthly window resets when that is known,
-  else for 24 hours instead of one. A usable reply ends it, and so does a new window or, for Grok, a later reading with room.
+  subscription does not have access") keeps the reviewer out until its weekly or monthly window resets when that window reads as
+  used up, else for 6 hours instead of one. A usable reply ends it, and so does a new window or, for Grok, a later reading with room.
 - When the reset a refusal named and the plan's window disagree by more than ten minutes, the earlier one counts and the
   verdict names both; a new window ends the hold.
 - `c3 doctor` names the old `.agents/skills/eck-*` skill copies, and `--fix` removes those still as shipped.
 - `c3 doctor` warns when Muse's skill lock is stale and when a task's `state.md` waits on the operator's word without a question; it no longer looks at `opencode.json`.
 - A consultation at effort `max` or `xhigh` is cut for silence after 1800 s instead of 900 s; a given limit wins.
+- **`c3 finish` no longer commits untracked files nobody named.** It commits the tracked changes and lists what it left out.
+- A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
+  uncommitted changes and cannot touch the checkout. A thread that ran in the live checkout is not continued: a new one starts.
 
 ### Fixed
 
@@ -40,7 +62,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.
-- `kimi-for-coding-highspeed`, which has no effort levels, is sent none.
+- `kimi-for-coding-highspeed`, which has no effort levels, is sent none unless `--native-effort` asks for one.
 - Grok reviews at `xhigh` when `max` or `xhigh` is asked and its own model list names that level (it was `high`).
 - `c3 arena` with a closed pipe (`c3 arena | head`) still queues and sends the votes, and ends with 0.
 - The session-start line about a missing `settings.json` speaks beside any leftover of C3's write, and a very long file name no longer cuts off what to do.
@@ -49,7 +71,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - The command `c3 suggest` prints quotes a path that holds a quote or `$`.
 - A damaged line in a worker's event stream is named with its line number, in `run.json` (`stream_damage`), the summary and `--status`. It no longer fails a run that has its engine's own end; a run without one says that its stream is damaged.
 - A `vibe` worker is `done` only when Vibe's own export says `finished`, or, without an export, when a message was the last thing it did and no tool call was open. A structured `error` in its stream counts as an error.
-- A `grok` worker is `done` only on the stop reason `end_turn`; another reason is `died` and is named.
+- A `grok` worker is `done` on the stop reason `end_turn`, or when its end names none; another reason is `died` and is named.
 - A `mimo` worker with an `endpoint` entry is refused before anything starts, as a `qwen` one is. The reviewer keeps that mode.
 - A `mimo` turn waits at most 60 seconds for C3's own mimo home when another turn holds it, as `qwen` does; before, up to its whole time limit.
 - `--kick` and `--resume` no longer pick a discarded run, and say so when it is named.
@@ -95,6 +117,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - A run that ended in failure is reported as ended, not as a death.
 - `--kick` stops a re-ask of a reviewer that had read nothing, too.
 - The salvage of a stopped turn begins with what the reviewer said; its reasoning and tool calls follow.
+- Keys a reviewer read stayed in its event stream, partial reply and reply. They are taken out at the end of the run, for every
+  engine; a file that cannot be cleaned is named in the reply file; what a dead run left is cleaned by the next run of the task,
+  by `--cancel` and by `--status --prune`.
+- The redactor takes out the values of the key variables the roster and the Codex config name (16 or more characters), so keys
+  of vendors without a known form are found too; MiMo's plan keys (`tp-`, `ttp-`); and a private key block whole, not its first line.
+- `c3 scoreboard` no longer takes the cache off the input tokens of agy, grok and mcode, which count it beside them (often shown as 0).
 
 ## [0.3.0] - 2026-12-30
 

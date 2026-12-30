@@ -223,6 +223,11 @@ pub fn run(args: WorkArgs) -> i32 {
     if let Some(code) = args.child_gate().refuse() {
         return code;
     }
+    if !(args.status || args.wait || args.kick || args.only_prints_records()) {
+        if let Some(code) = super::know_secrets("c3 work", &[]) {
+            return code;
+        }
+    }
     let resume_present = args.resume.is_some();
     let resume_id = args.resume.unwrap_or_default();
     // --id wins; otherwise the id (or prefix) given to --resume narrows the run.

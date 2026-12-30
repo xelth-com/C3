@@ -13,6 +13,7 @@
 //! commits (D13).
 
 pub mod budget;
+pub mod clean;
 pub mod discover;
 pub mod explain;
 pub mod profile;

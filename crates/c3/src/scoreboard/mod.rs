@@ -476,7 +476,11 @@ fn build_rows(
                 let usage = Some(usage);
                 if let Some(input) = prop_i64(usage, "input_tokens") {
                     let cached = prop_i64(usage, "cached_input_tokens").unwrap_or(0);
-                    tin = (input - cached).max(0);
+                    // these CLIs count the cache beside the input, the others inside it
+                    let beside =
+                        matches!(prop_str(rev, "engine").as_str(), "agy" | "grok" | "mcode")
+                            || cached > input;
+                    tin = if beside { input } else { input - cached };
                 }
                 if let Some(o) = prop_i64(usage, "output_tokens") {
                     tout = o;
@@ -1076,6 +1080,30 @@ mod tests {
         assert_eq!(rows[2].kind, "total");
         assert_eq!(rows[2].lineage, "(all)");
         assert_eq!(rows[2].score, None);
+    }
+
+    /// agy, grok and mcode count the cache beside the input: nothing is taken off it.
+    #[test]
+    fn a_cache_counted_beside_the_input_is_not_taken_off_it() {
+        let dir = std::env::temp_dir().join(format!("c3sb-cache-{}", std::process::id()));
+        let task = dir.join("t");
+        std::fs::create_dir_all(&task).unwrap();
+        let one = |n: i64, engine: &str, cached: i64| {
+            json!({
+                "n": n, "purpose": "decision", "consult_id": format!("c{n}"),
+                "reviewer": {"provider": engine, "model": "m", "engine": engine},
+                "bridge_outcome": "usable reply",
+                "usage": {"input_tokens": 100, "cached_input_tokens": cached, "output_tokens": 1}
+            })
+        };
+        let sessions = json!({"task_id": "t", "codex": {"consults": [
+            one(1, "grok", 900), one(2, "agy", 20), one(3, "claude", 20),
+        ]}});
+        std::fs::write(task.join("sessions.json"), sessions.to_string()).unwrap();
+        let rows = build_rows(&dir, std::slice::from_ref(&task), false, &mut Vec::new());
+        std::fs::remove_dir_all(&dir).ok();
+        let total = rows.iter().find(|r| r.kind == "total").unwrap();
+        assert_eq!(total.tokens_in, 100 + 100 + 80);
     }
 
     #[test]

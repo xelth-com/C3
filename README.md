@@ -16,6 +16,7 @@ stands for **C**laude **C**odex **C**onsult: it began with Claude asking Codex f
   room: commit what you want to keep before a worker starts.
 - **An eye on the limits.** C3 reads how much of each plan is used and chooses accordingly.
 - **Everything is a file.** Questions, answers and findings lie next to your code.
+- **One page to look at.** `c3 dashboard` shows what each model used, which limits will last and what runs now.
 
 It works from Claude Code, Codex, Antigravity, Kimi Code, Qwen Code, Muse, Z Code, Grok, Mistral Vibe
 and MiniMax Code, on Windows and Linux. **To start,** tell your assistant: *"Install C3 from
@@ -39,6 +40,7 @@ exact and long; read the section you need.
 | know what a reviewer engine does and needs | [Engines](#engines) and the sections after it |
 | give a coding task to another model | [Worker runs](#worker-runs-c3-work), [docs/work-mode.md](docs/work-mode.md) |
 | understand who is seated and why someone is out | [Quota windows and the reading budget](#quota-windows-and-the-reading-budget) |
+| show the user spend, limits and running work on one page | `c3 dashboard`, [docs/dashboard.md](docs/dashboard.md) |
 | see what leaves the machine | [Telemetry](#telemetry-on-by-default-off-with-one-line) |
 | keep C3, the CLIs and the model ids current | [Updating C3](#updating-c3), [Keeping the reviewer CLIs current](#keeping-the-reviewer-clis-current) |
 | know what C3 writes into a repository | [The project folder `.c3/`](#the-project-folder-c3), [Branches and worktrees](#branches-and-worktrees) |
@@ -116,9 +118,13 @@ c3 findings --task <slug> --rate <n> --useful yes|partly|no                     
 - **Who is asked:** without `--provider` the seat is drawn from the roster, with better chances for a
   plan that has more budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
   decision and the command and starts nothing.
-- **What they see:** the repository (an `http` reviewer gets a redacted pack instead of tools);
+- **What they see:** a throwaway worktree of HEAD without your uncommitted changes; `codex`, `muse` and
+  `grok` the live checkout; an `http` reviewer a redacted pack instead of tools. The reply file says which.
   `--rev` reviews a given commit in a throwaway worktree, `--diff` writes the patch, redacted, beside
   the brief and tells the reviewer to read it (an `http` reviewer gets it in its pack).
+- **Keys:** tracked files that hold a key are named before the reviewer starts, and secret-shaped values
+  are taken out of the run's files at its end (also the values of your key variables, and what
+  `.c3/secret-patterns` matches). `c3 consult --scan-secrets [--task <t>] [--fix]` does it for old records.
 - **Afterwards** a finding is verified by the coordinator and moved by hand: a reviewer's word is a
   claim, not a result. `--same-as <id>` and `--odc <tag>` mark a repeated finding and its kind.
 
@@ -465,7 +471,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   times lie more than ten minutes apart the earlier one counts and the verdict names both. (z.ai prints
   its own time zone without saying so; C3 reads it as UTC+8.) A spent balance or a refused subscription
   (HTTP 402, `usage balance exhausted`, `insufficient balance`, a plan that does not cover the CLI) keeps
-  the reviewer out until its weekly or monthly window resets when that is known, else for 24 hours; a
+  the reviewer out until its weekly or monthly window resets when that window reads as used up, else for 6 hours; a
   usable reply ends it at once.
 - **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
   than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon
@@ -969,6 +975,12 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
 - **No snapshot by default.** `c3 finish` / `c3 fail` write the report, the journal entry and (finish)
   the commit. `--snapshot` (MCP: `"snapshot": true`) adds the hand-off snapshot for a web reviewer
   that has no bridge; `c3 snapshot --state` writes one on its own.
+- **Untracked files are not taken along.** `c3 finish` commits the changes of tracked files and what is
+  already staged. Every other untracked file stays out and is named (20, then a count) with the way to
+  include it: `--add <path>` for one file or folder (repeatable; MCP: `"add": [paths]`),
+  `--include-untracked` for all of them (MCP: `"include_untracked": true`). `--staged-only` (MCP:
+  `"staged_only": true`) commits exactly the index. Ignored files and the run files C3 never commits
+  (event streams, locks) are not listed.
 - **Pre-finish checks.** A repository's own checks go in `.c3/config.json`, e.g.
   `{"finish_checks": ["cargo fmt --all -- --check"]}`: an array of command lines. `c3 finish` runs
   them BEFORE it writes or stages anything - in order, in the repository root, through the shell

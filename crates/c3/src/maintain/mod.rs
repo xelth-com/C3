@@ -106,19 +106,28 @@ pub fn models_state() -> models::ModelsState {
         .unwrap_or_default()
 }
 
-/// What the last model step collected, for a view: when that pass ended and the ids per source; `Err`
-/// with the reason when there is none or it cannot be read. Reads one file, asks nobody.
-pub fn collected_models() -> Result<(String, Vec<models::SourceList>), String> {
-    let path = state_path(&state_dir().ok_or("no codex home")?);
+/// The maintenance state on disk, for a view: `Ok(None)` when no pass is recorded, `Err` when it cannot
+/// be read. Reads one file, asks nobody.
+pub(crate) fn recorded_state() -> Result<Option<State>, String> {
+    let Some(dir) = state_dir() else {
+        return Ok(None);
+    };
+    let path = state_path(&dir);
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err("no c3 maintain pass is recorded".to_string())
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
     };
-    let state: State = serde_json::from_slice(&bytes)
-        .map_err(|_| format!("{} is not readable", path.display()))?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| format!("{} is not readable", path.display()))
+}
+
+/// What the last model step collected, for a view: when that pass ended and the ids per source; `Err`
+/// with the reason when there is none or it cannot be read.
+pub fn collected_models() -> Result<(String, Vec<models::SourceList>), String> {
+    state_dir().ok_or("no codex home")?;
+    let state = recorded_state()?.ok_or("no c3 maintain pass is recorded")?;
     Ok((state.last_pass, state.models.sources))
 }
 
@@ -1471,7 +1480,8 @@ fn try_newer_release(
     p: &PendingUpdate,
     target: &smoke::Target,
 ) -> Option<(String, String, bool)> {
-    if !caps.has_check {
+    // an engine C3 cannot take back is never given a newer version, here as in the ordinary pass
+    if !caps.has_check || !caps.has_rollback {
         return None;
     }
     let prev = version::parse_cli_version(&p.previous)?;
