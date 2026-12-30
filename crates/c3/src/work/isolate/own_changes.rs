@@ -499,7 +499,12 @@ impl Locked<'_> {
                 a.check_passed = Some(true);
             }
         }
-        write_record_in(self.rec_root.dir(), self.rec_root.path(), &self.rec)
+        write_own_record_in(
+            self.rec_root.dir(),
+            self.rec_root.path(),
+            &self.rec,
+            &self.row.generation,
+        )
     }
 
     /// Promote `apply_eligible` once `run.json` is written (`F14-14`).
@@ -712,11 +717,10 @@ fn prepare_check(
     holds_verified_output(repo_root, collab_root, row, &worktree.root).map_err(|why| {
         format!("work run {id}: {why}; its check was not run and nothing was done")
     })?;
-    let unseen = unseen_changes(
-        &worktree.root,
-        row.unseen_before.as_ref(),
-        &row.verified_files,
-    )?;
+    let unseen = match row.unseen_before.as_ref() {
+        Some(before) => before.changes(&worktree.root, &row.verified_files)?.0,
+        None => Vec::new(),
+    };
     if !unseen.is_empty() {
         return Err(format!(
             "work run {id}: git does not report everything that is different in its worktree ({}), so its check would prove nothing; nothing was done",

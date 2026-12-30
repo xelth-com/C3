@@ -25,9 +25,9 @@ use crate::engines::worktree::{
 use crate::setup::branches::{is_worker_worktree_name, WORKER_KEEP_FILE};
 
 use super::record::{
-    admission_lock_in, git_lines, hash_bytes_for_path, is_owner_alive, other_live_runs_in,
-    parse_status_porcelain_z, read_record_for_root, status_porcelain_z, store_blob_bytes,
-    write_record_in, RunRecord, StatusEntry,
+    admission_lock_in, foreign_record_in, git_lines, hash_bytes_for_path, is_owner_alive,
+    other_live_runs_in, parse_status_porcelain_z, read_record_for_root, status_porcelain_z,
+    store_blob_bytes, write_own_record_in, RunRecord, StatusEntry,
 };
 
 mod backup;
@@ -36,10 +36,12 @@ mod mark;
 mod own_changes;
 mod reconcile;
 mod runtime;
+mod unseen;
 
 pub use mark::MARKS;
-pub(crate) use mark::{mark_run, LedgerMarks};
+pub(crate) use mark::{mark_run, LedgerGenerations, LedgerMarks};
 pub(crate) use own_changes::tamper_blocks;
+pub use unseen::UnseenState;
 
 pub(crate) use reconcile::{
     launch_is_uncertain, live_child, live_coordinator, reconcile_run, trusted_busy_runs,
@@ -739,10 +741,10 @@ pub struct TrustedRunRecord {
     /// fingerprint: while a file still is that, it is not the worker's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_by_check: BTreeMap<String, String>,
-    /// (`--isolate --check`) [`unseen_state`] of the worktree right before the worker. `None`: a run of an
+    /// (`--isolate --check`) The [`UnseenState`] of the worktree right before the worker. `None`: a run of an
     /// earlier version, of which nobody knows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unseen_before: Option<BTreeMap<String, String>>,
+    pub unseen_before: Option<UnseenState>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -4736,78 +4738,12 @@ pub(crate) fn compute_isolated_changed(
     Ok((changed, end_hashes, end_fps))
 }
 
-/// What of the tracked files in `wt_root` git would not report as a change, where it is not as usual: an
-/// entry marked `skip-worktree` or `assume-unchanged`, and an executable bit on disk that is not the
-/// index's (with `core.fileMode=false` git does not look). A worktree C3 has just made has none, a
-/// sparse one aside.
-pub(crate) fn unseen_state(wt_root: &Root) -> Result<BTreeMap<String, String>, String> {
-    let o = run_git_in_root(wt_root, &["ls-files", "-v", "-s", "-z"])?;
-    if !o.status.success() {
-        return Err(format!(
-            "git ls-files failed ({}): {}",
-            o.status,
-            String::from_utf8_lossy(&o.stderr).trim()
-        ));
-    }
-    let mut unseen = BTreeMap::new();
-    // `<tag> <mode> <object> <stage>\t<path>`
-    for entry in o.stdout.split(|b| *b == 0) {
-        let entry = String::from_utf8_lossy(entry);
-        let Some((head, path)) = entry.split_once('\t') else {
-            continue;
-        };
-        let mut head = head.split(' ');
-        let (tag, mode) = (head.next().unwrap_or(""), head.next().unwrap_or(""));
-        let mut said = Vec::new();
-        if tag.eq_ignore_ascii_case("s") {
-            said.push("skip-worktree".to_string());
-        }
-        if tag.starts_with(|c: char| c.is_ascii_lowercase()) {
-            said.push("assume-unchanged".to_string());
-        }
-        let executable = read_unix_mode(&wt_root.path().join(path)).map(|m| m & 0o111 != 0);
-        if let (Some(x), "100644" | "100755") = (executable, mode) {
-            if x != (mode == "100755") {
-                let word = if x { "executable" } else { "not executable" };
-                said.push(format!("{word} on disk, {mode} in git"));
-            }
-        }
-        if !said.is_empty() {
-            unseen.insert(path.to_string(), said.join(", "));
-        }
-    }
-    Ok(unseen)
-}
-
-/// What is different in the worktree since `before` ([`unseen_state`]) and in no list of `reported`
-/// changes: a check there sees it, a checkout the work is applied to does not have it. Empty for a run
-/// of which nobody knows the state before.
-pub(crate) fn unseen_changes(
-    wt_root: &Root,
-    before: Option<&BTreeMap<String, String>>,
-    reported: &[String],
-) -> Result<Vec<String>, String> {
-    let Some(before) = before else {
-        return Ok(Vec::new());
-    };
-    let now = unseen_state(wt_root)?;
-    let paths: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
-    Ok(paths
-        .into_iter()
-        .filter(|p| before.get(*p) != now.get(*p) && !reported.contains(p))
-        .map(|p| {
-            let is = now.get(p).map_or("as git has it again", String::as_str);
-            format!("`{p}`: {is}")
-        })
-        .collect())
-}
-
 /// Note in the trusted ledger what the worktree is like right before the worker: what C3's own check
-/// left there, and [`unseen_state`]. `unseen`: `None` leaves that as it was noted.
+/// left there, and its [`UnseenState`]. `unseen`: `None` leaves that as it was noted.
 pub(crate) fn note_worktree_of_check(
     run: &events::RunKey<'_>,
     left_by_check: &BTreeMap<String, String>,
-    unseen: Option<BTreeMap<String, String>>,
+    unseen: Option<UnseenState>,
 ) -> Result<(), String> {
     let _repo_lock = repo_mutation_lock(run.repo_root)?;
     let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
@@ -5493,7 +5429,7 @@ pub fn apply_run(
             if let Some(arena) = rec.arena.as_mut() {
                 arena.apply_state = "applied".to_string();
             }
-            write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+            write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
             let worktree = if trusted.worktree_path.is_empty() {
                 Ok(())
             } else {
@@ -5977,7 +5913,7 @@ pub fn apply_run(
     if let Some(arena) = rec.arena.as_mut() {
         arena.apply_state = "applied".to_string();
     }
-    write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+    write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
 
     finish_applied_run(
         repo_root,
@@ -6162,7 +6098,7 @@ pub fn revert_run(
                 arena.survived_to_finish = Some(false);
                 arena.survival_ratio = Some(0.0);
             }
-            write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+            write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
         }
         if !trusted.worktree_path.is_empty() {
             safely_cleanup_verified_worktree(
@@ -6527,7 +6463,7 @@ pub fn revert_run(
         arena.survived_to_finish = Some(false);
         arena.survival_ratio = Some(0.0);
     }
-    write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+    write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
 
     if !trusted.worktree_path.is_empty() {
         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
@@ -6544,13 +6480,15 @@ pub fn revert_run(
 
 /// Discard a run only the trusted ledger knows (`F25-12`): remove its verified worktree, and leave a
 /// complete terminal `run.json` in place of the missing or unfinished one. The ledger's
-/// `cleanup_complete` comes last, so an interruption anywhere is finished by the same command.
+/// `cleanup_complete` comes last, so an interruption anywhere is finished by the same command. A
+/// `run.json` of another run (`foreign`, in words) is left as it is and named.
 fn discard_trusted_only(
     repo_root: &Path,
     collab_root: &Path,
     rec_root: &Root,
     trusted: &TrustedRunRecord,
     rec_opt: Option<RunRecord>,
+    foreign: Option<&str>,
     reason: &str,
 ) -> Result<RunRecord, String> {
     if !trusted.worktree_path.is_empty() {
@@ -6627,7 +6565,10 @@ fn discard_trusted_only(
         }
         arena.check_passed = arena.check_passed.or(trusted.check_passed);
     }
-    write_record_in(rec_root.dir(), rec_root.path(), &synth)?;
+    match foreign {
+        None => write_own_record_in(rec_root.dir(), rec_root.path(), &synth, &trusted.generation)?,
+        Some(why) => say_foreign_left(&trusted.run_id, why),
+    }
     contain::race_point("work-discard-before-cleanup-complete");
     mark_trusted_run_cleanup_complete(
         repo_root,
@@ -6637,6 +6578,14 @@ fn discard_trusted_only(
         &trusted.generation,
     )?;
     Ok(synth)
+}
+
+/// The ledger is closed for a run whose public record is not its own.
+fn say_foreign_left(run_id: &str, foreign: &str) {
+    eprintln!(
+        "{}: {foreign}; it was left as it is, only the ledger says what became of work run {run_id}",
+        super::TOOL
+    );
 }
 
 /// Note the discard and its reason in the arena part of the record. A run that ended without one (a
@@ -6743,21 +6692,38 @@ pub fn discard_run(
     // Trusted-only reconciliation: the launch failed (or its coordinator died) before the public
     // `run.json` had the run's generation and isolation, or `run.json` is gone (`F23-13`, `F25-12`).
     // The coordinator's row alone says what there is to remove.
+    // (a record that names another task or id was put there by hand: refused here)
     let rec_opt = read_record_for_root(&rec_root, expected_task, expected_run_id)?;
+    let foreign = foreign_record_in(
+        &rec_root,
+        expected_task,
+        expected_run_id,
+        &trusted.generation,
+    );
+    let rec_opt = rec_opt.filter(|_| foreign.is_none());
     let never_published = rec_opt
         .as_ref()
         .is_none_or(|r| r.generation.is_empty() || !r.isolated);
     let retired_unfinished = trusted.lifecycle == "discarded" && !trusted.cleanup_complete;
     let active_unpublished = trusted.lifecycle == "active"
         && trusted.tx_plan.is_none()
-        && read_journal_under_root(&rec_root)?.is_none();
+        && (foreign.is_some() || read_journal_under_root(&rec_root)?.is_none());
     if never_published && (retired_unfinished || active_unpublished) {
         discard_would_succeed(repo_root, &trusted)?;
         keep_output_before_discard(repo_root, &trusted, &rec_root)?;
-        return discard_trusted_only(repo_root, collab_root, &rec_root, &trusted, rec_opt, reason);
+        return discard_trusted_only(
+            repo_root,
+            collab_root,
+            &rec_root,
+            &trusted,
+            rec_opt,
+            foreign.as_deref(),
+            reason,
+        );
     }
-    let mut rec =
-        rec_opt.ok_or_else(|| format!("no work record in {}", rec_root.path().display()))?;
+    let mut rec = rec_opt.ok_or_else(|| {
+        foreign.unwrap_or_else(|| format!("no work record in {}", rec_root.path().display()))
+    })?;
     verify_rec_matches_trusted(&rec, &trusted, expected_task, expected_run_id, "--discard")?;
     if other_live_runs_in(&work_root_handle, None)?
         .iter()
@@ -6812,7 +6778,7 @@ pub fn discard_run(
         if rec.apply_state != "discarded" {
             rec.apply_state = "discarded".to_string();
             mark_arena_discarded(&mut rec, reason);
-            write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+            write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
         }
         contain::race_point("work-discard-before-cleanup-complete");
         if !trusted.cleanup_complete {
@@ -6906,7 +6872,7 @@ pub fn discard_run(
     )?;
     rec.apply_state = "discarded".to_string();
     mark_arena_discarded(&mut rec, reason);
-    write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+    write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
     contain::race_point("work-discard-before-cleanup-complete");
     mark_trusted_run_cleanup_complete(
         repo_root,

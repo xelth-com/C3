@@ -423,13 +423,21 @@ pub(super) fn copy_captures(
 
 /// Copy the worker output that still lies in the private storage into the run's record, for whoever
 /// looks into the run before the storage is removed (`F27-10`). `Err`: not all of it was copied, the
-/// originals are where they were, and the caller must not remove them (`F30-8`).
+/// originals are where they were, and the caller must not remove them (`F30-8`). Nothing is put beside the
+/// `run.json` of another run.
 pub(super) fn keep_leftover_captures(
     ledger_path: &Path,
     row: &TrustedRunRecord,
     rec_root: &Root,
 ) -> Result<(), String> {
-    copy_captures(&leftover_captures(ledger_path, row)?, rec_root)
+    let left = leftover_captures(ledger_path, row)?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    if let Some(foreign) = foreign_record_in(rec_root, &row.task, &row.run_id, &row.generation) {
+        return Err(foreign);
+    }
+    copy_captures(&left, rec_root)
 }
 
 /// Remove the private runtime storage `row` records, through handles and only where the directory is

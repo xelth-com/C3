@@ -1426,6 +1426,32 @@ fn a_check_on_a_hidden_change_is_unproven() {
     assert!(!applied.status.success());
 }
 
+/// Astra 8: the same for a file that was hidden before the worker already, here by the check itself; and
+/// a file the check hides and writes at every run is not the worker's.
+#[cfg(unix)]
+#[test]
+fn an_edit_of_a_file_hidden_before_is_unproven() {
+    let e = IsoEnv::new("check-hidden");
+    let exe = writes_second(&e, "codex-ch", "echo hidden >app.txt");
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let check = "git update-index --assume-unchanged app.txt && grep -q hidden app.txt";
+    let o = r10_start(&e, "th", &["--check", check], &env);
+    assert!(!o.status.success());
+    let rec = read_json(&r10_rec_dir(&e, "th").join("run.json"));
+    let why = rec["check"]["stop_reason"].as_str().unwrap();
+    assert!(
+        why.starts_with("unproven:")
+            && why.contains("`app.txt`: assume-unchanged, changed on disk"),
+        "{why}"
+    );
+
+    let exe = writes_second(&e, "codex-ci", ":");
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let check = "git update-index --assume-unchanged app.txt && echo x >>app.txt";
+    let o = r10_start(&e, "ti", &["--check", check], &env);
+    assert!(o.status.success(), "{}", stderr_of(&o));
+}
+
 /// A qwen worker whose CLI ran another model than the requested one failed, whatever it reported.
 #[cfg(unix)]
 #[test]
@@ -8457,6 +8483,31 @@ fn r11_an_unrecognizable_worker_is_not_taken_for_a_dead_one() {
     let out = r11_discard(&e, t, "01");
     assert!(out.status.success(), "{}", stderr_of(&out));
     assert!(!wt.exists());
+}
+
+/// Astra 10: a parked record of another run is neither woken nor continued by `--kick`.
+#[test]
+fn a_kick_leaves_the_record_of_another_run_alone() {
+    let e = IsoEnv::new("kick-foreign");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let env = r10_env(&exe, &flag);
+    let t = "tkick_foreign";
+    assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3));
+    let file = r10_rec_dir(&e, t).join("run.json");
+    let mut rec = read_json(&file);
+    rec["generation"] = "another-generation".into();
+    // the sleeper of that other run lives
+    rec["pid"] = std::process::id().into();
+    rec["pid_start"] = "".into();
+    for status in ["quota", "waiting_quota"] {
+        rec["status"] = status.into();
+        std::fs::write(&file, rec.to_string()).unwrap();
+        let out = e.run_c3(&["work", "--task", t, "--kick", "--id", "01"], &env);
+        assert!(!out.status.success(), "{status}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), rec.to_string());
+        assert!(!file.with_file_name(".kick").exists(), "{status}");
+    }
 }
 
 /// (`F27-3`) The process that waits for the usage limit of a run is alive; a `run.json` somebody

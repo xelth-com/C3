@@ -366,8 +366,84 @@ impl RunRecord {
     }
 }
 
-/// Write `run.json` (atomic replace).
+/// Why the `run.json` with these `bytes` is not the one of the run `task`/`id` of `generation`; `None`: it
+/// is, or it does not say. A record gets its generation with the launch: before that `generation` is
+/// empty, and a record that has one is another run's.
+fn foreign_bytes(bytes: &[u8], task: &str, id: &str, generation: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let says = |key: &str| {
+        v.get(key)
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let (its_task, its_id, its_generation) = (says("task"), says("id"), says("generation"));
+    let other = |its: &str, own: &str| !its.is_empty() && its != own;
+    (other(&its_task, task) || other(&its_id, id) || other(&its_generation, generation)).then(
+        || {
+            let generation = if its_generation.is_empty() {
+                "(none)"
+            } else {
+                its_generation.as_str()
+            };
+            format!("belongs to another run ({its_task}/{its_id}, generation {generation})")
+        },
+    )
+}
+
+/// [`foreign_bytes`] of the `run.json` in `rec_root`, with its path. `None` also when there is none or it
+/// cannot be read: the reader that needs it says that.
+pub(crate) fn foreign_record_in(
+    rec_root: &crate::contain::Root,
+    task: &str,
+    id: &str,
+    generation: &str,
+) -> Option<String> {
+    let bytes = crate::contain::read_file_in(rec_root.dir(), OsStr::new("run.json")).ok()?;
+    let why = foreign_bytes(&bytes, task, id, generation)?;
+    Some(format!(
+        "{} {why}",
+        rec_root.path().join("run.json").display()
+    ))
+}
+
+/// What a writer of `run.json` has to know: `rec` is the record of `generation` (or has none yet), and so
+/// is the one that lies there. The ONE rule of every write: a run writes only its own record.
+fn refuse_foreign(
+    there: Option<&[u8]>,
+    path: &Path,
+    rec: &RunRecord,
+    generation: &str,
+) -> Result<(), String> {
+    let left = |why: String| format!("{} {why}; it was left as it is", path.display());
+    if !rec.generation.is_empty() && rec.generation != generation {
+        return Err(left(format!(
+            "was read from another run (generation {})",
+            rec.generation
+        )));
+    }
+    match there.and_then(|b| foreign_bytes(b, &rec.task, &rec.id, generation)) {
+        Some(why) => Err(left(why)),
+        None => Ok(()),
+    }
+}
+
+/// [`write_own_record`] without its rule, for the records tests make.
+#[cfg(test)]
 pub fn write_record(dir: &Path, rec: &RunRecord) -> Result<(), String> {
+    let bytes = rec.to_bytes()?;
+    c3_core::store::write_text_atomic(&dir.join("run.json"), &bytes).map_err(|e| e.to_string())
+}
+
+/// Write `run.json` (atomic replace) as the run of `generation`; a record of another run is refused
+/// ([`refuse_foreign`]).
+pub(crate) fn write_own_record(
+    dir: &Path,
+    rec: &RunRecord,
+    generation: &str,
+) -> Result<(), String> {
+    let path = dir.join("run.json");
+    refuse_foreign(run_fs::read(&path).ok().as_deref(), &path, rec, generation)?;
     let bytes = rec.to_bytes()?;
     c3_core::store::write_text_atomic(&dir.join("run.json"), &bytes).map_err(|e| e.to_string())
 }
@@ -440,17 +516,43 @@ pub(crate) fn read_record_for_root(
     Ok(Some(rec))
 }
 
-/// Atomically publish `run.json` relative to an already-open non-following directory handle (`F12-6`).
+/// [`write_own_record_in`] without its rule, for the records tests make.
+#[cfg(test)]
 pub(crate) fn write_record_in(
     dir: &cap_std::fs::Dir,
     display_dir: &Path,
     rec: &RunRecord,
 ) -> Result<(), String> {
+    publish_record_in(dir, display_dir, rec, &|| Ok(()))
+}
+
+/// Atomically publish `run.json` relative to an already-open non-following directory handle (`F12-6`), as
+/// the run of `generation`; a record of another run is refused ([`refuse_foreign`]), looked at once more
+/// right before the rename.
+pub(crate) fn write_own_record_in(
+    dir: &cap_std::fs::Dir,
+    display_dir: &Path,
+    rec: &RunRecord,
+    generation: &str,
+) -> Result<(), String> {
+    publish_record_in(dir, display_dir, rec, &|| {
+        let there = crate::contain::read_file_in(dir, OsStr::new("run.json")).ok();
+        let path = display_dir.join("run.json");
+        refuse_foreign(there.as_deref(), &path, rec, generation)
+    })
+}
+
+fn publish_record_in(
+    dir: &cap_std::fs::Dir,
+    display_dir: &Path,
+    rec: &RunRecord,
+    allowed: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
     let bytes = rec.to_bytes()?;
     let leaf = OsStr::new("run.json");
     let tmp = format!(".run.json.{}.tmp", uuid::Uuid::new_v4().simple());
     let check = |_: crate::contain::Stage| match crate::contain::entry(dir, leaf) {
-        Ok(None) | Ok(Some(crate::contain::Kind::File)) => Ok(()),
+        Ok(None) | Ok(Some(crate::contain::Kind::File)) => allowed(),
         Ok(Some(crate::contain::Kind::Link { .. })) => Err(format!(
             "{} is a link or reparse point; refusing write",
             display_dir.join("run.json").display()
@@ -518,7 +620,10 @@ pub fn read_record_for_dir(
 /// start time and the attempt number all match. A recovery write only proceeds when the record on
 /// disk is still the generation the reader snapshotted (so it cannot clobber a newer claim).
 fn same_generation(a: &RunRecord, b: &RunRecord) -> bool {
-    a.pid == b.pid && a.pid_start == b.pid_start && a.attempt == b.attempt
+    a.generation == b.generation
+        && a.pid == b.pid
+        && a.pid_start == b.pid_start
+        && a.attempt == b.attempt
 }
 
 /// (0.2.4, F93-1) TEST-ONLY recovery barrier (honoured only in test mode): when
@@ -549,11 +654,13 @@ fn test_recovery_barrier() {
 /// the task admission lock. Re-reads the CURRENT record and writes `died` ONLY when it is still the
 /// same generation as `snapshot` AND still pending AND its owner is still dead — so a resume that
 /// claimed the record (new pid/attempt) in the meantime is never overwritten. Returns the current
-/// record after the attempt and PROPAGATES a write failure.
-pub fn recover_dead_run(
+/// record after the attempt and PROPAGATES a write failure. A record that is not the one of the run the
+/// ledger knows under this id is shown as `died`, with the reason, and not written.
+pub(crate) fn recover_dead_run(
     work_root: &Path,
     dir: &Path,
     snapshot: &RunRecord,
+    ledger: &super::isolate::LedgerGenerations,
 ) -> Result<Option<RunRecord>, String> {
     let _lock = admission_lock(work_root)?;
     let mut rec = match read_record(dir)? {
@@ -570,7 +677,10 @@ pub fn recover_dead_run(
         if rec.death.is_none() {
             rec.death = Some(build_reader_death(dir, &rec, now));
         }
-        write_record(dir, &rec)?;
+        match ledger.owner_of(dir, &rec) {
+            Ok(generation) => write_own_record(dir, &rec, &generation)?,
+            Err(why) => rec.error = format!("{}; it was left as it is", why),
+        }
     }
     Ok(Some(rec))
 }
@@ -619,14 +729,18 @@ fn build_reader_death(
 /// (0.2.4, F93-1) Read a record for the DISPLAY path (`--status`/`--wait`/the resume listing): a
 /// pure read, then — when the owner looks dead — the `died` transition done UNDER the admission
 /// lock via [`recover_dead_run`] (never an unlocked write), with its result and errors surfaced.
-pub fn read_for_display(work_root: &Path, dir: &Path) -> Result<Option<RunRecord>, String> {
+pub(crate) fn read_for_display(
+    work_root: &Path,
+    dir: &Path,
+    ledger: &super::isolate::LedgerGenerations,
+) -> Result<Option<RunRecord>, String> {
     let rec = match read_record(dir)? {
         Some(r) => r,
         None => return Ok(None),
     };
     if is_pending(&rec.status) && !is_live(&rec) {
         test_recovery_barrier();
-        return recover_dead_run(work_root, dir, &rec);
+        return recover_dead_run(work_root, dir, &rec, ledger);
     }
     Ok(Some(rec))
 }
@@ -1619,6 +1733,13 @@ pub fn record_finish_survival(
     let Ok(tasks) = std::fs::read_dir(collab_root) else {
         return;
     };
+    let ledger = super::isolate::LedgerGenerations::read(repo_root, collab_root);
+    // a record of another run than the ledger knows under its id is left as it is
+    let write = |dir: &Path, rec: &RunRecord| {
+        ledger
+            .owner_of(dir, rec)
+            .and_then(|generation| write_own_record(dir, rec, &generation))
+    };
     for task_entry in tasks.flatten() {
         let work_dir = task_entry.path().join("work");
         if !work_dir.is_dir() {
@@ -1651,7 +1772,7 @@ pub fn record_finish_survival(
                                 locked_arena.survival_ratio = Some(0.0);
                                 locked_arena.post_finish_edit_ratio = Some(0.0);
                                 locked_rec.arena = Some(locked_arena);
-                                let _ = write_record(&run_dir, &locked_rec);
+                                let _ = write(&run_dir, &locked_rec);
                             }
                         }
                     }
@@ -1712,7 +1833,7 @@ pub fn record_finish_survival(
                         locked_arena.post_finish_edit_ratio =
                             Some(edited_before_commit as f64 / total);
                         locked_rec.arena = Some(locked_arena);
-                        let _ = write_record(&run_dir, &locked_rec);
+                        let _ = write(&run_dir, &locked_rec);
                     }
                 }
             }
@@ -2093,7 +2214,10 @@ mod tests {
         // persists `died` under the admission lock.
         assert_eq!(read_record(&dir).unwrap().unwrap().status, "running");
         assert_eq!(
-            read_for_display(&work, &dir).unwrap().unwrap().status,
+            read_for_display(&work, &dir, &Default::default())
+                .unwrap()
+                .unwrap()
+                .status,
             "died"
         );
         assert_eq!(read_record(&dir).unwrap().unwrap().status, "died");
@@ -2140,7 +2264,9 @@ mod tests {
             ..Default::default()
         };
         write_record(&dir, &rec).unwrap();
-        let got = read_for_display(&work, &dir).unwrap().unwrap();
+        let got = read_for_display(&work, &dir, &Default::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(got.status, "died");
         let d = got.death.expect("a death record");
         assert_eq!(d.recorded_by, "reader");
@@ -2155,7 +2281,9 @@ mod tests {
             d.log_tail
         );
         // written ONCE: a second display read keeps the same record (status is already died)
-        let again = read_for_display(&work, &dir).unwrap().unwrap();
+        let again = read_for_display(&work, &dir, &Default::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(again.status, "died");
         assert_eq!(again.death, Some(d));
         let _ = std::fs::remove_dir_all(&work);

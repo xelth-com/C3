@@ -39,7 +39,8 @@ use chrono::{DateTime, Utc};
 use engines::WorkerEngine;
 use isolate::events::{self, RunKey};
 use record::{
-    diff_stat, diff_text, files_changed, read_record, status_short, write_record, Quota, RunRecord,
+    diff_stat, diff_text, files_changed, read_record, status_short, write_own_record, Quota,
+    RunRecord,
 };
 
 const TOOL: &str = "c3 work";
@@ -1356,13 +1357,14 @@ fn refuse_record_in(
     rec_root: Option<&crate::contain::Root>,
     task: &str,
     id: &str,
+    generation: &str,
     why: &str,
 ) -> i32 {
     if let Some(root) = rec_root {
         if let Ok(Some(mut rec)) = record::read_record_for_root(root, task, id) {
             rec.status = "refused".into();
             rec.ended = Some(iso_now());
-            let _ = record::write_record_in(root.dir(), root.path(), &rec);
+            let _ = record::write_own_record_in(root.dir(), root.path(), &rec, generation);
         }
     }
     refuse(why)
@@ -1406,7 +1408,13 @@ impl Prelaunch<'_> {
         ) {
             msg.push_str(&format!(" (trusted abort failed: {ae})"));
         }
-        refuse_record_in(Some(self.rec_root), self.task, self.id, &msg)
+        refuse_record_in(
+            Some(self.rec_root),
+            self.task,
+            self.id,
+            self.generation,
+            &msg,
+        )
     }
 }
 
@@ -1454,13 +1462,13 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             .ok()
             .flatten()
             .and_then(|wr| wr.open_child_root(Path::new(id), false).ok());
-            return refuse_record_in(rr.as_ref(), &task_slug, id, &why);
+            return refuse_record_in(rr.as_ref(), &task_slug, id, "", &why);
         }
     };
     let work_root_handle =
         match isolate::open_contained_work_root(&pre.repo_root, &pre.collab_root, &task_slug) {
             Ok(r) => r,
-            Err(why) => return refuse_record_in(None, &task_slug, id, &why),
+            Err(why) => return refuse_record_in(None, &task_slug, id, "", &why),
         };
     let rec_root_handle = match work_root_handle.open_child_root(Path::new(id), false) {
         Ok(r) => r,
@@ -1469,6 +1477,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 None,
                 &task_slug,
                 id,
+                "",
                 &format!("unsafe work record directory `{id}`: {}", e.why),
             );
         }
@@ -1480,24 +1489,25 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 None,
                 &task_slug,
                 id,
+                "",
                 &format!("missing authenticated run.json in `{id}`"),
             );
         }
-        Err(why) => return refuse_record_in(None, &task_slug, id, &why),
+        Err(why) => return refuse_record_in(None, &task_slug, id, "", &why),
     };
     if let Err(why) = append_board_context(&mut pre, &task_slug) {
-        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
+        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, "", &why);
     }
 
     // brief.md: the prompt as sent, for whoever reads the record. The worker never reads this copy
     // (`F25-13`): a file-consuming engine gets one from the run's private storage.
     if let Err(why) = write_contained_file(&rec_root_handle, "brief.md", pre.prompt.as_bytes()) {
-        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
+        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, "", &why);
     }
 
     let (child_env, scrubbed) = match worker_child_env(pre.engine, &pre.entry, &pre.model) {
         Ok(x) => x,
-        Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why),
+        Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, "", &why),
     };
 
     let generation = uuid::Uuid::new_v4().simple().to_string();
@@ -1534,7 +1544,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             false,
         ) {
             Ok(i) => i,
-            Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why),
+            Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, "", &why),
         };
         let snap = match isolate::capture_live_snapshot(&pre.repo_root, &pre.collab_root) {
             Ok(s) => s,
@@ -1591,7 +1601,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 ..Default::default()
             },
         ) {
-            return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
+            return refuse_record_in(Some(&rec_root_handle), &task_slug, id, "", &why);
         }
         (
             pre.repo_root.clone(),
@@ -1768,7 +1778,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             &pre.collab_root,
             &pre.repo_root,
         )
-        .and_then(|(_, _, left)| Ok((left, isolate::unseen_state(&wt.root)?)))
+        .and_then(|(_, _, left)| Ok((left, isolate::UnseenState::read(&wt.root, None)?)))
         .and_then(|(left, unseen)| {
             isolate::note_worktree_of_check(&run_key, &left, Some(unseen.clone()))?;
             Ok((left, unseen))
@@ -1839,9 +1849,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     initial_rec.baseline_red = baseline_red;
     initial_rec.task_kind = o.task_kind.clone();
     let fallback_rec = initial_rec.clone();
-    if let Err(e) =
-        record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &initial_rec)
-    {
+    if let Err(e) = record::write_own_record_in(
+        rec_root_handle.dir(),
+        rec_root_handle.path(),
+        &initial_rec,
+        &generation,
+    ) {
         drop((rt, staged_prompt));
         return prelaunch.abort(
             worktree,
@@ -2148,8 +2161,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             Ok(l) => l,
             Err(e) => return refuse(&e),
         };
-        if let Err(e) = record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &rec)
-        {
+        if let Err(e) = record::write_own_record_in(
+            rec_root_handle.dir(),
+            rec_root_handle.path(),
+            &rec,
+            &generation,
+        ) {
             return refuse(&format!(
                 "the work run could not write its final record ({e})."
             ));
@@ -2194,8 +2211,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         // discard, or status callers never treat an unverified run as `done`.
         rec.status = "running".to_string();
         rec.ended = None;
-        if let Err(e) = record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &rec)
-        {
+        if let Err(e) = record::write_own_record_in(
+            rec_root_handle.dir(),
+            rec_root_handle.path(),
+            &rec,
+            &generation,
+        ) {
             return finalize_attempt_error(
                 &pre.repo_root,
                 &pre.collab_root,
@@ -2350,7 +2371,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     let persist_res: Result<(), String> = (|| {
         let repo_lock = isolate::repo_mutation_lock(&pre.repo_root)?;
         let _adm_lock = record::admission_lock_in(&work_root_handle)?;
-        record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &rec)?;
+        record::write_own_record_in(
+            rec_root_handle.dir(),
+            rec_root_handle.path(),
+            &rec,
+            &generation,
+        )?;
         if want_apply_eligible {
             isolate::promote_trusted_apply_eligible_locked(
                 &pre.repo_root,
@@ -2391,7 +2417,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     }
     if rec.status == "quota" {
         if detached {
-            return run_alarm(&o, &work_root_handle, &rec_root_handle);
+            return run_alarm(&o, &work_root_handle, &rec_root_handle, &generation);
         }
         return foreground_quota(&o, rec_dir, &rec);
     }
@@ -2645,7 +2671,8 @@ fn claim_start(o: &Options, work_root: &Path, rec_dir: &Path) -> Result<RunRecor
     rec.ended = None;
     rec.error = String::new();
     rec.args = None;
-    write_record(rec_dir, &rec)?;
+    // (no launch yet: the record has no generation)
+    write_own_record(rec_dir, &rec, "")?;
     Ok(rec)
 }
 
@@ -2747,7 +2774,7 @@ fn rollback_failed_claim_and_record(
     }
     // Restore public resumable record FIRST while ledger still holds `pending_claim`, so an
     // interruption between writes remains cleanly recoverable (`F19-11`).
-    record::write_record_in(rec_root.dir(), rec_root.path(), rollback_rec)?;
+    record::write_own_record_in(rec_root.dir(), rec_root.path(), rollback_rec, generation)?;
     isolate::rollback_trusted_resume_claim_locked(
         repo_root,
         &repo_lock,
@@ -2910,12 +2937,19 @@ fn claim_resume(
     rec.death = None;
     rec.error = String::new();
     rec.args = None;
-    if let Err(e) = record::write_record_in(fresh_rec.dir(), fresh_rec.path(), &rec) {
+    if let Err(e) =
+        record::write_own_record_in(fresh_rec.dir(), fresh_rec.path(), &rec, &renv.generation)
+    {
         // Restore the reconstructed resumable public record BEFORE clearing `pending_claim` so a
         // dead-claim or alarm recovery never strands the run in non-resumable `died`/`waiting_quota`
         // (`F21-9`, `F21-10`). If public restoration also fails, retain `pending_claim` for retry.
         if dead_claiming_recovery || dead_alarm_recovery || mode == ResumeMode::Alarm {
-            if let Err(pe) = record::write_record_in(fresh_rec.dir(), fresh_rec.path(), &prev_rec) {
+            if let Err(pe) = record::write_own_record_in(
+                fresh_rec.dir(),
+                fresh_rec.path(),
+                &prev_rec,
+                &renv.generation,
+            ) {
                 return Err(format!(
                     "{e}; public record restore also failed ({pe}); retaining pending claim for retry"
                 ));
@@ -3098,7 +3132,9 @@ fn finalize_attempt_error(
     if !conflicting_public {
         match record::admission_lock_in(work_root) {
             Ok(_adm_lock) => {
-                if let Err(we) = record::write_record_in(rec_root.dir(), rec_root.path(), &rec) {
+                if let Err(we) =
+                    record::write_own_record_in(rec_root.dir(), rec_root.path(), &rec, generation)
+                {
                     rec.error = format!("{}; public record update failed: {we}", rec.error);
                     eprintln!("{TOOL}: public run.json write failed on artifact_error: {we}");
                 }
@@ -3713,7 +3749,7 @@ pub fn run(mut o: Options) -> i32 {
         args: o.detach.then(|| detach::wire_of(&o, &pre.collab_root)),
         ..Default::default()
     };
-    if let Err(e) = write_record(&rec_dir, &rec) {
+    if let Err(e) = write_own_record(&rec_dir, &rec, "") {
         return refuse(&format!(
             "the work run could not write {} ({e}); nothing was started.",
             rec_dir.join("run.json").display()
@@ -3817,7 +3853,7 @@ struct ResumeEnv {
     overlay_hashes: std::collections::BTreeMap<String, String>,
     overlay_fingerprints: std::collections::BTreeMap<String, String>,
     left_by_check: std::collections::BTreeMap<String, String>,
-    unseen_before: Option<std::collections::BTreeMap<String, String>>,
+    unseen_before: Option<isolate::UnseenState>,
     launcher: String,
     env: Option<Vec<(String, String)>>,
     extra_env: Vec<(String, String)>,
@@ -4779,7 +4815,7 @@ fn resume_once(
     let persist_res: Result<(), String> = (|| {
         let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
         let _adm_lock = record::admission_lock_in(work_root)?;
-        record::write_record_in(rec_root.dir(), rec_root.path(), &nrec)?;
+        record::write_own_record_in(rec_root.dir(), rec_root.path(), &nrec, &renv.generation)?;
         if want_apply_eligible {
             isolate::promote_trusted_apply_eligible_locked(
                 &renv.repo_root,
@@ -4863,6 +4899,7 @@ fn run_alarm(
     o: &Options,
     initial_work_root: &crate::contain::Root,
     initial_rec_root: &crate::contain::Root,
+    generation: &str,
 ) -> i32 {
     let Some(dir_id) = initial_rec_root
         .path()
@@ -4878,7 +4915,7 @@ fn run_alarm(
     };
     let task = o.task.trim();
     eprintln!("{TOOL}: the alarm of work run {dir_id} stopped: {why}");
-    match update_parked(initial_work_root, initial_rec_root, task, &dir_id, |rec| {
+    match update_parked(initial_work_root, initial_rec_root, task, &dir_id, generation, |rec| {
         rec.status = "quota".to_string();
         rec.pid = None;
         rec.pid_start.clear();
@@ -4902,6 +4939,7 @@ fn update_parked(
     rec_root: &crate::contain::Root,
     task: &str,
     id: &str,
+    generation: &str,
     change: impl FnOnce(&mut RunRecord),
 ) -> Result<bool, String> {
     let _adm = record::admission_lock_in(work_root)?;
@@ -4914,7 +4952,7 @@ fn update_parked(
     }
     change(&mut rec);
     crate::contain::race_point("work-alarm-before-parked-write");
-    record::write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+    record::write_own_record_in(rec_root.dir(), rec_root.path(), &rec, generation)?;
     Ok(true)
 }
 
@@ -4956,9 +4994,16 @@ fn alarm_loop(
         let trusted_resumes = trusted.resumes;
         // park the run waiting_quota (the background stays alive; its pid is kept)
         if rec.status != "waiting_quota" {
-            let parked = update_parked(&work_root, &rec_root, expected_task, dir_id, |r| {
-                r.status = "waiting_quota".to_string();
-            })
+            let parked = update_parked(
+                &work_root,
+                &rec_root,
+                expected_task,
+                dir_id,
+                &trusted.generation,
+                |r| {
+                    r.status = "waiting_quota".to_string();
+                },
+            )
             .map_err(|e| format!("it could not be parked ({e})"))?;
             if !parked {
                 return Err("another process took it over".to_string());
@@ -5014,15 +5059,22 @@ fn alarm_loop(
                     break;
                 }
                 AlarmAction::GiveUp => {
-                    update_parked(&work_root, &rec_root, expected_task, dir_id, |r| {
-                        r.status = "quota".to_string();
-                        r.pid = None;
-                        r.pid_start.clear();
-                        if let Some(qq) = r.quota.as_mut() {
-                            qq.exhausted = true;
-                            qq.resumes = trusted_resumes;
-                        }
-                    })
+                    update_parked(
+                        &work_root,
+                        &rec_root,
+                        expected_task,
+                        dir_id,
+                        &trusted.generation,
+                        |r| {
+                            r.status = "quota".to_string();
+                            r.pid = None;
+                            r.pid_start.clear();
+                            if let Some(qq) = r.quota.as_mut() {
+                                qq.exhausted = true;
+                                qq.resumes = trusted_resumes;
+                            }
+                        },
+                    )
                     .map_err(|e| {
                         format!("its resume cap is spent, which could not be recorded ({e})")
                     })?;
@@ -5167,11 +5219,20 @@ fn do_kick(o: &Options, repo_root: &Path, collab_root: &Path, task: &str) -> i32
     if let Some(why) = put_away(&rec, "--kick") {
         return refuse(&why);
     }
-    // (`F25-11`) no sleeper is left to wake: the kick itself continues the run
-    let sleeper_gone = isolate::find_trusted_run(repo_root, collab_root, task, &rec.id)
+    let trusted = isolate::find_trusted_run(repo_root, collab_root, task, &rec.id)
         .ok()
-        .flatten()
-        .is_some_and(|t| is_dead_parked_alarm(&rec, &t));
+        .flatten();
+    if let Some(why) = trusted
+        .as_ref()
+        .and_then(|t| record::foreign_record_in(&rec_root, task, &t.run_id, &t.generation))
+    {
+        return refuse(&format!(
+            "{why}; there is nothing of work run {} to wake",
+            rec.id
+        ));
+    }
+    // (`F25-11`) no sleeper is left to wake: the kick itself continues the run
+    let sleeper_gone = trusted.is_some_and(|t| is_dead_parked_alarm(&rec, &t));
     if sleeper_gone {
         return do_resume_foreground(o, &work_root, &rec_root, &rec);
     }
@@ -5448,6 +5509,12 @@ fn run_reconcile(o: &Options) -> i32 {
         }
         Ok((id, isolate::Reconciled::PublicRecordSynced)) => {
             println!("{TOOL}: work run {id} had been closed already; its run.json now says so too");
+            0
+        }
+        Ok((id, isolate::Reconciled::ForeignRecordLeft)) => {
+            println!(
+                "{TOOL}: work run {id} had been closed already, in the ledger; the run.json in its directory belongs to another run and was left as it is"
+            );
             0
         }
         Ok((id, isolate::Reconciled::Completed)) => {
@@ -6116,7 +6183,7 @@ struct CheckCtx<'a> {
     before_fps: &'a std::collections::BTreeMap<String, String>,
     live_before: Option<&'a isolate::WorkerLiveSnapshot>,
     left_by_check: &'a std::collections::BTreeMap<String, String>,
-    unseen_before: Option<&'a std::collections::BTreeMap<String, String>>,
+    unseen_before: Option<&'a isolate::UnseenState>,
 }
 
 impl CheckCtx<'_> {
@@ -6136,20 +6203,38 @@ impl CheckCtx<'_> {
         Ok(())
     }
 
-    /// Why a check that passed proves nothing (`""`: it does): the worktree is different where git does
-    /// not report it.
-    fn unproven(&self, reported: &[String]) -> Result<String, String> {
-        let Some(wt_root) = self.wt_root else {
-            return Ok(String::new());
+    /// Before a run of the check: why a pass proves nothing (`""`: it does) - the worktree is different
+    /// from `before` where git does not report it - and the state it was found in.
+    fn unproven(
+        &self,
+        before: Option<&isolate::UnseenState>,
+        reported: &[String],
+    ) -> Result<(String, Option<isolate::UnseenState>), String> {
+        let (Some(wt_root), Some(before)) = (self.wt_root, before) else {
+            return Ok((String::new(), None));
         };
-        let unseen = isolate::unseen_changes(wt_root, self.unseen_before, reported)?;
-        if unseen.is_empty() {
-            return Ok(String::new());
+        let (unseen, found) = before.changes(wt_root, reported)?;
+        let why = if unseen.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "unproven: git does not report {}, so the checkout the work is applied to would not have it",
+                unseen.join("; ")
+            )
+        };
+        Ok((why, Some(found)))
+    }
+
+    /// After that run: what the check itself did where git does not look says nothing about the worker.
+    fn note_unseen(
+        &self,
+        before: &mut Option<isolate::UnseenState>,
+        found: Option<&isolate::UnseenState>,
+    ) -> Result<(), String> {
+        if let (Some(wt_root), Some(state), Some(found)) = (self.wt_root, before.as_mut(), found) {
+            *state = state.after_check(wt_root, found)?;
         }
-        Ok(format!(
-            "unproven: git does not report {}, so the checkout the work is applied to would not have it",
-            unseen.join("; ")
-        ))
+        Ok(())
     }
 }
 
@@ -6164,11 +6249,12 @@ fn run_check_and_self_fix(
 ) -> Result<bool, String> {
     let log_rel = "check.log".to_string();
     let mut left_by_check = ctx.left_by_check.clone();
-    // before the check runs: what it does itself says nothing about the worker
-    let mut unproven = ctx.unproven(&rec.files_changed)?;
+    let mut unseen_before = ctx.unseen_before.cloned();
+    let (mut unproven, found) = ctx.unproven(unseen_before.as_ref(), &rec.files_changed)?;
     let (mut passed, mut exit_code, mut duration_ms, mut output) =
         run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
     ctx.note_left(&rec.files_changed, &mut left_by_check)?;
+    ctx.note_unseen(&mut unseen_before, found.as_ref())?;
     // what the check command itself said the last time it ran (a tamper stop overrides `passed`)
     let mut last_check_passed = passed;
     write_contained_file(ctx.rec_root, &log_rel, output.as_bytes())?;
@@ -6525,9 +6611,11 @@ fn run_check_and_self_fix(
                     break;
                 }
 
-                unproven = ctx.unproven(&rec.files_changed)?;
+                let found;
+                (unproven, found) = ctx.unproven(unseen_before.as_ref(), &rec.files_changed)?;
                 let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
                 ctx.note_left(&rec.files_changed, &mut left_by_check)?;
+                ctx.note_unseen(&mut unseen_before, found.as_ref())?;
                 passed = p;
                 last_check_passed = p;
                 exit_code = ec;
@@ -6582,7 +6670,8 @@ fn run_check_and_self_fix(
         passed = false;
         stop_reason = unproven;
     }
-    if left_by_check != *ctx.left_by_check {
+    let unseen_now = unseen_before.filter(|now| Some(now) != ctx.unseen_before);
+    if left_by_check != *ctx.left_by_check || unseen_now.is_some() {
         let run = RunKey {
             repo_root: ctx.repo_root,
             collab_root: ctx.collab_root,
@@ -6590,7 +6679,7 @@ fn run_check_and_self_fix(
             run_id: &rec.id,
             generation: ctx.generation,
         };
-        isolate::note_worktree_of_check(&run, &left_by_check, None)?;
+        isolate::note_worktree_of_check(&run, &left_by_check, unseen_now)?;
     }
     // Re-snapshot worktree hashes & fingerprints strictly after final check (`F07-14`).
     if ctx.isolated && !rec.tampered {
@@ -7110,7 +7199,7 @@ mod tests {
                 .unwrap()
         };
         let hand_back = || {
-            update_parked(&work_root, &rec_root, "t", "01-r", |r| {
+            update_parked(&work_root, &rec_root, "t", "01-r", "", |r| {
                 r.status = "quota".into();
                 r.pid = None;
             })
