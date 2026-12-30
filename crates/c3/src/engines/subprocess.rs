@@ -731,7 +731,7 @@ fn read_guard_lines(
         return out;
     };
     *offset += n as u64;
-    for line in whole_lines(&buf, carry, discarding) {
+    for line in whole_lines(&buf, b"\n", carry, discarding) {
         let line = line.trim();
         if !line.is_empty() {
             out.push((line.to_string(), false));
@@ -746,15 +746,16 @@ fn read_guard_lines(
     out
 }
 
-/// The lines `buf` completes, framed as the final reader frames them ([`stream_lines`]: a line feed or
-/// a carriage return ends one). What is unfinished stays in `carry` as bytes: a poll may cut a line
+/// The lines `buf` completes; one of `ends` ends a line. With `\n` and `\r` they are framed as the final
+/// reader frames them ([`stream_lines`]); the guard ends a line at `\n` alone, so a stream with other
+/// line ends is one it cannot read, and refuses. What is unfinished stays in `carry` as bytes: a poll may cut a line
 /// anywhere, inside a BOM or a letter too, and only a whole line is decoded. `discarding`: the rest of
 /// an over-long line is skipped up to its end.
 ///
 /// [`stream_lines`]: crate::engines::stream::stream_lines
-fn whole_lines(buf: &[u8], carry: &mut Vec<u8>, discarding: &mut bool) -> Vec<String> {
+fn whole_lines(buf: &[u8], ends: &[u8], carry: &mut Vec<u8>, discarding: &mut bool) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut parts = buf.split(|b| matches!(b, b'\n' | b'\r'));
+    let mut parts = buf.split(|b| ends.contains(b));
     let mut part = parts.next().unwrap_or_default();
     for next in parts {
         if !std::mem::take(discarding) {
@@ -1290,7 +1291,7 @@ fn read_stream_growth(
     }
     *offset += n as u64;
     if let Some(flight) = tool_flight {
-        for line in whole_lines(&buf, line_buf, discarding) {
+        for line in whole_lines(&buf, b"\n\r", line_buf, discarding) {
             // (F33-5) stripped as the final reader strips it
             let line = crate::engines::stream::live_line(&line);
             if !line.is_empty() {
@@ -2135,8 +2136,8 @@ mod tests {
         let bytes = text.as_bytes();
         for at in 0..=bytes.len() {
             let (mut carry, mut skip) = (Vec::new(), false);
-            let mut lines = whole_lines(&bytes[..at], &mut carry, &mut skip);
-            lines.extend(whole_lines(&bytes[at..], &mut carry, &mut skip));
+            let mut lines = whole_lines(&bytes[..at], b"\n\r", &mut carry, &mut skip);
+            lines.extend(whole_lines(&bytes[at..], b"\n\r", &mut carry, &mut skip));
             lines.retain(|l| !l.is_empty());
             let want: Vec<&str> = crate::engines::stream::stream_lines(text)
                 .into_iter()
@@ -2146,10 +2147,14 @@ mod tests {
             assert_eq!(carry, b"tail");
         }
         let (mut carry, mut skip) = (Vec::new(), true);
-        assert!(whole_lines(b"still too long", &mut carry, &mut skip).is_empty());
+        assert!(whole_lines(b"still too long", b"\n\r", &mut carry, &mut skip).is_empty());
         assert!(skip && carry.is_empty());
-        assert_eq!(whole_lines(b"end\rnext\n", &mut carry, &mut skip), ["next"]);
+        let lines = whole_lines(b"end\rnext\n", b"\n\r", &mut carry, &mut skip);
+        assert_eq!(lines, ["next"]);
         assert!(!skip);
+        // the guard's framing: a lone CR ends nothing
+        let lines = whole_lines(b"a\rb\nc\r", b"\n", &mut carry, &mut skip);
+        assert_eq!((lines, carry), (vec!["a\rb".to_string()], b"c\r".to_vec()));
     }
 
     // (wave 2b) the launcher quoting: a plain argument (the plugin's bare-token set, `=` included)
