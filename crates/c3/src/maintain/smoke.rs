@@ -129,7 +129,7 @@ fn fingerprint_now(roster: &Roster, position: usize) -> String {
     if roster.path.is_empty() {
         return String::new();
     }
-    std::fs::read_to_string(&roster.path)
+    c3_core::run_fs::read_bounded_text(&roster.path)
         .map(|text| entry_fingerprint(&text, position))
         .unwrap_or_default()
 }

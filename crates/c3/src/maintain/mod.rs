@@ -90,8 +90,13 @@ fn state_path(dir: &Path) -> PathBuf {
     dir.join("state.json")
 }
 
+/// Where [`recorded_state`] reads.
+pub(crate) fn recorded_state_path() -> PathBuf {
+    state_dir().map(|d| state_path(&d)).unwrap_or_default()
+}
+
 fn read_state(dir: &Path) -> State {
-    std::fs::read(state_path(dir))
+    c3_core::run_fs::read_bounded(state_path(dir))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
@@ -113,7 +118,7 @@ pub(crate) fn recorded_state() -> Result<Option<State>, String> {
         return Ok(None);
     };
     let path = state_path(&dir);
-    let bytes = match std::fs::read(&path) {
+    let bytes = match c3_core::run_fs::read_bounded(&path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
@@ -169,7 +174,7 @@ fn pending_path(dir: &Path) -> PathBuf {
 }
 
 fn read_pending(dir: &Path) -> Vec<PendingUpdate> {
-    std::fs::read(pending_path(dir))
+    c3_core::run_fs::read_bounded(pending_path(dir))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
@@ -323,7 +328,7 @@ const LOCK_STALE_HOURS: i64 = 6;
 impl Drop for PassLock {
     fn drop(&mut self) {
         // Only remove the lock if it is still ours (a taken-over stale lock stays ours).
-        if let Ok(bytes) = std::fs::read(&self.path) {
+        if let Ok(bytes) = c3_core::run_fs::read_bounded(&self.path) {
             if let Ok(rec) = serde_json::from_slice::<LockRec>(&bytes) {
                 if rec.pid != std::process::id() {
                     return;
@@ -372,8 +377,11 @@ fn try_create_lock(path: &Path) -> Result<PassLock, LockErr> {
 /// it is older than [`LOCK_STALE_HOURS`]); if so, remove it so the caller can retry the atomic
 /// create. Returns `true` when it took the lock away.
 fn take_over_if_stale(path: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(path) else {
-        return false; // gone already: the caller's retry will create it
+    let bytes = match c3_core::run_fs::read_bounded(path) {
+        Ok(b) => b,
+        // no lock of C3: judged as the garbage below
+        Err(e) if c3_core::run_fs::is_refusal(&e) => Vec::new(),
+        Err(_) => return false, // gone already: the caller's retry will create it
     };
     let stale = match serde_json::from_slice::<LockRec>(&bytes) {
         Ok(rec) => {
@@ -392,7 +400,7 @@ fn take_over_if_stale(path: &Path) -> bool {
 
 /// The holder message of a live lock (best-effort).
 fn lock_holder_msg(path: &Path) -> String {
-    match std::fs::read(path)
+    match c3_core::run_fs::read_bounded(path)
         .ok()
         .and_then(|b| serde_json::from_slice::<LockRec>(&b).ok())
     {
@@ -1602,7 +1610,7 @@ fn roster_text_of(roster: &c3_core::roster::Roster) -> Option<String> {
     if roster.path.is_empty() {
         return None;
     }
-    std::fs::read_to_string(&roster.path).ok()
+    c3_core::run_fs::read_bounded_text(&roster.path).ok()
 }
 
 /// Whether an engine is within a pass's scope: inside the `--engine` filter (empty = all) and not in
@@ -1770,7 +1778,7 @@ fn run_models(
             // edit during (or just before) the minutes-long smoke - protecting the entry, or
             // re-pointing its old model to another provider - is judged and aborted instead of being
             // swapped over the stale pass-start roster.
-            let Ok(basis) = std::fs::read_to_string(&roster.path) else {
+            let Ok(basis) = c3_core::run_fs::read_bounded_text(&roster.path) else {
                 let msg = format!("{label} not seated (roster unreadable)");
                 println!("c3 maintain: {msg}");
                 clauses.push(msg);
@@ -2146,7 +2154,7 @@ fn lock_too_old(rec: &LockRec) -> bool {
 /// does not hold it longer than that).
 fn lock_held(dir: &Path) -> bool {
     let path = dir.join("lock");
-    match std::fs::read(&path) {
+    match c3_core::run_fs::read_bounded(&path) {
         Ok(bytes) => match serde_json::from_slice::<LockRec>(&bytes) {
             Ok(rec) => {
                 crate::liveness::proc::pid_alive(rec.pid, &rec.start_time) && !lock_too_old(&rec)

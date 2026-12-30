@@ -220,10 +220,11 @@ pub fn load_from(path: &Path) -> Result<Option<C3Config>, String> {
         Err(_) => return Ok(None), // no file → no configuration
     };
     if meta.len() > MAX_CONFIG_BYTES {
+        c3_core::run_fs::note_unread(path, false);
         return Err("c3 config: the file is larger than 256 KiB and was not used".to_string());
     }
-    let bytes =
-        std::fs::read(path).map_err(|_| "c3 config: the file could not be read".to_string())?;
+    let bytes = c3_core::run_fs::read_bounded(path)
+        .map_err(|_| "c3 config: the file could not be read".to_string())?;
     let root: Value = serde_json::from_str(&String::from_utf8_lossy(&bytes))
         .map_err(|_| "c3 config: the file is not valid JSON and was not used".to_string())?;
     validate(&root).map(Some)

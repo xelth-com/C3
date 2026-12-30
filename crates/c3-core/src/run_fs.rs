@@ -420,6 +420,119 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
     })
 }
 
+/// The largest file [`read_bounded`] reads.
+pub const MAX_READ: u64 = 64 * 1024 * 1024;
+
+/// A file that [`noting_unread`] saw refused or unreadable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    pub path: PathBuf,
+    /// Not a regular file, or over [`MAX_READ`].
+    pub refused: bool,
+}
+
+thread_local! {
+    static UNREAD: std::cell::RefCell<Option<Vec<Unread>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` and say which files its reads on this thread met and could not use, each once. Their readers
+/// take such a file for a missing one, which a view must not.
+pub fn noting_unread<T>(f: impl FnOnce() -> T) -> (T, Vec<Unread>) {
+    let outer = UNREAD.with(|u| u.replace(Some(Vec::new())));
+    let out = f();
+    let met = UNREAD.with(|u| u.replace(outer)).unwrap_or_default();
+    (out, met)
+}
+
+/// Tell [`noting_unread`] of a file that is there and cannot be used.
+pub fn note_unread(path: &Path, refused: bool) {
+    UNREAD.with(|u| {
+        if let Some(met) = u.borrow_mut().as_mut() {
+            if !met.iter().any(|m| m.path == path) {
+                met.push(Unread {
+                    path: path.to_path_buf(),
+                    refused,
+                });
+            }
+        }
+    });
+}
+
+/// Whether [`read_bounded`] or [`open_regular`] refused the file for what it is.
+pub fn is_refusal(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::InvalidInput | io::ErrorKind::FileTooLarge
+    )
+}
+
+fn noted<T>(path: &Path, r: io::Result<T>) -> io::Result<T> {
+    if let Err(e) = &r {
+        if e.kind() != io::ErrorKind::NotFound {
+            note_unread(path, is_refusal(e));
+        }
+    }
+    r
+}
+
+/// Open a regular file to read it; anything else (a pipe, a device, a directory) is refused, and the
+/// open never waits for a writer.
+pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
+    noted(path, open_regular_inner(path))
+}
+
+fn open_regular_inner(path: &Path) -> io::Result<std::fs::File> {
+    if held_above(path).is_some() {
+        return open(path);
+    }
+    let regular = |m: std::fs::Metadata| {
+        if m.is_file() {
+            return Ok(());
+        }
+        let why = format!("{} is not a regular file", path.display());
+        Err(io::Error::new(io::ErrorKind::InvalidInput, why))
+    };
+    regular(std::fs::metadata(path)?)?;
+    #[cfg(unix)]
+    let f = {
+        // a pipe that took the name opens at once and is refused by its handle
+        use cap_fs_ext::OpenOptionsSyncExt;
+        let mut o = cap_std::fs::OpenOptions::new();
+        o.read(true).nonblock(true);
+        cap_std::fs::File::open_ambient_with(path, &o, cap_std::ambient_authority())?.into_std()
+    };
+    #[cfg(not(unix))]
+    let f = std::fs::File::open(path)?;
+    regular(f.metadata()?)?;
+    Ok(f)
+}
+
+/// The bytes of a file this process did not write: a regular file of at most [`MAX_READ`] bytes, else an
+/// error ([`is_refusal`]). The one reader of what other programs and other runs left on the machine.
+pub fn read_bounded(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    let read = || {
+        let mut bytes = Vec::new();
+        open_regular_inner(path)?
+            .take(MAX_READ + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_READ {
+            let why = format!("{} is over {} MB", path.display(), MAX_READ >> 20);
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, why));
+        }
+        Ok(bytes)
+    };
+    noted(path, read())
+}
+
+/// [`read_bounded`] as text.
+pub fn read_bounded_text(path: impl AsRef<Path>) -> io::Result<String> {
+    let path = path.as_ref();
+    let text = String::from_utf8(read_bounded(path)?)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "it is not valid UTF-8"));
+    noted(path, text)
+}
+
 /// `std::fs::remove_file`.
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     let path = path.as_ref();
@@ -812,5 +925,43 @@ mod tests {
             read(&p).unwrap_err().to_string(),
             std::fs::read(&p).unwrap_err().to_string()
         );
+    }
+
+    /// What is no regular file, or too large, is refused without waiting and named; a missing file is not.
+    #[test]
+    fn the_bounded_reader_reads_regular_files_within_the_limit_only() {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let d = std::env::temp_dir().join(format!("c3-bounded-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("file");
+        std::fs::write(&file, "text").unwrap();
+        let huge = std::fs::File::create(d.join("huge")).unwrap();
+        huge.set_len(MAX_READ + 1).unwrap();
+        #[cfg(unix)]
+        assert!(std::process::Command::new("mkfifo")
+            .arg(d.join("pipe"))
+            .status()
+            .unwrap()
+            .success());
+        #[cfg(not(unix))]
+        std::fs::create_dir(d.join("pipe")).unwrap();
+        let (_, unread) = noting_unread(|| {
+            assert_eq!(read_bounded_text(&file).unwrap(), "text");
+            for name in ["huge", "pipe", "pipe"] {
+                assert!(
+                    is_refusal(&read_bounded(d.join(name)).unwrap_err()),
+                    "{name}"
+                );
+            }
+            assert!(is_refusal(&open_regular(&d.join("pipe")).unwrap_err()));
+            let gone = read_bounded(d.join("gone")).unwrap_err();
+            assert_eq!(gone.kind(), io::ErrorKind::NotFound);
+        });
+        let names: Vec<_> = unread.iter().map(|u| (u.path.clone(), u.refused)).collect();
+        assert_eq!(names, [(d.join("huge"), true), (d.join("pipe"), true)]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

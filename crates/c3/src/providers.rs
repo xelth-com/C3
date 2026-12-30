@@ -13,7 +13,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -3491,12 +3490,13 @@ pub(crate) fn read_codex_config(path: &str) -> CodexConfig {
         return config_not_found(path);
     }
     if !Path::new(path).is_file() {
+        c3_core::run_fs::note_unread(Path::new(path), true);
         return config_unreadable(
             path,
             &format!("the Codex config '{path}' could not be read: it is not a file"),
         );
     }
-    match std::fs::read(path) {
+    match c3_core::run_fs::read_bounded(path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes).to_string();
             scan_config_text(path, &text)
@@ -3905,7 +3905,7 @@ impl KeptReplyFiles {
         let mut task_dirs: HashMap<String, PathBuf> = HashMap::new();
         if let Ok(rd) = std::fs::read_dir(collab_root) {
             for dir in rd.filter_map(|e| e.ok()).map(|e| e.path()) {
-                let Ok(text) = std::fs::read_to_string(dir.join("sessions.json")) else {
+                let Ok(text) = c3_core::run_fs::read_bounded_text(dir.join("sessions.json")) else {
                     continue;
                 };
                 let Ok(data) = serde_json::from_str::<Value>(&text) else {
@@ -4018,7 +4018,7 @@ pub(crate) fn read_all_task_consults(collab_root: &Path) -> Vec<Value> {
         if !f.is_file() {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(&f) {
+        if let Ok(text) = c3_core::run_fs::read_bounded_text(&f) {
             if let Ok(data) = serde_json::from_str::<Value>(&text) {
                 if let Some(consults) = data
                     .get("codex")
@@ -4091,15 +4091,20 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
     if !Path::new(&path).is_file() {
         return Err(roster_refusal(&path, "it is not a file"));
     }
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = c3_core::run_fs::read_bounded_text(&path).unwrap_or_default();
     roster_from_text(&path, &text)
+}
+
+/// Where the roster lies; empty when there is none to read.
+pub(crate) fn roster_path() -> PathBuf {
+    PathBuf::from(get_roster_path().0)
 }
 
 /// The roster file's text as it lies there; `None`: no roster, or it cannot be read.
 pub(crate) fn roster_text() -> Option<String> {
     let (path, _, disabled) = get_roster_path();
     (!disabled && !path.is_empty())
-        .then(|| std::fs::read_to_string(&path).ok())
+        .then(|| c3_core::run_fs::read_bounded_text(&path).ok())
         .flatten()
 }
 
@@ -4437,6 +4442,11 @@ pub(crate) fn find_roster_entry<'a>(
 
 // ---- credential subprocess checks
 
+/// What reading the rest of a pipe takes when the program ended right at its limit.
+const LAST_READ: Duration = Duration::from_millis(250);
+
+/// Run a program and give its exit code and output; `None`: it did not start, or did not end within
+/// `timeout`, which holds for the reading of its output too.
 pub(crate) fn run_with_timeout(
     program: &str,
     args: &[&str],
@@ -4470,24 +4480,16 @@ pub(crate) fn run_with_timeout(
     crate::engines::scrub_host_markers(&mut cmd);
     let spawned_at = chrono::Utc::now();
     let mut child = cmd.spawn().ok()?;
-    let mut out = child.stdout.take().unwrap();
-    let mut err = child.stderr.take().unwrap();
-    let out_h = std::thread::spawn(move || {
-        let mut s = Vec::new();
-        let _ = out.read_to_end(&mut s);
-        String::from_utf8_lossy(&s).to_string()
-    });
-    let err_h = std::thread::spawn(move || {
-        let mut s = Vec::new();
-        let _ = err.read_to_end(&mut s);
-        String::from_utf8_lossy(&s).to_string()
-    });
+    let out = crate::bounded::Drain::of(child.stdout.take().unwrap());
+    let err = crate::bounded::Drain::of(child.stderr.take().unwrap());
     let start = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let o = out_h.join().unwrap_or_default();
-                let e = err_h.join().unwrap_or_default();
+                // a helper that keeps a pipe open is left alone and holds the answer back until the
+                // limit only; what lies in a pipe at the limit is still taken
+                let by = (start + timeout).max(Instant::now() + LAST_READ);
+                let (o, e) = (out.take(by).0, err.take(by).0);
                 return Some((status.code().unwrap_or(-1), o, e));
             }
             Ok(None) => {
@@ -4670,7 +4672,7 @@ pub(crate) fn muse_credential_info() -> MuseInfo {
         info.reason = format!("not signed in: {SHOWN} does not exist (run `muse login` with TBH_CREDENTIAL_BACKEND=file)");
         return info;
     }
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = c3_core::run_fs::read_bounded_text(&path).unwrap_or_default();
     if text.trim().is_empty() {
         info.cause = format!("{SHOWN} is empty or could not be read");
         info.reason = format!("sign-in not checkable: {SHOWN} is empty or could not be read");
@@ -4836,7 +4838,7 @@ pub(crate) fn local_engine_sign_in(engine: &str) -> CredentialResult {
 }
 
 fn parse_vibe_auth_mechanism(path: &Path, shown: &str) -> CredentialResult {
-    let raw = match std::fs::read_to_string(path) {
+    let raw = match c3_core::run_fs::read_bounded_text(path) {
         Ok(s) => s,
         Err(_) => {
             return CredentialResult::missing(format!(
@@ -4948,13 +4950,13 @@ fn has_nonempty_auth_file(dir: &Path, depth: usize) -> bool {
 
 pub(crate) fn parse_mcode_auth(dir: &Path, shown: &str) -> CredentialResult {
     let auth_json = dir.join("auth.json");
-    if let Ok(raw) = std::fs::read_to_string(&auth_json) {
+    if let Ok(raw) = c3_core::run_fs::read_bounded_text(&auth_json) {
         if !raw.trim().is_empty() && serde_json::from_str::<serde_json::Value>(&raw).is_ok() {
             return CredentialResult::ok(format!("signed in ({shown}/auth.json) - MiniMax Code"));
         }
     }
     let cfg_yaml = dir.join("config.yaml");
-    if let Ok(raw) = std::fs::read_to_string(&cfg_yaml) {
+    if let Ok(raw) = c3_core::run_fs::read_bounded_text(&cfg_yaml) {
         if raw.contains("minimax_api:") {
             return CredentialResult::ok(format!("signed in ({shown}/config.yaml) - MiniMax API"));
         }
@@ -5020,7 +5022,7 @@ fn get_mcode_sign_in() -> CredentialResult {
 }
 
 pub(crate) fn parse_zcode_credentials(path: &Path, shown: &str) -> CredentialResult {
-    let raw = match std::fs::read_to_string(path) {
+    let raw = match c3_core::run_fs::read_bounded_text(path) {
         Ok(s) => s,
         Err(_) => {
             return CredentialResult::missing(
@@ -5437,7 +5439,7 @@ pub(crate) fn get_muse_harness(launcher: &str) -> String {
     if let Some(dir) = Path::new(launcher).parent() {
         let vf = dir.join(".muse-version");
         if vf.is_file() {
-            if let Ok(text) = std::fs::read_to_string(&vf) {
+            if let Ok(text) = c3_core::run_fs::read_bounded_text(&vf) {
                 let first = text
                     .split(['\r', '\n'])
                     .next()
@@ -5452,7 +5454,7 @@ pub(crate) fn get_muse_harness(launcher: &str) -> String {
         if ver.is_empty() {
             let rf = dir.join(".muse-release-info.json");
             if rf.is_file() {
-                if let Ok(text) = std::fs::read_to_string(&rf) {
+                if let Ok(text) = c3_core::run_fs::read_bounded_text(&rf) {
                     if let Ok(v) = serde_json::from_str::<Value>(&text) {
                         if let Some(s) = v.get("version").and_then(|x| x.as_str()) {
                             if muse_version_token(s.trim()) {
@@ -6693,6 +6695,28 @@ wire_api = \"responses\"
         }
         assert!(gone(), "{pid} still runs");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A launcher that started a helper and ended: the helper keeps both pipes open. The answer comes at
+    /// the limit at the latest, and the helper is let alone.
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_outlives_its_launcher_does_not_hold_the_answer() {
+        let limit = Duration::from_millis(1500);
+        let began = Instant::now();
+        let ran = run_with_timeout(
+            "/bin/sh",
+            &["-c", "sleep 20 & echo $!; echo why >&2; exit 3"],
+            limit,
+        );
+        let took = began.elapsed();
+        let (code, out, err) = ran.unwrap();
+        let pid = out.trim().to_string();
+        let helper = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let _ = Command::new("kill").arg(&pid).status();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert_eq!((code, err.as_str()), (3, "why\n"));
+        assert!(!helper.is_empty() && !helper.contains(") Z "), "{helper}");
     }
 
     #[test]

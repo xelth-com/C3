@@ -825,7 +825,7 @@ pub(crate) fn git_common_dir(repo_root: &Path) -> Option<PathBuf> {
     let gitdir = if meta.is_dir() {
         dotgit
     } else {
-        let text = std::fs::read_to_string(&dotgit).ok()?;
+        let text = c3_core::run_fs::read_bounded_text(&dotgit).ok()?;
         let p = text
             .lines()
             .find_map(|l| l.trim().strip_prefix("gitdir:"))?
@@ -838,7 +838,7 @@ pub(crate) fn git_common_dir(repo_root: &Path) -> Option<PathBuf> {
             repo_root.join(p)
         }
     };
-    let common = match std::fs::read_to_string(gitdir.join("commondir")) {
+    let common = match c3_core::run_fs::read_bounded_text(gitdir.join("commondir")) {
         Ok(c) => {
             let c = PathBuf::from(c.trim());
             if c.is_absolute() {

@@ -339,7 +339,7 @@ fn token_events(text: &str) -> Vec<TokenEvent> {
 /// `Read-RolloutText`: the whole file (at most 64 MiB - its end), or its last `tail_bytes`; a cut
 /// start drops the first, partial line. `""` when unreadable.
 fn read_rollout_text(path: &Path, tail_bytes: u64) -> String {
-    let mut f = match crate::run_fs::open(path) {
+    let mut f = match crate::run_fs::open_regular(path) {
         Ok(f) => f,
         Err(_) => return String::new(),
     };
@@ -376,7 +376,7 @@ fn read_rollout_text(path: &Path, tail_bytes: u64) -> String {
 /// (F11-8) The whole rollout (at most 64 MiB), or why it could not be read - the smoke's evidence
 /// reader, which must tell an unreadable rollout from an empty one.
 fn read_rollout_checked(path: &Path) -> Result<String, String> {
-    let f = crate::run_fs::open(path).map_err(|e| e.to_string())?;
+    let f = crate::run_fs::open_regular(path).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     f.take(ROLLOUT_MAX_BYTES)
         .read_to_end(&mut buf)
@@ -387,7 +387,7 @@ fn read_rollout_checked(path: &Path) -> Result<String, String> {
 /// `Read-RolloutHead`: the first line (its `session_meta`), at most 64 KiB of it. `""` when
 /// unreadable.
 pub fn read_rollout_head(path: &Path) -> String {
-    let f = match crate::run_fs::open(path) {
+    let f = match crate::run_fs::open_regular(path) {
         Ok(f) => f,
         Err(_) => return String::new(),
     };
@@ -549,7 +549,12 @@ fn local_date(t: DateTime<Utc>) -> NaiveDate {
 fn rollouts_in(dir: &Path, suffix: Option<&str>, out: &mut Vec<(SystemTime, PathBuf)>) {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
-        Err(_) => return,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                crate::run_fs::note_unread(dir, false);
+            }
+            return;
+        }
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
@@ -563,6 +568,10 @@ fn rollouts_in(dir: &Path, suffix: Option<&str>, out: &mut Vec<(SystemTime, Path
         }
         let meta = match e.metadata() {
             Ok(m) if m.is_file() => m,
+            Ok(m) if !m.is_dir() && !m.is_symlink() => {
+                crate::run_fs::note_unread(&e.path(), true);
+                continue;
+            }
             _ => continue,
         };
         out.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), e.path()));

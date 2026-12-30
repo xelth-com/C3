@@ -1642,7 +1642,7 @@ pub fn machine_health_path(codex_home: &str) -> Option<PathBuf> {
 /// `Read-MachineHealth`: never errors — a missing, unreadable, or unparseable file reads as
 /// empty. Endpoint entries with an empty `endpoint` fingerprint are dropped.
 pub fn read_machine_health(path: &Path) -> MachineHealth {
-    match std::fs::read(path) {
+    match crate::run_fs::read_bounded(path) {
         Ok(b) => parse_machine_health(&b),
         Err(_) => MachineHealth::default(),
     }
@@ -2592,7 +2592,13 @@ fn update_machine_health(
 
     let result = (|| -> Result<(), String> {
         use std::io::Write;
-        let health_bytes = std::fs::read(path);
+        let health_bytes = crate::run_fs::read_bounded(path);
+        // what was refused is not an empty file: writing over it would lose its records
+        if let Err(e) = &health_bytes {
+            if crate::run_fs::is_refusal(e) {
+                return Err(crate::one_line(&e.to_string()));
+            }
+        }
         // (wave 2i, F29-1) the fingerprint the journal's `applying` marks are judged by (and that
         // this update's own marks carry): the file's bytes before this update writes it
         let current_fp = health_fingerprint(&health_bytes);
@@ -3066,6 +3072,21 @@ mod machine_health_tests {
             .iter()
             .filter(|e| e.endpoint == fp)
             .count()
+    }
+
+    /// A health file over the limit is not read as an empty one and written over.
+    #[test]
+    fn a_health_file_that_is_refused_is_left_as_it_is() {
+        let dir = journal_scratch("huge");
+        let hp = dir.join("health.json");
+        let len = crate::run_fs::MAX_READ + 1;
+        std::fs::File::create(&hp).unwrap().set_len(len).unwrap();
+        let rec = ok_record("fp-huge", "C:\\repo-a");
+        let alive = |_: u32, _: &str| true;
+        let r = update_machine_health(&hp, Some(rec), None, 0, &alive, LockBudget::full());
+        assert!(matches!(r, HealthUpdate::Failed(_)));
+        assert_eq!(std::fs::metadata(&hp).unwrap().len(), len);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // (wave 28b, D13) the journal beside the health file: any later update applies it and empties

@@ -383,7 +383,7 @@ pub fn read_record(dir: &Path) -> Result<Option<RunRecord>, String> {
     // of. Liveness is decided by [`is_live`] at the call site (so a dead pending record never counts
     // as a live run); only the display path persists `died`.
     let p = dir.join("run.json");
-    let bytes = match run_fs::read(&p) {
+    let bytes = match run_fs::read_bounded(&p) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{} could not be read ({e})", p.display())),

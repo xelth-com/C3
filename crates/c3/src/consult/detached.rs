@@ -332,7 +332,7 @@ pub fn read_detached_status(path: &Path) -> Result<Option<DetachedRecord>, Strin
     if !run_fs::is_file(path) {
         return Ok(None);
     }
-    let text = run_fs::read_to_string(path).unwrap_or_default();
+    let text = run_fs::read_bounded_text(path).unwrap_or_default();
     let why = |w: &str| format!("the status file '{}' cannot be used: {w}", path.display());
     if text.trim().is_empty() {
         return Err(why("it is empty or could not be read"));

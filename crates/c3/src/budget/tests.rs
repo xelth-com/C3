@@ -2174,6 +2174,20 @@ fn the_earlier_of_the_named_reset_and_the_window_holds() {
     // ten minutes apart is the same reset
     let same = live("5h", 1.0, seen, "2026-12-01T18:22:00Z");
     assert_eq!(judge_hold(&[same], &q, now), Hold::Keep);
+    let edge = live("5h", 1.0, seen, "2026-12-01T18:20:00Z");
+    assert_eq!(judge_hold(&[edge], &q, now), Hold::Keep);
+    // half a minute more is not, on either side
+    for (resets, holds) in [
+        ("2026-12-01T18:19:30Z", "2026-12-01T18:19:30Z"),
+        ("2026-12-01T18:40:30Z", "2026-12-01T18:30:00Z"),
+    ] {
+        let apart = live("5h", 1.0, seen, resets);
+        let hold = judge_hold(&[apart], &q, now);
+        assert!(
+            matches!(hold, Hold::Until(at, _) if at == utc(holds)),
+            "{resets}: {hold:?}"
+        );
+    }
     // a reading from before the hit, a stale one and a hand-written one say nothing
     let before = live("5h", 1.0, "2026-12-01T08:00:00Z", "2026-12-01T11:30:00Z");
     let mut stale = full.clone();
@@ -2220,6 +2234,14 @@ fn a_spent_balance_lasts_until_the_window_resets() {
     // the account was topped up or reset: the later reading ends the hold; an earlier one does not
     let back = live("week", 0.02, "2026-12-30T11:55:00Z", reset);
     assert!(matches!(judge_hold(&[back], &q, now), Hold::Cleared(_)));
+    // a low quota is not a used-up one
+    let low = live("week", 0.85, "2026-12-30T11:55:00Z", reset);
+    assert!(matches!(
+        judge_hold(std::slice::from_ref(&low), &q, now),
+        Hold::Cleared(_)
+    ));
+    let full = live("week", 0.98, "2026-12-30T11:55:00Z", reset);
+    assert!(matches!(judge_hold(&[full], &q, now), Hold::Until(at, _) if at == utc(reset)));
     let earlier = live("week", 0.02, "2026-12-30T09:00:00Z", reset);
     assert_eq!(judge_hold(&[earlier], &q, now), Hold::Keep);
     // a new week began after the hit
@@ -2238,6 +2260,32 @@ fn a_spent_balance_lasts_until_the_window_resets() {
     );
     let room = live("week", 0.02, "2026-12-30T11:55:00Z", reset);
     assert_eq!(judge_hold(&[room], &other, now), Hold::Keep);
+    assert_eq!(judge_hold(&[low], &other, now), Hold::Keep);
+}
+
+#[test]
+fn a_reading_is_stale_as_soon_as_it_is_older_than_the_bound() {
+    let now = utc("2026-12-30T12:00:00Z");
+    assert!(!too_old(utc("2026-12-23T12:00:00Z"), now));
+    assert!(too_old(utc("2026-12-23T11:59:00Z"), now));
+}
+
+/// A cache that is no file is not an empty one: the reading says so, and the next one replaces it.
+#[cfg(unix)]
+#[test]
+fn a_cache_that_is_a_pipe_is_refused_and_replaced() {
+    let path = scratch_cache("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    let (st, unread) = c3_core::run_fs::noting_unread(|| read_cache_state(Some(&path)));
+    assert_eq!(st.failure, "unreadable");
+    assert!(unread.len() == 1 && unread[0].path == path && unread[0].refused);
+    let now = utc("2026-12-30T12:00:00Z");
+    let kept = live_read(Some(&path), now, false, "", || None, |_, _| Vec::new());
+    assert_eq!(kept.failure, "unreadable");
+    write_cache(Some(&path), now, "body");
+    assert_eq!(read_cache_state(Some(&path)).body.as_deref(), Some("body"));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 /// The whole way: a recorded 402 on the grok seat, and the verdict with the billing answer beside it.

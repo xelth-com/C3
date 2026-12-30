@@ -235,6 +235,17 @@ fn used_percent(w: &BudgetWindow) -> f64 {
     (w.used_ratio * 1000.0).round() / 10.0
 }
 
+/// Whether a window is used up, to the block rule: what counts wherever a refusal is tied to a window.
+/// [`c3_core::quota::QUOTA_WARN_PERCENT`] is for the `low quota` note alone.
+fn used_up(w: &BudgetWindow) -> bool {
+    used_percent(w) >= c3_core::quota::QUOTA_BLOCK_PERCENT
+}
+
+/// Whether a reading is older than [`STALE_DAYS`].
+fn too_old(observed_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    now - observed_at > chrono::Duration::days(STALE_DAYS)
+}
+
 /// Whether a window's reset is unknown (`agy usage` prints epoch 0 for a window that has not
 /// started: W2b-6).
 fn reset_unknown(w: &BudgetWindow) -> bool {
@@ -254,12 +265,7 @@ fn judges_availability(w: &BudgetWindow) -> bool {
 pub fn live_window_block(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&BudgetWindow> {
     windows
         .iter()
-        .filter(|w| {
-            judges_availability(w)
-                && !reset_unknown(w)
-                && w.resets_at > now
-                && used_percent(w) >= c3_core::quota::QUOTA_BLOCK_PERCENT
-        })
+        .filter(|w| judges_availability(w) && !reset_unknown(w) && w.resets_at > now && used_up(w))
         .max_by_key(|w| w.resets_at)
 }
 
@@ -341,10 +347,7 @@ pub fn judge_hold(
         if began_after(w) {
             return over(w);
         }
-        if w.observed_at > hit
-            && message.contains("usage balance")
-            && used_percent(w) < c3_core::quota::QUOTA_WARN_PERCENT
-        {
+        if w.observed_at > hit && message.contains("usage balance") && !used_up(w) {
             return Hold::Cleared(format!(
                 "the balance spent at {} is back: {} {} % used",
                 q.hit_iso,
@@ -353,7 +356,7 @@ pub fn judge_hold(
             ));
         }
         // a window with room is not what was refused: its reset brings nothing back
-        if used_percent(w) < c3_core::quota::QUOTA_WARN_PERCENT {
+        if !used_up(w) {
             return Hold::Keep;
         }
         return Hold::Until(
@@ -369,16 +372,16 @@ pub fn judge_hold(
         read_after().filter(|w| !w.is_long()).max_by(fullest)
     } else {
         read_after()
-            .filter(|w| used_percent(w) >= c3_core::quota::QUOTA_BLOCK_PERCENT)
+            .filter(|w| used_up(w))
             .max_by_key(|w| w.resets_at)
     };
     let Some(w) = window else {
         return Hold::Keep;
     };
-    if began_after(w) && used_percent(w) < c3_core::quota::QUOTA_BLOCK_PERCENT {
+    if began_after(w) && !used_up(w) {
         return over(w);
     }
-    if (w.resets_at - named).num_minutes().abs() <= SAME_RESET_MINUTES {
+    if (w.resets_at - named).abs() <= chrono::Duration::minutes(SAME_RESET_MINUTES) {
         return Hold::Keep;
     }
     Hold::Until(
@@ -981,11 +984,7 @@ pub(crate) fn grok_log_windows_at(
     now: DateTime<Utc>,
 ) -> Vec<BudgetWindow> {
     use std::io::{Read, Seek, SeekFrom};
-    // before the open: a pipe there would hold it for ever
-    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
-        return Vec::new();
-    }
-    let mut file = match std::fs::File::open(path) {
+    let mut file = match c3_core::run_fs::open_regular(path) {
         Ok(f) => f,
         Err(_) => return Vec::new(),
     };
@@ -995,7 +994,7 @@ pub(crate) fn grok_log_windows_at(
         return Vec::new();
     }
     let mut bytes = Vec::new();
-    if file.read_to_end(&mut bytes).is_err() {
+    if file.take(len - start).read_to_end(&mut bytes).is_err() {
         return Vec::new();
     }
     let tail = if start > 0 {
@@ -1073,7 +1072,7 @@ fn grok_config_window(
         resets_at,
         source: source.to_string(),
         observed_at,
-        stale: (now - observed_at).num_days() > STALE_DAYS,
+        stale: too_old(observed_at, now),
         fresh: observed_fresh(observed_at, now),
         fetch_failure: String::new(),
     })
@@ -1269,8 +1268,14 @@ fn claude_windows(plan: &str, model: &str, now: DateTime<Utc>) -> Vec<BudgetWind
 
 fn claude_windows_in(dir: &Path, plan: &str, model: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
     let own = claude_family(model);
-    let Ok(files) = std::fs::read_dir(dir) else {
-        return Vec::new();
+    let files = match std::fs::read_dir(dir) {
+        Ok(files) => files,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                c3_core::run_fs::note_unread(dir, false);
+            }
+            return Vec::new();
+        }
     };
     let mut out: Vec<BudgetWindow> = Vec::new();
     for file in files.flatten() {
@@ -1315,7 +1320,7 @@ fn claude_windows_in(dir: &Path, plan: &str, model: &str, now: DateTime<Utc>) ->
                 resets_at,
                 source: "claude-event".to_string(),
                 observed_at,
-                stale: (now - observed_at).num_days() > STALE_DAYS,
+                stale: too_old(observed_at, now),
                 fresh: observed_fresh(observed_at, now),
                 fetch_failure: String::new(),
             };
@@ -2107,12 +2112,8 @@ fn snapshot_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
         Some(p) => p,
         None => return Vec::new(),
     };
-    let v: Value = match std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-    {
-        Some(v) => v,
-        None => return Vec::new(),
+    let Some(v) = read_json(&path).ok().flatten() else {
+        return Vec::new();
     };
     match window_from_snapshot(plan, &v, now) {
         Some(w) => vec![w],
@@ -2140,7 +2141,7 @@ fn window_from_snapshot(plan: &str, v: &Value, now: DateTime<Utc>) -> Option<Bud
     };
     // Stale: observed too long ago, OR the window it describes has already reset (the figure
     // belongs to a finished period; the new one starts at 0 and only a fresh reading knows it).
-    let stale = (now - observed_at).num_days() > STALE_DAYS || resets_at <= now;
+    let stale = too_old(observed_at, now) || resets_at <= now;
     Some(BudgetWindow {
         plan: plan.to_string(),
         name: window,
@@ -2266,13 +2267,29 @@ fn rfc3339_at(v: &Value) -> Option<DateTime<Utc>> {
         .map(|t| t.with_timezone(&Utc))
 }
 
-/// Read a live-reading cache file (missing or unreadable: an empty state).
+/// The JSON of a file of the budget directory: `Ok(None)` when there is none, `Err` when it is there and
+/// cannot be used (named to [`c3_core::run_fs::noting_unread`]).
+fn read_json(path: &Path) -> Result<Option<Value>, ()> {
+    match c3_core::run_fs::read_bounded(path) {
+        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|_| {
+            c3_core::run_fs::note_unread(path, false);
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+/// Read a live-reading cache file (missing: an empty state; not usable: one whose `failure` says so).
 fn read_cache_state(path: Option<&Path>) -> CacheState {
-    let Some(v) = path
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-    else {
-        return CacheState::default();
+    let v = match path.map(read_json) {
+        Some(Ok(Some(v))) => v,
+        Some(Err(())) => {
+            return CacheState {
+                failure: "unreadable".to_string(),
+                ..CacheState::default()
+            }
+        }
+        _ => return CacheState::default(),
     };
     let fetched_at = rfc3339_at(&v["fetched_at"]);
     let body = v["body"].as_str().map(|s| s.to_string());
@@ -2295,7 +2312,8 @@ fn write_cache_value(path: &Path, v: &Value) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(path, serde_json::to_string(v).unwrap_or_default());
+    let text = serde_json::to_string(v).unwrap_or_default();
+    let _ = c3_core::store::write_text_atomic(path, text.as_bytes());
 }
 
 /// Record a good reading (it clears any recorded failure).
@@ -2450,7 +2468,7 @@ fn live_read(
         if !failure.is_empty() {
             for w in windows.iter_mut() {
                 w.fetch_failure = failure.to_string();
-                if (now - w.observed_at).num_days() > STALE_DAYS {
+                if too_old(w.observed_at, now) {
                     w.stale = true;
                 }
             }
@@ -2466,7 +2484,7 @@ fn live_read(
     // A failure recorded after the good reading still stands until the next good one.
     let standing_failure = match (st.failed_at, st.fetched_at) {
         (Some(f), Some(at)) if f < at => "",
-        (Some(_), _) => st.failure.as_str(),
+        (Some(_), _) | (None, None) => st.failure.as_str(),
         _ => "",
     };
     if good_is_fresh && standing_failure.is_empty() {
@@ -2634,8 +2652,8 @@ pub fn write_snapshot(
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let v = snapshot_json(window, used_ratio, resets_at, now, period_days);
-    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap_or_default())
-        .map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&v).unwrap_or_default();
+    c3_core::store::write_text_atomic(&path, text.as_bytes()).map_err(|e| e.to_string())?;
     Ok(path)
 }
 

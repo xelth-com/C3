@@ -112,6 +112,39 @@ impl Machine {
         (serde_json::from_str(&text).unwrap(), text)
     }
 
+    /// [`Machine::state`] with the machine's Grok, Vibe and C3 configuration here, and an end to the wait.
+    #[cfg(unix)]
+    fn state_in_time(&self, what: &str) -> (Value, String) {
+        let mut child = self
+            .command(&["dashboard", "--once", "--json"])
+            .env("GROK_HOME", self.base.join("grok"))
+            .env("VIBE_HOME", self.base.join("vibe"))
+            .env_remove("MISTRAL_API_KEY")
+            .env_remove("C3_CONFIG")
+            .env_remove("C3_MAINTAIN")
+            .env("CODEX_CONSULT_NOW", NOW)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let text = std::thread::spawn(move || {
+            let mut text = String::new();
+            out.read_to_string(&mut text).unwrap();
+            text
+        });
+        let began = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if began.elapsed() > Duration::from_secs(30) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{what} held the reader");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let text = text.join().unwrap();
+        (serde_json::from_str(&text).unwrap(), text)
+    }
+
     fn listed(&self) -> Vec<String> {
         let text = std::fs::read_to_string(self.base.join("codex/c3/projects.json"));
         let v: Value = serde_json::from_str(&text.unwrap_or("{}".into())).unwrap();
@@ -461,48 +494,81 @@ fn runs_of_unrelated_repositories_stay_apart() {
 }
 
 /// Pipes in place of the machine-wide health file and Grok's log hold nothing up either.
+/// Every file the state is made of, as a pipe nobody writes to and as a file over the limit: nothing
+/// waits, the file is named, and what depends on it is unknown.
 #[cfg(unix)]
 #[test]
-fn a_pipe_in_the_codex_home_or_for_the_grok_log_is_not_opened() {
+fn no_input_of_the_state_holds_the_reader() {
     let m = Machine::new("homepipe");
     m.write(
         "codex/codex-consult-roster.json",
         r#"{ "roster_version": 1, "reviewers": [
-            { "provider": "grok", "engine": "grok", "model": "grok-4.7", "plan": "supergrok" }
+            { "provider": "openai", "model": "gpt-6.3-astra" },
+            { "provider": "grok", "engine": "grok", "model": "grok-4.7", "plan": "supergrok" },
+            { "provider": "zai", "engine": "zcode", "model": "glm-5.4", "plan": "glmplan" },
+            { "provider": "anthropic", "engine": "claude", "model": "fable", "auth": "subscription" },
+            { "provider": "mistral", "engine": "vibe", "model": "mistral-large-4" }
         ] }"#,
     );
     let book = ledger(&[consult("id-1", "2026-12-30T10:00:00Z", json!({}))]);
     m.write("shop/.collab/pay/sessions.json", &book);
-    std::fs::create_dir_all(m.base.join("grok/logs")).unwrap();
-    for pipe in ["codex/codex-consult-health.json", "grok/logs/unified.jsonl"] {
-        let path = m.base.join(pipe);
-        assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
-        let mut child = m
-            .command(&["dashboard", "--once", "--json"])
-            .env("GROK_HOME", m.base.join("grok"))
-            .env("CODEX_CONSULT_NOW", NOW)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let began = Instant::now();
-        while child.try_wait().unwrap().is_none() {
-            if began.elapsed() > Duration::from_secs(20) {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("{pipe} held the reader");
+    let day = chrono::Local::now()
+        .format("codex/sessions/%Y/%m/%d")
+        .to_string();
+    let rollout = format!("{day}/rollout-2026-12-30T10-00-00-x.jsonl");
+    // the file, and what of the health is unknown without it
+    for (input, unknown) in [
+        ("codex/codex-consult-health.json", "out"),
+        ("codex/codex-consult-roster.json", "out"),
+        ("codex/config.toml", "out"),
+        ("codex/c3/config.json", ""),
+        ("codex/c3/projects.json", ""),
+        ("codex/c3/maintain/state.json", "maintain"),
+        ("codex/c3-budget/.cache-grok-supergrok.json", "out"),
+        ("codex/c3-budget/.cache-zai-glmplan.json", "out"),
+        ("codex/c3-budget/.cache-claude-login-fable.json", "out"),
+        ("codex/c3-budget/glmplan.json", "out"),
+        (rollout.as_str(), "out"),
+        ("grok/logs/unified.jsonl", "out"),
+        ("vibe/auth_mechanism.json", "out"),
+    ] {
+        let path = m.base.join(input);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let before = std::fs::read(&path).ok();
+        for huge in [false, true] {
+            // these two are read from their end, whatever their size
+            if huge && (input.contains("rollout") || input.contains("unified")) {
+                continue;
             }
-            std::thread::sleep(Duration::from_millis(20));
+            let _ = std::fs::remove_file(&path);
+            if huge {
+                let f = std::fs::File::create(&path).unwrap();
+                f.set_len(64 * 1024 * 1024 + 1).unwrap();
+            } else {
+                assert!(Command::new("mkfifo")
+                    .arg(&path)
+                    .status()
+                    .unwrap()
+                    .success());
+            }
+            let (s, text) = m.state_in_time(input);
+            assert_eq!(s["flow"]["recent"][0]["task"], "pay", "{text}");
+            let named = s["problems"].as_array().unwrap().iter();
+            let named = named.filter(|p| p["path"].as_str().unwrap().ends_with(input));
+            assert_eq!(named.count(), 1, "{input} ({huge}): {text}");
+            let out = s["health"]["out"].is_null();
+            assert_eq!(out, unknown == "out", "{input} ({huge}): {text}");
+            let known = s["health"]["maintain_known"] == true;
+            assert_eq!(known, unknown != "maintain", "{input} ({huge}): {text}");
+            std::fs::remove_file(&path).unwrap();
         }
-        let mut text = String::new();
-        let mut out = child.stdout.take().unwrap();
-        out.read_to_string(&mut text).unwrap();
-        let s: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(s["flow"]["recent"][0]["task"], "pay", "{text}");
-        assert_eq!(s["plans"][0]["name"], "supergrok", "{text}");
-        let unknown = pipe.contains("health");
-        assert_eq!(s["health"]["out"].is_null(), unknown, "{pipe}: {text}");
-        std::fs::remove_file(m.base.join(pipe)).unwrap();
+        if let Some(b) = before {
+            std::fs::write(&path, b).unwrap();
+        }
     }
+    let (s, text) = m.state_in_time("none");
+    assert_eq!(s["problems"], json!([]), "{text}");
+    assert!(s["health"]["out"].is_array(), "{text}");
 }
 
 /// A pipe nobody writes to, and a file over the limit, are named and hold nothing up.

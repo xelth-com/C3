@@ -6,7 +6,6 @@
 //! where one lies, an endpoint, a provider's message, a reply, a brief or any other file's text.
 
 use std::collections::{hash_map::Entry, HashMap, HashSet};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::SystemTime;
@@ -19,6 +18,7 @@ use sha2::{Digest, Sha256};
 use c3_core::ledger::{LedgerEntry, SessionsFile};
 use c3_core::lineage::format_reviewer_lineage;
 use c3_core::roster::RosterEntry;
+use c3_core::run_fs::{noting_unread, read_bounded, Unread, MAX_READ};
 
 use super::forecast::forecast;
 use super::projects;
@@ -30,8 +30,6 @@ use crate::work::record::{ended_with_result, is_live, read_record, run_dirs, Run
 const RECENT: usize = 30;
 /// The two periods of the models view, in days.
 const PERIODS: [i64; 2] = [7, 30];
-/// A larger file is not read.
-pub(super) const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// A detached run that died is shown among the finished ones for this long.
 const DIED_DAYS: i64 = 7;
 /// A run recorded as running by another machine counts as running for this long.
@@ -58,7 +56,7 @@ pub struct State {
 
 #[derive(Debug, Serialize)]
 pub struct Problem {
-    /// `file` | `skipped` (not a regular file, or over [`MAX_FILE`]) | `list` (of the projects) |
+    /// `file` | `skipped` (not a regular file, or over [`MAX_READ`]) | `list` (of the projects) |
     /// `roster` | `health` (the machine-wide records) | `maintain`.
     pub what: &'static str,
     /// The path only: a parser's message may quote what stands in the file.
@@ -170,7 +168,7 @@ pub struct Health {
     pub next_due: String,
     /// `false`: the maintenance record is there and cannot be read.
     pub maintain_known: bool,
-    /// `None`: not known, because the roster or the machine-wide records cannot be read.
+    /// `None`: not known, because the roster, the machine-wide records or a quota reading cannot be used.
     pub out: Option<Vec<OutRow>>,
 }
 
@@ -268,6 +266,12 @@ impl Collector {
     /// The state at `now`. `here`: the repository the command runs in, looked at even when the list
     /// does not name it.
     pub fn collect(&mut self, here: Option<&Path>, now: DateTime<Utc>) -> State {
+        let (mut state, unread) = noting_unread(|| self.collect_noted(here, now));
+        name_unread(unread, &mut state.problems);
+        state
+    }
+
+    fn collect_noted(&mut self, here: Option<&Path>, now: DateTime<Utc>) -> State {
         let started = std::time::Instant::now();
         self.pass += 1;
         let mut problems = Vec::new();
@@ -306,17 +310,21 @@ impl Collector {
         flow.running.sort_by(|a, b| b.started.cmp(&a.started));
         flow.parked.sort_by(|a, b| a.resume_at.cmp(&b.resume_at));
 
-        let (entries, plans, out) = match crate::providers::recorded_state(now, records_known) {
+        let (judged, unread) =
+            noting_unread(|| crate::providers::recorded_state(now, records_known));
+        let (entries, plans, out) = match judged {
             Ok(r) => (
                 r.entries,
                 plan_rows(r.plans, now),
-                records_known.then(|| out_rows(r.out)),
+                // who is out hangs on every one of these files
+                (records_known && unread.is_empty()).then(|| out_rows(r.out)),
             ),
             Err(_) => {
-                problems.push(problem("roster", Path::new("")));
+                problems.push(problem("roster", &crate::providers::roster_path()));
                 Default::default()
             }
         };
+        name_unread(unread, &mut problems);
         let models = model_rows(&entries, &runs, now);
         runs.sort_by_key(|r| std::cmp::Reverse(r.at));
         flow.recent = runs.into_iter().take(RECENT).map(|r| r.row).collect();
@@ -370,7 +378,7 @@ impl Collector {
             Err(_) => return Some(Arc::new(Parsed::Unreadable)),
         };
         // a pipe or a device could hold the reader for ever
-        if !meta.is_file() || meta.len() > MAX_FILE {
+        if !meta.is_file() || meta.len() > MAX_READ {
             return Some(Arc::new(Parsed::Skipped));
         }
         let (modified, len) = (
@@ -742,28 +750,22 @@ fn unreadable(path: &Path) -> Problem {
     problem("file", path)
 }
 
+/// Name every file a reader met and could not use, once.
+fn name_unread(unread: Vec<Unread>, problems: &mut Vec<Problem>) {
+    for u in unread {
+        let p = problem(if u.refused { "skipped" } else { "file" }, &u.path);
+        if !problems.iter().any(|have| have.path == p.path) {
+            problems.push(p);
+        }
+    }
+}
+
 /// Why `path` is missing from the page.
 fn not_read(parsed: &Parsed, path: &Path) -> Problem {
     match parsed {
         Parsed::Skipped => problem("skipped", path),
         _ => unreadable(path),
     }
-}
-
-/// A file's bytes, of a regular file of at most [`MAX_FILE`] only.
-pub(super) fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
-    let refused = || std::io::Error::other("not a regular file, or too large");
-    if !std::fs::metadata(path)?.is_file() {
-        return Err(refused());
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(MAX_FILE + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE {
-        return Err(refused());
-    }
-    Ok(bytes)
 }
 
 /// Whether the machine-wide health records can be used; no file is a machine without a failure. Their
@@ -1208,7 +1210,7 @@ fn health(out: Option<Vec<OutRow>>, problems: &mut Vec<Problem>) -> Health {
         Ok(None) => {}
         Err(_) => {
             h.maintain_known = false;
-            problems.push(problem("maintain", Path::new("")));
+            problems.push(problem("maintain", &crate::maintain::recorded_state_path()));
         }
     }
     h

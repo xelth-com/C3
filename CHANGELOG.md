@@ -81,6 +81,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - Windows: a checkout on a network share (`\\server\share`) keeps its path; it was cut to the relative `UNC\server\share`.
 - A z.ai limit was held up to seven hours too long: the reset time in its message is UTC+8, not the machine's time.
 - A usage limit that Z Code reports in its event stream (`turn.failed`, code 1308) is recorded as quota with its reset.
+- A check of a vendor CLI (`--version`, a sign-in, `muse skills install`) keeps its time limit also when the CLI has ended and
+  a helper it started holds its output open.
+- A pipe in the place of a quota reading, the health file or a vendor's log no longer stops a command.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.
