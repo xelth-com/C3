@@ -167,6 +167,13 @@ pub fn run(args: FinishArgs) -> i32 {
                         "config_error": r.checks.config_error,
                     },
                 });
+                if !r.passages.is_empty() {
+                    obj["passages"] = r
+                        .passages
+                        .iter()
+                        .map(|(path, note)| serde_json::json!({"path": path, "note": note}))
+                        .collect();
+                }
                 crate::pack::clean::clean_json(&mut obj);
                 println!("{obj}");
             } else {
@@ -185,7 +192,10 @@ pub fn run(args: FinishArgs) -> i32 {
                 }
                 println!("Staged {} file(s):", r.staged.len());
                 for s in &r.staged {
-                    println!("  {}", shown_path(s));
+                    // an entry is `<letter> <path>`
+                    let passage = r.passages.iter().find(|(p, _)| s.get(2..) == Some(p));
+                    let note = passage.map_or(String::new(), |(_, note)| format!(" ({note})"));
+                    println!("  {}{note}", shown_path(s));
                 }
                 for p in &r.generated {
                     println!("{p} is among them: c3 finish made it (it keeps C3's own files out of git), nobody named it.");

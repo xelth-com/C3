@@ -214,6 +214,9 @@ pub struct FinishResult {
     pub further: Vec<String>,
     /// Staged entries as `A/M/D path` lines.
     pub staged: Vec<String>,
+    /// (0.4.0) Paths of `staged` that went and came between the commits, which the letter does not tell, and
+    /// how.
+    pub passages: Vec<(String, &'static str)>,
     /// The never-commit paths that were unstaged.
     pub unstaged: Vec<String>,
     /// What stayed out of the commit and is not in the never-commit set.
@@ -491,12 +494,12 @@ impl Change {
         };
         let gone = self.letters.contains(&'D');
         match (first != 'A', last != 'D') {
-            (false, false) => ('D', " (added, then deleted)"),
+            (false, false) => ('D', "added, then deleted"),
             (true, false) => ('D', ""),
             (was, true) => (
                 if was { 'M' } else { 'A' },
                 if gone {
-                    " (deleted, then there again)"
+                    "deleted, then there again"
                 } else {
                     ""
                 },
@@ -505,8 +508,7 @@ impl Change {
     }
 
     fn line(&self) -> String {
-        let (letter, passage) = self.sum();
-        format!("{letter} {}{passage}", self.path)
+        format!("{} {}", self.sum().0, self.path)
     }
 }
 
@@ -686,6 +688,11 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         .map(|c| c.path.clone())
         .collect();
     let staged = committed.iter().map(Change::line).collect();
+    let passages = committed
+        .iter()
+        .map(|c| (c.path.clone(), c.sum().1))
+        .filter(|(_, note)| !note.is_empty())
+        .collect();
     let hook_changed = by_hook.iter().map(Change::line).collect();
     let committed_paths: Vec<String> = committed.into_iter().map(|c| c.path).collect();
     crate::work::record::record_finish_survival(
@@ -706,6 +713,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         commit,
         further,
         staged,
+        passages,
         unstaged: to_unstage,
         left_out,
         snapshot_path,
