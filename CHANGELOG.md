@@ -14,7 +14,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 roster session only|also|role|show|clear` (and the `session_` actions of `c3_roster`): whom this session uses - only
   these, these too (an on-request one by `#n`), these as reviewer, advisor or worker. The roster file is not changed. It
   ends with the session, or 12 hours after the last run that used it. Each run, `c3 providers` and the session start say it.
-  `clear` ends the session's own; `clear --project` the one bound to the project, which other sessions may use.
+  A session changes and ends only its own (a project-wide one is copied at the first edit); `--project` means the one bound
+  to the project, which other sessions may use.
 - `c3 dashboard`: a read-only page on this machine (port 7833; the printed address holds a key that is new with every start) with the plans' limits and a forecast at the
   present pace, tokens, time and failures per model, what runs now and last finished across projects, and who is out until
   when. English and Russian, light and dark, usable on a phone's width. It starts no vendor CLI and asks no network; it runs until

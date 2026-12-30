@@ -162,8 +162,8 @@ const ROSTER_ACTIONS: &[&str] = &[
 /// The arguments of `c3 roster` for a `session_` action of `c3_roster`.
 fn session_argv(form: &str, args: &Value) -> Result<Vec<String>, String> {
     let takes = |k: &str| match form {
-        "only" | "also" => k == "names",
-        "role" => k == "names" || k == "role",
+        "only" | "also" => k == "names" || k == "project",
+        "role" => k == "names" || k == "role" || k == "project",
         "show" => k == "json",
         "clear" => k == "project",
         _ => false,
@@ -180,7 +180,7 @@ fn session_argv(form: &str, args: &Value) -> Result<Vec<String>, String> {
     if form == "show" && opt_bool(args, "json") {
         v.push("--json".into());
     }
-    if form == "clear" && opt_bool(args, "project") {
+    if form != "show" && opt_bool(args, "project") {
         v.push("--project".into());
     }
     if form == "role" {
@@ -1707,14 +1707,14 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_roster",
-            "description": "The reviewers and workers as a tree: per lab its native route and its fallback routes, what is switched off, and what the machine knows but the roster lacks (signed-in engines, models of a plan's list, plans whose recorded failures say no access) - the same output as `c3 roster`. `lab` shows one lab in full, with since when and why something is off. action `off` / `on` switches every entry of a plan or a label (writes the roster file; positions stay): ask the user before you switch. When the user says whom to use in THIS session, set it yourself with the `session_` actions (the roster file stays): `session_only` = only these, `session_also` = these too (an on-request one by `#n`), `session_role` = these take the role reviewer, advisor (framing, decision, stuck) or worker, `session_show`, `session_clear` (this session's own; `project` = the one bound to the project, which other sessions may use). The view changes nothing and asks no network.",
+            "description": "The reviewers and workers as a tree: per lab its native route and its fallback routes, what is switched off, and what the machine knows but the roster lacks (signed-in engines, models of a plan's list, plans whose recorded failures say no access) - the same output as `c3 roster`. `lab` shows one lab in full, with since when and why something is off. action `off` / `on` switches every entry of a plan or a label (writes the roster file; positions stay): ask the user before you switch. When the user says whom to use in THIS session, set it yourself with the `session_` actions (the roster file stays): `session_only` = only these, `session_also` = these too (an on-request one by `#n`), `session_role` = these take the role reviewer, advisor (framing, decision, stuck) or worker, `session_show`, `session_clear`. They change this session's own; `project` = the one bound to the project, which other sessions may use. The view changes nothing and asks no network.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "action": { "type": "string", "enum": ROSTER_ACTIONS, "description": "Default view." },
                     "names": { "type": "array", "items": { "type": "string" }, "description": "session_only / session_also / session_role: `#<n>`, a label, or `<label> :: <model>`." },
                     "role": { "type": "string", "enum": ["reviewer", "advisor", "worker"], "description": "session_role: which role the names take." },
-                    "project": { "type": "boolean", "description": "session_clear: end the one bound to the project, for every session that uses it (default false)." },
+                    "project": { "type": "boolean", "description": "session_only / session_also / session_role / session_clear: change the one bound to the project, for every session that uses it (default false)." },
                     "lab": { "type": "string", "description": "view: this lab in full." },
                     "json": { "type": "boolean", "description": "view / session_show: a JSON object, nothing shortened (default false)." },
                     "item": { "type": "string", "description": "off / on: a plan slug or a provider label; `plan` or `label` instead when the name is both." },
@@ -2317,6 +2317,14 @@ mod tests {
             (
                 json!({ "action": "session_role", "role": "worker", "names": ["w"] }),
                 "roster session role worker -- w",
+            ),
+            (
+                json!({ "action": "session_role", "role": "worker", "names": ["w"], "project": true }),
+                "roster session role --project worker -- w",
+            ),
+            (
+                json!({ "action": "session_only", "names": ["w"], "project": true }),
+                "roster session only --project -- w",
             ),
             (
                 json!({ "action": "session_show", "json": true }),
