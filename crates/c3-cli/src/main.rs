@@ -316,7 +316,7 @@ mod child_gate_tests {
         (&["roster"], Mcp("c3_roster")),
         (&["roster", "openai", "--json"], Mcp("c3_roster")),
         (&["consult", "--task", "t", "--status"], Mcp("c3_status")),
-        (&["consult", "--scan-secrets"], LocalRead),
+        (&["consult", "--scan-secrets"], Refused("codex-consult")),
         (
             &["consult", "--scan-secrets", "--fix"],
             Refused("codex-consult"),

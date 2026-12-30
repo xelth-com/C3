@@ -407,13 +407,14 @@ fn reads_only(a: &ConsultArgs) -> bool {
         || a.prune
         || a.kick
         || a.cancel
-        || a.fix
+        // it changes nothing without --fix, but tells where keys lie
+        || a.scan_secrets
         || !a.member.is_empty()
         || a.detach
         || !a.detach_id.is_empty()
         || !a.panel_spec.is_empty()
         || !a.panel_spec_file.is_empty();
-    !writes && (a.status || a.dry_run || a.scan_secrets)
+    !writes && (a.status || a.dry_run)
 }
 
 impl ConsultArgs {
