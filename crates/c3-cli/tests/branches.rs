@@ -574,6 +574,16 @@ fn descriptions_are_exact_and_odd_names_address_their_own_key() {
         git(&repo, &["branch", n]);
     }
     let foreign = "c3: hello\r\nkeep me\r\n\r\n";
+    // What THIS git reads back of it: some (2.39) drop a carriage return without C3 having a part.
+    git(
+        &repo,
+        &["config", "--local", "branch.probe.description", foreign],
+    );
+    let kept = raw_description(&repo, "probe").unwrap();
+    git(
+        &repo,
+        &["config", "--local", "--unset", "branch.probe.description"],
+    );
     for n in names {
         git(
             &repo,
@@ -594,7 +604,7 @@ fn descriptions_are_exact_and_odd_names_address_their_own_key() {
         assert_eq!(code, 0, "--set {n}: {out}\n{err}");
         let d = raw_description(&repo, n).unwrap();
         assert!(
-            d.starts_with("c3: work | o | ") && d.ends_with(&format!(" | t\n{foreign}")),
+            d.starts_with("c3: work | o | ") && d.ends_with(&format!(" | t\n{kept}")),
             "{n}: {d:?}"
         );
     }
@@ -608,12 +618,20 @@ fn descriptions_are_exact_and_odd_names_address_their_own_key() {
     for n in names {
         let (code, out, err) = run_c3(&repo, &["branches", "--clear", n], &[]);
         assert_eq!(code, 0, "--clear {n}: {out}\n{err}");
-        assert_eq!(raw_description(&repo, n).as_deref(), Some(foreign), "{n}");
+        assert_eq!(
+            raw_description(&repo, n).as_deref(),
+            Some(kept.as_str()),
+            "{n}"
+        );
         // The foreign `c3: hello` line is not C3's: a second --clear leaves it alone.
         let (code, out, _e) = run_c3(&repo, &["branches", "--clear", n], &[]);
         assert_eq!(code, 0);
         assert!(out.contains("not a C3 record"), "{out}");
-        assert_eq!(raw_description(&repo, n).as_deref(), Some(foreign), "{n}");
+        assert_eq!(
+            raw_description(&repo, n).as_deref(),
+            Some(kept.as_str()),
+            "{n}"
+        );
     }
     // A whitespace-only and an empty description survive the round trip too.
     for value in ["  \n ", ""] {

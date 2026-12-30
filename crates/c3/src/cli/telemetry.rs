@@ -297,13 +297,26 @@ fn command_with_code(args: &ComplainArgs, code: &str) -> String {
     command.push_str(&format!(" --yes {code}"));
     // it chooses the last run in the payload, and so the code
     if args.collab_dir != ".collab" {
-        command.push_str(&format!(" --collab-dir \"{}\"", args.collab_dir));
+        command.push_str(&format!(" --collab-dir {}", quoted(&args.collab_dir)));
     }
     match &args.file {
-        Some(path) => command.push_str(&format!(" --file \"{}\"", path.display())),
+        Some(path) => command.push_str(&format!(" --file {}", quoted(&path.display().to_string()))),
         None => command.push_str(" \"<the same text>\""),
     }
     command
+}
+
+/// A path as an argument of the printed command: in double quotes; where the shell would read something
+/// inside them (a quote, `$`, a backquote), in single quotes, which the POSIX shells and PowerShell take
+/// as they are; with both kinds there is no one form for them all, and the person quotes it.
+fn quoted(path: &str) -> String {
+    if !path.contains(['"', '$', '`']) {
+        format!("\"{path}\"")
+    } else if !path.contains('\'') {
+        format!("'{path}'")
+    } else {
+        "<the same path, quoted for your shell>".to_string()
+    }
 }
 
 /// The request of the two deletions; a typed reference that is no public_ref: that one (F20-11, R41) - a
@@ -754,6 +767,11 @@ mod tests {
         assert_eq!(
             command_with_code(&a, "0a1b"),
             "c3 suggest --yes 0a1b --collab-dir \"other dir\" \"<the same text>\""
+        );
+        assert_eq!(quoted("a \"b\" $c"), "'a \"b\" $c'");
+        assert_eq!(
+            quoted("it's \"x\""),
+            "<the same path, quoted for your shell>"
         );
     }
 

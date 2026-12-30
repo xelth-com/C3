@@ -231,6 +231,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // Antigravity refuses a skill file over 24,000 bytes, a CRLF checkout counted: also asked by the
+    // suite `hook_codex`, and here so that the lib tests find it after an edit under `plugin/skills/`.
+    #[test]
+    fn no_skill_file_is_over_antigravitys_limit() {
+        let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills");
+        let mut seen = 0;
+        for dir in std::fs::read_dir(&skills).unwrap() {
+            let Ok(files) = std::fs::read_dir(dir.unwrap().path()) else {
+                continue;
+            };
+            for file in files {
+                let file = file.unwrap().path();
+                if file.extension().is_some_and(|e| e == "md") {
+                    seen += 1;
+                    let text = std::fs::read_to_string(&file)
+                        .unwrap()
+                        .replace("\r\n", "\n");
+                    let bytes = text.len() + text.matches('\n').count();
+                    assert!(bytes <= 24_000, "{}: {bytes} bytes", file.display());
+                }
+            }
+        }
+        assert!(seen >= 5, "no skill files found in {}", skills.display());
+    }
+
     #[test]
     fn explain_refusals() {
         assert_eq!(
