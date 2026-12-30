@@ -50,6 +50,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - The plugin's PowerShell hook no longer fails under Windows PowerShell 5.1 when the event names no source.
 - Telemetry: a flush record or spool that cannot be read is no longer taken for empty; a record written after `forget-me`, and a refused event's note, no longer name the deleted instance.
 - The command `c3 suggest` prints quotes a path that holds a quote or `$`.
+- `c3 scoreboard` no longer takes the cache off the input tokens of agy, grok and mcode, which count it beside them (often shown as 0).
 
 ## [0.3.0] - 2026-12-30
 
