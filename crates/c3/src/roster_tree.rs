@@ -651,7 +651,7 @@ fn off_command(kind: Kind, name: &str) -> String {
 /// The machine-wide health file, unless it is there and cannot be read as JSON.
 fn health_problem() -> Option<String> {
     let path = c3_core::health::machine_health_path(&providers::get_codex_home())?;
-    match std::fs::read(&path) {
+    match c3_core::run_fs::read_bounded(&path) {
         Ok(b) => serde_json::from_slice::<Value>(&b)
             .is_err()
             .then(|| format!("{} is not readable", path.display())),
@@ -875,7 +875,7 @@ pub fn switch(item: &str, kind: Option<Kind>, why: Option<&str>) -> Result<Strin
         return Err("there is no roster to change".to_string());
     }
     // the edit is computed from this text, and only over this text is it written
-    let basis = std::fs::read_to_string(&roster.path)
+    let basis = c3_core::run_fs::read_bounded_text(&roster.path)
         .map_err(|e| format!("could not read the roster ({e})"))?;
     let now = chrono::Local::now();
     let (updated, kind) = edit(

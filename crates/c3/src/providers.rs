@@ -3486,28 +3486,25 @@ pub(crate) fn get_codex_config_path() -> String {
 }
 
 pub(crate) fn read_codex_config(path: &str) -> CodexConfig {
-    if path.is_empty() || !Path::new(path).exists() {
+    if path.is_empty() {
         return config_not_found(path);
-    }
-    if !Path::new(path).is_file() {
-        c3_core::run_fs::note_unread(Path::new(path), true);
-        return config_unreadable(
-            path,
-            &format!("the Codex config '{path}' could not be read: it is not a file"),
-        );
     }
     match c3_core::run_fs::read_bounded(path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes).to_string();
             scan_config_text(path, &text)
         }
-        Err(e) => config_unreadable(
-            path,
-            &format!(
-                "the Codex config '{path}' could not be read: {}",
-                c3_core::one_line(&e.to_string())
-            ),
-        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => config_not_found(path),
+        Err(e) => {
+            let why = match e.kind() {
+                std::io::ErrorKind::InvalidInput => "it is not a file".to_string(),
+                _ => c3_core::one_line(&e.to_string()),
+            };
+            config_unreadable(
+                path,
+                &format!("the Codex config '{path}' could not be read: {why}"),
+            )
+        }
     }
 }
 
@@ -4079,18 +4076,22 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
     if disabled {
         return Ok(r);
     }
-    if !path.is_empty() && from_env && !Path::new(&path).exists() {
+    if !path.is_empty() && from_env && matches!(Path::new(&path).try_exists(), Ok(false)) {
         return Err(format!(
             "the reviewer roster '{path}' named by CODEX_CONSULT_ROSTER does not exist; unset CODEX_CONSULT_ROSTER to use <codex home>/codex-consult-roster.json when it exists, or set it to none for no roster."
         ));
     }
-    if path.is_empty() || !Path::new(&path).exists() {
+    if path.is_empty() {
         return Ok(r);
     }
-    r.exists = true;
-    if !Path::new(&path).is_file() {
-        return Err(roster_refusal(&path, "it is not a file"));
+    match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Err(roster_refusal(&path, "it is not a file")),
+        // only a file that is not there is no roster
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(r),
+        Err(e) => return Err(roster_refusal(&path, &c3_core::one_line(&e.to_string()))),
     }
+    r.exists = true;
     let text = c3_core::run_fs::read_bounded_text(&path).unwrap_or_default();
     roster_from_text(&path, &text)
 }
@@ -6717,6 +6718,24 @@ wire_api = \"responses\"
         assert!(took < Duration::from_secs(10), "{took:?}");
         assert_eq!((code, err.as_str()), (3, "why\n"));
         assert!(!helper.is_empty() && !helper.contains(") Z "), "{helper}");
+    }
+
+    /// Only a config that is not there is no config: here a file stands where its folder should be.
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_config_that_cannot_be_reached_is_not_a_missing_one() {
+        let d = std::env::temp_dir().join(format!("c3-cfg-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("plain"), "x").unwrap();
+        let read = |p: &str| read_codex_config(&d.join(p).to_string_lossy());
+        assert!(!read("config.toml").exists);
+        let c = read("plain/config.toml");
+        assert!(
+            c.exists && !c.ok && c.reason.contains("could not be read"),
+            "{}",
+            c.reason
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

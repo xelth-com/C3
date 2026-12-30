@@ -89,6 +89,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - A check of a vendor CLI (`--version`, a sign-in, `muse skills install`) keeps its time limit also when the CLI has ended and
   a helper it started holds its output open.
 - A pipe in the place of a quota reading, the health file or a vendor's log no longer stops a command.
+- `c3 maintain` does not start over a state or a journal of pending updates that it cannot read; it names the file, also at
+  the session start, and updates nothing until the file is moved away. Before, it was taken for empty and written over.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.

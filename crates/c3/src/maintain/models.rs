@@ -1157,7 +1157,8 @@ pub fn published_ids() -> &'static Published {
         let cfg = crate::c3config::load().ok().flatten();
         let trusted = super::web::trusted_sources(cfg.as_ref());
         super::state_dir()
-            .map(|d| published_from(&super::read_state(&d).models, &trusted))
+            .and_then(|d| super::read_state(&d).ok())
+            .map(|s| published_from(&s.models, &trusted))
             .unwrap_or_default()
     })
 }
