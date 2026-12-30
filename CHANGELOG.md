@@ -11,6 +11,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Added
 
+- `c3 dashboard`: a read-only page on this machine (http://127.0.0.1:7833/) with the plans' limits and a forecast at the
+  present pace, tokens, time and failures per model, what runs now and last finished across projects, and who is out until
+  when. English and Russian, light and dark, usable on a phone's width. It starts no vendor CLI and asks no network; it runs until
+  Ctrl-C. `--open` opens the browser, `--port` names the port, `--once --json` prints the document the page reads.
+- C3 keeps a list of the projects it ran in (`<codex home>/c3/projects.json`, at most 200, never sent): `consult`, `work` and
+  `finish` add theirs, `c3 dashboard --add <dir>` adds one by hand.
 - Grok's weekly window is read from the CLI itself (`grok agent stdio`, its billing method; no model runs), so QUOTA is
   filled without a TUI session. Kept for 5 minutes; the TUI's log counts when it is the newer reading.
 - The windows a `claude` run on the Anthropic sign-in is told are kept: QUOTA, the draw and the verdict use them. A model's

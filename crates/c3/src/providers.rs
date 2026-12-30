@@ -491,6 +491,54 @@ type GroupTrigger = (
     String,
 );
 
+/// A roster entry that is out now, by what is recorded.
+pub(crate) struct OutNow {
+    pub provider: String,
+    pub model: String,
+    /// The verdict's kind, or `reserve` for an entry held back by its protected reserve.
+    pub kind: String,
+    pub until: Option<DateTime<Utc>>,
+}
+
+/// One budget group ([`crate::budget::budget_key`]) with its windows as they were last read.
+pub(crate) struct PlanGroup {
+    pub key: String,
+    pub models: Vec<String>,
+    pub windows: Vec<crate::budget::BudgetWindow>,
+    pub failure: String,
+}
+
+/// What is recorded about the roster, for a view.
+#[derive(Default)]
+pub(crate) struct Recorded {
+    /// Every entry, the switched-off ones too.
+    pub entries: Vec<RosterEntry>,
+    pub out: Vec<OutNow>,
+    pub plans: Vec<PlanGroup>,
+}
+
+/// The roster judged by the machine-wide health records and the cached quota windows alone: no vendor
+/// CLI is started, no quota read, no network call. Whether somebody is signed in is therefore not
+/// looked at.
+pub(crate) fn recorded_state(now: DateTime<Utc>) -> Result<Recorded, String> {
+    let roster = read_reviewer_roster()?;
+    let mut ctx = Ctx::for_consult(
+        read_codex_config(&get_codex_config_path()),
+        machine_health_consults(),
+        roster,
+        resolve_codex_launcher("").unwrap_or_default(),
+        std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
+        now,
+    );
+    ctx.no_network = true;
+    let (out, plans) = ctx.recorded();
+    Ok(Recorded {
+        entries: ctx.roster.entries,
+        out,
+        plans,
+    })
+}
+
 struct Walk {
     entry: Option<RosterEntry>,
     identity: Option<ReviewerIdentity>,
@@ -1819,6 +1867,51 @@ impl Ctx {
             }
         }
         crate::budget::unspent_plans(&plans, self.utc_now)
+    }
+
+    /// Every active entry that is out by what is recorded, and the windows of every budget group.
+    /// [`recorded_state`] says what is not looked at.
+    fn recorded(&self) -> (Vec<OutNow>, Vec<PlanGroup>) {
+        let (mut out, mut plans): (Vec<OutNow>, Vec<PlanGroup>) = Default::default();
+        for e in self.roster.active_entries() {
+            let id = self.identity_of(e);
+            let v = verdict_pre_credential(&id).unwrap_or_else(|| {
+                let h = endpoint_health(&self.consults, &id.fingerprint, self.utc_now);
+                let signed_in = CredentialResult::ok("sign-in not checked");
+                let v = verdict_with_credential(&id, Some(&h), signed_in, true);
+                self.plan_verdict(v, e, &id, true)
+            });
+            let key = crate::budget::budget_key(e);
+            let (windows, failure) = if key.is_empty() {
+                Default::default()
+            } else {
+                self.budget_windows(&key, e)
+            };
+            let held = crate::budget::reserve_hold(&windows, e.reserve_percent, self.utc_now);
+            let gone = |kind: &str, until| OutNow {
+                provider: e.provider.clone(),
+                model: e.model.clone(),
+                kind: kind.to_string(),
+                until,
+            };
+            if v.state == "unavailable" {
+                out.push(gone(&v.kind, v.until.map(|t| t.to_utc())));
+            } else if let Some(w) = held {
+                out.push(gone("reserve", Some(w.resets_at)));
+            }
+            // an entry without a budget group: its plan has no reading, or it names none
+            let key = if key.is_empty() { &e.provider } else { &key };
+            match plans.iter_mut().find(|p| p.key == *key) {
+                Some(p) => p.models.push(e.model.clone()),
+                None => plans.push(PlanGroup {
+                    key: key.clone(),
+                    models: vec![e.model.clone()],
+                    windows,
+                    failure,
+                }),
+            }
+        }
+        (out, plans)
     }
 
     /// The budget group of `entry` whose live windows judge its availability: `None` for none and

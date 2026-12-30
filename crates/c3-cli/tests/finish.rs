@@ -67,6 +67,11 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
             "CLAUDE_CONFIG_DIR",
             std::env::temp_dir().join("c3-test-no-claude-config"),
         )
+        // (dashboard) never the developer's list of projects, which `c3 finish` adds to
+        .env(
+            "CODEX_HOME",
+            std::env::temp_dir().join(format!("c3-test-codex-home-{}", std::process::id())),
+        )
         .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE")
