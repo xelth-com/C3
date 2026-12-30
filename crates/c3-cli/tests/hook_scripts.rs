@@ -234,6 +234,18 @@ fn run_ps1_script(name: &str, body: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n"))
 }
 
+// Windows PowerShell 5.1 drops an empty argument, so an event without a source must pass no `--source`.
+#[test]
+fn the_ps1_passes_no_source_without_one() {
+    let Some(text) = run_ps1_script("source", "Write-Output ('c3: ' + ($args -join ' '))\r\n")
+    else {
+        eprintln!("skipped: the .ps1 runs on Windows only");
+        return;
+    };
+    let lines = lines_before_rule(&text);
+    assert_eq!(lines, ["c3: hook --collab-dir .collab"], "{text}");
+}
+
 // (0.2.5; R4, F16-10 / F17-9) The `.ps1` no longer cuts a line - so it can never split a surrogate
 // pair: an emoji at UTF-16 units 399-400 (where the old cut fell) is forwarded with the rest of the
 // line on the forwarded path; the no-prefix fallback (cut at 400 again, F45-4) stops before it.

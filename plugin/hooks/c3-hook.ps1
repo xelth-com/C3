@@ -84,7 +84,10 @@ try {
     }
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $raw = @(& $exe hook --collab-dir $CollabDir --source $source 2>&1 | ForEach-Object { "$_" })
+    # Windows PowerShell 5.1 drops an empty argument, and `--source` without a value refuses the run
+    $from = @()
+    if ($source) { $from = @('--source', $source) }
+    $raw = @(& $exe hook --collab-dir $CollabDir @from 2>&1 | ForEach-Object { "$_" })
     $code = $LASTEXITCODE
     $ErrorActionPreference = $previous
     # (0.2.5) forward, as they are, the lines of `c3 hook` that start with `c3: `, `codex-consult: `
