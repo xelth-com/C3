@@ -174,6 +174,12 @@ pub fn run(args: DoctorArgs) -> i32 {
     };
     // `--fix` also sets Claude Code's idle-compaction threshold in the USER settings file when the
     // key is absent there (never changed when present) - never inside a C3 child.
+    // `--fix` also removes the shipped `.agents/skills/eck-*` copies - never inside a C3 child.
+    let (removed_skills, skill_problems) = if args.fix && !in_child {
+        doctor::remove_eck_skills(&repo_root)
+    } else {
+        Default::default()
+    };
     let idle_fix = if args.fix && !in_child {
         idle_compact::fix(&real_env)
     } else {
@@ -181,6 +187,11 @@ pub fn run(args: DoctorArgs) -> i32 {
     };
 
     let report = doctor::scan(&repo_root);
+    // a warning, never a finding: what Muse keeps of the skills it installed
+    let muse_lock = real_env("HOME")
+        .or_else(|| real_env("USERPROFILE"))
+        .filter(|h| !h.is_empty())
+        .and_then(|h| doctor::muse_lock_problem(std::path::Path::new(&h)));
     // information only: never a finding, whatever the state
     let idle = idle_compact::inspect(&real_env);
     // (0.2.5) what the repairs did not read because a link is on the way (an `AGENTS.md` that is a
@@ -291,6 +302,13 @@ pub fn run(args: DoctorArgs) -> i32 {
             "mcp_registered": report.mcp_registered,
             "eck_core_in": report.eck_core_in,
             "eck_rule_files": report.eck_rule_files,
+            "eck_skills": report.eck_skills.iter().map(|s| serde_json::json!({
+                "dir": s.dir,
+                "shipped": s.shipped,
+            })).collect::<Vec<_>>(),
+            "removed_eck_skills": removed_skills,
+            "muse_skill_lock": muse_lock,
+            "waiting_states": report.waiting_states,
             "pinned_agents": report.pinned_agents.iter().map(|p| serde_json::json!({
                 "file": p.file,
                 "model": p.model,
@@ -504,7 +522,37 @@ pub fn run(args: DoctorArgs) -> i32 {
             None => println!("[ok] git {}", report.git_version),
         }
 
-        if report.eck_core_in.is_empty() && report.eck_rule_files.is_empty() {
+        for dir in &removed_skills {
+            println!("[fixed] removed the old skill copy {dir}");
+        }
+        for (dir, why) in &skill_problems {
+            println!("[!] {dir}: not removed - {why}");
+        }
+        for s in &report.eck_skills {
+            if s.shipped {
+                println!(
+                    "[!] {} duplicates the plugin's c3 skills - c3 doctor --fix removes it",
+                    s.dir
+                );
+            } else {
+                println!(
+                    "[!] {} duplicates the plugin's c3 skills and is not as C3 or eckSnapshot shipped it - remove it by hand",
+                    s.dir
+                );
+            }
+        }
+        if let Some(line) = &muse_lock {
+            println!("[warn] {line}");
+        }
+        for file in &report.waiting_states {
+            println!(
+                "[warn] {file}: waits on the operator's word without saying the question - write it there"
+            );
+        }
+        if report.eck_core_in.is_empty()
+            && report.eck_rule_files.is_empty()
+            && report.eck_skills.is_empty()
+        {
             println!("[ok] no leftovers of the old eck tooling");
         } else {
             for loc in &report.eck_core_in {

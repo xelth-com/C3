@@ -1,6 +1,6 @@
 //! Repair a repository's model settings in place (follow-up to `c3 doctor`): C3 rewrites a
-//! stale agent model pin to the floating alias, and lets `AGENTS.md` (the OpenCode agent file
-//! eckSnapshot writes) follow the roster's successor. It makes exactly two kinds of edit, each
+//! stale agent model pin to the floating alias, and lets `AGENTS.md` (which eckSnapshot wrote a model
+//! into and Codex, Muse and Z Code read) follow the roster's successor. It makes exactly two kinds of edit, each
 //! changing ONE value of a file and nothing else (every other byte - the quotes around the value,
 //! a trailing comment, the line endings, a BOM - is preserved). Nothing here runs git or any other
 //! process, commits, or writes outside the repository root; the edits are left uncommitted for

@@ -994,6 +994,10 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
 - **Old rule text.** `c3 doctor` reports a C3-written rules file that still has an old template
   sentence naming `.eck/`, and `c3 doctor --fix` replaces exactly that line with the current one;
   a sentence the user rewrote is reported and left alone.
+- **Old skill copies and two warnings.** `c3 doctor` names `.agents/skills/eck-*`, the old copies of
+  the plugin's `c3-scout` / `c3-fetch`; `--fix` removes those that are still as C3 or eckSnapshot
+  shipped them. It also warns, without failing, when Muse's skill lock does not hold the installed C3
+  skill files, and when a task's `state.md` waits on the operator's word without saying the question.
 
 ### Keeping a repository's model settings current
 
@@ -1003,7 +1007,7 @@ both reports this (`c3 doctor`) and repairs it in place.
 - **What is refreshed.** A `.claude/agents/*.md` whose frontmatter `model:` pins a concrete Claude
   id (`claude-opus-4-8`) is rewritten to the floating alias (`opus`) so the worker follows the
   newest model; a pin that names no known family is reported but left for a human. The
-  repository-root `AGENTS.md` (the OpenCode agent file) follows the roster: when
+  repository-root `AGENTS.md` (eckSnapshot wrote a model into it; Codex, Muse and Z Code read the file) follows the roster: when
   one of the active roster entries is the successor of its `model:` (same family and suffix, a
   higher version), its line is rewritten to that id (keeping the original casing, `GLM-5.3` ->
   `GLM-5.4`, `Qwen3.8-Max` -> `Qwen4-Max`), never to an id the maintain state's catalog dates as
