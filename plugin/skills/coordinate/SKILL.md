@@ -135,7 +135,8 @@ partial kept, and turns the reviewer's sub-agents off.
 these advise, these work", set it yourself (the MCP tool `c3_roster` has the same as `session_` actions):
 
 - `only <names>`, `also <names>` (an on-request entry by `"#<n>"`), `role reviewer|advisor|worker <names>` (advisor:
-  framing, decision, stuck; a role you do not set stays open to all). `show` says who is left, `clear` ends it.
+  framing, decision, stuck; a role you do not set stays open to all). `show` says who is left, `clear` ends
+  this session's own; `clear --project` ends the one bound to the project, which other sessions may use too.
 - The roster file stays; a wish "from now on" belongs there. It holds for this session and checkout, and ends 12 hours
   after the last run. A reviewer named with `--provider` or `--model` still runs, with a warning.
 - It lifts no reserve, outage or switched-off plan. When a run is refused because nobody is left, tell the operator.

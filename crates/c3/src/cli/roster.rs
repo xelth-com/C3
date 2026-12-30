@@ -50,8 +50,16 @@ pub enum SessionAction {
     Role(RoleArgs),
     /// What is in force, and who is left for each role.
     Show(ShowArgs),
-    /// End it: the whole roster is in force again.
-    Clear,
+    /// End this session's own; without a session id, the one bound to the project.
+    Clear(ClearArgs),
+}
+
+/// Arguments of `c3 roster session clear`.
+#[derive(Args, Debug)]
+pub struct ClearArgs {
+    /// End the one bound to the project, for every session that uses it.
+    #[arg(long)]
+    pub project: bool,
 }
 
 /// The names of `c3 roster session only` and `also`.
@@ -92,7 +100,7 @@ impl SessionAction {
                 roster_session::set(Change::Role(role), &a.names)
             }
             SessionAction::Show(a) => roster_session::show(a.json),
-            SessionAction::Clear => roster_session::clear(),
+            SessionAction::Clear(a) => roster_session::clear(a.project),
         }
     }
 }
