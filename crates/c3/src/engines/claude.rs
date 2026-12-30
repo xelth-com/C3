@@ -569,7 +569,7 @@ pub fn served_model_problem(e: &ClaudeEvents, pinned: &str, exact: bool) -> (Str
 }
 
 /// (D6) The wording of a usage limit (`$script:ClaudeQuotaRe`).
-pub const QUOTA_RE: &str = r"(?i)usage limit|limit reached|hit your (?:usage |session |weekly )?limit|rate[ _]limit|weekly limit|session limit|quota|too many requests|\b429\b|credit balance is too low|overage";
+pub const QUOTA_RE: &str = r"(?i)usage limit|limit reached|hit your (?:[a-z]+ )?limit|rate[ _]limit|weekly limit|session limit|quota|too many requests|\b429\b|credit balance is too low|overage";
 /// (D6, E4) The wording of a missing sign-in or a rejected credential (`$script:ClaudeAuthRe`).
 pub const AUTH_RE: &str = r"(?i)not logged in|please run /login|invalid api key|oauth token (?:has )?(?:expired|revoked)|authentication[ _]error|failed to authenticate|api error: 40[13]\b|\b401\b|unauthori[sz]ed";
 
@@ -1414,6 +1414,12 @@ impl ClaudeEngine {
         let killed = !matches!(result.stop, TurnStop::Exited);
         let allow_partial = killed || result.exit_code != Some(0);
         let events = read_claude_events(&text, allow_partial);
+        // the windows the run was told of, for the QUOTA column and the draw
+        if self.auth == "subscription" {
+            if let Some(info) = &events.rate_limit {
+                crate::budget::record_claude_windows(&events.init_model, info);
+            }
+        }
         let opts = self.opts_of(turn);
         if killed {
             // (E12) a killed turn's init and model are judged too: the orchestrator reads
@@ -1656,6 +1662,19 @@ mod tests {
             assert_eq!(t.class, class, "{}", t.outcome);
             assert!(t.outcome.contains(frag), "{}", t.outcome);
         }
+    }
+
+    #[test]
+    fn the_limit_of_one_model_is_a_usage_limit_without_the_event() {
+        let e = ClaudeEvents {
+            error: "You've hit your Fable limit \u{b7} resets Dec 22, 9am (Europe/Berlin)".into(),
+            ..Default::default()
+        };
+        let (text, _) = quota_evidence(&e, &[]);
+        assert!(
+            text.starts_with("usage limit: You've hit your Fable limit"),
+            "{text}"
+        );
     }
 
     #[test]

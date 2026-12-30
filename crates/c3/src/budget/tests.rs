@@ -1864,3 +1864,450 @@ fn a_reset_a_week_ahead_is_named_by_its_date() {
     let near = spare_window_text(&weekly(0.0, 5 * 24, now), now);
     assert!(near.contains("resets Fri "), "{near}");
 }
+
+// ---------------------------------------------------------------- grok's billing answer (0.3.1)
+
+fn grok_entry(plan: &str) -> RosterEntry {
+    RosterEntry {
+        provider: "grok".into(),
+        engine: "grok".into(),
+        model: "grok-4.7".into(),
+        plan: plan.into(),
+        ..Default::default()
+    }
+}
+
+/// The answer as grok 1.0.122 gives it, with a notification of the agent's own before it.
+const GROK_ANSWER: &str = concat!(
+    r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#,
+    "\n",
+    r#"{"jsonrpc":"2.0","method":"_x.ai/mcp/servers_updated","params":{}}"#,
+    "\n",
+    r#"{"jsonrpc":"2.0","id":2,"result":{"config":{"creditUsagePercent":2.0,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-12-28T15:18:42.968+00:00","end":"2027-01-04T15:18:42.968+00:00"},"prepaidBalance":{"val":77},"isUnifiedBillingUser":true},"subscription_tier":"tier-of-the-account"}}"#,
+    "\n"
+);
+
+#[test]
+fn a_billing_answer_is_cut_to_the_share_and_the_period() {
+    let reply = grok_billing_reply(GROK_ANSWER.as_bytes()).unwrap();
+    let body = grok_billing_body(&reply).unwrap();
+    for gone in ["prepaid", "77", "tier", "Unified"] {
+        assert!(!body.contains(gone), "{body}");
+    }
+    let now = utc("2026-12-30T12:00:00Z");
+    let w = grok_config_window(
+        &serde_json::from_str(&body).unwrap(),
+        "xai",
+        "grok-billing",
+        now,
+        now,
+    )
+    .unwrap();
+    assert_eq!((w.name.as_str(), w.used_ratio), ("week", 0.02));
+    assert_eq!(w.resets_at, utc("2027-01-04T15:18:42.968Z"));
+    // half a line is no answer yet; the first answer is not the billing one
+    let cut = &GROK_ANSWER.as_bytes()[..GROK_ANSWER.len() - 1];
+    assert!(grok_billing_reply(cut).is_none());
+    let refused = |m: &str| {
+        let line = format!("{{\"id\":2,\"error\":{{\"code\":-32000,\"message\":\"{m}\"}}}}\n");
+        grok_billing_body(&grok_billing_reply(line.as_bytes()).unwrap())
+    };
+    assert_eq!(refused("not signed in"), Err("auth".to_string()));
+    assert_eq!(refused("internal"), Err("error".to_string()));
+    assert_eq!(
+        grok_billing_body(&json!({"id": 2, "result": {"config": {}}})),
+        Err("malformed".to_string())
+    );
+}
+
+/// The newer reading of the billing answer and the TUI's log counts.
+#[test]
+fn the_newer_of_the_billing_answer_and_the_log_counts() {
+    let at = |used: f64, when: &str| {
+        let mut w = win("week", used, 0.5, false);
+        w.observed_at = utc(when);
+        vec![w]
+    };
+    let used = |w: Option<Vec<BudgetWindow>>| w.map(|w| w[0].used_ratio);
+    let (old, new) = ("2026-12-30T10:00:00Z", "2026-12-30T11:00:00Z");
+    assert_eq!(
+        used(newer_reading(Some(at(0.1, new)), at(0.9, old))),
+        Some(0.1)
+    );
+    assert_eq!(
+        used(newer_reading(Some(at(0.1, old)), at(0.9, new))),
+        Some(0.9)
+    );
+    assert_eq!(
+        used(newer_reading(Some(at(0.1, old)), at(0.9, old))),
+        Some(0.1)
+    );
+    assert_eq!(used(newer_reading(None, at(0.9, old))), Some(0.9));
+    assert_eq!(
+        used(newer_reading(Some(at(0.1, old)), Vec::new())),
+        Some(0.1)
+    );
+    assert_eq!(used(newer_reading(None, Vec::new())), None);
+}
+
+/// A fake `grok agent stdio` that, like the real one, stops when its input ends and then answers
+/// nothing: the window is read, only the four fields are cached, and the reading survives an agent that
+/// does not end after its answer.
+#[cfg(unix)]
+#[test]
+fn the_grok_window_is_read_over_the_agent_protocol() {
+    use std::os::unix::fs::PermissionsExt;
+    let _g = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("c3-budget-grok-exec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let answer = dir.join("answer");
+    std::fs::write(&answer, GROK_ANSWER).unwrap();
+    let say = format!("cat '{}'", answer.display());
+    let fake = |name: &str, then: &str| {
+        let p = dir.join(name);
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\n[ \"$1 $2\" = 'agent stdio' ] || exit 2\nread a; read b\n\
+                 case \"$b\" in *_x.ai/billing*) ;; *) exit 3;; esac\n{then}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_string_lossy().into_owned()
+    };
+    std::env::set_var("CODEX_HOME", &dir);
+    std::env::set_var("GROK_HOME", dir.join("no-log"));
+    let ends_with_its_input =
+        format!("exec 3<&0\n(cat <&3 >/dev/null; kill $$) &\nsleep 1\n{say}\nwait");
+    let ok = fake("grok-ok", &ends_with_its_input);
+    std::env::set_var("CODEX_CONSULT_GROK_EXE", ok);
+    let now = utc("2026-12-30T12:00:00Z");
+    TEST_FETCH.with(|c| c.set(true));
+    let w = plan_windows("xai", &[grok_entry("xai")], now, true);
+    TEST_FETCH.with(|c| c.set(false));
+    let cached = std::fs::read_to_string(cache_path("grok", "xai").unwrap()).unwrap();
+    let again = plan_windows("xai", &[grok_entry("xai")], now, false);
+    let lingering = grok_run(
+        fake("grok-lingers", &format!("{say}\nsleep 30")),
+        Duration::from_secs(4),
+    );
+    let silent = grok_run(fake("grok-silent", "exit 0"), Duration::from_secs(10));
+    std::env::remove_var("CODEX_CONSULT_GROK_EXE");
+    std::env::remove_var("GROK_HOME");
+    std::env::remove_var("CODEX_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(
+        (w[0].source.as_str(), w[0].used_ratio),
+        ("grok-billing", 0.02)
+    );
+    assert!(!cached.contains("tier-of-the-account"), "{cached}");
+    assert_eq!(again.len(), 1);
+    assert!(lingering.is_ok(), "{lingering:?}");
+    assert_eq!(silent, Err("error".to_string()));
+}
+
+// ---------------------------------------------------------------- the Anthropic windows (0.3.1)
+
+/// The event of a Fable run, as the CLI writes it.
+fn fable_event(week: f64, own: f64, reset: i64) -> Value {
+    json!({
+        "status": "allowed", "resetsAt": reset, "rateLimitType": "seven_day",
+        "unifiedWindows": {
+            "seven_day": {"utilization": week, "resetsAt": reset, "status": "allowed"},
+            "seven_day_overage_included": {"utilization": own, "resetsAt": reset, "status": "allowed"}
+        },
+        "usageScopes": {"claimed": {"usage_scope": "264d05e766ec", "utilization": own}}
+    })
+}
+
+#[test]
+fn a_claude_run_fills_the_windows_and_a_models_own_window_is_its_own() {
+    let dir = scratch_cache("claude").parent().unwrap().to_path_buf();
+    let now = utc("2026-12-30T12:00:00Z");
+    let reset = (now + chrono::Duration::days(3)).timestamp();
+    let earlier = now - chrono::Duration::hours(3);
+    record_claude_windows_in(
+        &dir,
+        "claude-fable-5-2",
+        &fable_event(0.4, 1.0, reset),
+        earlier,
+    );
+    let written = std::fs::read_to_string(claude_cache_path(&dir, "fable")).unwrap();
+    assert!(!written.contains("264d05e766ec"), "{written}");
+    let show = |w: &[BudgetWindow]| {
+        w.iter()
+            .map(|w| format!("{} {:.0}", w.name, w.used_ratio * 100.0))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let fable = claude_windows_in(&dir, "p", "claude-fable-5-2", now);
+    assert_eq!(show(&fable), "week 40, wk (fable) 100");
+    let opus = claude_windows_in(&dir, "p", "claude-opus-5-5[1m]", now);
+    assert_eq!(show(&opus), "week 40", "Fable's own window is not Opus's");
+    assert!(providers_quota_cell(&opus, now).ends_with("(seen 3h ago)"));
+    // an old reading blocks nobody; a fresh one blocks the model alone
+    assert!(live_window_block(&fable, now).is_none());
+    record_claude_windows_in(&dir, "claude-fable-5-2", &fable_event(0.4, 1.0, reset), now);
+    let block = |m: &str| {
+        live_window_block(&claude_windows_in(&dir, "p", m, now), now).map(|w| w.name.clone())
+    };
+    assert_eq!(block("claude-fable-5-2").as_deref(), Some("wk (fable)"));
+    assert_eq!(block("claude-opus-5-5"), None);
+    // a later Opus run brings the newer share of the week both have
+    let later = now + chrono::Duration::minutes(5);
+    let five = json!({"unifiedWindows": {
+        "five_hour": {"utilization": 0.2, "resetsAt": reset - 200_000},
+        "seven_day": {"utilization": 0.5, "resetsAt": reset}}});
+    record_claude_windows_in(&dir, "claude-opus-5-5", &five, later);
+    let fable = claude_windows_in(&dir, "p", "claude-fable-5-2", later);
+    assert_eq!(show(&fable), "5h 20, week 50, wk (fable) 100");
+    // past its reset nothing is left; an event without windows writes nothing
+    let after = now + chrono::Duration::days(4);
+    assert!(claude_windows_in(&dir, "p", "claude-fable-5-2", after).is_empty());
+    record_claude_windows_in(&dir, "claude-haiku-4-5", &json!({"status": "allowed"}), now);
+    assert!(!claude_cache_path(&dir, "haiku").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_anthropic_sign_in_is_a_budget_group_per_model_family() {
+    let entry = |model: &str, auth: &str, plan: &str| RosterEntry {
+        provider: "anthropic".into(),
+        engine: "claude".into(),
+        model: model.into(),
+        auth: auth.into(),
+        plan: plan.into(),
+        ..Default::default()
+    };
+    let key = |m: &str, a: &str, p: &str| budget_key(&entry(m, a, p));
+    assert_eq!(key("fable", "subscription", ""), "claude@login:fable");
+    assert_eq!(key("claude-opus-5-5", "subscription", "max"), "max:opus");
+    assert_eq!(key("claude-opus-5-5", "api-key", ""), "");
+    // a refusal that names one model's window does not hold the plan's other models
+    let opus = entry("claude-opus-5-5", "subscription", "max");
+    let own = |m: &str| is_one_models_limit(&opus, m);
+    assert!(own("usage limit: You've hit your Fable limit"));
+    assert!(own(
+        "usage limit reached (claude rate_limit_event rejected, seven_day_overage_included)"
+    ));
+    assert!(!own(
+        "usage limit reached (claude rate_limit_event rejected, seven_day)"
+    ));
+    assert!(!own("You've hit your weekly limit"));
+    assert!(!is_one_models_limit(
+        &grok_entry(""),
+        "hit your Fable limit"
+    ));
+    // the week both families share is named once among the unspent
+    let now = utc("2026-12-30T12:00:00Z");
+    let mut w = win("week", 0.1, 0.9, false);
+    w.source = "claude-event".into();
+    w.resets_at = now + chrono::Duration::hours(5);
+    w.observed_at = now;
+    let plans = vec![
+        (vec!["anthropic".to_string()], vec![w.clone()]),
+        (vec!["anthropic".to_string()], vec![w]),
+    ];
+    assert_eq!(unspent_plans(&plans, now).len(), 1);
+}
+
+// ---------------------------------------------------------------- a recorded limit against the windows
+
+/// The quota record of a failed run on `fp`, as the health read sees it.
+fn hold_of(
+    when: &str,
+    retry_after: Option<&str>,
+    message: &str,
+    now: DateTime<Utc>,
+) -> c3_core::health::Record {
+    let run = json!({
+        "n": 1, "when": when, "finished_at": when, "bridge_outcome": "failed: provider error",
+        "reviewer": {"provider_fingerprint": "fp"},
+        "provider_failure": {"class": "quota", "code": "", "message": message, "when": when,
+            "retry_after": retry_after}
+    });
+    c3_core::health::endpoint_health(&[run], "fp", now)
+        .quota
+        .unwrap()
+}
+
+fn live(name: &str, used: f64, seen: &str, resets: &str) -> BudgetWindow {
+    let mut w = win(name, used, 0.5, false);
+    w.source = "zai-quota".into();
+    w.period_secs = period_of(name);
+    w.observed_at = utc(seen);
+    w.resets_at = utc(resets);
+    w
+}
+
+#[test]
+fn the_earlier_of_the_named_reset_and_the_window_holds() {
+    let now = utc("2026-12-01T09:00:00Z");
+    // the case of the ledger: hit 08:42 UTC, the window ends 08:37 + ... ; the message read 7 h late
+    let q = hold_of(
+        "2026-12-01T08:42:00+00:00",
+        Some("2026-12-01T18:30:00+00:00"),
+        "usage limit: [1308][Usage limit reached for 5 hour.",
+        now,
+    );
+    let seen = "2026-12-01T08:50:00Z";
+    let full = live("5h", 1.0, seen, "2026-12-01T11:30:00Z");
+    match judge_hold(std::slice::from_ref(&full), &q, now) {
+        Hold::Until(at, why) => {
+            assert_eq!(at, utc("2026-12-01T11:30:00Z"));
+            assert!(
+                why.contains("5-hour window") && why.contains("the earlier holds"),
+                "{why}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // the window is later: the message's time stays, and the row still says that they disagree
+    let late = live("5h", 1.0, seen, "2026-12-01T20:00:00Z");
+    // (its start, 15:00, is after the hit, but it is used up, so nothing is cleared)
+    assert!(
+        matches!(judge_hold(&[late], &q, now), Hold::Until(at, _) if at == utc("2026-12-01T18:30:00Z"))
+    );
+    // ten minutes apart is the same reset
+    let same = live("5h", 1.0, seen, "2026-12-01T18:22:00Z");
+    assert_eq!(judge_hold(&[same], &q, now), Hold::Keep);
+    // a reading from before the hit, a stale one and a hand-written one say nothing
+    let before = live("5h", 1.0, "2026-12-01T08:00:00Z", "2026-12-01T11:30:00Z");
+    let mut stale = full.clone();
+    stale.stale = true;
+    let mut hand = full.clone();
+    hand.source = "snapshot".into();
+    assert_eq!(judge_hold(&[before, stale, hand], &q, now), Hold::Keep);
+    // a weekly window does not answer for a 5-hour limit
+    let week = live("week", 0.3, seen, "2026-12-02T00:00:00Z");
+    assert_eq!(judge_hold(std::slice::from_ref(&week), &q, now), Hold::Keep);
+    // ... nor a 5-hour one for a weekly limit
+    let w = hold_of(
+        "2026-12-01T08:42:00+00:00",
+        Some("2026-12-04T00:00:00+00:00"),
+        "weekly limit reached",
+        now,
+    );
+    assert_eq!(judge_hold(&[full], &w, now), Hold::Keep);
+}
+
+#[test]
+fn a_new_window_ends_the_limit_of_the_old_one() {
+    let now = utc("2026-12-01T12:00:00Z");
+    let q = hold_of(
+        "2026-12-01T08:42:00+00:00",
+        Some("2026-12-01T18:30:00+00:00"),
+        "Usage limit reached for 5 hour",
+        now,
+    );
+    let new = live("5h", 0.02, "2026-12-01T11:59:00Z", "2026-12-01T16:50:00Z");
+    assert!(matches!(judge_hold(&[new], &q, now), Hold::Cleared(_)));
+}
+
+#[test]
+fn a_spent_balance_lasts_until_the_window_resets() {
+    let now = utc("2026-12-30T12:00:00Z");
+    let text = "API error (status 402 Payment Required): Grok Build usage balance exhausted";
+    let q = hold_of("2026-12-30T10:00:00+00:00", None, text, now);
+    assert_eq!(q.kind, "balance");
+    assert_eq!(q.until, q.hit + chrono::Duration::hours(24));
+    let reset = "2027-01-04T15:00:00Z";
+    let spent = live("week", 1.0, "2026-12-30T11:55:00Z", reset);
+    assert!(matches!(judge_hold(&[spent], &q, now), Hold::Until(at, _) if at == utc(reset)));
+    // the account was topped up or reset: the later reading ends the hold; an earlier one does not
+    let back = live("week", 0.02, "2026-12-30T11:55:00Z", reset);
+    assert!(matches!(judge_hold(&[back], &q, now), Hold::Cleared(_)));
+    let earlier = live("week", 0.02, "2026-12-30T09:00:00Z", reset);
+    assert!(matches!(judge_hold(&[earlier], &q, now), Hold::Until(..)));
+    // a new week began after the hit
+    let new = live("week", 0.9, "2026-12-30T11:55:00Z", "2027-01-06T11:00:00Z");
+    assert!(matches!(judge_hold(&[new], &q, now), Hold::Cleared(_)));
+    // no window: a day. A 5-hour window says nothing about a balance
+    assert_eq!(judge_hold(&[], &q, now), Hold::Keep);
+    let five = live("5h", 0.0, "2026-12-30T11:55:00Z", "2026-12-30T16:00:00Z");
+    assert_eq!(judge_hold(&[five], &q, now), Hold::Keep);
+    // another vendor's refusal is not lifted by a window that has room
+    let other = hold_of(
+        "2026-12-30T10:00:00+00:00",
+        None,
+        "402 insufficient balance",
+        now,
+    );
+    let room = live("week", 0.02, "2026-12-30T11:55:00Z", reset);
+    assert!(matches!(judge_hold(&[room], &other, now), Hold::Until(..)));
+}
+
+/// The whole way: a recorded 402 on the grok seat, and the verdict with the billing answer beside it.
+#[test]
+fn the_verdict_of_a_spent_grok_follows_the_billing_answer() {
+    let _g = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("c3-budget-402-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::env::set_var("CODEX_HOME", &dir);
+    std::env::set_var("GROK_HOME", dir.join("no-log"));
+    let now = Utc::now();
+    let e = grok_entry("");
+    let roster = c3_core::roster::Roster {
+        exists: true,
+        entries: vec![e.clone()],
+        ..Default::default()
+    };
+    let config = || c3_core::config::scan_config_text("", "");
+    let ctx_of = |runs: Vec<Value>| {
+        crate::providers::Ctx::for_consult(
+            config(),
+            runs,
+            roster.clone(),
+            String::new(),
+            String::new(),
+            now,
+        )
+    };
+    let id = ctx_of(vec![]).entry_identity(&e, "grok", "/bin/grok");
+    assert!(id.resolved, "{id:?}");
+    let hit = c3_core::health::format_offset_iso((now - chrono::Duration::hours(2)).fixed_offset());
+    let run = json!({
+        "n": 1, "when": hit, "finished_at": hit, "bridge_outcome": "failed: provider error",
+        "reviewer": {"provider_fingerprint": id.fingerprint, "model": "grok-4.7"},
+        "provider_failure": {"class": "quota", "code": "402", "when": hit,
+            "message": "API error (status 402 Payment Required): Grok Build usage balance exhausted"}
+    });
+    let verdict = |used: f64| {
+        let reset = now + chrono::Duration::days(3);
+        let body = json!({"creditUsagePercent": used, "currentPeriod": {
+            "type": "USAGE_PERIOD_TYPE_WEEKLY", "end": reset.to_rfc3339()}});
+        let cache = cache_path("grok", "grok@local").unwrap();
+        write_cache(
+            Some(&cache),
+            now - chrono::Duration::minutes(1),
+            &body.to_string(),
+        );
+        let ctx = ctx_of(vec![run.clone()]);
+        let h = c3_core::health::endpoint_health(std::slice::from_ref(&run), &id.fingerprint, now);
+        let own = c3_core::verdict::verdict_with_credential(
+            &id,
+            Some(&h),
+            c3_core::credential::CredentialResult::ok("signed in"),
+            true,
+        );
+        assert_eq!(own.state, "unavailable");
+        assert!(own.reason.starts_with("balance spent"), "{}", own.reason);
+        (ctx.plan_verdict(own, &e, &id, true), reset)
+    };
+    let (v, reset) = verdict(100.0);
+    let (back, _) = verdict(2.0);
+    std::env::remove_var("GROK_HOME");
+    std::env::remove_var("CODEX_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        (v.state.as_str(), v.kind.as_str()),
+        ("unavailable", "quota")
+    );
+    assert_eq!(v.until.unwrap().timestamp(), reset.timestamp());
+    assert_eq!(back.state, "available", "{back:?}");
+    assert!(back.label.contains("is back"), "{}", back.label);
+}

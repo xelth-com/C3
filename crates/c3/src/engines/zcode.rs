@@ -670,7 +670,20 @@ pub struct ZcodeEvents {
     pub turn_result_type: String,
     pub session: String,
     pub error: String,
+    /// The class of `error` when the event's own code says it, else `""`.
+    pub error_class: String,
     pub usage: Option<Usage>,
+}
+
+/// The failure class of a z.ai error code: 1308 is a used-up window, 1113 a spent balance; for the rest
+/// the message decides (`""`).
+fn zcode_error_class(code: &str, message: &str) -> String {
+    let bracketed = |c: &str| message.contains(&format!("[{c}]"));
+    if ["1308", "1113"].iter().any(|c| code == *c || bracketed(c)) {
+        "quota".to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// Parse one zcode streaming NDJSON output.
@@ -753,6 +766,20 @@ pub fn read_zcode_events(events_text: &str, allow_partial_last: bool) -> ZcodeEv
                             r.error = err.to_string();
                         }
                     }
+                }
+            }
+            // the turn ended on an error (the record before it, `model_request_failed`, may still be
+            // retried and is not read)
+            "turn.failed" => {
+                let error = &obj["payload"]["error"];
+                let message = error["message"].as_str().unwrap_or("").trim();
+                if !message.is_empty() {
+                    r.error = message.to_string();
+                    let code = error["attribution"]["providerErrorCode"]
+                        .as_str()
+                        .or_else(|| error["code"].as_str())
+                        .unwrap_or("");
+                    r.error_class = zcode_error_class(code, message);
                 }
             }
             "result" => {
@@ -877,7 +904,7 @@ fn zcode_turn_verdict(
         fail(
             &mut o,
             &format!("zcode failed - {msg}"),
-            "",
+            &events.error_class,
             std::slice::from_ref(&msg),
         );
         if has_session {
@@ -897,7 +924,7 @@ fn zcode_turn_verdict(
         fail(
             &mut o,
             &format!("zcode error - {msg}"),
-            "",
+            &events.error_class,
             std::slice::from_ref(&msg),
         );
         if has_session {
@@ -1099,6 +1126,37 @@ mod tests {
 
     const OK: &str = include_str!("fixtures/zcode_ok.events.jsonl");
     const TOOLS: &str = include_str!("fixtures/zcode_tools.events.jsonl");
+
+    // The last record of a real turn that met the 5-hour limit (ids shortened). Before it the stream
+    // reports each failed request, which the CLI may still retry.
+    #[test]
+    fn a_failed_turn_names_the_vendors_error_and_1308_is_quota() {
+        let stream = concat!(
+            r#"{"type":"session.updated","sessionId":"sess_1","payload":{"type":"model_request_failed","reason":"rate_limited"}}"#,
+            "\n",
+            r#"{"type":"turn.failed","payload":{"error":{"type":"unknown_error","attribution":{"source":"provider","reason":"rate_limited","statusCode":429,"providerErrorCode":"1308"},"code":"1308","message":"[1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-20 23:18:39][abc]"},"turnPhase":"model"},"sessionId":"sess_1"}"#,
+            "\n"
+        );
+        let e = read_zcode_events(stream, false);
+        for (exit, stderr) in [(1, "Error: something went wrong"), (0, "")] {
+            let t = zcode_turn_outcome(&e, exit, stderr, "");
+            assert!(!t.ok);
+            assert_eq!(t.class, "quota");
+            assert!(
+                t.outcome.contains("Your limit will reset at"),
+                "{}",
+                t.outcome
+            );
+            assert_eq!(t.thread_candidate, "sess_1");
+        }
+        // another error keeps its text; the message decides its class
+        let other = stream
+            .replace("1308", "9999")
+            .replace("Usage limit reached", "boom");
+        let t = zcode_turn_outcome(&read_zcode_events(&other, false), 1, "", "");
+        assert_eq!(t.class, "");
+        assert!(t.outcome.contains("boom"));
+    }
 
     #[test]
     fn ok_stream_produces_usable_reply_and_usage() {

@@ -14,7 +14,7 @@ use super::web::{is_public_source, strip_vendor};
 use c3_core::roster::{Roster, RosterEntry};
 
 /// The model ids collected from one source in a pass. Sources: `grok` / `agy` (the engines' own
-/// lists), `endpoint:<canonical endpoint>|<key env name>|<plan>` (an endpoint's authenticated
+/// lists), `vibe` (the model catalog Vibe keeps on this machine), `endpoint:<canonical endpoint>|<key env name>|<plan>` (an endpoint's authenticated
 /// `/v1/models`, which may be PRIVATE - [`endpoint_source`]), `web:<canonical url>` (a public
 /// catalog, ids kept as `<vendor>/<model>` - [`super::web::catalog_source`]; an older build wrote
 /// `web:<host>`) and `page:<name>` (a configured public page).
@@ -135,7 +135,7 @@ impl ModelsState {
     }
 }
 
-/// The source an entry's models come from (`grok` / `agy` for those engines, [`endpoint_source`]
+/// The source an entry's models come from (`grok` / `agy` / `vibe` for those engines, [`endpoint_source`]
 /// for an Anthropic-compatible endpoint entry). `None` when the entry has no known model source.
 pub fn source_for(e: &RosterEntry) -> Option<String> {
     let engine = if e.engine.is_empty() {
@@ -146,6 +146,7 @@ pub fn source_for(e: &RosterEntry) -> Option<String> {
     match engine {
         "grok" => Some("grok".to_string()),
         "agy" => Some("agy".to_string()),
+        "vibe" => Some("vibe".to_string()),
         // (C3) mimo's endpoint is an OpenAI-compatible API, not the Anthropic-shaped model list an
         // endpoint source reads: no source (its ids float by their shape, `mimo-v<d>.<d>[-...]`)
         "mimo" => None,
@@ -191,7 +192,7 @@ fn legacy_endpoint_source(source: &str) -> Option<String> {
 }
 
 /// Collect the model ids of every source present in `roster`. `grok models` / `agy models` through
-/// the launchers; each distinct endpoint list ([`endpoint_source`]: endpoint, key variable and plan)
+/// the launchers; Vibe's from the catalog file it refreshes at every start (no request); each distinct endpoint list ([`endpoint_source`]: endpoint, key variable and plan)
 /// through `GET <base_url>/v1/models` with its key. Every failure is ignored (an empty list for that
 /// source).
 pub fn collect(env: &dyn Env, roster: &Roster) -> Vec<SourceList> {
@@ -210,6 +211,18 @@ pub fn collect(env: &dyn Env, roster: &Roster) -> Vec<SourceList> {
                 .unwrap_or_default(),
             "agy" => super::engine::resolve_launcher("agy")
                 .map(|l| parse_agy_models(&env.run(&l, &["models"], &[], None).combined()))
+                .unwrap_or_default(),
+            "vibe" => crate::consult::effort::vibe_home()
+                .and_then(|h| std::fs::read_to_string(h.join("model_catalog_cache.json")).ok())
+                .map(|text| {
+                    let seated: Vec<&str> = roster
+                        .entries
+                        .iter()
+                        .filter(|e| e.engine == "vibe")
+                        .map(|e| e.model.as_str())
+                        .collect();
+                    parse_vibe_catalog(&text, &seated)
+                })
                 .unwrap_or_default(),
             _ => e
                 .endpoint
@@ -255,6 +268,46 @@ pub fn parse_agy_models(text: &str) -> Vec<String> {
         if let Some((id, _)) = line.split_once('\t') {
             let id = id.trim();
             if valid_model_id(id) {
+                out.push(id.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Parse Vibe's `model_catalog_cache.json` (one entry per account and server, each with
+/// `payload.models[]`): the ids and aliases of the newest entry - a roster seats either. A model that
+/// has a seat (`seated`) is named as it is seated, so its other names are not taken for models nobody
+/// has a seat for.
+pub fn parse_vibe_catalog(text: &str, seated: &[&str]) -> Vec<String> {
+    let Ok(cache) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
+    else {
+        return Vec::new();
+    };
+    let at = |e: &serde_json::Value| e["stored_at_timestamp"].as_f64().unwrap_or(0.0);
+    let newest = cache
+        .as_object()
+        .into_iter()
+        .flat_map(|entries| entries.values())
+        .filter(|e| e["payload"]["models"].is_array())
+        .max_by(|a, b| at(a).total_cmp(&at(b)));
+    let models = newest.and_then(|e| e["payload"]["models"].as_array());
+    let mut out: Vec<String> = Vec::new();
+    for m in models.into_iter().flatten() {
+        let aliases = m["aliases"].as_array().into_iter().flatten();
+        let names: Vec<&str> = std::iter::once(&m["id"])
+            .chain(aliases)
+            .filter_map(|v| v.as_str())
+            .filter(|id| valid_model_id(id))
+            .collect();
+        let has_seat = |n: &&&str| seated.iter().any(|s| s.eq_ignore_ascii_case(n));
+        let as_seated: Vec<&str> = names.iter().filter(has_seat).copied().collect();
+        for id in if as_seated.is_empty() {
+            names
+        } else {
+            as_seated
+        } {
+            if !out.iter().any(|x| x == id) {
                 out.push(id.to_string());
             }
         }
@@ -1667,6 +1720,39 @@ fn json_array_elements_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Vibe's own catalog is the model source of its seats: ids and aliases of the newest entry
+    #[test]
+    fn the_newest_entry_of_vibes_catalog_is_its_model_list() {
+        let text = r#"{
+            "old": {"stored_at_timestamp": 1.0, "payload": {"models": [{"id": "mistral-gone", "aliases": []}]}},
+            "new": {"stored_at_timestamp": 2.0, "payload": {"models": [
+                {"id": "mistral-5-0-flash", "aliases": ["mistral-5-flash", "bad id"], "publisher": "x"},
+                {"id": "mistral-large-4-0", "aliases": ["mistral-large-4", "mistral-5-flash"]},
+                {"id": "zai-glm-5-3-flash"}]}},
+            "broken": {"stored_at_timestamp": 3.0}
+        }"#;
+        assert_eq!(
+            parse_vibe_catalog(text, &[]),
+            [
+                "mistral-5-0-flash",
+                "mistral-5-flash",
+                "mistral-large-4-0",
+                "mistral-large-4",
+                "zai-glm-5-3-flash"
+            ]
+        );
+        assert_eq!(
+            parse_vibe_catalog(text, &["mistral-5-flash", "mistral-large-4"]),
+            ["mistral-5-flash", "mistral-large-4", "zai-glm-5-3-flash"]
+        );
+        assert!(parse_vibe_catalog("not json", &[]).is_empty());
+        assert!(parse_vibe_catalog("{}", &[]).is_empty());
+        assert_eq!(
+            source_for(&entry("mistral", "vibe", "mistral-large-4")).as_deref(),
+            Some("vibe")
+        );
+    }
 
     #[test]
     fn parses_grok_and_agy_model_lists() {

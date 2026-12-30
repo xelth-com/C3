@@ -443,7 +443,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
 - **Verdict**: the newest observed window of an endpoint (its ledgers, the machine-wide health
   records - which now carry `quota` - and, for the built-in `openai` endpoint while the
   machine-wide health is on, the codex home's newest rollout) or a fresh vendor-read window
-  (z.ai, MiniMax, Kimi, muse, agy, Grok; the source judges every entry it reads, with or without a
+  (z.ai, MiniMax, Kimi, muse, agy, Grok, the Anthropic sign-in; the source judges every entry it reads, with or without a
   `plan` - a native zcode, mcode, kimi, muse or grok entry, or an endpoint entry on api.z.ai,
   api.minimax.io or api.kimi.ai - grouped by source and key variable such as `zai@ZAI_API_KEY` or
   `muse@local`, so a spent key makes it unavailable like its keyed sibling): at 98 % or more with its reset ahead
@@ -454,7 +454,18 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   read that fails keeps the last reading (`seen 10m ago, refresh failed: auth`), is not retried for
   120 s and is named in the column (`fetch failed: timeout`). The Antigravity plan has separate windows
   for Gemini and for Claude: each roster label shows the one of its models. A window without `until`
-  has not started; its clock runs from the first use.
+  has not started; its clock runs from the first use. Grok's weekly window is asked of the CLI itself
+  (`grok agent stdio`, its billing method; no model runs, no session is opened; kept for 5 minutes), and
+  the log its TUI writes counts when that is the newer reading. The Anthropic sign-in is not asked: its
+  windows are the ones the last `claude` run was told, with their age (`seen 3h ago`); a model's own
+  window (`wk (fable)`) holds that model alone. A `c3 work` run does not record them.
+- **A refusal and the window beside it**: a usage limit that names its reset is held until then, unless
+  the plan's window, read after the refusal, says otherwise: a new window ends the hold, and where the two
+  times lie more than ten minutes apart the earlier one counts and the verdict names both. (z.ai prints
+  its own time zone without saying so; C3 reads it as UTC+8.) A spent balance or a refused subscription
+  (HTTP 402, `usage balance exhausted`, `insufficient balance`, a plan that does not cover the CLI) keeps
+  the reviewer out until its weekly or monthly window resets when that is known, else for 24 hours; a
+  usable reply ends it at once.
 - **Unspent allowances**: a weekly or monthly window that was read, resets within 24 hours and is less
   than half used gets a line in `c3 providers` (`unspent: anthropic-agy :: wk 3 % used, resets Mon
   19:00`), at most three plans, the most left first. The session start adds them to its first line while
@@ -773,14 +784,16 @@ its one-line report.
   version, `--version` is re-read, the smoke runs again, and a failed smoke rolls the update back.
   The smoke is two real turns through `c3 consult` in a throwaway repository; the second must
   return a random token from a file. codex updates through npm, grok through `grok update`, kimi
-  through the vendor installer; agy is report-only; muse and claude update themselves and are only
+  through the vendor installer; a newer agy is
+  named and not installed (its updater takes no version, so there is no way back); muse and claude update themselves and are only
   recorded. An engine with a live run or process is skipped and retried the next day. A smoke of a
   roster seat runs through exactly that entry (a one-entry roster), never whatever its provider
   label would resolve to, and is not run when that entry was edited in any field since it was
   chosen. An interrupted update whose new version keeps failing its smoke, with no
   working rollback, is not left frozen: a newer vendor release is tried, the original previous
   version kept as the rollback target.
-- **Models.** The ids come from the engines' own lists (`grok models`, `agy models`), from each
+- **Models.** The ids come from the engines' own lists (`grok models`, `agy models`, and the
+  model catalog Vibe keeps in its folder, ids and aliases), from each
   Anthropic-compatible endpoint's `/v1/models` (sent with that endpoint's key; a list is shared
   only by entries with the same endpoint, key variable and plan), and from public catalogs. A
   seated id is replaced only by a successor with the same prefix and suffix and a higher version —

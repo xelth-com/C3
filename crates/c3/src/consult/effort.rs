@@ -35,7 +35,8 @@ pub(crate) fn vocabulary_map(vocab: &str, requested: &str) -> Option<(&'static s
         // (measured 2026-12-20: it refuses any other word).
         "muse" => ("muse-v1", "low", "medium", "high", "xhigh", "max"),
         "claude" => ("claude-v1", "low", "medium", "high", "xhigh", "max"),
-        // grok's --reasoning-effort takes low/medium/high; xhigh and max map to high.
+        // grok's --reasoning-effort takes low/medium/high for every model; the models that take `xhigh`
+        // are named by Grok's own list ([`sent_level`], asked for `xhigh` and `max`).
         "grok" => ("grok-v1", "low", "medium", "high", "high", "high"),
         // vibe's --thinking takes low/high across all Vibe catalog models (deepseek-v4-1-flash-1017
         // and zai-glm-5-3* reject medium with HTTP 400 code 3051; mistral-large-4-0 rejects max).
@@ -71,8 +72,8 @@ pub(crate) struct SentLevel {
     pub(crate) list: Option<&'static str>,
 }
 
-/// The level `requested` becomes for `model` on the caps key `host`. Only `max` asks the vendor's
-/// list; a model the list does not name, or a missing or unreadable list, leaves the table's value.
+/// The level `requested` becomes for `model` on the caps key `host`. Only `max` (and Grok's
+/// `xhigh`) asks the vendor's list; a model the list does not name, or a missing or unreadable list, leaves the table's value.
 pub(crate) fn sent_level(
     host: &str,
     vocab: &str,
@@ -86,6 +87,7 @@ pub(crate) fn sent_level(
         requested,
         &PathBuf::from(crate::providers::get_codex_home()),
         vibe_home().as_deref(),
+        grok_home().as_deref(),
     )
 }
 
@@ -96,6 +98,7 @@ fn sent_level_in(
     requested: &str,
     codex_home: &Path,
     vibe_home: Option<&Path>,
+    grok_home: Option<&Path>,
 ) -> Option<SentLevel> {
     let (mapping, sent) = vocabulary_map(vocab, requested)?;
     let listed = match (requested, host) {
@@ -106,6 +109,10 @@ fn sent_level_in(
             .and_then(|h| read_json(&h.join("model_catalog_cache.json")))
             .and_then(|v| vibe_top(&v, model))
             .map(|l| (l, "Vibe's model catalog")),
+        ("max" | "xhigh", "engine:grok") => grok_home
+            .and_then(|h| read_json(&h.join("models_cache.json")))
+            .and_then(|v| grok_top(&v, model))
+            .map(|l| (l, "Grok's model list")),
         _ => None,
     };
     Some(match listed {
@@ -123,11 +130,20 @@ fn sent_level_in(
 }
 
 /// Vibe's own folder: `VIBE_HOME`, else `.vibe` in the user's home.
-fn vibe_home() -> Option<PathBuf> {
+pub(crate) fn vibe_home() -> Option<PathBuf> {
     let set = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
     set("VIBE_HOME").map(PathBuf::from).or_else(|| {
         set(crate::engines::claude_auth::home_var(cfg!(windows)))
             .map(|h| PathBuf::from(h).join(".vibe"))
+    })
+}
+
+/// Grok's own folder: `GROK_HOME`, else `.grok` in the user's home.
+fn grok_home() -> Option<PathBuf> {
+    let set = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
+    set("GROK_HOME").map(PathBuf::from).or_else(|| {
+        set(crate::engines::claude_auth::home_var(cfg!(windows)))
+            .map(|h| PathBuf::from(h).join(".grok"))
     })
 }
 
@@ -158,6 +174,20 @@ fn codex_top(cache: &Value, model: &str) -> Option<&'static str> {
             .as_array()?
             .iter()
             .filter_map(|l| l["effort"].as_str().or_else(|| l.as_str())),
+    )
+}
+
+/// `models_cache.json` of Grok: `models.<id>.info.reasoning_efforts[].id`.
+fn grok_top(cache: &Value, model: &str) -> Option<&'static str> {
+    let (_, m) = cache["models"]
+        .as_object()?
+        .iter()
+        .find(|(id, _)| id.eq_ignore_ascii_case(model))?;
+    top_of(
+        m["info"]["reasoning_efforts"]
+            .as_array()?
+            .iter()
+            .filter_map(|l| l["id"].as_str()),
     )
 }
 
@@ -264,9 +294,10 @@ mod tests {
     #[test]
     fn only_max_asks_a_list_and_a_missing_list_leaves_the_table() {
         let d = std::env::temp_dir().join(format!("c3-effort-{}", uuid::Uuid::new_v4()));
-        let (codex, vibe) = (d.join("codex"), d.join("vibe"));
+        let (codex, vibe, grok) = (d.join("codex"), d.join("vibe"), d.join("grok"));
         let sent = |host: &str, vocab: &str, model: &str, level: &str| {
-            let s = sent_level_in(host, vocab, model, level, &codex, Some(vibe.as_path())).unwrap();
+            let homes = (Some(vibe.as_path()), Some(grok.as_path()));
+            let s = sent_level_in(host, vocab, model, level, &codex, homes.0, homes.1).unwrap();
             (s.sent, s.list.is_some())
         };
         let astra = |level: &str| sent("builtin:openai", "openai", "gpt-6.3-astra", level);
@@ -285,6 +316,20 @@ mod tests {
         assert_eq!(astra("high"), ("high".into(), false));
         assert_eq!(flash("max"), ("max".into(), true));
         assert_eq!(flash("medium"), ("high".into(), false));
+        let xai = |model: &str, level: &str| sent("engine:grok", "grok", model, level);
+        assert_eq!(xai("grok-4.7", "max"), ("high".into(), false));
+        std::fs::create_dir_all(&grok).unwrap();
+        let ids = |l: &[&str]| -> Vec<Value> { l.iter().map(|e| json!({"id": e})).collect() };
+        let list = json!({"models": {
+            "grok-4.7": {"info": {"reasoning_efforts": ids(&["xhigh", "high", "medium", "low"])}},
+            "grok-4.5": {"info": {"reasoning_efforts": ids(&["high", "medium", "low"])}},
+        }});
+        std::fs::write(grok.join("models_cache.json"), list.to_string()).unwrap();
+        assert_eq!(xai("grok-4.7", "max"), ("xhigh".into(), true));
+        assert_eq!(xai("grok-4.7", "xhigh"), ("xhigh".into(), true));
+        assert_eq!(xai("grok-4.7", "high"), ("high".into(), false));
+        assert_eq!(xai("grok-4.5", "max"), ("high".into(), true));
+        assert_eq!(xai("grok-unlisted", "max"), ("high".into(), false));
         // the http engine shares the vocabulary, not Codex's list
         assert_eq!(
             sent("engine:http", "openai", "gpt-6.3-astra", "max"),

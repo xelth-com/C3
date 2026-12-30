@@ -51,7 +51,7 @@ is missing**, follow the `setup-providers` skill; never handle the key yourself.
 bridge reads the windows Codex writes into each thread's rollout and, where a vendor offers one, the
 vendor's own usage read: `c3 providers` shows the quota windows the bridge can read in
 its QUOTA column (`5h 96% until 18:32; wk 15% until Oct 20`); where it shows none, a limit is known only from a
-`failed: quota` outcome. A window at 98 % or more is
+`failed: quota` outcome. A spent balance (402) is out until its window's reset, else 24 h, or until a usable reply. A window at 98 % or more is
 `unavailable (5-hour window 99 % used, resets <iso>)` exactly like a usage limit, 80 % or more adds
 `low quota: ...` to an available verdict - plan around it like any other outage. A failed vendor read keeps
 the last reading (`seen 10m ago, refresh failed: auth`) and is named in the column (`fetch failed: timeout`). Every codex run

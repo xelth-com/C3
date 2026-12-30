@@ -1084,7 +1084,7 @@ fn stopped_error() -> std::io::Error {
 /// is confirmed, and a stop kills it (`Err`); a start after a stop is refused (`Err`, nothing is
 /// started).
 pub(crate) fn run_registered(cmd: Command) -> std::io::Result<Output> {
-    run_registered_with(cmd, true, None)
+    run_registered_with(cmd, true, None, None)
 }
 
 /// (F45-5) What a registered child printed so far - stdout, stderr; of each the last
@@ -1097,7 +1097,51 @@ const SINK_KEEP: usize = 64 * 1024;
 
 /// [`run_registered`], its output also copied into `sink` as it is read.
 pub(crate) fn run_registered_into(cmd: Command, sink: OutputSink) -> std::io::Result<Output> {
-    run_registered_with(cmd, true, Some(sink))
+    run_registered_with(cmd, true, Some(sink), None)
+}
+
+/// What a child that is talked to over its stdin is told, and when it has answered.
+pub(crate) struct Dialog {
+    /// Written to the child's stdin at once.
+    pub say: String,
+    /// Asked with everything the child has printed so far after every read of its stdout. Its stdin
+    /// is closed when this says so - not before: a child that stops at the end of its input would
+    /// take the answer with it.
+    pub answered: fn(&[u8]) -> bool,
+}
+
+/// [`run_registered_into`] for a child that answers on stdout what it reads on stdin. Only under
+/// [`within`]: nothing else ends a child that never answers.
+pub(crate) fn run_registered_dialog(
+    cmd: Command,
+    dialog: Dialog,
+    sink: OutputSink,
+) -> std::io::Result<Output> {
+    if SCAN_CHILDREN.with(|s| s.borrow().is_none()) {
+        return Err(std::io::Error::other("a dialog needs a deadline"));
+    }
+    run_registered_with(cmd, true, Some(sink), Some(dialog))
+}
+
+/// The stdout of a [`Dialog`]'s child: closes the child's stdin once it has answered (or ended).
+struct Answers<R> {
+    out: R,
+    stdin: Option<std::process::ChildStdin>,
+    answered: fn(&[u8]) -> bool,
+    seen: Vec<u8>,
+}
+
+impl<R: Read> Read for Answers<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.out.read(buf)?;
+        if self.stdin.is_some() {
+            self.seen.extend_from_slice(&buf[..n]);
+            if n == 0 || (self.answered)(&self.seen) {
+                self.stdin = None;
+            }
+        }
+        Ok(n)
+    }
 }
 
 /// Read `r` to its end; every chunk is also appended to `sink`'s stdout (`err: false`) or stderr
@@ -1132,11 +1176,16 @@ fn run_registered_with(
     mut cmd: Command,
     pipes: bool,
     sink: Option<OutputSink>,
+    dialog: Option<Dialog>,
 ) -> std::io::Result<Output> {
     let Some(set) = SCAN_CHILDREN.with(|s| s.borrow().clone()) else {
         return cmd.output();
     };
-    cmd.stdin(Stdio::null());
+    cmd.stdin(if dialog.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     if pipes {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     } else {
@@ -1147,7 +1196,7 @@ fn run_registered_with(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    let (id, out_pipe, err_pipe) = {
+    let (id, in_pipe, out_pipe, err_pipe) = {
         let mut g = set.lock();
         if g.stopped {
             return Err(stopped_error());
@@ -1155,6 +1204,7 @@ fn run_registered_with(
         // started under the lock: a stop either sees this child or this start sees the stop
         let spawned_at = Utc::now();
         let mut child = cmd.spawn()?;
+        let input = child.stdin.take();
         let out = child.stdout.take();
         let err = child.stderr.take();
         g.next_id += 1;
@@ -1167,15 +1217,32 @@ fn run_registered_with(
             reaped_at: None,
         });
         g.running.push((id, child));
-        (id, out, err)
+        (id, input, out, err)
     };
     // stderr on a helper thread, stdout here: both end when the child (and whatever inherited the
     // pipes) closes them, exits or is killed
     let err_sink = sink.clone().map(|s| (s, true));
     let err_reader = err_pipe.map(|e| std::thread::spawn(move || read_copying(e, err_sink)));
-    let stdout = out_pipe
-        .map(|o| read_copying(o, sink.map(|s| (s, false))))
-        .unwrap_or_default();
+    let out_sink = sink.map(|s| (s, false));
+    let stdout = match (out_pipe, dialog) {
+        (Some(o), Some(d)) => {
+            let mut stdin = in_pipe;
+            // a child that is gone already answers nothing: the read below finds its end
+            if let Some(i) = stdin.as_mut() {
+                let _ = std::io::Write::write_all(i, d.say.as_bytes());
+                let _ = std::io::Write::flush(i);
+            }
+            let answers = Answers {
+                out: o,
+                stdin,
+                answered: d.answered,
+                seen: Vec::new(),
+            };
+            read_copying(answers, out_sink)
+        }
+        (Some(o), None) => read_copying(o, out_sink),
+        (None, _) => Vec::new(),
+    };
     let stderr = err_reader.and_then(|h| h.join().ok()).unwrap_or_default();
     let status = wait_registered(&set, id)?;
     Ok(Output {
@@ -1395,7 +1462,11 @@ mod tests {
         let t = std::time::Instant::now();
         let out = within_stopping(
             Duration::from_millis(1500),
-            || run_registered_with(sleeper(), false, None).ok().map(|_| ()),
+            || {
+                run_registered_with(sleeper(), false, None, None)
+                    .ok()
+                    .map(|_| ())
+            },
             Arc::clone(&children),
         );
         assert_eq!(out, None);
