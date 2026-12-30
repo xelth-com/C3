@@ -892,7 +892,7 @@ pub fn check_patch_not_empty(
     spec: &DiffSpec,
     shown: &str,
     include_untracked: bool,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let scope = diff_excludes(repo, collab_root);
     let what = match spec {
         DiffSpec::Range { from, sep, to } => format!("{from}{sep}{to}"),
@@ -919,14 +919,22 @@ pub fn check_patch_not_empty(
     let hidden = scope
         .hidden(repo, &changed)
         .map_err(|e| format!("-Diff '{shown}': {e}; nothing was started."))?;
+    let undecided = scope.undecided(repo, &changed);
+    let warning = (!undecided.is_empty()).then(|| {
+        let (named, more) = named_paths(&undecided);
+        format!(
+            "left out of the patch because it cannot be told whether an ignore rule names it: {}",
+            shown_list(&named, more)
+        )
+    });
     let Some(refusal) = super::patch_scope::empty_patch_refusal(shown, &changed, &hidden) else {
-        return Ok(());
+        return Ok(warning);
     };
     // the untracked files a one-revision patch was asked to carry can still be the change
     if include_untracked
         && render_patch_with(repo, spec, &scope, true).is_ok_and(|p| !p.bytes.is_empty())
     {
-        return Ok(());
+        return Ok(warning);
     }
     Err(refusal)
 }
@@ -2049,11 +2057,23 @@ pub fn artifact_rel(raw: &str, cwd: &Path, repo_root: &Path) -> Option<String> {
             c => clean.push(c),
         }
     }
-    [Some(repo_root.to_path_buf()), repo_root.canonicalize().ok()]
-        .into_iter()
-        .flatten()
-        .find_map(|root| c3_core::paths::repo_relative(&root, &clean))
-        .filter(|r| worktree::stageable_rel(r))
+    // a working directory reached through a link (a junction, `subst`, `/tmp` on macOS) names the same
+    // file by another path: the real directory of the file decides then
+    let real = clean
+        .parent()
+        .and_then(|d| d.canonicalize().ok())
+        .zip(clean.file_name())
+        .map(|(d, name)| d.join(name));
+    let real_root = repo_root.canonicalize().ok();
+    let rel = [
+        (Some(repo_root), Some(&clean)),
+        (real_root.as_deref(), Some(&clean)),
+        (real_root.as_deref(), real.as_ref()),
+    ]
+    .into_iter()
+    .find_map(|(root, at)| c3_core::paths::repo_relative(root?, at?))
+    .filter(|r| worktree::stageable_rel(r));
+    rel
 }
 
 /// What the prompt and the run's warnings say about the artifacts of
@@ -2419,6 +2439,38 @@ mod tests {
         }
         check_patch_not_empty(&r, &collab, &range, "HEAD~1..HEAD", false).unwrap();
 
+        // a rule the one for the whole directory covers up keeps its file out
+        write(
+            ".gitignore",
+            "*.env\n.c3/\n.c3/private.md\n.collab/\n/.c3/keys/\n",
+        );
+        write(".c3/.gitignore", "*.local.md\n!shared.local.md\n");
+        commit(&[".gitignore"]);
+        let names = [
+            (".c3/private.md", "PRIVATE-TEXT"),
+            (".c3/a.local.md", "LOCAL-TEXT"),
+            (".c3/keys/x.md", "KEY-TEXT"),
+            (".c3/shared.local.md", "SHARED-TEXT"),
+        ];
+        for (rel, text) in names {
+            write(rel, &format!("{text}\n"));
+        }
+        commit(&names.map(|(rel, _)| rel));
+        let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
+        assert!(p.contains("+SHARED-TEXT"), "{p}");
+        for gone in ["PRIVATE-TEXT", "LOCAL-TEXT", "KEY-TEXT"] {
+            assert!(!p.contains(gone), "{gone}: {p}");
+        }
+        // an ignore file nobody can read: the documents it could name stay out, and are named
+        std::fs::remove_file(r.join(".c3/.gitignore")).unwrap();
+        std::fs::create_dir(r.join(".c3/.gitignore")).unwrap();
+        let w = check_patch_not_empty(&r, &collab, &range, "HEAD~1..HEAD", false);
+        let w = w.unwrap_or_else(Some).unwrap();
+        assert!(w.contains(".c3/shared.local.md"), "{w}");
+        let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
+        assert!(!p.contains("SHARED-TEXT"), "{p}");
+        std::fs::remove_dir(r.join(".c3/.gitignore")).unwrap();
+
         // the working tree: the tracked document's change is in, an untracked file beside it is not
         write(".c3/CONNECTOR_HOOK.md", "HOOK-CONTRACT-2\n");
         write(".c3/NOTES.md", "UNTRACKED-TEXT\n");
@@ -2461,6 +2513,14 @@ mod tests {
         ];
         assert_eq!(rels, [".c3/HOOK.md", "app.txt"]);
         assert_eq!(artifact_rel("/", &r, &r), None);
+        #[cfg(unix)]
+        {
+            let link = r.with_extension("link");
+            std::os::unix::fs::symlink(&r, &link).unwrap();
+            let real = r.canonicalize().unwrap();
+            assert_eq!(artifact_rel("app.txt", &link, &real).unwrap(), "app.txt");
+            std::fs::remove_file(&link).unwrap();
+        }
         let plan = plan_isolation(&r, "kimi", "framing", "", true)
             .unwrap()
             .unwrap();
@@ -2478,7 +2538,12 @@ mod tests {
         let copy = t.path().join(".c3/HOOK.md");
         assert_eq!(std::fs::read_to_string(copy).unwrap(), "ignored artifact\n");
         let app = std::fs::read_to_string(t.path().join("app.txt")).unwrap();
-        assert_eq!(app, "one\n", "the revision's own file is not replaced");
+        // (git may check it out with CRLF on Windows)
+        assert_eq!(
+            app.trim_end(),
+            "one",
+            "the revision's own file is not replaced"
+        );
         assert_eq!(t.staged_artifacts(), [".c3/HOOK.md"]);
         assert!(
             t.changes().is_empty(),

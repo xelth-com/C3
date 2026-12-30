@@ -167,6 +167,9 @@ struct RunnerInfo {
     unchecked: bool,
     /// (0.3.1) why this member of a `--mode fork` panel starts a new thread (`""`: the run's mode).
     new_thread: String,
+    /// (0.3.1) its protected reserve was reached after the start of a detached panel drew it (`""`:
+    /// not): it is not started, its seat goes to the reserve.
+    held: String,
 }
 
 /// A display row (roster order), for the plan block and the summary.
@@ -796,6 +799,11 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         crate::consult::orchestrate::no_fork_reason(&consults, &m.identity, engine)
             .unwrap_or_default()
     };
+    let held_since = |m: Option<&providers::PanelMemberRow>, required: bool| -> String {
+        m.filter(|m| o.drawn_panel.is_some() && !required && m.skip_kind == "reserve")
+            .map(|m| m.reason.clone())
+            .unwrap_or_default()
+    };
     let mut runners: Vec<RunnerInfo> = Vec::new();
     // (wave 27, R13 D3) seated members that ARE the coordinator's own model: warned once in the
     // plan (dry run and real-run header), NOT in the members' panel_warnings (each such member
@@ -848,6 +856,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
                 .unwrap_or_default(),
             unchecked: m.is_some_and(|m| m.unchecked),
             new_thread: m.map(&new_thread_of).unwrap_or_default(),
+            held: held_since(m, p.required),
         });
     }
     let seated_count = runners.len();
@@ -892,6 +901,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             fingerprint,
             unchecked: m.is_some_and(|m| m.unchecked),
             new_thread: m.map(&new_thread_of).unwrap_or_default(),
+            held: held_since(m, false),
         });
     }
 
@@ -1032,6 +1042,8 @@ struct Slot {
     start_error: String,
     /// (0.3.1) The operator cancelled it.
     cancelled: bool,
+    /// (0.3.1) Not started: [`RunnerInfo::held`].
+    held: bool,
 }
 
 /// The scheduler proper: launch the members and print the whole panel block, dry or real.
@@ -1346,6 +1358,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     let mut replaced: Vec<(usize, usize)> = Vec::new();
     let mut promoted_positions: Vec<i64> = Vec::new();
     let mut awake = crate::engines::awake::Awake::new();
+    let own_id8 = crate::consult::detach::own_id8();
     loop {
         // (0.3.1) a sleep of the machine does not count towards a member's guard
         if let Some(gap) = awake.look() {
@@ -1357,7 +1370,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         // Reap finished/killed members.
         #[allow(clippy::needless_range_loop)]
         for i in 0..slots.len() {
-            if slots[i].state != SlotState::Running {
+            let held = b.runners[slots[i].runner].held.clone();
+            let held = slots[i].state == SlotState::Waiting && !held.is_empty() && !dry;
+            if slots[i].state != SlotState::Running && !held {
                 continue;
             }
             let exited = slots[i]
@@ -1379,7 +1394,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 slots[i].exit = Some(code);
                 slots[i].wall = round1(elapsed);
                 slots[i].state = SlotState::Done;
-            } else if cancel_asked(&task_dir, &slots[i], dry) {
+            } else if cancel_asked(&task_dir, own_id8.as_deref(), &slots[i], dry) {
                 let spawned_at = slots[i].spawned_at;
                 if let Some(c) = slots[i].child.as_mut() {
                     kill_tree(c, spawned_at);
@@ -1401,6 +1416,10 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             }
             progress = true;
             complete_member(&mut slots[i], &store, &b, dry);
+            if held {
+                slots[i].refusal = b.runners[slots[i].runner].held.clone();
+                slots[i].held = true;
+            }
             if slots[i].cancelled {
                 if slots[i].entry.is_some() {
                     // its result was in the ledger before it was stopped
@@ -1485,6 +1504,13 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             // supported on this login) is replaced from the reserve, in draw order, so the panel
             // still runs at its planned size. (0.3.1) So is one whose provider turned the turn away
             // before any reply (quota, billing, sign-in, capacity). Any other failure keeps its seat.
+            while b
+                .runners
+                .get(reserve_cursor)
+                .is_some_and(|r| !r.held.is_empty())
+            {
+                reserve_cursor += 1;
+            }
             if !dry
                 && blocked.is_empty()
                 && !b.runners[slots[i].runner].required
@@ -1527,6 +1553,11 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 let pref = PendingRef::member(b.task.clone(), ns.nn);
                 match store.write_pending(&pref, &rec) {
                     Ok(()) => {
+                        if !c3_core::spelling::plugin() {
+                            let _ = run_fs::remove_file(crate::consult::cancel::request_path(
+                                &task_dir, ns.nn,
+                            ));
+                        }
                         println!(
                             "  re-seating as seat {new_seat_k}: {} replaces {lost_shown} (seat {lost_seat_k}, {lost_why})",
                             b.runners[runner].shown
@@ -1561,7 +1592,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 progress = true;
                 continue;
             }
-            if cancel_asked(&task_dir, &slots[i], dry) {
+            if cancel_asked(&task_dir, own_id8.as_deref(), &slots[i], dry) {
                 slots[i].state = SlotState::Blocked;
                 slots[i].cancelled = true;
                 slots[i].not_started = crate::consult::cancel::CANCELLED.to_string();
@@ -2028,6 +2059,18 @@ fn render_summary(
     // reflected in the exit code like any seat.
     for &(_, sub_slot) in replaced {
         let shown = b.runners[slots[sub_slot].runner].shown.clone();
+        // (0.3.1) a substitute that was itself replaced
+        if let Some(sub_shown) = lost.get(&sub_slot).filter(|_| !c3_core::spelling::plugin()) {
+            rows.push(SummaryRow {
+                lineage: shown,
+                status: format!("replaced by {sub_shown}"),
+                counts: lost_seat(&slots[sub_slot]).unwrap_or_default(),
+                prior: String::new(),
+                tail: String::new(),
+                wide: true,
+            });
+            continue;
+        }
         let (row, ok) = seat_run_row(&slots[sub_slot], &shown, dry);
         all_usable &= ok;
         rows.push(row);
@@ -2228,8 +2271,9 @@ fn detach_member_state(s: &Slot, dry: bool) -> (String, String) {
 }
 
 /// (0.3.1) Whether the operator asked for this member's end (`--cancel --member`); the request is taken.
-/// A member that writes its result into the ledger is left to finish.
-fn cancel_asked(task_dir: &Path, s: &Slot, dry: bool) -> bool {
+/// A member that writes its result into the ledger is left to finish. `own` is the id of this
+/// detached run, which a request names.
+fn cancel_asked(task_dir: &Path, own: Option<&str>, s: &Slot, dry: bool) -> bool {
     if dry || c3_core::spelling::plugin() {
         return false;
     }
@@ -2237,10 +2281,26 @@ fn cancel_asked(task_dir: &Path, s: &Slot, dry: bool) -> bool {
     if !run_fs::exists(&request) {
         return false;
     }
-    let _ = run_fs::remove_file(&request);
-    let rd = crate::liveness::pending::read_pending_file(&s.record_path);
-    !rd.record
-        .is_some_and(|r| r.get("state").and_then(|v| v.as_str()) == Some("committing"))
+    let Ok(id8) = run_fs::read(&request) else {
+        return false;
+    };
+    let id8 = String::from_utf8_lossy(&id8).trim().to_string();
+    if id8.is_empty() {
+        return false; // being written
+    }
+    if own != Some(id8.as_str()) {
+        // left by an earlier run that had this handoff number
+        let _ = run_fs::remove_file(&request);
+        return false;
+    }
+    match crate::consult::cancel::committing(&s.record_path) {
+        // it may be committing: the request stays and is asked again
+        Err(_) => false,
+        Ok(committing) => {
+            let _ = run_fs::remove_file(&request);
+            !committing
+        }
+    }
 }
 
 /// `Test-PanelSlotUsable`.
@@ -2383,6 +2443,7 @@ fn build_slot(p: &SlotBuild) -> Slot {
         not_started: String::new(),
         start_error: String::new(),
         cancelled: false,
+        held: false,
     }
 }
 
@@ -2392,7 +2453,7 @@ fn build_slot(p: &SlotBuild) -> Slot {
 /// supported on this login. A mid-run failure (the member started and then failed/stalled) is NOT
 /// this, so it does not re-seat.
 fn lost_before_start(s: &Slot) -> bool {
-    !slot_usable(s) && s.record_state == "reserved" && is_preflight_refusal(&s.refusal)
+    !slot_usable(s) && s.record_state == "reserved" && (s.held || is_preflight_refusal(&s.refusal))
 }
 
 /// (0.3.1) A finished seat whose turn its provider turned away before any reply: an exhausted quota,

@@ -1028,7 +1028,8 @@ fn run_turn_inner(
                     // (0.3.1) a sleep of the machine is neither a stall nor a part of the timeout
                     if let Some(gap) = awake.look() {
                         start += gap;
-                        last_activity = Instant::now();
+                        // the silence before the sleep stays counted
+                        last_activity = super::awake::shifted(last_activity, gap);
                         tool_open_since = tool_open_since.map(|t| t + gap);
                     }
                     // (C3, qwen) the engine's stream guard: every new line, before anything else -

@@ -74,7 +74,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - Every way C3 publishes a file looks at its name once more after reading it back, and an exchange works on a Windows drive mounted into WSL as a plain write does.
 - **A `--diff` patch no longer loses a project's own documents under `.c3/`, `.eck/` or `.collab/`.** Only the files C3 writes there
   (manifests, snapshots, the task ledger) and untracked files are left out; a tracked document is in the patch even when `.gitignore`
-  names the folder. When every changed file is left out, the run refuses before it starts and names them, instead of handing the
+  names the folder. One that another ignore rule names (`.c3/private.md`) stays out, and so does one of which that cannot be told,
+  with a warning. When every changed file is left out, the run refuses before it starts and names them, instead of handing the
   reviewers an empty patch.
 - An `--artifact` the reviewed revision does not hold (untracked, or in an ignored directory) is copied into the reviewer's throwaway
   worktree, and the prompt says so. One outside the repository gets a warning.
@@ -87,6 +88,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `--mode fork` with a panel: a member that has no thread, or whose engine has no fork, starts a new thread with the same brief.
 - Refusals and warnings name the switches as they are typed (`--budget`, not `-Budget`), and a warning is printed once.
 - A range named in the brief is attached as a patch by itself when the reviewer has no shell to run git, the `claude` engine included.
+  When that patch would be empty, the run says so and goes on without it.
 - `--require <label>` never seats an entry that runs on request; name it by `#n` or in full.
 - A run that has started is no longer stopped at 90 % of its 5-hour window; it goes on to the vendor's own limit. `--budget` still
   stops one, says that it was C3's stop, and that thread may be resumed whatever its size. A panel warns before it starts a required
@@ -96,7 +98,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   and `--status --prune` remove the throwaway worktree of a run that died.
 - Linux: an ended process that its parent has not collected is not taken for a reviewer that may still run, which held a task's
   next run back.
-- A sleep of the machine counts neither towards the stall limit nor towards the timeout; the reply file says how long it was.
+- A sleep of the machine counts neither towards the stall limit nor towards the timeout; the silence before it still does. Where the
+  clock runs on in a sleep (Windows) the reply file says how long it was.
 - MCP: the state of a run is never a failed call. A dry run returns the plan and the path of a file with the prompts. The answer no
   longer waits for a process that keeps the command's output open.
 - A run that ended in failure is reported as ended, not as a death.

@@ -255,10 +255,21 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
         match records_of(task_dir, &rec) {
             Err(why) => return fail(&why),
             Ok(paths) => {
-                if paths.iter().any(|p| committing(p)) {
-                    return fail(&format!(
-                        "{shown} is writing a result into the ledger; try again in a moment."
-                    ));
+                for p in &paths {
+                    match committing(p) {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            return fail(&format!(
+                                "{shown} is writing a result into the ledger; try again in a moment."
+                            ))
+                        }
+                        Err(why) => {
+                            return fail(&format!(
+                                "{shown} may be writing a result into the ledger ({}); try again in a moment.",
+                                c3_core::one_line(&why)
+                            ))
+                        }
+                    }
                 }
             }
         }
@@ -295,18 +306,51 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
             }
         }
     }
-    if let Err(why) = detach::record_cancelled(task_dir, &run.path) {
-        kept.push(format!("the status record could not be written: {why}"));
+    match detach::record_cancelled(task_dir, &run.path, rec.pid) {
+        Ok(true) => {}
+        // its background reported meanwhile: that process is ended too
+        Ok(false) => return cancel_run(repo, task_dir, run),
+        Err(why) => kept.push(format!("the status record could not be written: {why}")),
     }
     for why in &kept {
         eprintln!("{TOOL}: --cancel: left as it is: {why}");
     }
+    if !kept.is_empty() {
+        println!("{TOOL}: {shown} is not cancelled in full.");
+        return 1;
+    }
     println!("{TOOL}: {shown} is cancelled.");
-    i32::from(!kept.is_empty())
+    0
 }
 
-fn committing(path: &Path) -> bool {
-    pending::read_pending_file(path)
-        .record
-        .is_some_and(|r| r.get("state").and_then(|v| v.as_str()) == Some("committing"))
+/// Whether the run of a recovery record writes its result into the ledger now; `Err` when the record
+/// cannot be read: it may.
+pub fn committing(path: &Path) -> Result<bool, String> {
+    let rd = pending::read_pending_file(path);
+    match rd.error {
+        Some(why) => Err(why),
+        None => Ok(rd
+            .record
+            .is_some_and(|r| r.get("state").and_then(|v| v.as_str()) == Some("committing"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A record that cannot be read may be one that is committing: nothing is stopped on it.
+    #[test]
+    fn an_unreadable_record_may_be_committing() {
+        let dir = std::env::temp_dir().join(format!("c3-committing-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(".consult.pending-01.json");
+        std::fs::write(&path, "{\"state\": \"commi").unwrap();
+        assert!(committing(&path).is_err());
+        std::fs::write(&path, r#"{"state":"committing"}"#).unwrap();
+        assert_eq!(committing(&path), Ok(true));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(committing(&path), Ok(false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

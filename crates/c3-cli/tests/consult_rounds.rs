@@ -132,9 +132,10 @@ impl Env {
             .args(args)
             .stdin(Stdio::null());
         // the made-up endpoints declare no effort values of their own
-        if !["--status", "--wait", "--cancel"]
-            .iter()
-            .any(|q| args.contains(q))
+        if args[0] == "consult"
+            && !["--status", "--wait", "--cancel"]
+                .iter()
+                .any(|q| args.contains(q))
         {
             cmd.args(["--native-effort", "high"]);
         }
@@ -303,9 +304,18 @@ exit 1
 fn a_seat_turned_away_before_a_reply_is_filled_from_the_reserve() {
     let e = setup("reserve", 4, &[]);
     e.mode("m1", TURNED_AWAY);
+    // requests an earlier run left behind: one for the substitute, one that appears later
+    std::fs::create_dir_all(e.task("a")).unwrap();
+    std::fs::write(e.task("a").join(".consult.cancel-03"), "deadbeef").unwrap();
+    let late = e.task("a").join(".consult.cancel-02");
+    e.mode(
+        "m2",
+        &format!("printf deadbeef >'{}'; sleep 1", late.display()),
+    );
     let args = panel("a", &["--panel-size", "2", "--panel-order", "roster"]);
     let (code, t) = e.c3(&args);
     assert_eq!(code, Some(0), "{t}");
+    assert!(!t.contains("cancelled"), "{t}");
     let l = line(&t, "re-seating as seat 3: P3 :: m3");
     assert!(
         l.contains("turned away before a reply: failed: codex exit 1 - 402"),
@@ -321,6 +331,79 @@ fn a_seat_turned_away_before_a_reply_is_filled_from_the_reserve() {
             .count(),
         2
     );
+}
+
+// A substitute that is turned away as well is shown as replaced; the panel is complete.
+#[test]
+fn a_seat_filled_twice_is_no_incomplete_panel() {
+    let e = setup("twice", 4, &[]);
+    e.mode("m1", TURNED_AWAY);
+    e.mode("m3", TURNED_AWAY);
+    let args = panel("a", &["--panel-size", "2", "--panel-order", "roster"]);
+    let (code, t) = e.c3(&args);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(line(&t, "replaced by P3 :: m3").contains("P1 :: m1"), "{t}");
+    assert!(line(&t, "replaced by P4 :: m4").contains("P3 :: m3"), "{t}");
+    assert!(!t.contains("panel incomplete"), "{t}");
+}
+
+// A reviewer whose protected reserve is reached between the start and the background is not started:
+// its seat goes to the reserve, past another one that is held.
+#[test]
+fn a_reserve_reached_after_the_start_is_not_spent() {
+    let plan = r#""plan":"zaiplan""#;
+    let e = setup("held", 4, &[(1, plan), (3, plan)]);
+    let o = e
+        .cmd(&["budget", "set", "zaiplan", "--window", "week"])
+        .args(["--used", "97%", "--resets", "2099-01-01T00:00:00Z"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    let file = e.work.join("roster.json");
+    let mut roster = json(&file);
+    for i in [0, 2] {
+        roster["reviewers"][i]["ext"] = serde_json::json!({"reserve_percent": 15});
+    }
+    let race = format!("background-started|write:{}|{roster}", file.display());
+    let more = ["--panel-size", "2", "--panel-order", "roster", "--detach"];
+    let o = e
+        .cmd(&panel("a", &more))
+        .env("CODEX_CONSULT_TEST_CONTAIN_RACE", race)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let (code, w) = e.c3(&["consult", "--task", "a", "--wait"]);
+    assert_eq!(code, Some(0), "{w}");
+    assert!(line(&w, "replaced by P4 :: m4").contains("P1 :: m1"), "{w}");
+    let ran: Vec<Value> = e
+        .consults("a")
+        .iter()
+        .map(|c| c["reviewer"]["model"].clone())
+        .collect();
+    assert_eq!(ran.len(), 2, "{ran:?}");
+    assert!(ran.contains(&"m2".into()) && ran.contains(&"m4".into()));
+}
+
+// A required reviewer near the end of its window is named before it starts.
+#[test]
+fn a_required_reviewer_low_on_quota_is_named_before_the_start() {
+    let e = setup("low", 2, &[]);
+    e.mode("m1", &SPENDS.replace("95.0", "85.0").replace("sleep 3", ""));
+    let (code, t) = e.c3(&[
+        "consult",
+        "--task",
+        "t",
+        "--provider",
+        "P1",
+        "--prompt",
+        "x",
+    ]);
+    assert_eq!(code, Some(0), "{t}");
+    let (code, t) = e.c3(&panel("t", &["--require", "#1", "--panel-all"]));
+    assert_eq!(code, Some(0), "{t}");
+    let l = line(&t, "is likely to be cut before it answers");
+    assert!(l.contains("low quota: 5-hour window 85 %"), "{l}");
+    assert!(t.find(l) < t.find("panel member"), "{t}");
 }
 
 // Without a reserve the panel ends incomplete: the lost seat is named, the exit is 0 because one
@@ -512,6 +595,26 @@ fn a_range_a_reviewer_cannot_read_is_attached_as_a_patch() {
     assert!(!t.contains("has no shell to run git: pass"), "{t}");
     let t = run("Review gone/x..HEAD.", &["--dry-run"]);
     assert!(t.contains("pass --diff gone/x..HEAD so the change"), "{t}");
+    // a range whose patch would be empty is said, and refuses nothing nobody asked for
+    std::fs::create_dir_all(e.repo.join(".c3")).unwrap();
+    std::fs::write(e.repo.join(".c3/CONTEXT.md"), "x\n").unwrap();
+    for args in [
+        &["add", "-f", ".c3/CONTEXT.md"][..],
+        &["commit", "-qm", "own"],
+    ] {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&e.repo)
+            .args(args)
+            .status();
+        assert!(o.unwrap().success());
+    }
+    let t = run("Review HEAD~1..HEAD.", &["--dry-run"]);
+    assert!(
+        t.contains("the range HEAD~1..HEAD the brief names is not attached as a patch: "),
+        "{t}"
+    );
+    assert!(!t.contains("nothing was started"), "{t}");
     let t = run("x", &["--dry-run", "--mode", "fork", "--thread", "nope"]);
     assert!(!t.contains("-Mode"), "{t}");
 }
@@ -765,8 +868,10 @@ fn only_a_budget_that_was_given_stops_a_run() {
     let resume = ["--prompt", "go on", "--mode", "resume", "--thread", &thread];
     let (code, t) = run(&resume);
     assert_eq!(code, Some(0), "{t}");
-    assert!(
-        t.contains("C3 itself stopped the last run of thread"),
+    assert_eq!(
+        t.matches("WARNING: C3 itself stopped the last run of thread")
+            .count(),
+        1,
         "{t}"
     );
     // that run ended by itself: the size counts again
