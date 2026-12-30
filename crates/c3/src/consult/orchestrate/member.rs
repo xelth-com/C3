@@ -321,9 +321,12 @@ fn member_options(task: &str, spec: &crate::panel::member::MemberSpec) -> Option
         wait_timeout_sec_given: false,
         prune: false,
         kick: false,
+        cancel: false,
         member: String::new(),
         // (wave 27) the panel run's resolved brief prefix (shown by a member's dry run)
         brief_prefix: s("brief_prefix"),
+        drawn: None,
+        drawn_panel: None,
     }
 }
 
@@ -406,16 +409,18 @@ pub(super) fn continuation_on_running(
     store: &FilesStore,
     pending: &PendingRef,
     base: &PendingRecord,
+    note: &str,
 ) -> std::sync::Arc<crate::engines::subprocess::OnRunning> {
     let cb_store = store.clone();
     let cb_pending = pending.clone();
     let cb_base = base.clone();
+    let note = note.to_string();
     std::sync::Arc::new(move |child_pid: u32, child_start: String, _| {
         let mut r = cb_base.clone();
         r.state = PendingState::Running;
         r.child_pid = Some(child_pid);
         r.child_start_time = child_start;
-        r.note = "the timeout continuation turn is running".to_string();
+        r.note = note.clone();
         let _ = cb_store.write_pending(&cb_pending, &r);
     })
 }
@@ -499,7 +504,12 @@ mod continuation_kick_tests {
             child_start_time: "old".into(),
             ..Default::default()
         };
-        let cb = continuation_on_running(&store, &pending, &base);
+        let cb = continuation_on_running(
+            &store,
+            &pending,
+            &base,
+            "the timeout continuation turn is running",
+        );
         let me = std::process::id();
         let start = crate::liveness::proc::process_start_iso(me).unwrap_or_default();
         cb(me, start.clone(), chrono::Utc::now());

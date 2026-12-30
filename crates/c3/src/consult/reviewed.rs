@@ -27,6 +27,7 @@ use c3_core::run_fs;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::consult::patch_scope::PatchScope;
 use crate::consult::revision::{self, RevisionInfo};
 use crate::engines::worktree::{self, ThrowawayWorktree};
 
@@ -241,6 +242,15 @@ pub fn named_ranges(text: &str) -> Vec<String> {
 /// without `--diff`: the reviewer cannot run `git diff` (grok spent ~15 tool calls on `.git`
 /// archaeology in such a run). `None` when nothing applies.
 pub fn range_without_shell_warning(engine: &str, diff: &str, texts: &[&str]) -> Option<String> {
+    let first = range_to_attach(engine, diff, texts)?;
+    Some(format!(
+        "the brief names the git range `{first}`, but the {engine} reviewer has no shell to run git: pass -Diff {first} so the change reaches it as a patch file"
+    ))
+}
+
+/// The first range `texts` name that `engine` cannot look at by itself; `None` when it has a shell or
+/// the run carries a `--diff`.
+pub fn range_to_attach(engine: &str, diff: &str, texts: &[&str]) -> Option<String> {
     if engine_runs_commands(engine) || !diff.trim().is_empty() {
         return None;
     }
@@ -252,10 +262,7 @@ pub fn range_without_shell_warning(engine: &str, diff: &str, texts: &[&str]) -> 
             }
         }
     }
-    let first = ranges.first()?;
-    Some(format!(
-        "the brief names the git range `{first}`, but the {engine} reviewer has no shell to run git: pass -Diff {first} so the change reaches it as a patch file"
-    ))
+    ranges.into_iter().next()
 }
 
 /// (`--rev` with `--mode resume|fork`) The warning when the continued thread was recorded on another
@@ -322,6 +329,8 @@ pub struct ReviewTree {
     /// (0.2.5 R8, F51-2) The brief as it was STAGED: the sha256 of the bytes written into the
     /// worktree and the full sha of the commit they were materialised from (`None`: the live file).
     staged_brief: Option<(String, Option<String>)>,
+    /// The run's artifacts the checkout did not hold: copied in from the live tree.
+    staged_artifacts: Vec<String>,
 }
 
 /// What [`setup_review_tree`] stages.
@@ -333,6 +342,8 @@ pub struct StageInputs<'a> {
     pub brief_path: Option<&'a Path>,
     /// The engine, as a staging refusal names the seat.
     pub engine: &'a str,
+    /// The run's `--artifact` files, repo-relative (the ones that lie in the repository).
+    pub artifacts: &'a [String],
 }
 
 /// Why [`setup_review_tree`] could not make the run's throwaway worktree.
@@ -478,6 +489,28 @@ pub fn setup_review_tree(plan: &IsolationPlan, s: &StageInputs) -> Result<Review
             .map_err(|e| refused(&what, e))?;
         staged_brief = Some((c3_core::sha256_hex(&src.bytes), src.from_revision));
     }
+    // an artifact the checkout does not hold (untracked, or in an ignored directory) is copied in:
+    // a reviewer asked about a file it cannot see answers about nothing
+    let absent: Vec<&String> = s
+        .artifacts
+        .iter()
+        .filter(|rel| wt.path().join(rel).symlink_metadata().is_err())
+        .collect();
+    if !absent.is_empty() {
+        let repo = crate::contain::Root::open_anchor(s.repo_root).map_err(|e| {
+            refused(
+                "the artifacts",
+                format!("the repository {} {}", s.repo_root.display(), e.words()),
+            )
+        })?;
+        for rel in &absent {
+            let what = format!("the artifact `{rel}`");
+            let bytes = repo
+                .read(Path::new(rel))
+                .map_err(|e| refused(&what, format!("{}", e.why)))?;
+            wt.stage_bytes(&bytes, rel).map_err(|e| refused(&what, e))?;
+        }
+    }
     let before = revision::revision_info_with_ignored(wt.path(), collab.as_deref());
     let reviewed = revision::revision_info(wt.path(), collab.as_deref());
     let before_collab = collab
@@ -494,6 +527,7 @@ pub fn setup_review_tree(plan: &IsolationPlan, s: &StageInputs) -> Result<Review
         handoffs_staged,
         links_skipped,
         staged_brief,
+        staged_artifacts: absent.into_iter().cloned().collect(),
     })
 }
 
@@ -528,6 +562,11 @@ impl ReviewTree {
     /// sha of the commit they came from (`None`: the live file); `None` when no brief was staged.
     pub fn staged_brief(&self) -> Option<&(String, Option<String>)> {
         self.staged_brief.as_ref()
+    }
+
+    /// The run's artifacts the checked-out revision does not hold, copied in from the live tree.
+    pub fn staged_artifacts(&self) -> &[String] {
+        &self.staged_artifacts
     }
 
     /// (R5, F18-6) The links removed right after the checkout because they led outside the
@@ -838,31 +877,58 @@ pub fn plan_diff(
     }
 }
 
-/// The exclude pathspecs of a patch: `.collab`, C3's folder `.c3` and its legacy name `.eck` (both
-/// compared the way the file system compares names - case-insensitively on Windows and macOS, so
-/// with git's `icase` magic there - and, 0.2.5 S2 F36-8, at any depth, as packs and snapshots drop
-/// them: `**/.c3/**` with git's `glob` magic), and the collab directory (when it lies in the
-/// repository under another name).
-pub fn diff_excludes(repo_root: &Path, collab_root: &Path) -> Vec<String> {
-    let magic = if cfg!(any(windows, target_os = "macos")) {
-        "exclude,glob,icase"
-    } else {
-        "exclude,glob"
+/// What a patch leaves out of C3's own directories - `.collab`, the collab directory under another
+/// name, C3's folder `.c3` and its legacy name `.eck` at any depth: the files C3 writes and
+/// everything untracked ([`PatchScope`]).
+pub fn diff_excludes(repo_root: &Path, collab_root: &Path) -> PatchScope {
+    super::patch_scope::patch_scope(repo_root, collab_root)
+}
+
+/// Refuse a `--diff` whose patch would be empty although the change is not
+/// ([`super::patch_scope::empty_patch_refusal`]): a reviewer handed an empty patch reviews nothing.
+pub fn check_patch_not_empty(
+    repo: &Path,
+    collab_root: &Path,
+    spec: &DiffSpec,
+    shown: &str,
+    include_untracked: bool,
+) -> Result<(), String> {
+    let scope = diff_excludes(repo, collab_root);
+    let what = match spec {
+        DiffSpec::Range { from, sep, to } => format!("{from}{sep}{to}"),
+        DiffSpec::WorkingTree { rev } => rev.clone(),
     };
-    let mut paths = vec![".collab".to_string()];
-    if let Some(r) = c3_core::paths::repo_relative(repo_root, collab_root) {
-        if !r.is_empty() && !paths.contains(&r) {
-            paths.push(r);
-        }
+    let out = git_out(
+        repo,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-ext-diff",
+            "--end-of-options",
+            &what,
+            "--",
+        ],
+        None,
+        None,
+    )
+    .map_err(|e| format!("-Diff '{shown}': {e}; nothing was started."))?;
+    let changed = nul_list(&out);
+    let hidden = scope
+        .hidden(repo, &changed)
+        .map_err(|e| format!("-Diff '{shown}': {e}; nothing was started."))?;
+    let Some(refusal) = super::patch_scope::empty_patch_refusal(shown, &changed, &hidden) else {
+        return Ok(());
+    };
+    // the untracked files a one-revision patch was asked to carry can still be the change
+    if include_untracked
+        && render_patch_with(repo, spec, &scope, true).is_ok_and(|p| !p.bytes.is_empty())
+    {
+        return Ok(());
     }
-    let mut v: Vec<String> = paths.iter().map(|p| format!(":(exclude){p}")).collect();
-    for state in [
-        crate::state_dir::STATE_DIR,
-        crate::state_dir::LEGACY_STATE_DIR,
-    ] {
-        v.push(format!(":({magic})**/{state}/**"));
-    }
-    v
+    Err(refusal)
 }
 
 /// Run git in `repo` (optionally with another index file and stdin bytes); stdout on exit 0.
@@ -905,16 +971,43 @@ fn git_out(
     Ok(out.stdout)
 }
 
+/// `git check-ignore --no-index -z --stdin` (plus `extra` flags) for the NUL-separated `input`: its
+/// output, empty when no path is ignored.
+pub(crate) fn check_ignore(repo: &Path, extra: &[&str], input: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let mut child = worktree::git_cmd(repo)
+        .args(["check-ignore", "--no-index", "-z", "--stdin"])
+        .args(extra)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git check-ignore: {e}"))?;
+    if let Some(mut sin) = child.stdin.take() {
+        let _ = sin.write_all(input);
+    }
+    let o = child
+        .wait_with_output()
+        .map_err(|e| format!("git check-ignore: {e}"))?;
+    // exit 0: some path is ignored, 1: none is; anything else is an error
+    match o.status.code() {
+        Some(0) | Some(1) => Ok(o.stdout),
+        _ => Err(format!(
+            "git check-ignore failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        )),
+    }
+}
+
 /// (R5, F19-2) The paths of `paths` (repo-relative, `/`) the repository excludes from what may leave
 /// the machine: matched by its ignore rules (`git check-ignore --no-index`: `.gitignore` files,
 /// `.git/info/exclude` and the global excludes - a TRACKED file included) or by a `.c3ignore` file
 /// in its directory or any directory above it (gitignore syntax, the deeper file deciding - as
 /// `c3 pack` reads it).
-fn ignore_excluded(
+pub(crate) fn ignore_excluded(
     repo: &Path,
     paths: &[String],
 ) -> Result<std::collections::HashSet<String>, String> {
-    use std::io::Write;
     let mut out: std::collections::HashSet<String> = std::collections::HashSet::new();
     if paths.is_empty() {
         return Ok(out);
@@ -924,30 +1017,8 @@ fn ignore_excluded(
         input.extend_from_slice(p.as_bytes());
         input.push(0);
     }
-    let mut child = worktree::git_cmd(repo)
-        .args(["check-ignore", "--no-index", "-z", "--stdin"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("git check-ignore: {e}"))?;
-    if let Some(mut sin) = child.stdin.take() {
-        let _ = sin.write_all(&input);
-    }
-    let o = child
-        .wait_with_output()
-        .map_err(|e| format!("git check-ignore: {e}"))?;
-    // exit 0: some path is ignored, 1: none is; anything else is an error
-    match o.status.code() {
-        Some(0) | Some(1) => {}
-        _ => {
-            return Err(format!(
-                "git check-ignore failed: {}",
-                String::from_utf8_lossy(&o.stderr).trim()
-            ))
-        }
-    }
-    for p in String::from_utf8_lossy(&o.stdout).split('\0') {
+    let listed = check_ignore(repo, &[], &input)?;
+    for p in String::from_utf8_lossy(&listed).split('\0') {
         if !p.is_empty() {
             out.insert(p.to_string());
         }
@@ -987,7 +1058,11 @@ pub struct RenderedPatch {
 }
 
 /// [`render_patch_with`] with the untracked files included, its bytes only.
-pub fn render_patch(repo: &Path, spec: &DiffSpec, excludes: &[String]) -> Result<Vec<u8>, String> {
+pub fn render_patch(
+    repo: &Path,
+    spec: &DiffSpec,
+    excludes: &PatchScope,
+) -> Result<Vec<u8>, String> {
     render_patch_with(repo, spec, excludes, true).map(|p| p.bytes)
 }
 
@@ -1017,11 +1092,9 @@ pub fn render_patch(repo: &Path, spec: &DiffSpec, excludes: &[String]) -> Result
 pub fn render_patch_with(
     repo: &Path,
     spec: &DiffSpec,
-    excludes: &[String],
+    excludes: &PatchScope,
     include_untracked: bool,
 ) -> Result<RenderedPatch, String> {
-    let mut pathspec: Vec<String> = vec!["--".into(), ".".into()];
-    pathspec.extend(excludes.iter().cloned());
     let args_of = |head: &[&str], what: &str| -> Vec<String> {
         let mut v: Vec<String> = ["-c", "core.quotepath=false", "diff"]
             .iter()
@@ -1030,22 +1103,20 @@ pub fn render_patch_with(
             .collect();
         v.push("--end-of-options".into());
         v.push(what.to_string());
-        v.extend(pathspec.iter().cloned());
+        v.push("--".into());
         v
     };
     let run = |args: &[String], index: Option<&Path>| -> Result<Vec<u8>, String> {
         let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         git_out(repo, &refs, index, None)
     };
-    // the changed paths of `what` (diffed with `head`) the repository excludes, sorted
+    // the changed paths of `what` (diffed with `head`) a patch leaves out, sorted
     let hidden_of =
         |head: &[&str], what: &str, index: Option<&Path>| -> Result<Vec<String>, String> {
             let mut h: Vec<&str> = head.to_vec();
             h.extend(["--name-only", "-z", "--no-ext-diff"]);
             let changed = nul_list(&run(&args_of(&h, what), index)?);
-            let mut hidden: Vec<String> = ignore_excluded(repo, &changed)?.into_iter().collect();
-            hidden.sort();
-            Ok(hidden)
+            excludes.hidden(repo, &changed)
         };
     match spec {
         DiffSpec::Range { from, sep, to } => {
@@ -1159,8 +1230,10 @@ pub fn render_patch_with(
                     "--others".into(),
                     "--exclude-standard".into(),
                     "-z".into(),
+                    "--".into(),
+                    ".".into(),
                 ];
-                ls.extend(pathspec.iter().cloned());
+                ls.extend(excludes.untracked_excludes.iter().cloned());
                 let ls_refs: Vec<&str> = ls.iter().map(|s| s.as_str()).collect();
                 let untracked = nul_list(&git_out(repo, &ls_refs, Some(&tmp), None)?);
                 // (R5, F19-2) an untracked file is a change - unless a `.c3ignore` excludes it
@@ -1770,7 +1843,7 @@ pub fn untracked_named(plan: &DiffPlan) -> (Vec<String>, usize) {
 }
 
 /// `` `a`, `b`, and 3 more `` - the list of [`named_paths`].
-fn shown_list(named: &[String], more: usize) -> String {
+pub(crate) fn shown_list(named: &[String], more: usize) -> String {
     let mut list = named
         .iter()
         .map(|n| format!("`{n}`"))
@@ -1885,7 +1958,7 @@ pub fn write_patch(
 /// values were redacted.
 pub fn diff_prompt_line(plan: &DiffPlan) -> String {
     let mut l = format!(
-        "The change under review is the patch at `{}` (`git diff {}`; `.collab/`, `.c3/` and files the repository's ignore rules or `.c3ignore` exclude left out): read it first and review that change. The patch is for reading, not for applying",
+        "The change under review is the patch at `{}` (`git diff {}`; C3's own files under `.collab/` and `.c3/` and files the repository's ignore rules or `.c3ignore` exclude left out): read it first and review that change. The patch is for reading, not for applying",
         plan.rel, plan.range
     );
     if plan.redactions > 0 {
@@ -1953,6 +2026,48 @@ pub fn ledger_diff_value(plan: &DiffPlan) -> serde_json::Value {
         }
     }
     v
+}
+
+/// Where the artifact `raw` (a file, as given on the command line: absolute, or relative to `cwd`,
+/// else to the repository) lies in the repository; `None` outside it.
+pub fn artifact_rel(raw: &str, cwd: &Path, repo_root: &Path) -> Option<String> {
+    let given = Path::new(raw);
+    let at = if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        [cwd.join(given), repo_root.join(given)]
+            .into_iter()
+            .find(|p| p.is_file())?
+    };
+    let mut clean = PathBuf::new();
+    for c in at.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                clean.pop();
+            }
+            c => clean.push(c),
+        }
+    }
+    [Some(repo_root.to_path_buf()), repo_root.canonicalize().ok()]
+        .into_iter()
+        .flatten()
+        .find_map(|root| c3_core::paths::repo_relative(&root, &clean))
+        .filter(|r| worktree::stageable_rel(r))
+}
+
+/// What the prompt and the run's warnings say about the artifacts of
+/// [`ReviewTree::staged_artifacts`]; `""` when there are none.
+pub fn staged_artifacts_sentence(paths: &[String]) -> String {
+    if paths.is_empty() {
+        return String::new();
+    }
+    let (named, more) = named_paths(paths);
+    format!(
+        "{} artifact(s) under review are not in that revision and were copied into your worktree from the live tree: {}.",
+        paths.len(),
+        shown_list(&named, more)
+    )
 }
 
 #[cfg(test)]
@@ -2143,7 +2258,7 @@ mod tests {
         std::fs::write(r.join("app.txt"), "two\n").unwrap();
         std::fs::write(r.join("added.txt"), "added\n").unwrap();
         std::fs::create_dir_all(r.join(".eck")).unwrap();
-        std::fs::write(r.join(".eck").join("x.md"), "eck\n").unwrap();
+        std::fs::write(r.join(".eck").join("CONTEXT.md"), "eck\n").unwrap();
         std::fs::create_dir_all(r.join(".collab/t/handoffs")).unwrap();
         std::fs::write(r.join(".collab/t/handoffs/01-claude-x.md"), "b\n").unwrap();
         git_capture(&r, &["add", "-A"]).unwrap();
@@ -2260,6 +2375,124 @@ mod tests {
         let wt = String::from_utf8(wt).unwrap();
         assert!(!wt.contains("UNTRACKED-STATE"), "{wt}");
         assert!(wt.contains("+FRESH"), "{wt}");
+        let _ = std::fs::remove_dir_all(r.parent().unwrap());
+    }
+
+    // A document the project tracks in C3's folder or in the collab directory is part of the change,
+    // also when `.gitignore` names the folder; C3's own files there, a file another rule ignores
+    // and an untracked one stay out - and a change of nothing but those refuses, with their names.
+    #[test]
+    fn a_tracked_document_in_an_ignored_c3_folder_reaches_the_patch() {
+        let r = repo("statedocs");
+        let write = |rel: &str, text: &str| {
+            std::fs::create_dir_all(r.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(r.join(rel), text).unwrap();
+        };
+        let commit = |rels: &[&str]| {
+            for rel in rels {
+                git_capture(&r, &["add", "-f", rel]).unwrap();
+            }
+            git_capture(&r, &["commit", "-q", "-m", "c"]).unwrap();
+        };
+        write(".gitignore", ".c3/\n.collab/\n*.env\n");
+        commit(&[".gitignore"]);
+        write(".c3/CONNECTOR_HOOK.md", "HOOK-CONTRACT\n");
+        write(".collab/t/design.md", "DESIGN-TEXT\n");
+        write(".c3/CONTEXT.md", "MANIFEST-TEXT\n");
+        write(".collab/t/sessions.json", "LEDGER-TEXT\n");
+        write(".c3/keys.env", "ENV-TEXT\n");
+        commit(&[
+            ".c3/CONNECTOR_HOOK.md",
+            ".collab/t/design.md",
+            ".c3/CONTEXT.md",
+            ".collab/t/sessions.json",
+            ".c3/keys.env",
+        ]);
+        let collab = r.join(".collab");
+        let ex = diff_excludes(&r, &collab);
+        let range = parse_diff_spec("HEAD~1..HEAD").unwrap();
+        let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
+        assert!(p.contains("+HOOK-CONTRACT"), "{p}");
+        assert!(p.contains("+DESIGN-TEXT"), "{p}");
+        for gone in ["MANIFEST-TEXT", "LEDGER-TEXT", "ENV-TEXT"] {
+            assert!(!p.contains(gone), "{gone}: {p}");
+        }
+        check_patch_not_empty(&r, &collab, &range, "HEAD~1..HEAD", false).unwrap();
+
+        // the working tree: the tracked document's change is in, an untracked file beside it is not
+        write(".c3/CONNECTOR_HOOK.md", "HOOK-CONTRACT-2\n");
+        write(".c3/NOTES.md", "UNTRACKED-TEXT\n");
+        let head = parse_diff_spec("HEAD").unwrap();
+        let p = String::from_utf8(render_patch(&r, &head, &ex).unwrap()).unwrap();
+        assert!(p.contains("+HOOK-CONTRACT-2"), "{p}");
+        assert!(!p.contains("UNTRACKED-TEXT"), "{p}");
+        git_capture(&r, &["checkout", "-q", "--", "."]).unwrap();
+
+        // only left-out files changed: refused, not an empty patch
+        write(".c3/CONTEXT.md", "MANIFEST-TEXT-2\n");
+        write(".c3/keys.env", "ENV-TEXT-2\n");
+        commit(&[".c3/CONTEXT.md", ".c3/keys.env"]);
+        let e = check_patch_not_empty(&r, &collab, &range, "HEAD~1..HEAD", false).unwrap_err();
+        assert!(
+            e.contains("the patch would be empty although the change is not")
+                && e.contains("`.c3/CONTEXT.md`")
+                && e.contains("`.c3/keys.env`")
+                && e.contains("nothing was started"),
+            "{e}"
+        );
+        // a range without any change is no loss
+        let same = parse_diff_spec("HEAD..HEAD").unwrap();
+        check_patch_not_empty(&r, &collab, &same, "HEAD..HEAD", false).unwrap();
+        let _ = std::fs::remove_dir_all(r.parent().unwrap());
+    }
+
+    // An artifact the checked-out revision does not hold is copied into the reviewer's worktree; a
+    // tracked one is left as the revision has it, and one reached through a link refuses the run.
+    #[test]
+    fn an_ignored_artifact_is_copied_into_the_worktree() {
+        let r = repo("artifact");
+        std::fs::create_dir_all(r.join(".c3")).unwrap();
+        std::fs::write(r.join(".gitignore"), ".c3/\n").unwrap();
+        std::fs::write(r.join(".c3/HOOK.md"), "ignored artifact\n").unwrap();
+        std::fs::write(r.join("app.txt"), "live\n").unwrap();
+        let rels = vec![
+            artifact_rel(".c3/HOOK.md", &r, &r).unwrap(),
+            artifact_rel(&r.join("./app.txt").to_string_lossy(), &r, &r).unwrap(),
+        ];
+        assert_eq!(rels, [".c3/HOOK.md", "app.txt"]);
+        assert_eq!(artifact_rel("/", &r, &r), None);
+        let plan = plan_isolation(&r, "kimi", "framing", "", true)
+            .unwrap()
+            .unwrap();
+        let collab = r.join(".collab");
+        let inputs = |artifacts| StageInputs {
+            repo_root: &r,
+            collab_root: &collab,
+            task: "t",
+            brief_ref: "",
+            brief_path: None,
+            engine: "kimi",
+            artifacts,
+        };
+        let t = setup_review_tree(&plan, &inputs(&rels)).unwrap();
+        let copy = t.path().join(".c3/HOOK.md");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "ignored artifact\n");
+        let app = std::fs::read_to_string(t.path().join("app.txt")).unwrap();
+        assert_eq!(app, "one\n", "the revision's own file is not replaced");
+        assert_eq!(t.staged_artifacts(), [".c3/HOOK.md"]);
+        assert!(
+            t.changes().is_empty(),
+            "the copy is not the reviewer's write"
+        );
+        let said = staged_artifacts_sentence(t.staged_artifacts());
+        assert!(said.contains("`.c3/HOOK.md`"), "{said}");
+        drop(t);
+        dir_link(&r.join("linked"), &r.join(".c3"));
+        match setup_review_tree(&plan, &inputs(&["linked/HOOK.md".to_string()])) {
+            Err(SetupError::Refused(m)) => assert!(m.contains("linked/HOOK.md"), "{m}"),
+            Err(e) => panic!("expected a refusal, got {e:?}"),
+            Ok(_) => panic!("an artifact was read through a link"),
+        }
         let _ = std::fs::remove_dir_all(r.parent().unwrap());
     }
 
@@ -2471,6 +2704,7 @@ mod tests {
                 brief_ref: "docs/brief.md",
                 brief_path: Some(&r.join("docs").join("brief.md")),
                 engine: "grok",
+                artifacts: &[],
             },
         )
         .unwrap();
@@ -2562,6 +2796,7 @@ mod tests {
                 brief_ref,
                 brief_path: brief,
                 engine: "kimi",
+                artifacts: &[],
             },
         )
     }
@@ -2671,6 +2906,7 @@ mod tests {
                     brief_ref: brief,
                     brief_path: (!brief.is_empty()).then_some(bp.as_path()),
                     engine: "kimi",
+                    artifacts: &[],
                 },
             )
         };
@@ -3245,6 +3481,7 @@ mod tests {
             brief_ref: "",
             brief_path: None,
             engine: "kimi",
+            artifacts: &[],
         };
         match setup_review_tree(&plan, &inputs) {
             Err(SetupError::Refused(m)) => {

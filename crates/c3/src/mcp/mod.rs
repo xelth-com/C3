@@ -410,9 +410,12 @@ fn call_tool_with_child(
         args
     };
     let (argv, timeout) = build_argv(name, effective_args)?;
-    let result = run_cli(&argv, timeout)?;
+    let mut result = run_cli(&argv, timeout)?;
+    if opt_bool(effective_args, "dry_run") {
+        plan_only(&mut result);
+    }
     let text = format_result(&result);
-    if is_failure(&result) {
+    if is_failure(&result) && !is_state(name, effective_args, &result) {
         Err(text)
     } else {
         Ok(text)
@@ -1421,6 +1424,41 @@ struct CliResult {
     timed_out: bool,
 }
 
+/// How long the output of an ended command is still waited for.
+const PIPE_GRACE: Duration = Duration::from_secs(5);
+
+/// One pipe of a command, read on a thread of its own.
+struct Drain {
+    read: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Drain {
+    fn of(mut pipe: impl Read + Send + 'static) -> Drain {
+        let read = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let into = read.clone();
+        let thread = std::thread::spawn(move || {
+            let mut buf = [0u8; 16 * 1024];
+            while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                if let Ok(mut all) = into.lock() {
+                    all.extend_from_slice(&buf[..n]);
+                }
+            }
+        });
+        Drain { read, thread }
+    }
+
+    /// What was read until the pipe closed or `by` came, and whether the pipe is still open.
+    fn take(self, by: Instant) -> (String, bool) {
+        while !self.thread.is_finished() && Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let open = !self.thread.is_finished();
+        let bytes = self.read.lock().map(|b| b.clone()).unwrap_or_default();
+        (String::from_utf8_lossy(&bytes).into_owned(), open)
+    }
+}
+
 /// Re-invoke this executable with `argv`, capturing stdout/stderr and enforcing a
 /// timeout by polling `try_wait` (no extra dependency). The child inherits the
 /// environment and this process's working directory; its stdin is closed.
@@ -1437,18 +1475,8 @@ fn run_cli(argv: &[String], timeout: Duration) -> Result<CliResult, String> {
         .map_err(|e| format!("failed to spawn c3: {e}"))?;
 
     // Drain both pipes on threads so a full pipe never deadlocks the wait loop.
-    let mut out_pipe = child.stdout.take().expect("stdout piped");
-    let mut err_pipe = child.stderr.take().expect("stderr piped");
-    let out_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = out_pipe.read_to_end(&mut buf);
-        buf
-    });
-    let err_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = err_pipe.read_to_end(&mut buf);
-        buf
-    });
+    let out_pipe = Drain::of(child.stdout.take().expect("stdout piped"));
+    let err_pipe = Drain::of(child.stderr.take().expect("stderr piped"));
 
     let start = Instant::now();
     let mut timed_out = false;
@@ -1468,8 +1496,14 @@ fn run_cli(argv: &[String], timeout: Duration) -> Result<CliResult, String> {
         }
     };
 
-    let stdout = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
-    let stderr = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
+    // (0.3.1) a process the command started may keep a pipe open after the command itself ended: it
+    // does not hold the answer back
+    let by = Instant::now() + PIPE_GRACE;
+    let (stdout, out_open) = out_pipe.take(by);
+    let (mut stderr, err_open) = err_pipe.take(by);
+    if out_open || err_open {
+        stderr.push_str("\n[a process the command started still holds its output; what it writes later is not here]");
+    }
     Ok(CliResult {
         stdout,
         stderr,
@@ -1502,6 +1536,68 @@ fn format_result(r: &CliResult) -> String {
         }
     }
     out
+}
+
+/// (0.3.1) Whether a non-zero exit is the answer to a question about a run rather than a failed
+/// call: a report on standard output of `c3_status`, of `c3_work` asked for its state, or a dry
+/// run's plan. A refusal prints nothing there and stays an error.
+fn is_state(name: &str, args: &Value, r: &CliResult) -> bool {
+    let asks = match name {
+        "c3_status" => true,
+        "c3_work" => matches!(opt_str(args, "action").as_deref(), Some("status" | "wait")),
+        "c3_panel" => opt_bool(args, "dry_run") && r.stdout.contains(PANEL_DRY),
+        _ => false,
+    };
+    asks && !r.timed_out && r.code.is_some() && !r.stdout.trim().is_empty()
+}
+
+/// The first line of a panel's dry run.
+const PANEL_DRY: &str = " (dry run - nothing is executed or written)";
+
+/// (0.3.1) A dry run's plan without the prompts, and where the whole output lies: the prompts of a
+/// panel are several hundred thousand characters, more than a tool result may hold.
+fn plan_only(r: &mut CliResult) {
+    let Some(plan) = plan_of(&r.stdout) else {
+        return;
+    };
+    let path =
+        std::env::temp_dir().join(format!("c3-dry-run-{}.txt", uuid::Uuid::new_v4().simple()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options
+        .open(&path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, r.stdout.as_bytes()));
+    r.stdout = match written {
+        Ok(()) => format!("{plan}\nthe prompts are in {}", path.display()),
+        Err(e) => {
+            format!("{plan}\nthe prompts were left out ({e}); c3 consult --dry-run prints them")
+        }
+    };
+}
+
+/// The plan part of a dry run's output: a single run's lines before its prompt; a panel's lines
+/// before its first member's output and its closing summary. `None`: no dry run's output.
+fn plan_of(out: &str) -> Option<String> {
+    if let Some(at) = out.find(PANEL_DRY) {
+        let id = out[..at].rsplit("Panel ").next()?.trim().to_string();
+        let head = &out[..out.find("\n=== panel ")?];
+        let end = out.rfind(&format!("\nPanel {id}: ")).map(|i| &out[i..]);
+        return Some(format!(
+            "{}\n{}",
+            head.trim_end(),
+            end.unwrap_or("").trim_end()
+        ));
+    }
+    let at = ["\nprompt (stdin, ", "\nprompt (--prompt-file, "]
+        .iter()
+        .filter_map(|m| out.find(m))
+        .min()?;
+    Some(out[..at].trim_end().to_string())
 }
 
 /// True when the CLI run indicates failure (non-zero exit or a timeout).
@@ -1584,7 +1680,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_panel",
-            "description": "Start a review panel: several roster reviewers read the same brief and reply independently, recorded next to the code exactly like `c3_consult`. Runs `c3 consult --panel`. A panel takes MINUTES, so `detach` DEFAULTS TO TRUE: the call returns at once with the three lines `c3 consult --status`/`--wait`/`--id` print, which carry the detach id `c3_status` reads later. Pass `dry_run: true` to print the plan and write nothing (dry_run never carries --detach, since the CLI refuses the two together). C3 never commits: this only reads and records.",
+            "description": "Start a review panel: several roster reviewers read the same brief and reply independently, recorded next to the code exactly like `c3_consult`. Runs `c3 consult --panel`. A panel takes MINUTES, so `detach` DEFAULTS TO TRUE: the call returns at once with the three lines `c3 consult --status`/`--wait`/`--id` print, which carry the detach id `c3_status` reads later. Pass `dry_run: true` for the plan alone; the prompts go to a temporary file it names (dry_run never carries --detach, since the CLI refuses the two together). C3 never commits: this only reads and records.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1610,7 +1706,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_status",
-            "description": "Read the state of a task's detached runs (from `c3_panel` or a detached `c3_consult`): the same output as `c3 consult --status` or, with `wait: true`, `c3 consult --wait`. THE EXIT CODE IS THE ANSWER, returned alongside the text: 0 usable, 1 failed or refused, 2 still running, 3 wait timeout, 4 ambiguous id (name it more precisely with `id`), 5 a required reviewer is missing. Read-only; writes nothing except with `wait: true`, which blocks until the run finishes or `wait_timeout_sec` elapses.",
+            "description": "Read the state of a task's detached runs (from `c3_panel` or a detached `c3_consult`): the same output as `c3 consult --status` or, with `wait: true`, `c3 consult --wait`. THE EXIT CODE IS THE ANSWER, returned alongside the text (never as a failed call): 0 usable - a WARNING line names a panel member that was lost -, 1 failed, 2 still running, 3 wait timeout, 4 ambiguous id (name it more precisely with `id`), 5 a required reviewer is missing. Read-only; writes nothing except with `wait: true`, which blocks until the run finishes or `wait_timeout_sec` elapses.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1896,6 +1992,85 @@ mod tests {
 
     fn req(id: i64, method: &str, params: Value) -> Value {
         json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+    }
+
+    #[test]
+    fn a_state_is_no_failed_call() {
+        let r = |code, out: &str| CliResult {
+            stdout: out.into(),
+            stderr: String::new(),
+            code: Some(code),
+            timed_out: false,
+        };
+        let none = json!({});
+        assert!(is_state(
+            "c3_status",
+            &none,
+            &r(1, "detached x: done, exit 1")
+        ));
+        assert!(is_state("c3_status", &none, &r(2, "detached x: running")));
+        assert!(!is_state("c3_status", &none, &r(1, "")), "a refusal");
+        assert!(is_state(
+            "c3_work",
+            &json!({"action": "status"}),
+            &r(2, "{}")
+        ));
+        assert!(!is_state("c3_work", &none, &r(1, "failed")));
+        let dry = json!({"dry_run": true});
+        let plan = format!("Panel ab{PANEL_DRY}\nx");
+        assert!(is_state("c3_panel", &dry, &r(5, &plan)));
+        assert!(!is_state("c3_panel", &dry, &r(4, "usage")));
+        let mut late = r(2, "x");
+        late.timed_out = true;
+        assert!(!is_state("c3_status", &none, &late));
+    }
+
+    #[test]
+    fn a_dry_run_gives_the_plan_and_names_the_file_of_the_prompts() {
+        let long = "p".repeat(200_000);
+        let panel = format!(
+            "Panel 1a2b{PANEL_DRY}\n  seat 1\n\n=== panel 1a2b member 1 of 1: x ===\n{long}\nPanel 1a2b: 1 of 1 planned\nevery seat of this plan would run"
+        );
+        let single = format!("engine      : codex\nprompt (stdin, 9 bytes):\n{long}");
+        for (all, end) in [
+            (panel, "every seat of this plan would run"),
+            (single, "codex"),
+        ] {
+            let mut r = CliResult {
+                stdout: all.clone(),
+                stderr: String::new(),
+                code: Some(0),
+                timed_out: false,
+            };
+            plan_only(&mut r);
+            let (plan, path) = r.stdout.split_once("\nthe prompts are in ").unwrap();
+            assert!(plan.len() < 300 && plan.ends_with(end), "{plan}");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), all);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(path).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+        assert!(plan_of("codex-consult: refused").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_somebody_keeps_open_does_not_hold_the_answer() {
+        let mut child = Command::new("sh")
+            .args(["-c", "echo said; sleep 20 &"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pipe = Drain::of(child.stdout.take().unwrap());
+        child.wait().unwrap();
+        let start = Instant::now();
+        let (text, open) = pipe.take(start + Duration::from_secs(1));
+        assert_eq!((text.as_str(), open), ("said\n", true));
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

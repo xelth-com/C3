@@ -152,7 +152,7 @@ pub struct PartialTurn {
 }
 
 /// `Format-PartialBody`: per turn a heading, every agent message and reasoning text in stream
-/// order, then the tool calls. Markdown, LF line ends (`codex-consult-common.ps1:4379`).
+/// order (0.3.1: the messages first), then the tool calls. Markdown, LF line ends (`codex-consult-common.ps1:4379`).
 pub fn format_partial_body(turns: &[PartialTurn]) -> String {
     let mut out: Vec<String> = Vec::new();
     for turn in turns {
@@ -172,7 +172,12 @@ pub fn format_partial_body(turns: &[PartialTurn]) -> String {
         }
         let mut n_msg = 0;
         let mut n_rea = 0;
-        for it in &turn.salvage.items {
+        // (0.3.1) what the reviewer said comes first: a finding is lost among reasoning and tool calls
+        let mut items: Vec<&SalvageItem> = turn.salvage.items.iter().collect();
+        if !c3_core::spelling::plugin() {
+            items.sort_by_key(|i| i.kind == "reasoning");
+        }
+        for it in items {
             if it.kind == "reasoning" {
                 n_rea += 1;
                 out.push(format!("**Reasoning {n_rea}:**"));
@@ -516,6 +521,10 @@ mod tests {
         assert!(body.contains("## Turn 1 - the main turn - killed at 902.1 s of 900 s"));
         assert!(body.contains("**Reasoning 1:**"));
         assert!(body.contains("**Agent message 1:**"));
+        assert!(
+            body.find("**Agent message 1:**") < body.find("**Reasoning 1:**"),
+            "{body}"
+        );
         assert!(body.contains("**Tool calls (1):**"));
         assert!(body.contains("- `shell: git diff --stat HEAD~1 (first)`"));
     }

@@ -176,7 +176,7 @@ fn a_reply_prefix_or_a_non_slug_is_refused_as_the_brief_prefix() {
         assert_eq!(o.status.code(), Some(1), "{}", text(&o));
         assert!(
             first(&o).starts_with(&format!(
-                "codex-consult: the brief prefix '{p}' (-BriefPrefix) is a reply prefix: the bridge names its replies handoffs/<NN>-<codex|agy|muse|claudecode|grok|kimi|vibe|mcode|zcode|mimo|qwen|http>-<slug>.*; give the coordinator's briefs a prefix of their own (the default: claude); nothing was started."
+                "codex-consult: the brief prefix '{p}' (--brief-prefix) is a reply prefix: the bridge names its replies handoffs/<NN>-<codex|agy|muse|claudecode|grok|kimi|vibe|mcode|zcode|mimo|qwen|http>-<slug>.*; give the coordinator's briefs a prefix of their own (the default: claude); nothing was started."
             )),
             "{}",
             text(&o)
@@ -194,7 +194,7 @@ fn a_reply_prefix_or_a_non_slug_is_refused_as_the_brief_prefix() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
         first(&o),
-        "codex-consult: the brief prefix 'Bad_Prefix' (-BriefPrefix) must be a lowercase slug (a letter, then letters, digits or dashes; at most 32 characters); nothing was started."
+        "codex-consult: the brief prefix 'Bad_Prefix' (--brief-prefix) must be a lowercase slug (a letter, then letters, digits or dashes; at most 32 characters); nothing was started."
     );
     // a real run is refused the same way, before anything is written
     let o = e.consult(&["--brief-prefix", "muse"], &[]);

@@ -400,7 +400,7 @@ fn a_panel_the_coordinator_lab_rule_leaves_below_its_floor_still_warns() {
     );
     assert!(
         plan.contains(
-            "WARNING: panel floor: a framing panel runs 1 member - framing questions should hear at least 2 reviewers (pass -PanelSize to choose the size explicitly)"
+            "WARNING: panel floor: a framing panel runs 1 member - framing questions should hear at least 2 reviewers (pass --panel-size to choose the size explicitly)"
         ),
         "{stdout}"
     );

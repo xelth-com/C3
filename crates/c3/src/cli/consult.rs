@@ -61,7 +61,7 @@ pub struct ConsultArgs {
     pub stall_sec: i64,
     /// (wave 8 = plugin wave 30) The quota budget of a codex run in percent of its 5-hour window:
     /// the main turn is stopped there, the partial kept (0 = off; unset = CODEX_CONSULT_QUOTA_BUDGET,
-    /// else 90).
+    /// else off: a run that has started goes on to the vendor's own limit).
     #[arg(long, allow_hyphen_values = true)]
     pub budget: Option<i64>,
     /// base..head or base...head (diff-review / acceptance only).
@@ -241,7 +241,11 @@ pub struct ConsultArgs {
     /// (wave 26b, D10) Stop one running member of the task by its handoff number (needs --member).
     #[arg(long)]
     pub kick: bool,
-    /// (wave 26b, D10) The handoff number (NN) --kick acts on.
+    /// (0.3.1) End a detached run (--id), or one member of it (--member), whatever it is doing:
+    /// its reservation is released and its throwaway worktree removed.
+    #[arg(long)]
+    pub cancel: bool,
+    /// (wave 26b, D10) The handoff number (NN) --kick or --cancel acts on.
     #[arg(long, default_value = "")]
     pub member: String,
 }
@@ -353,8 +357,11 @@ pub fn run(args: ConsultArgs) -> i32 {
         wait_timeout_sec_given,
         prune: args.prune,
         kick: args.kick,
+        cancel: args.cancel,
         member: args.member,
         brief_prefix: args.brief_prefix,
+        drawn: None,
+        drawn_panel: None,
     };
     crate::consult::run(opts)
 }
@@ -368,6 +375,7 @@ fn reads_only(a: &ConsultArgs) -> bool {
     let writes = a.wait
         || a.prune
         || a.kick
+        || a.cancel
         || !a.member.is_empty()
         || a.detach
         || !a.detach_id.is_empty()
@@ -449,6 +457,11 @@ mod reads_only_tests {
             ConsultArgs {
                 status: true,
                 kick: true,
+                ..base()
+            },
+            ConsultArgs {
+                status: true,
+                cancel: true,
                 ..base()
             },
             ConsultArgs {

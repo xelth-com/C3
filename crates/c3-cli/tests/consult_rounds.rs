@@ -1,0 +1,851 @@
+//! (0.3.1) Consultations and panels end to end through the real `c3` binary against a fake codex
+//! whose behaviour each test sets per model: one draw per detached run, seats that fall out before a
+//! reply, what the end of a panel says, cancelling.
+//!
+//! Unix only (the fake is a shell script). Nothing reaches a real provider or intake.
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::Value;
+
+/// The fake codex. `modes/<model>.sh` beside it, when there, runs before the reply is written.
+const CODEX: &str = r#"#!/bin/sh
+case "$*" in
+*--version*) echo 'codex-cli 0.155.1-fake'; exit 0;;
+"login status"*) echo 'Logged in using ChatGPT' >&2; exit 0;;
+esac
+here="${0%/*}"
+cat >"$here/last-prompt.txt"
+o=""; p=""; id=""
+for a in "$@"; do
+  [ "$p" = "-o" ] && o="$a"
+  [ "$p" = "resume" ] && id="$a"
+  p="$a"
+done
+[ -n "$id" ] || id="$(cat /proc/sys/kernel/random/uuid)"
+echo "{\"type\":\"thread.started\",\"thread_id\":\"$id\"}"
+echo '{"type":"turn.started"}'
+for m in "$here"/modes/*.sh; do
+  [ -f "$m" ] || continue
+  n="${m##*/}"; n="${n%.sh}"
+  for a in "$@"; do
+    case "$a" in "$n"|"model=$n"|"model=\"$n\"") . "$m"; break;; esac
+  done
+done
+[ -n "$o" ] && cp "$here/reply.json" "$o"
+echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":300,"reasoning_output_tokens":40}}'
+exit 0
+"#;
+
+const ADVISE: &str = r#"{"schema_version":"1","verdict":"ADVISE","verdict_reason":"r","reply_markdown":"m","findings":[],"prior_findings":[],"unproven":[],"first_run_checklist":[]}"#;
+
+struct Env {
+    work: PathBuf,
+    repo: PathBuf,
+}
+
+/// A roster of codex custom providers `P1 :: m1`, `P2 :: m2`, ... of one lab each (`extra` is put
+/// into the entry of that number), every one an endpoint of its own.
+fn setup(tag: &str, count: usize, extra: &[(usize, &str)]) -> Env {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let work = std::env::temp_dir().join(format!("c3-rounds-{tag}-{}-{nanos}", std::process::id()));
+    let repo = work.join("repo");
+    for d in ["home", "userhome", "modes", "repo/.collab/t/handoffs"] {
+        std::fs::create_dir_all(work.join(d)).unwrap();
+    }
+    std::fs::write(repo.join("app.txt"), "one\n").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "t@e.com"],
+        &["config", "user.name", "T"],
+        &["add", "app.txt"],
+        &["commit", "-q", "-m", "init"],
+    ] {
+        let o = Command::new("git").arg("-C").arg(&repo).args(args).output();
+        assert!(o.unwrap().status.success(), "git {args:?}");
+    }
+    let mut toml = String::from("model = \"m1\"\n");
+    let mut entries: Vec<String> = Vec::new();
+    for i in 1..=count {
+        toml.push_str(&format!(
+            "\n[model_providers.P{i}]\nbase_url = \"https://p{i}.example.invalid/v1\"\nenv_key = \"RT_FAKE_KEY\"\nwire_api = \"responses\"\n"
+        ));
+        let more: String = extra
+            .iter()
+            .filter(|(n, _)| *n == i)
+            .map(|(_, e)| format!(",{e}"))
+            .collect();
+        entries.push(format!(
+            r#"{{"provider":"P{i}","model":"m{i}","lab":"lab-{i}"{more}}}"#
+        ));
+    }
+    std::fs::write(work.join("home/config.toml"), toml).unwrap();
+    std::fs::write(work.join("reply.json"), ADVISE).unwrap();
+    std::fs::write(
+        work.join("roster.json"),
+        format!(
+            r#"{{"roster_version":1,"reviewers":[{}]}}"#,
+            entries.join(",")
+        ),
+    )
+    .unwrap();
+    let fake = work.join("fake-codex.sh");
+    std::fs::write(&fake, CODEX).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Env { work, repo }
+}
+
+impl Env {
+    /// What the fake does for `model` before it would reply.
+    fn mode(&self, model: &str, sh: &str) {
+        std::fs::write(self.work.join("modes").join(format!("{model}.sh")), sh).unwrap();
+    }
+
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
+        for (k, _) in std::env::vars() {
+            if ["CODEX_CONSULT_", "FAKE_", "C3_", "ANTHROPIC_", "CLAUDE"]
+                .iter()
+                .any(|p| k.starts_with(p))
+                || c3_core::host::is_host_marker(&k)
+            {
+                cmd.env_remove(&k);
+            }
+        }
+        cmd.current_dir(&self.repo)
+            .env("CODEX_HOME", self.work.join("home"))
+            .env("HOME", self.work.join("userhome"))
+            .env("CODEX_CONSULT_EXE", self.work.join("fake-codex.sh"))
+            .env("CODEX_CONSULT_ROSTER", self.work.join("roster.json"))
+            .env("CODEX_CONSULT_HEALTH", "none")
+            .env("CODEX_CONSULT_TELEMETRY", "off")
+            .env("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T")
+            .env("C3_PRIORS", "off")
+            .env("CODEX_CONSULT_TEST_MODE", "1")
+            .env("RT_FAKE_KEY", "fake-key")
+            .args(args)
+            .stdin(Stdio::null());
+        // the made-up endpoints declare no effort values of their own
+        if !["--status", "--wait", "--cancel"]
+            .iter()
+            .any(|q| args.contains(q))
+        {
+            cmd.args(["--native-effort", "high"]);
+        }
+        cmd
+    }
+
+    fn c3(&self, args: &[&str]) -> (Option<i32>, String) {
+        let o = self.cmd(args).output().expect("run c3");
+        (o.status.code(), text(&o))
+    }
+
+    fn task(&self, task: &str) -> PathBuf {
+        self.repo.join(".collab").join(task)
+    }
+
+    fn consults(&self, task: &str) -> Vec<Value> {
+        json(&self.task(task).join("sessions.json"))["codex"]["consults"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The one status record of `task`'s detached run.
+    fn status(&self, task: &str) -> Value {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(self.task(task))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                let n = p.file_name().unwrap().to_string_lossy().to_string();
+                n.starts_with(".consult.detached-") && n.ends_with(".status.json")
+            })
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        json(&found.remove(0))
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.work);
+        }
+    }
+}
+
+fn json(p: &Path) -> Value {
+    std::fs::read_to_string(p)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn text(o: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
+}
+
+/// The first line of `t` that contains `what`.
+fn line<'a>(t: &'a str, what: &str) -> &'a str {
+    t.lines()
+        .find(|l| l.contains(what))
+        .unwrap_or_else(|| panic!("no line with '{what}':\n{t}"))
+}
+
+// One draw per detached run: the start's line, the background's log, the status record and the
+// ledger name the same reviewer, with a fixed seed and without one.
+#[test]
+fn a_detached_bare_run_keeps_the_reviewer_its_start_drew() {
+    let e = setup("draw", 6, &[]);
+    for (task, seed) in [("a", ""), ("b", ""), ("c", "s1")] {
+        let mut args = vec!["consult", "--task", task, "--prompt", "x", "--detach"];
+        if !seed.is_empty() {
+            args.extend(["--panel-seed", seed]);
+        }
+        let (code, t) = e.c3(&args);
+        assert_eq!(code, Some(0), "{t}");
+        let drew = line(&t, "roster: routed bare default").to_string();
+        let (code, w) = e.c3(&["consult", "--task", task, "--wait"]);
+        assert_eq!(code, Some(0), "{w}");
+        let s = e.status(task);
+        let log = std::fs::read_to_string(s["log"].as_str().unwrap()).unwrap();
+        assert!(log.contains(&drew), "start: {drew}\nlog:\n{log}");
+        let ran = s["members"][0]["lineage"].as_str().unwrap().to_string();
+        assert!(drew.contains(&format!("picked {ran} (")), "{drew} / {ran}");
+        assert!(t.contains(&format!("a single run of {ran} (")), "{t}");
+        let c = e.consults(task);
+        let r = &c[0]["reviewer"];
+        assert!(
+            ran.starts_with(&format!(
+                "{} :: {}",
+                r["provider"].as_str().unwrap(),
+                r["model"].as_str().unwrap()
+            )),
+            "{ran} / {r}"
+        );
+    }
+}
+
+// The same for a panel, although the roster has many more entries by the time the background runs: it
+// seats the reviewers the start announced, in their order, with the start's draw record.
+#[test]
+fn a_detached_panel_keeps_the_seats_its_start_drew() {
+    let e = setup("draw-panel", 6, &[]);
+    let file = e.work.join("roster.json");
+    let mut roster = json(&file);
+    let rows = roster["reviewers"].as_array_mut().unwrap();
+    for i in 0..40 {
+        let mut r = rows[0].clone();
+        r["model"] = format!("later-{i}").into();
+        r["lab"] = format!("later-{i}").into();
+        rows.push(r);
+    }
+    let args = [
+        "consult",
+        "--task",
+        "a",
+        "--prompt",
+        "x",
+        "--panel",
+        "--panel-size",
+        "3",
+        "--detach",
+    ];
+    let race = format!("background-started|write:{}|{roster}", file.display());
+    let o = e
+        .cmd(&args)
+        .env("CODEX_CONSULT_TEST_CONTAIN_RACE", race)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let (code, w) = e.c3(&["consult", "--task", "a", "--wait"]);
+    assert_eq!(code, Some(0), "{w}");
+    let now = json(&file)["reviewers"].as_array().unwrap().len();
+    assert_eq!(now, 46, "the roster was not exchanged");
+    let got = e.consults("a");
+    assert_eq!(got.len(), 3);
+    for c in &got {
+        assert_eq!(
+            c["panel"]["routing"]["eligible"].as_array().unwrap().len(),
+            6,
+            "{c}"
+        );
+        assert!(c["reviewer"]["model"].as_str().unwrap().starts_with('m'));
+    }
+}
+
+/// Arguments of a panel of `task`.
+fn panel<'a>(task: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    let mut v = vec!["consult", "--task", task, "--prompt", "x", "--panel"];
+    v.extend_from_slice(extra);
+    v
+}
+
+/// The fake's turn that its provider turns away before a reply.
+const TURNED_AWAY: &str = r#"echo '{"type":"error","message":"402 Payment Required: usage balance exhausted"}'
+echo '{"type":"turn.failed","error":{"message":"402 Payment Required: usage balance exhausted"}}'
+exit 1
+"#;
+
+// A seat whose provider turns the turn away before any reply goes to the next reviewer of the draw.
+#[test]
+fn a_seat_turned_away_before_a_reply_is_filled_from_the_reserve() {
+    let e = setup("reserve", 4, &[]);
+    e.mode("m1", TURNED_AWAY);
+    let args = panel("a", &["--panel-size", "2", "--panel-order", "roster"]);
+    let (code, t) = e.c3(&args);
+    assert_eq!(code, Some(0), "{t}");
+    let l = line(&t, "re-seating as seat 3: P3 :: m3");
+    assert!(
+        l.contains("turned away before a reply: failed: codex exit 1 - 402"),
+        "{l}"
+    );
+    assert!(line(&t, "replaced by P3 :: m3").contains("P1 :: m1"), "{t}");
+    assert!(!t.contains("panel incomplete"), "{t}");
+    let c = e.consults("a");
+    assert_eq!(c.len(), 3);
+    assert_eq!(
+        c.iter()
+            .filter(|c| c["bridge_outcome"] == "usable reply")
+            .count(),
+        2
+    );
+}
+
+// Without a reserve the panel ends incomplete: the lost seat is named, the exit is 0 because one
+// member answered - and 5 when the lost one was required, whose failure stops nobody.
+#[test]
+fn a_lost_seat_is_named_and_a_required_one_stops_nobody() {
+    let e = setup("lost", 3, &[]);
+    e.mode("m1", TURNED_AWAY);
+    let (code, t) = e.c3(&panel("a", &["--panel-size", "3"]));
+    assert_eq!(code, Some(0), "{t}");
+    line(
+        &t,
+        "WARNING: panel incomplete - no usable reply from P1 :: m1",
+    );
+
+    // (P1 is known to be out now; P2 is turned away for the first time)
+    e.mode("m2", TURNED_AWAY);
+    let more = [
+        "--panel-size",
+        "2",
+        "--require",
+        "#2",
+        "--panel-concurrency",
+        "1",
+    ];
+    let (code, t) = e.c3(&panel("b", &more));
+    assert_eq!(code, Some(5), "{t}");
+    line(
+        &t,
+        "required member without a usable reply: P2 :: m2 - exit 5",
+    );
+    assert_eq!(e.consults("b").len(), 2, "{t}");
+}
+
+// A reviewer whose availability check reaches no answer: seated only when no checked one is left.
+#[test]
+fn an_unchecked_reviewer_is_seated_last() {
+    let e = setup("unchecked", 2, &[]);
+    let file = e.work.join("roster.json");
+    let mut r = json(&file);
+    let mut odd = r["reviewers"][0].clone();
+    for (k, v) in [
+        ("provider", "agy"),
+        ("model", "g1"),
+        ("lab", "lab-g"),
+        ("engine", "agy"),
+    ] {
+        odd[k] = v.into();
+    }
+    r["reviewers"].as_array_mut().unwrap().insert(0, odd);
+    std::fs::write(&file, r.to_string()).unwrap();
+    let agy = e.work.join("fake-agy.sh");
+    std::fs::write(&agy, "#!/bin/sh\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |size: &str| {
+        let o = e
+            .cmd(&panel("a", &["--panel-size", size, "--dry-run"]))
+            .env("CODEX_CONSULT_AGY_EXE", &agy)
+            .env("CODEX_CONSULT_TEST_LOGIN_TIMEOUT", "1")
+            .output()
+            .unwrap();
+        text(&o)
+    };
+    let t = run("2");
+    assert!(line(&t, "#1 agy :: g1").contains("skipped: "), "{t}");
+    let t = run("3");
+    let l = line(&t, "#1 agy :: g1");
+    assert!(
+        l.contains("member, n=") && l.contains("seated unchecked"),
+        "{t}"
+    );
+}
+
+// In a fork panel a member without an earlier thread starts a new one; the plan says so, and its
+// last line names who would not run.
+#[test]
+fn a_fork_panel_starts_a_new_thread_where_nothing_can_be_forked() {
+    let e = setup("fork", 2, &[]);
+    let (code, t) = e.c3(&[
+        "consult",
+        "--task",
+        "a",
+        "--prompt",
+        "x",
+        "--provider",
+        "P1",
+        "--model",
+        "m1",
+    ]);
+    assert_eq!(code, Some(0), "{t}");
+    let args = ["--panel-size", "2", "--mode", "fork", "--require", "#2"];
+    let mut dry = args.to_vec();
+    dry.push("--dry-run");
+    let (code, t) = e.c3(&panel("a", &dry));
+    assert_eq!(code, Some(0), "{t}");
+    let why = "new thread - no earlier thread of it in this task";
+    assert!(line(&t, "#2 P2 :: m2").contains(why), "{t}");
+    assert!(!line(&t, "#1 P1 :: m1").contains(why), "{t}");
+    line(&t, "every seat of this plan would run");
+    let (code, t) = e.c3(&panel("a", &args));
+    assert_eq!(code, Some(0), "{t}");
+    let c = e.consults("a");
+    let mode = |p: &str| {
+        c.iter()
+            .rev()
+            .find(|c| c["reviewer"]["provider"] == p)
+            .unwrap()["mode"]
+            .clone()
+    };
+    assert_eq!((mode("P1"), mode("P2")), ("fork".into(), "new".into()));
+}
+
+// `--require <label>` leaves the label's on-request entry out; alone it is refused.
+#[test]
+fn a_required_label_does_not_seat_an_on_request_entry() {
+    let e = setup("onreq", 3, &[(2, r#""ext":{"c3":{},"on_request":true}"#)]);
+    let file = e.work.join("roster.json");
+    let mut r = json(&file);
+    r["reviewers"][1]["provider"] = "P1".into();
+    std::fs::write(&file, r.to_string()).unwrap();
+    let dry = ["--panel-size", "1", "--dry-run", "--require"];
+    let with = |what: &'static str| {
+        let mut a = dry.to_vec();
+        a.push(what);
+        e.c3(&panel("a", &a))
+    };
+    let (code, t) = with("P1");
+    assert_eq!(code, Some(0), "{t}");
+    assert!(line(&t, "#1 P1 :: m1").contains("member"), "{t}");
+    assert!(line(&t, "#2 P1 :: m2").contains("on request only"), "{t}");
+    let (_, t) = with("#2");
+    assert!(line(&t, "#2 P1 :: m2").contains("member"), "{t}");
+    r["reviewers"].as_array_mut().unwrap().remove(0);
+    std::fs::write(&file, r.to_string()).unwrap();
+    let (code, t) = with("P1");
+    assert_eq!(code, Some(1), "{t}");
+    assert!(
+        t.contains("'P1' names only entries that run on request"),
+        "{t}"
+    );
+}
+
+// A brief that names a range, a reviewer without a shell, no `--diff`: the patch is attached and
+// said once; a refusal spells the flags as the binary takes them.
+#[test]
+fn a_range_a_reviewer_cannot_read_is_attached_as_a_patch() {
+    let e = setup("range", 1, &[]);
+    std::fs::write(e.repo.join("app.txt"), "two\n").unwrap();
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["commit", "-qam", "two"])
+        .output();
+    assert!(o.unwrap().status.success());
+    std::fs::write(
+        e.work.join("roster.json"),
+        r#"{"roster_version":1,"reviewers":[{"provider":"Z","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"RT_FAKE_KEY"}}]}"#,
+    )
+    .unwrap();
+    let claude = e.work.join("fake-claude.sh");
+    std::fs::write(&claude, "#!/bin/sh\necho '2.1.300 (Claude Code)'\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |prompt: &str, more: &[&str]| {
+        let mut a = vec![
+            "consult",
+            "--task",
+            "a",
+            "--provider",
+            "Z",
+            "--model",
+            "glm-5.3",
+        ];
+        a.extend(["--prompt", prompt]);
+        a.extend_from_slice(more);
+        let o = e
+            .cmd(&a)
+            .env("CODEX_CONSULT_CLAUDE_EXE", &claude)
+            .output()
+            .unwrap();
+        text(&o)
+    };
+    let t = run("Review HEAD~1..HEAD.", &["--dry-run"]);
+    assert_eq!(
+        t.matches("HEAD~1..HEAD is attached as a patch file")
+            .count(),
+        1,
+        "{t}"
+    );
+    assert!(!t.contains("has no shell to run git: pass"), "{t}");
+    let t = run("Review gone/x..HEAD.", &["--dry-run"]);
+    assert!(t.contains("pass --diff gone/x..HEAD so the change"), "{t}");
+    let t = run("x", &["--dry-run", "--mode", "fork", "--thread", "nope"]);
+    assert!(!t.contains("-Mode"), "{t}");
+}
+
+/// The recovery records of a task, by file name.
+fn pending(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with(".consult.pending"))
+        .collect()
+}
+
+/// Look every 100 ms, at most 60 s, until `there` is true.
+fn wait_for(what: &str, mut there: impl FnMut() -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !there() {
+        assert!(std::time::Instant::now() < until, "never: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+fn worktrees(e: &Env) -> usize {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+        .unwrap();
+    text(&o).matches("c3-kimi-wt-").count()
+}
+
+const HANGS: &str = "echo $$ >\"$here/hangs-$n.pid\"; sleep 120";
+
+fn hangs(e: &Env, model: &str) -> bool {
+    e.work.join(format!("hangs-{model}.pid")).exists()
+}
+
+// `--cancel` ends a detached run that reads a revision: its processes, its reservation and its
+// throwaway worktree go, the record says `cancelled`, and the next run of the task starts.
+#[test]
+fn a_cancelled_run_leaves_nothing_behind() {
+    let e = setup("cancel", 1, &[]);
+    e.mode("m1", HANGS);
+    let (code, t) = e.c3(&[
+        "consult", "--task", "t", "--prompt", "x", "--rev", "HEAD", "--detach",
+    ]);
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the engine turn", || hangs(&e, "m1"));
+    let id = e.status("t")["id8"].as_str().unwrap().to_string();
+    let log = std::fs::read_to_string(e.status("t")["log"].as_str().unwrap()).unwrap();
+    assert!(
+        line(&log, "preparing: worktree").starts_with("phase       : 20"),
+        "{log}"
+    );
+    assert_eq!(worktrees(&e), 1);
+    let record = pending(&e.task("t"));
+    assert_eq!(record.len(), 1, "{record:?}");
+    let named = json(&e.task("t").join(&record[0]))["worktree"].clone();
+    assert!(Path::new(named.as_str().unwrap()).is_dir(), "{named}");
+
+    let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(t.contains("removed its throwaway worktree"), "{t}");
+    assert!(
+        t.contains(&format!("detached run {id} is cancelled.")),
+        "{t}"
+    );
+    assert_eq!(worktrees(&e), 0);
+    assert!(pending(&e.task("t")).is_empty());
+    let s = e.status("t");
+    assert_eq!(s["members"][0]["state"], "cancelled", "{s}");
+    assert!(s["death"].is_null(), "{s}");
+    let (code, t) = e.c3(&["consult", "--task", "t", "--status"]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("cancelled by the operator at 20"), "{t}");
+    // a second time there is nothing to cancel
+    let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("has already ended"), "{t}");
+    e.mode("m1", "");
+    let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x"]);
+    assert_eq!(code, Some(0), "{t}");
+}
+
+// A member that waits for its place, and one whose turn runs, are cancelled one by one; the others
+// go on and the panel ends in order.
+#[test]
+fn a_member_is_cancelled_waiting_or_running() {
+    let e = setup("cancel-member", 3, &[]);
+    e.mode("m1", HANGS);
+    let (code, t) = e.c3(&[
+        "consult",
+        "--task",
+        "t",
+        "--prompt",
+        "x",
+        "--panel",
+        "--panel-all",
+        "--panel-order",
+        "roster",
+        "--panel-concurrency",
+        "1",
+        "--detach",
+    ]);
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the first member's turn", || hangs(&e, "m1"));
+    let s = e.status("t");
+    let id = s["id8"].as_str().unwrap().to_string();
+    let nn = |i: usize| s["members"][i]["handoff"].as_str().unwrap().to_string();
+    assert_eq!(s["members"][1]["state"], "pending", "{s}");
+    let cancel = |nn: &str| {
+        e.c3(&[
+            "consult", "--task", "t", "--cancel", "--id", &id, "--member", nn,
+        ])
+    };
+    let (code, t) = cancel(&nn(1));
+    assert_eq!(code, Some(0), "{t}");
+    let (code, t) = cancel(&nn(0));
+    assert_eq!(code, Some(0), "{t}");
+    let (code, w) = e.c3(&["consult", "--task", "t", "--wait"]);
+    assert_eq!(code, Some(0), "{w}");
+    let s = e.status("t");
+    let states: Vec<&str> = (0..3)
+        .map(|i| s["members"][i]["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["cancelled", "cancelled", "usable"], "{w}");
+    assert!(pending(&e.task("t")).is_empty());
+    assert_eq!(e.consults("t").len(), 1);
+    let (code, t) = cancel("77");
+    assert_eq!(code, Some(1), "{t}");
+}
+
+// A background that was killed leaves its worktree; the next run of the task removes it with the
+// record, and `--status --prune` does so too. The report of a run that prepares does not call it running.
+#[test]
+fn a_dead_runs_worktree_goes_with_its_record() {
+    for prune in [false, true] {
+        let e = setup("dead", 1, &[]);
+        e.mode("m1", HANGS);
+        let start = ["consult", "--task", "t", "--prompt", "x", "--rev", "HEAD"];
+        let (code, t) = e.c3(&[&start[..], &["--detach"]].concat());
+        assert_eq!(code, Some(0), "{t}");
+        wait_for("the engine turn", || hangs(&e, "m1"));
+        let engine = std::fs::read_to_string(e.work.join("hangs-m1.pid")).unwrap();
+        let bridge = e.status("t")["pid"].to_string();
+        for pid in [bridge.as_str(), engine.trim()] {
+            assert!(Command::new("kill")
+                .args(["-9", pid])
+                .status()
+                .unwrap()
+                .success());
+        }
+        let gone = |pid: &str| {
+            !std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").starts_with(" Z"))
+        };
+        wait_for("both ended", || gone(&bridge) && gone(engine.trim()));
+        assert_eq!(worktrees(&e), 1);
+        e.mode("m1", "");
+        let args: &[&str] = if prune {
+            &["consult", "--task", "t", "--status", "--prune"]
+        } else {
+            &start
+        };
+        let (_, t) = e.c3(args);
+        assert!(t.contains("removed its throwaway worktree"), "{t}");
+        assert_eq!(worktrees(&e), 0, "{t}");
+    }
+}
+
+// Before its engine turn a member's record names what it does; `--status` says it.
+#[test]
+fn the_status_names_the_phase_before_the_turn() {
+    let e = setup("phase", 1, &[]);
+    e.mode("m1", HANGS);
+    let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x", "--detach"]);
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the engine turn", || hangs(&e, "m1"));
+    let status = || e.c3(&["consult", "--task", "t", "--status"]).1;
+    assert!(status().contains(" - running ("), "{}", status());
+    let record = e.task("t").join(&pending(&e.task("t"))[0]);
+    let mut r = json(&record);
+    for (state, phase, shown) in [
+        ("reserved", "worktree", "preparing: worktree"),
+        ("reserved", "", "preparing: provider check"),
+        ("launching", "", "preparing: the reviewer is being started"),
+    ] {
+        r["state"] = state.into();
+        r["phase"] = phase.into();
+        std::fs::write(&record, r.to_string()).unwrap();
+        assert!(status().contains(&format!(" - {shown} (")), "{}", status());
+    }
+    let id = e.status("t")["id8"].as_str().unwrap().to_string();
+    let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(0), "{t}");
+}
+
+/// The fake writes a rollout whose 5-hour window is 95 % used, `$KB` KB long, and says one thing.
+const SPENDS: &str = r#"
+d="$CODEX_HOME/sessions/$(date +%Y/%m/%d)"; mkdir -p "$d"; r="$d/rollout-x-$id.jsonl"
+now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+echo "{\"timestamp\":\"$now\",\"type\":\"session_meta\",\"payload\":{\"id\":\"$id\"}}" >"$r"
+head -c 700000 /dev/zero | tr '\0' ' ' >>"$r"; echo >>"$r"
+echo "{\"timestamp\":\"$now\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":null,\"rate_limits\":{\"limit_id\":\"codex\",\"primary\":{\"used_percent\":95.0,\"window_minutes\":300,\"resets_at\":$(($(date +%s)+7200))},\"secondary\":null}}}" >>"$r"
+echo '{"type":"item.completed","item":{"id":"i1","type":"reasoning","text":"thinking"}}'
+echo '{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"one finding"}}'
+sleep 3
+"#;
+
+// A run that has started is not cut at a share of its window; `--budget` still does it, says whose
+// stop it was, and the thread may be resumed although it is long.
+#[test]
+fn only_a_budget_that_was_given_stops_a_run() {
+    let e = setup("budget", 1, &[]);
+    e.mode("m1", SPENDS);
+    let run = |args: &[&str]| {
+        let all = [&["consult", "--task", "t", "--provider", "P1"][..], args].concat();
+        let o = e
+            .cmd(&all)
+            .env("CODEX_CONSULT_TEST_BUDGET_POLL_MS", "200")
+            .output()
+            .unwrap();
+        (o.status.code(), text(&o))
+    };
+    let (code, t) = run(&["--prompt", "x"]);
+    assert_eq!(code, Some(0), "{t}");
+    let (code, t) = run(&["--prompt", "x", "--mode", "new", "--budget", "90"]);
+    assert_ne!(code, Some(0), "{t}");
+    let c = e.consults("t").pop().unwrap();
+    let outcome = c["bridge_outcome"].as_str().unwrap();
+    assert!(
+        outcome.starts_with("failed: stopped at the quota budget: "),
+        "{outcome}"
+    );
+    assert!(
+        outcome.contains(
+            "C3's own budget of 90 % stopped it (--budget), not the vendor's limit; --budget 0"
+        ),
+        "{outcome}"
+    );
+    let partial =
+        std::fs::read_to_string(e.task("t").join(c["partial_reply"].as_str().unwrap())).unwrap();
+    assert!(
+        partial.find("one finding").unwrap() < partial.find("thinking").unwrap(),
+        "{partial}"
+    );
+    let thread = c["thread"].as_str().unwrap().to_string();
+    e.mode("m1", "");
+    let resume = ["--prompt", "go on", "--mode", "resume", "--thread", &thread];
+    let (code, t) = run(&resume);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(
+        t.contains("C3 itself stopped the last run of thread"),
+        "{t}"
+    );
+    // that run ended by itself: the size counts again
+    let (code, t) = run(&resume);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("CODEX_CONSULT_FORK_MAX_KB"), "{t}");
+}
+
+// C3 stopped for longer than the stall limit, as in a sleep of the machine: the turn is not a stall.
+#[test]
+fn a_sleep_of_the_machine_is_no_stall() {
+    let e = setup("sleep", 1, &[]);
+    e.mode("m1", "echo $$ >\"$here/hangs-$n.pid\"; sleep 2");
+    let child = e
+        .cmd(&[
+            "consult",
+            "--task",
+            "t",
+            "--prompt",
+            "x",
+            "--stall-sec",
+            "4",
+        ])
+        .env("CODEX_CONSULT_TEST_SLEEP_GAP_SEC", "3")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for("the engine turn", || hangs(&e, "m1"));
+    let pid = child.id().to_string();
+    let signal = |s: &str| {
+        assert!(Command::new("kill")
+            .args([s, &pid])
+            .status()
+            .unwrap()
+            .success())
+    };
+    // the engine sleeps too
+    let engine = std::fs::read_to_string(e.work.join("hangs-m1.pid")).unwrap();
+    let both = |s: &str| {
+        signal(s);
+        let k = Command::new("kill").args([s, engine.trim()]).status();
+        assert!(k.unwrap().success());
+    };
+    both("-STOP");
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    both("-CONT");
+    let o = child.wait_with_output().unwrap();
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(t.contains("C3 did not run for "), "{t}");
+    let c = e.consults("t").pop().unwrap();
+    let reply = std::fs::read_to_string(e.task("t").join(c["reply"].as_str().unwrap())).unwrap();
+    assert!(reply.contains("the machine slept?"), "{reply}");
+}
+
+// The report of a panel that lost its required reviewer says so and calls nothing a death; exit 5 is
+// kept for `--status`.
+#[test]
+fn an_incomplete_panel_is_no_death() {
+    let e = setup("incomplete", 2, &[]);
+    e.mode("m1", TURNED_AWAY);
+    let mut args = panel("t", &["--require", "#1", "--panel-all"]);
+    args.push("--detach");
+    let (code, t) = e.c3(&args);
+    assert_eq!(code, Some(0), "{t}");
+    let (code, w) = e.c3(&["consult", "--task", "t", "--wait"]);
+    assert_eq!(code, Some(5), "{w}");
+    assert!(w.contains("WARNING: panel incomplete"), "{w}");
+    assert!(!w.contains("vanished") && !w.contains("death"), "{w}");
+    // a failed single run ended too
+    let e = setup("failed-one", 1, &[]);
+    e.mode("m1", TURNED_AWAY);
+    let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x", "--detach"]);
+    assert_eq!(code, Some(0), "{t}");
+    let (code, w) = e.c3(&["consult", "--task", "t", "--wait"]);
+    assert_eq!(code, Some(1), "{w}");
+    assert!(
+        w.contains("ended with a failure") && !w.contains("vanished"),
+        "{w}"
+    );
+}

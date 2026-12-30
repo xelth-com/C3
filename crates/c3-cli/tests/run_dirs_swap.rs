@@ -620,15 +620,19 @@ fn a_wait_says_when_a_later_runs_record_is_gone() {
         std::fs::rename(work.join(&later), e.work.join("moved-away")).unwrap();
         w.join().unwrap()
     });
-    std::fs::write(&go, "").unwrap();
-    let ended = |d: PathBuf| {
-        let state = json(&d.join("run.json"))["status"].clone();
-        state != "running" && !state.is_null()
-    };
+    // the background processes: a final record is not their end, and the test's folder goes when it
+    // returns
+    let owner = |d: &Path| json(&d.join("run.json"))["pid"].as_i64().expect("a pid");
     let first = names(&work).into_iter().find(|n| n.starts_with("01-"));
     let first = work.join(first.unwrap());
+    let owners = [owner(&first), owner(&e.work.join("moved-away"))];
+    std::fs::write(&go, "").unwrap();
+    let runs = |pid: &i64| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").starts_with(" Z"))
+    };
     let until = std::time::Instant::now() + Duration::from_secs(60);
-    while !(ended(first.clone()) && ended(e.work.join("moved-away"))) {
+    while owners.iter().any(runs) {
         assert!(std::time::Instant::now() < until, "a worker did not end");
         std::thread::sleep(Duration::from_millis(200));
     }

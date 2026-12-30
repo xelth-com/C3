@@ -1032,6 +1032,11 @@ pub(crate) struct PanelMemberRow {
     pub skip_kind: String,
     /// The verdict's `until` (an unavailable entry's way back), `None` otherwise.
     pub until: Option<DateTime<FixedOffset>>,
+    /// (0.3.1) the availability check reached no answer. Skip kind `unchecked`: a panel seats such a
+    /// row only when it is required or no checked reviewer is left for the seat.
+    pub unchecked: bool,
+    /// (0.3.1) `low quota: ...` of an available verdict (a window at 80 % or more), else `""`.
+    pub low_quota: String,
 }
 
 /// `Format-RequiredOutage`: `#<n> <lineage> (<reason>[; back <local>, <relative>])` - a required
@@ -1152,6 +1157,9 @@ impl Ctx {
             let mut reason = String::new();
             let mut skip_kind = String::new();
             let mut until: Option<DateTime<FixedOffset>> = None;
+            let mut unchecked = false;
+            let mut unchecked_why = String::new();
+            let mut low_quota = String::new();
             let health = if id.resolved {
                 Some(endpoint_health(
                     &self.consults,
@@ -1176,11 +1184,20 @@ impl Ctx {
                 );
                 // (wave 29b, E5) a usage limit on another route of the entry's plan
                 let verdict = self.plan_verdict(verdict, e, &id, true);
-                if verdict.state != "available" {
+                if verdict.state == "unknown"
+                    && verdict.kind == "unknown"
+                    && !c3_core::spelling::plugin()
+                {
+                    // the gates below still judge it; without one it is held back at the end
+                    unchecked = true;
+                    unchecked_why = verdict.reason.clone();
+                } else if verdict.state != "available" {
                     state = "skipped".into();
                     reason = verdict.reason.clone();
                     skip_kind = "unavailable".into();
                     until = verdict.until;
+                } else if let Some(at) = verdict.reason.find("low quota: ") {
+                    low_quota = verdict.reason[at..].trim_end_matches(')').to_string();
                 }
             }
             // (0.2.4, reviewer-protection, F06-1) on-request and the reserve hold are judged BEFORE
@@ -1247,6 +1264,11 @@ impl Ctx {
                 reason = light_hold_reason(purpose_label);
                 skip_kind = "light".into();
             }
+            if state == "run" && unchecked {
+                state = "skipped".into();
+                reason = unchecked_why;
+                skip_kind = "unchecked".into();
+            }
             members.push(PanelMemberRow {
                 entry: e.clone(),
                 identity: id,
@@ -1254,6 +1276,8 @@ impl Ctx {
                 reason,
                 skip_kind,
                 until,
+                unchecked,
+                low_quota,
             });
         }
         // (0.2.19) a stand-in runs only while its primary is out. Not for the entries a `-Require`
@@ -1347,8 +1371,11 @@ pub(crate) fn apply_stand_in_rule(
             continue;
         }
         let out = match members.iter().find(|m| m.entry.position == p) {
-            Some(pm) => matches!(pm.skip_kind.as_str(), "refused" | "unavailable")
-                .then(|| pm.reason.clone()),
+            Some(pm) => matches!(
+                pm.skip_kind.as_str(),
+                "refused" | "unavailable" | "unchecked"
+            )
+            .then(|| pm.reason.clone()),
             None => outside(p),
         };
         let m = &mut members[i];

@@ -248,7 +248,7 @@ fn a_panel_starts_new_threads_by_default_and_forks_only_when_asked() {
     );
     let t = text(&d);
     assert!(
-        t.contains("use -Mode new, or raise CODEX_CONSULT_FORK_MAX_KB (now 1)"),
+        t.contains("use --mode new, or raise CODEX_CONSULT_FORK_MAX_KB (now 1)"),
         "{t}"
     );
     assert_eq!(

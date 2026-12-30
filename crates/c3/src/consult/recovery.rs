@@ -40,6 +40,35 @@ pub struct RecoveryItem {
     /// file name without a panel parent (`parent_pid`). A run that is itself a concurrent
     /// detached single run does not wait for it or refuse on it.
     pub concurrent: bool,
+    /// (0.3.1) The throwaway worktree the record names (`""`: none).
+    pub worktree: String,
+}
+
+/// (0.3.1) The throwaway worktree a recovery record names, `""` when it names none.
+pub fn recorded_worktree(record: &serde_json::Value) -> String {
+    record
+        .get("worktree")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// (0.3.1) Remove the throwaway worktree a dead run recorded, and say so. Only a path C3 itself
+/// makes, registered as such a worktree of `repo` and owned by no live run; anything else stays and
+/// is named. `None`: nothing was recorded, or it is gone.
+pub fn release_worktree(repo: &std::path::Path, recorded: &str) -> Option<String> {
+    if recorded.is_empty() {
+        return None;
+    }
+    let done = crate::engines::worktree::reusable_worktree_path(recorded)
+        .and_then(|p| crate::setup::branches::remove_recorded_worktree(repo, &p));
+    match done {
+        Ok(true) => Some(format!("removed its throwaway worktree {recorded}")),
+        Ok(false) => None,
+        Err(why) => Some(format!(
+            "its throwaway worktree {recorded} was left in place: {why}"
+        )),
+    }
 }
 
 /// The whole recovery assessment of a task.
@@ -146,8 +175,10 @@ pub fn assess(store: &FilesStore, task: &TaskSlug) -> Recovery {
             && !record
                 .get("kill_unconfirmed")
                 .is_some_and(|v| !v.is_null() && v != &serde_json::Value::Bool(false));
+        let worktree = recorded_worktree(&record);
         items.push(RecoveryItem {
             path,
+            worktree,
             name,
             state,
             n,
@@ -408,6 +439,7 @@ mod tests {
     fn cleared_line_when_ledger_entry_exists() {
         // Formatting only: a non-recovered (cleared) record reads "cleared the recovery record".
         let it = RecoveryItem {
+            worktree: String::new(),
             path: PathBuf::from("/x/.consult.pending.json"),
             name: ".consult.pending.json".into(),
             state: "survivors".into(),
@@ -428,6 +460,7 @@ mod tests {
     #[test]
     fn member_record_line_names_the_file() {
         let it = RecoveryItem {
+            worktree: String::new(),
             path: PathBuf::from("/x/.consult.pending-07.json"),
             name: ".consult.pending-07.json".into(),
             state: "reserved".into(),

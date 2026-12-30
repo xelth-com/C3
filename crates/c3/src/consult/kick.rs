@@ -32,7 +32,7 @@ fn kick_wait_ms() -> u64 {
 }
 
 fn misuse(msg: &str) -> i32 {
-    eprintln!("{TOOL}: {msg}");
+    eprintln!("{TOOL}: {}", crate::consult::flags::flags(msg));
     4
 }
 fn fail(msg: &str) -> i32 {

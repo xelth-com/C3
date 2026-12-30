@@ -332,9 +332,9 @@ fn refusals_name_claude() {
     let cases: Vec<(Vec<&str>, &str)> = vec![
         (vec!["--engine", "claude", "--model", "gpt-5.1"], "codex-consult: the claude model 'gpt-5.1' is not in the claude engine's model table"),
         (vec!["--engine", "claude"], "codex-consult: the claude engine needs a model"),
-        (vec!["--engine", "claude", "--model", "sonnet", "--schema-transport", "output-schema"], "codex-consult: -SchemaTransport output-schema is refused for the claude engine: it takes native or prompt-only"),
-        (vec!["--schema-transport", "native"], "codex-consult: -SchemaTransport native is for the agy, muse and claude engines"),
-        (vec!["--max-model-steps", "4"], "codex-consult: -MaxModelSteps is for an engine with a model-step cap (muse --max-model-steps, claude --max-turns); the codex engine has none."),
+        (vec!["--engine", "claude", "--model", "sonnet", "--schema-transport", "output-schema"], "codex-consult: --schema-transport output-schema is refused for the claude engine: it takes native or prompt-only"),
+        (vec!["--schema-transport", "native"], "codex-consult: --schema-transport native is for the agy, muse and claude engines"),
+        (vec!["--max-model-steps", "4"], "codex-consult: --max-model-steps is for an engine with a model-step cap (muse --max-model-steps, claude --max-turns); the codex engine has none."),
     ];
     for (args, want) in cases {
         let mut a = vec!["--dry-run"];
@@ -1545,7 +1545,7 @@ fn diff_hands_the_reviewer_a_patch_and_a_named_range_without_it_is_warned() {
     let t = text(&x);
     assert_eq!(x.status.code(), Some(0), "{t}");
     assert!(
-        t.contains("WARNING: the brief names the git range `HEAD~1..HEAD`, but the claude reviewer has no shell to run git: pass -Diff HEAD~1..HEAD"),
+        t.contains("diff        : HEAD~1..HEAD is attached as a patch file: the brief names it and the claude reviewer has no shell to run git"),
         "{t}"
     );
 
@@ -1612,7 +1612,7 @@ fn diff_hands_the_reviewer_a_patch_and_a_named_range_without_it_is_warned() {
     let tz = text(&z);
     assert_eq!(z.status.code(), Some(1), "{tz}");
     assert!(
-        tz.contains("-Diff 'nope..HEAD': 'nope' is not a commit git knows"),
+        tz.contains("--diff 'nope..HEAD': 'nope' is not a commit git knows"),
         "{tz}"
     );
 }
