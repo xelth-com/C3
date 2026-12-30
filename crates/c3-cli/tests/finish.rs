@@ -67,6 +67,9 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
             "CLAUDE_CONFIG_DIR",
             std::env::temp_dir().join("c3-test-no-claude-config"),
         )
+        // nor the developer's home, whose plugin copies `c3 doctor --fix` mends
+        .env("HOME", std::env::temp_dir().join("c3-test-no-home"))
+        .env("USERPROFILE", std::env::temp_dir().join("c3-test-no-home"))
         // (dashboard) never the developer's list of projects, which `c3 finish` adds to
         .env(
             "CODEX_HOME",
@@ -1346,6 +1349,9 @@ fn spawn_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> std::process::
             "CLAUDE_CONFIG_DIR",
             std::env::temp_dir().join("c3-test-no-claude-config"),
         )
+        // nor the developer's home, whose plugin copies `c3 doctor --fix` mends
+        .env("HOME", std::env::temp_dir().join("c3-test-no-home"))
+        .env("USERPROFILE", std::env::temp_dir().join("c3-test-no-home"))
         .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE")

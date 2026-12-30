@@ -813,8 +813,9 @@ pub struct RequiredReviewers {
     /// `""` | `-Require` | `-Require none` | `roster require.<purpose>`.
     pub source: String,
     pub error: String,
-    /// What the roster file requires and this session's roster leaves out: said, not required.
-    pub dropped: Vec<String>,
+    /// What the roster file requires and this session's roster leaves out - (the matcher, the
+    /// entries as `#<n>, #<m>`): said, not required.
+    pub dropped: Vec<(String, String)>,
 }
 
 /// `Resolve-RequiredReviewers` (D7): `-Require`'s matchers (`explicit`; `none` alone drops the
@@ -862,6 +863,7 @@ pub fn resolve_required_reviewers(
         return r;
     }
     let mut set: Vec<i64> = Vec::new();
+    let mut gone: Vec<String> = Vec::new();
     for m in &matchers {
         let (positions, err) = resolve_reviewer_matcher(&roster.entries, m);
         if !err.is_empty() {
@@ -887,29 +889,6 @@ pub fn resolve_required_reviewers(
             );
             return r;
         }
-        // (`c3 roster session`) what the command requires is refused when this session's roster
-        // leaves it out; what the roster file requires gives way to the session's word, and is said
-        let role = c3_core::roster::SessionRole::of_purpose(purpose);
-        let (left_out, active): (Vec<i64>, Vec<i64>) = active.into_iter().partition(|p| {
-            roster
-                .entries
-                .iter()
-                .any(|e| e.position as i64 == *p && roster.session_out(e, role).is_some())
-        });
-        if active.is_empty() && !left_out.is_empty() {
-            if explicit {
-                r.error = format!(
-                    "{}: '{}' is outside this session's roster for the role {}{}",
-                    r.source,
-                    m.trim(),
-                    role.as_str(),
-                    roster.session_note()
-                );
-                return r;
-            }
-            r.dropped.push(m.trim().to_string());
-            continue;
-        }
         // (0.3.1) a bare label never seats an on-request entry: only `#<n>` or the full name does
         let exact = m.trim().starts_with('#') || m.contains(" :: ");
         let named: Vec<i64> = active
@@ -924,18 +903,51 @@ pub fn resolve_required_reviewers(
                         .any(|e| e.position as i64 == *p && e.on_request)
             })
             .collect();
+        let list = |of: &[i64]| {
+            of.iter()
+                .map(|p| format!("#{p}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
         if named.is_empty() {
             r.error = format!(
                 "{}: '{}' names only entries that run on request; name the one you mean ({})",
                 r.source,
                 m.trim(),
-                active
-                    .iter()
-                    .map(|p| format!("#{p}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                list(&active)
             );
             return r;
+        }
+        // (`c3 roster session`) what the command requires is refused when this session's roster
+        // leaves any of it out; what the roster file requires gives way to the session's word for
+        // the entries left out, and is said
+        let role = c3_core::roster::SessionRole::of_purpose(purpose);
+        let (left_out, named): (Vec<i64>, Vec<i64>) = named.into_iter().partition(|p| {
+            roster
+                .entries
+                .iter()
+                .any(|e| e.position as i64 == *p && roster.session_out(e, role).is_some())
+        });
+        if !left_out.is_empty() {
+            if explicit {
+                let what = if named.is_empty() {
+                    "is".to_string()
+                } else {
+                    format!("names {}, which is", list(&left_out))
+                };
+                r.error = format!(
+                    "{}: '{}' {what} outside this session's roster for the role {}{}",
+                    r.source,
+                    m.trim(),
+                    role.as_str(),
+                    roster.session_note()
+                );
+                return r;
+            }
+            r.dropped.push((m.trim().to_string(), list(&left_out)));
+            if named.is_empty() {
+                gone.push(m.trim().to_string());
+            }
         }
         for p in named {
             if !set.contains(&p) {
@@ -945,7 +957,7 @@ pub fn resolve_required_reviewers(
     }
     set.sort_unstable();
     r.positions = set;
-    matchers.retain(|m| !r.dropped.iter().any(|d| d == m.trim()));
+    matchers.retain(|m| !gone.iter().any(|g| g == m.trim()));
     r.matchers = matchers;
     r
 }
@@ -2934,6 +2946,35 @@ mod tests {
         let r = resolve_required_reviewers(&roster, &["#2".into()], "framing", true, false);
         assert_eq!(r.positions, vec![2]);
         assert_eq!(r.source, "-Require");
+    }
+
+    /// One matcher, one entry inside the session's roster and one outside.
+    #[test]
+    fn a_matcher_half_outside_the_session_is_refused_or_said() {
+        let mut roster = Roster {
+            exists: true,
+            entries: vec![entry(1, "nat", "a"), entry(2, "nat", "b")],
+            require: vec![("framing".into(), vec!["nat".into()])],
+            session: Some(Default::default()),
+            ..Default::default()
+        };
+        roster.entries[1].session_out = [true; 3];
+        let r = resolve_required_reviewers(&roster, &["nat".into()], "framing", true, false);
+        assert!(r.positions.is_empty());
+        assert!(
+            r.error
+                .contains("'nat' names #2, which is outside this session's roster"),
+            "{}",
+            r.error
+        );
+        let r = resolve_required_reviewers(&roster, &[], "framing", false, true);
+        assert_eq!((r.error.as_str(), r.positions), ("", vec![1]));
+        assert_eq!(r.matchers, ["nat"]);
+        assert_eq!(r.dropped, [("nat".to_string(), "#2".to_string())]);
+        // a bare label does not name an on-request entry, so nothing of it is left out
+        roster.entries[1].on_request = true;
+        let r = resolve_required_reviewers(&roster, &["nat".into()], "framing", true, false);
+        assert_eq!((r.error.as_str(), r.positions), ("", vec![1]));
     }
 
     #[test]

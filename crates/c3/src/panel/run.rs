@@ -419,9 +419,9 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     if !required.error.is_empty() {
         return Err((format!("{}.", required.error), 1));
     }
-    for m in &required.dropped {
+    for (m, left_out) in &required.dropped {
         session_warnings.push(format!(
-            "the roster file requires '{m}' on {}, and this session's roster leaves it out: not required in this run",
+            "the roster file requires '{m}' on {}, and this session's roster leaves {left_out} out: not required in this run",
             o.purpose
         ));
     }

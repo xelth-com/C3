@@ -2197,9 +2197,9 @@ mod tests {
     fn an_unknown_tree_with_a_live_orphan_is_refused() {
         // the record's writer is a dead process (a `cmd` that started a `ping` and exited - no
         // start time recorded: the writer rule does not apply); its orphan still runs, and the scan
-        // by parent pid finds it (Windows keeps an orphan's parent id)
+        // by parent pid finds it (Windows keeps an orphan's parent id); it is ended below, and lives long enough for a slow scan
         let mut parent = std::process::Command::new("cmd")
-            .args(["/c", "start /b ping 127.0.0.1 -n 30 >nul"])
+            .args(["/c", "start /b ping 127.0.0.1 -n 300 >nul"])
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();

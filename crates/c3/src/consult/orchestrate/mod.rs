@@ -687,6 +687,54 @@ fn model_declared(list: &[&str], model: &str) -> bool {
         })
 }
 
+/// [`effort_plan`] of the kimi engine: the `levels` its own config declares for the model decide, and
+/// a level the model does not take is never sent (it would end the turn with an API error).
+fn kimi_effort_plan(model: &str, levels: &[String], requested: &str, native: &str) -> EffortPlan {
+    let caps_v = c3_core::effort::CAPS_VERSION;
+    let sent = if native.is_empty() {
+        crate::consult::effort::kimi_level(levels, requested)
+    } else {
+        levels.iter().find(|l| *l == native).cloned()
+    };
+    let (mapping, basis) = match &sent {
+        Some(_) if !native.is_empty() => (
+            "native",
+            "-NativeEffort, a level the model lists".to_string(),
+        ),
+        Some(_) => (
+            "kimi-v1",
+            format!(
+                "{caps_v}: engine:kimi, {model} takes {} by kimi's config.toml",
+                levels.join(", ")
+            ),
+        ),
+        None => (
+            "model-tier",
+            format!(
+                "{caps_v}: {model}, kimi's config.toml names {}{}",
+                if levels.is_empty() {
+                    "no effort level for it, the model's own default applies".to_string()
+                } else {
+                    format!("only {}", levels.join(", "))
+                },
+                if native.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (-NativeEffort {native} is not sent)")
+                }
+            ),
+        ),
+    };
+    EffortPlan {
+        requested: if native.is_empty() { requested } else { native }.to_string(),
+        sent,
+        mapping: mapping.into(),
+        caps: caps_v.to_string(),
+        basis,
+        error: String::new(),
+    }
+}
+
 fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPlan {
     let caps_v = c3_core::effort::CAPS_VERSION.to_string();
     // a model that takes no effort is sent none; an explicit value goes through, except where the id
@@ -711,6 +759,14 @@ fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPl
             ),
             error: String::new(),
         };
+    }
+    if id.host == "engine:kimi" {
+        return kimi_effort_plan(
+            &id.model,
+            &crate::consult::effort::kimi_levels(&id.model),
+            requested,
+            native,
+        );
     }
     if !native.is_empty() {
         return EffortPlan {
@@ -753,14 +809,9 @@ fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPl
             mapping: "model-tier".into(),
             caps: caps_v,
             basis: format!(
-                "{}: engine {}, {}",
+                "{}: engine {}, the tier is part of the model id",
                 c3_core::effort::CAPS_VERSION,
-                host.trim_start_matches("engine:"),
-                if host == "engine:kimi" {
-                    "the CLI has no effort switch, the model's own default applies"
-                } else {
-                    "the tier is part of the model id"
-                }
+                host.trim_start_matches("engine:")
             ),
             error: String::new(),
         };
@@ -3800,8 +3851,7 @@ fn build_context(
             }
         }
         for od in outside {
-            let raw = od.to_string_lossy().to_string();
-            let raw = raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string();
+            let raw = providers::dunce_simplify(od).to_string_lossy().to_string();
             let full = raw.trim_end_matches(['\\', '/']).to_string();
             if full.is_empty() {
                 continue;
@@ -9268,9 +9318,41 @@ mod parent_walk_tests {
         // verbatim is verbatim where nothing refuses it
         let p = plan("api.kimi.ai", "kimi-for-coding-highspeed", "low");
         assert_eq!(p.sent.as_deref(), Some("low"));
-        let p = plan("engine:kimi", "k3.1-pro", "");
+        // the kimi engine: a model kimi's config names no levels for
+        let p = kimi_effort_plan("kimi-code/kimi-for-coding-highspeed", &[], "max", "");
+        assert_eq!((p.sent, p.error.as_str()), (None, ""));
+        assert!(p.basis.contains("no effort level"), "{}", p.basis);
+        let p = kimi_effort_plan("kimi-code/kimi-for-coding-highspeed", &[], "max", "max");
         assert_eq!(p.sent, None);
-        assert!(p.basis.contains("no effort switch"), "{}", p.basis);
+        assert!(p.basis.contains("max is not sent"), "{}", p.basis);
+    }
+
+    #[test]
+    fn a_kimi_reviewer_goes_at_the_levels_its_config_lists() {
+        let levels = ["low", "high", "max"].map(String::from);
+        let plan = |requested: &str, native: &str| {
+            kimi_effort_plan("kimi-code/k3.1-pro", &levels, requested, native)
+        };
+        let p = plan("max", "");
+        assert_eq!(
+            (p.sent.as_deref(), p.mapping.as_str(), p.requested.as_str()),
+            (Some("max"), "kimi-v1", "max")
+        );
+        assert!(p.basis.contains("takes low, high, max"), "{}", p.basis);
+        assert_eq!(plan("medium", "").sent.as_deref(), Some("high"));
+        let p = plan("max", "low");
+        assert_eq!(
+            (p.sent.as_deref(), p.mapping.as_str()),
+            (Some("low"), "native")
+        );
+        // a level the model does not list would be an API error
+        let p = plan("max", "bogus");
+        assert_eq!((p.sent, p.error.as_str()), (None, ""));
+        assert!(
+            p.basis.contains("only low, high, max") && p.basis.contains("bogus is not sent"),
+            "{}",
+            p.basis
+        );
     }
 
     #[test]

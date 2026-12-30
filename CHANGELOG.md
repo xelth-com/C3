@@ -14,6 +14,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 roster session only|also|role|show|clear` (and the `session_` actions of `c3_roster`): whom this session uses - only
   these, these too (an on-request one by `#n`), these as reviewer, advisor or worker. The roster file is not changed. It
   ends with the session, or 12 hours after the last run that used it. Each run, `c3 providers` and the session start say it.
+  A session changes and ends only its own (a project-wide one is copied at the first edit); `--project` means the one bound
+  to the project, which other sessions may use.
 - `c3 dashboard`: a read-only page on this machine (port 7833; the printed address holds a key that is new with every start) with the plans' limits and a forecast at the
   present pace, tokens, time and failures per model, what runs now and last finished across projects, and who is out until
   when. English and Russian, light and dark, usable on a phone's width. It starts no vendor CLI and asks no network; it runs until
@@ -58,6 +60,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   verdict names both; a new window ends the hold.
 - `c3 doctor` names the old `.agents/skills/eck-*` skill copies, and `--fix` removes those still as shipped.
 - `c3 doctor` warns when Muse's skill lock is stale and when a task's `state.md` waits on the operator's word without a question; it no longer looks at `opencode.json`.
+- `c3 doctor --fix` lets Muse install the C3 skills again whose files its lock does not hold (`muse skills install --force`).
+- `c3 doctor` warns when the Z Code marketplace copy (`~/C3-zcode-market`) names another version than the plugin copied beside
+  it, and `--fix` writes that version.
 - A consultation at effort `max` or `xhigh` is cut for silence after 1800 s instead of 900 s; a given limit wins.
 - **`c3 finish` no longer commits untracked files nobody named.** It commits the tracked changes and lists what it left out.
   The one exception is a `.gitignore` it made itself in that run, which it names (`--json`: `generated`).
@@ -66,12 +71,17 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Fixed
 
+- Windows: a checkout on a network share (`\\server\share`) keeps its path; it was cut to the relative `UNC\server\share`.
 - A z.ai limit was held up to seven hours too long: the reset time in its message is UTC+8, not the machine's time.
 - A usage limit that Z Code reports in its event stream (`turn.failed`, code 1308) is recorded as quota with its reset.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.
+- The sign-in check of the `kimi` engine looks in `KIMI_CODE_HOME` when that is set.
 - `kimi-for-coding-highspeed`, which has no effort levels, is sent none unless `--native-effort` asks for one.
+- Kimi's own CLI reviews at the highest effort its `config.toml` lists for the model (it ran at the CLI's default, `high`), and a
+  `kimi` worker gets the `--effort` it is given. A model without levels is sent none; a `--native-effort` it does not list is left
+  out with a warning. An effort variable of the coordinator no longer reaches the child.
 - Grok reviews at `xhigh` when `max` or `xhigh` is asked and its own model list names that level (it was `high`).
 - `c3 arena` with a closed pipe (`c3 arena | head`) still queues and sends the votes, and ends with 0.
 - The session-start line about a missing `settings.json` speaks beside any leftover of C3's write, and a very long file name no longer cuts off what to do.

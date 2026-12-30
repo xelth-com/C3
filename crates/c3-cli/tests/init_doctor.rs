@@ -68,6 +68,9 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
             "CLAUDE_CONFIG_DIR",
             std::env::temp_dir().join("c3-test-no-claude-config"),
         )
+        // nor the developer's home, whose plugin copies `c3 doctor --fix` mends
+        .env("HOME", std::env::temp_dir().join("c3-test-no-home"))
+        .env("USERPROFILE", std::env::temp_dir().join("c3-test-no-home"))
         .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE");
@@ -1134,6 +1137,104 @@ fn the_session_start_sets_the_idle_compaction_threshold_once() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A stand-in for the `muse` CLI that runs `line`.
+fn fake_muse(dir: &Path, line: &str) -> String {
+    let (name, text) = if cfg!(windows) {
+        ("muse.cmd", format!("@{line}\r\n"))
+    } else {
+        ("muse", format!("#!/bin/sh\n{line}\n"))
+    };
+    let file = dir.join(name);
+    std::fs::write(&file, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    file.to_string_lossy().into_owned()
+}
+
+// `--fix` lets Muse install the named skills again (never edits the lock) and writes the version of
+// the Z Code marketplace copy; without `--fix`, and inside a C3 child, neither happens.
+#[cfg(unix)]
+#[test]
+fn doctor_fix_mends_the_muse_lock_and_the_zcode_marketplace() {
+    let repo = scratch_repo("home-copies");
+    let home = repo.join("home");
+    let put = |rel: &str, text: &str| {
+        let p = home.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    put(".config/muse/skills/consult/SKILL.md", "new\n");
+    put(".config/muse/skills/coordinate/SKILL.md", "new\n");
+    // `consult` was installed from a folder with the same files, `coordinate` from an older one
+    put("checkout/consult/SKILL.md", "new\n");
+    put("checkout/coordinate/SKILL.md", "old\n");
+    let source = |n: &str| {
+        format!(
+            "{{\"source\":{{\"path\":\"{}/checkout/{n}\"}}}}",
+            home.display()
+        )
+    };
+    put(
+        ".config/muse/skills/.muse/lock.json",
+        &format!(
+            "{{\"skills\":{{\"consult\":{},\"coordinate\":{}}},\"h\":\"{}\"}}",
+            source("consult"),
+            source("coordinate"),
+            "0".repeat(64)
+        ),
+    );
+    let market = "C3-zcode-market/.claude-plugin/marketplace.json";
+    put(
+        market,
+        "{\"plugins\":[{\"name\":\"c3\",\"version\":\"0.2.26\"}]}\n",
+    );
+    put(
+        "C3-zcode-market/plugin/.claude-plugin/plugin.json",
+        "{\"version\":\"0.3.1\"}",
+    );
+    // it logs its arguments and records the hash of the file, as Muse does
+    let fake = fake_muse(
+        &repo,
+        "echo \"$@\" >> \"$HOME/calls.txt\"; sha256sum \"$3/SKILL.md\" >> \"$HOME/.config/muse/skills/.muse/lock.json\"",
+    );
+    let at = home.to_string_lossy().into_owned();
+    let run = |args: &[&str], child: &str| {
+        let mut envs = vec![("HOME", at.as_str()), ("CODEX_CONSULT_MUSE_EXE", &fake)];
+        if !child.is_empty() {
+            envs.push(("C3_CHILD", child));
+        }
+        run_c3_env(&repo, args, &envs).1
+    };
+    for out in [run(&["doctor"], ""), run(&["doctor", "--fix"], "1")] {
+        assert!(out.contains("[warn] Muse's skill lock"), "{out}");
+        assert!(
+            out.contains("version 0.2.26, but the plugin beside it is 0.3.1"),
+            "{out}"
+        );
+    }
+    assert!(!home.join("calls.txt").exists());
+    let out = run(&["doctor", "--fix"], "");
+    assert!(
+        out.contains("skill lock holds them: consult, coordinate"),
+        "{out}"
+    );
+    assert!(out.contains("version 0.2.26 -> 0.3.1"), "{out}");
+    assert!(!out.contains("[warn] Muse"), "{out}");
+    let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+    assert_eq!(
+        calls,
+        format!(
+            "skills install {at}/checkout/consult --scope user --force\nskills install {at}/.config/muse/skills/coordinate --scope user --force\n"
+        )
+    );
+    let text = std::fs::read_to_string(home.join(market)).unwrap();
+    assert!(text.contains("0.3.1") && !text.contains("0.2.26"), "{text}");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
 // The old `.agents/skills/eck-*` copies are findings; `--fix` leaves the one a person changed. A Muse
 // lock that lost a skill file is a warning.
 #[test]
@@ -1149,8 +1250,15 @@ fn doctor_names_old_eck_skills_and_a_stale_muse_lock() {
     std::fs::write(muse.join("consult/SKILL.md"), "new\n").unwrap();
     std::fs::write(muse.join(".muse/lock.json"), "0".repeat(64)).unwrap();
     let at = home.to_string_lossy().into_owned();
-    let (code, out, err) = run_c3_env(&repo, &["doctor", "--fix"], &[("HOME", &at)]);
+    // `--fix` starts this one, never a real Muse
+    let fake = fake_muse(&repo, "exit 3");
+    let envs = [("HOME", at.as_str()), ("CODEX_CONSULT_MUSE_EXE", &fake)];
+    let (code, out, err) = run_c3_env(&repo, &["doctor", "--fix"], &envs);
     assert_eq!(code, 1, "{out}\n{err}");
+    assert!(
+        out.contains("[warn] consult: not installed again - muse skills install ended with 3"),
+        "{out}"
+    );
     assert!(
         out.contains(".agents/skills/eck-scout duplicates") && out.contains("remove it by hand"),
         "{out}"

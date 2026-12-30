@@ -201,7 +201,7 @@ When `CODEX_CONSULT_COORDINATOR` is unset under `claude-code`, C3 reads at most 
 
 Muse discovers coordinator instructions from `AGENTS.md` in the workspace (this repository's root `AGENTS.md` already carries the C3 coordinator rules) and loads skills and MCP servers from its own user configuration under `~/.config/muse/`. Wire C3 natively without duplicating `plugin/skills/` or `plugin/templates/`:
 
-1. Install each shared C3 skill once (user scope): `muse skills install <C3 checkout>\plugin\skills\coordinate --scope user` — and likewise for `consult`, `setup-providers`, `c3-scout` and `c3-fetch`.
+1. Install each shared C3 skill once (user scope): `muse skills install <C3 checkout>\plugin\skills\coordinate --scope user` — and likewise for `consult`, `setup-providers`, `c3-scout` and `c3-fetch`. After a refresh by copying the files, `c3 doctor --fix` runs that install with `--force` for the skills Muse's lock no longer matches.
 2. Register the MCP server (stdio): `muse mcp add c3 --user -- c3 mcp` (equivalently an `mcpServers.c3` entry in Muse settings). No hook configuration exists or is needed: Muse has no SessionStart hook.
 3. Reviewer isolation: C3 also drives `muse` as a reviewer/worker engine (`crates/c3/src/engines/muse.rs`). Every such child is launched through the shared subprocess launcher with the Muse session markers scrubbed and `C3_CHILD=1` set, so a reviewer that loads the global `c3 mcp` server sees only the read-only tools and cannot act as a coordinator.
 
@@ -308,6 +308,8 @@ Copy-Item plugin "$market\plugin" -Recurse
 
 1. Open **Plugin Marketplace → Add → Add Plugin Marketplace**, paste that directory, and add it.
 2. Under **Personal → c3** (the marketplace's name) open the plugin `c3` and click **Install**. Installed plugins are managed under **Settings → Plugins**.
+
+When only the plugin was copied and the marketplace file still names the old version, `plugins update` says `already up to date`: `c3 doctor` warns of that for this folder in your home (`~/C3-zcode-market`), and `--fix` writes the version of the copied plugin.
 
 After a change to the plugin repeat the two `Copy-Item` lines, refresh the marketplace (its gear button → **Marketplace Sources**), click **Update** on the plugin, and start a new task: source edits are not hot-reloaded. With the `zcode` CLI the same two steps are `zcode plugins marketplace add <that directory>` and `zcode plugins install c3@c3`.
 

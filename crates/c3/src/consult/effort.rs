@@ -5,7 +5,9 @@
 //! thinks. Every vendor names its levels differently, and some name them per model. The table in
 //! [`vocabulary_map`] holds what EVERY model of a vocabulary takes; where the vendor's own program
 //! keeps a list of its models on this machine (Codex, Vibe), [`sent_level`] reads the highest level
-//! of the one model from that list, so a new model needs no release of C3.
+//! of the one model from that list, so a new model needs no release of C3. Kimi's `config.toml` is
+//! such a list too, and there it decides alone: a model it names no levels for is sent none
+//! ([`kimi_levels`], [`kimi_level`]).
 
 use std::path::{Path, PathBuf};
 
@@ -145,6 +147,81 @@ fn grok_home() -> Option<PathBuf> {
         set(crate::engines::claude_auth::home_var(cfg!(windows)))
             .map(|h| PathBuf::from(h).join(".grok"))
     })
+}
+
+/// Kimi's own folder: `KIMI_CODE_HOME`, else `.kimi-code` in the user's home.
+pub(crate) fn kimi_home() -> Option<PathBuf> {
+    let set = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
+    set("KIMI_CODE_HOME").map(PathBuf::from).or_else(|| {
+        set(crate::engines::claude_auth::home_var(cfg!(windows)))
+            .map(|h| PathBuf::from(h).join(".kimi-code"))
+    })
+}
+
+/// The levels Kimi's `config.toml` declares for `model` (`support_efforts` of its `[models."<id>"]`
+/// table), as written there; empty when it declares none or cannot be read. A level the model does
+/// not take ends the turn with an API error, so an empty list means: send nothing.
+pub(crate) fn kimi_levels(model: &str) -> Vec<String> {
+    kimi_home()
+        .and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok())
+        .map(|t| kimi_listed(&t, model))
+        .unwrap_or_default()
+}
+
+fn kimi_listed(config: &str, model: &str) -> Vec<String> {
+    let scanned = c3_core::config::scan_config_text("config.toml", config);
+    let Some(entry) = scanned
+        .tables()
+        .find(|t| {
+            matches!(t.segments.as_slice(), [m, id] if m == "models" && id.eq_ignore_ascii_case(model))
+        })
+        .and_then(|t| t.entry("support_efforts"))
+        .filter(|e| e.kind == "array")
+    else {
+        return Vec::new();
+    };
+    // the scanner names the array's line and leaves its members to the reader
+    let rest: Vec<&str> = config.lines().skip(entry.line - 1).collect();
+    let rest = rest.join("\n");
+    let Some(list) = rest
+        .split_once('[')
+        .and_then(|(_, r)| r.split_once(']'))
+        .map(|(l, _)| l)
+    else {
+        return Vec::new();
+    };
+    list.split(',')
+        .map(|m| m.trim().trim_matches(['"', '\'']))
+        .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The level `requested` becomes for a Kimi model with these `levels`: the highest one for `max`,
+/// the level itself when the model has it, else the nearest below the table's value (above, when
+/// there is none below). `None`: the model has no level C3 knows, nothing is sent.
+pub(crate) fn kimi_level(levels: &[String], requested: &str) -> Option<String> {
+    let top = top_of(levels.iter().map(String::as_str))?;
+    if requested == "max" {
+        return Some(top.to_string());
+    }
+    if levels.iter().any(|l| l == requested) {
+        return Some(requested.to_string());
+    }
+    let rank = |l: &str| LISTED_LEVELS.iter().position(|x| *x == l);
+    let wanted = rank(vocabulary_map("kimi", requested)?.1)?;
+    let mut known: Vec<usize> = levels
+        .iter()
+        .filter_map(|l| rank(l))
+        .filter(|i| *i > 0)
+        .collect();
+    known.sort_unstable();
+    known
+        .iter()
+        .rev()
+        .find(|i| **i <= wanted)
+        .or(known.first())
+        .map(|i| LISTED_LEVELS[*i].to_string())
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -289,6 +366,36 @@ mod tests {
         assert_eq!(vibe_top(&v, "mistral-large-4"), Some("high"));
         assert_eq!(vibe_top(&v, "mistral-unlisted"), None);
         assert_eq!(vibe_top(&json!([]), "mistral-5-flash"), None);
+    }
+
+    #[test]
+    fn a_kimi_model_takes_only_the_levels_its_config_declares() {
+        let config = concat!(
+            "default_model = \"kimi-code/k3\"\n\n",
+            "[models.\"kimi-code/k3.1-pro\"]\nmodel = \"k3.1-pro\"\n",
+            "support_efforts = [ \"low\", \"high\", \"max\" ]\ndefault_effort = \"high\"\n\n",
+            "[models.\"kimi-code/two\"]\nsupport_efforts = [\n  \"low\",\n  \"high\",\n]\n\n",
+            "[models.\"kimi-code/kimi-for-coding-highspeed\"]\ncapabilities = [ \"thinking\" ]\n",
+        );
+        let pro = kimi_listed(config, "kimi-code/k3.1-pro");
+        assert_eq!(pro, ["low", "high", "max"]);
+        assert_eq!(kimi_level(&pro, "max").as_deref(), Some("max"));
+        assert_eq!(kimi_level(&pro, "xhigh").as_deref(), Some("max"));
+        assert_eq!(kimi_level(&pro, "medium").as_deref(), Some("high"));
+        assert_eq!(kimi_level(&pro, "low").as_deref(), Some("low"));
+        let two = kimi_listed(config, "kimi-code/two");
+        assert_eq!(two, ["low", "high"]);
+        assert_eq!(kimi_level(&two, "max").as_deref(), Some("high"));
+        assert_eq!(kimi_level(&two, "xhigh").as_deref(), Some("high"));
+        // no levels declared, a model the file does not name, no file: nothing is sent
+        for text in [config, "", "[models"] {
+            let none = kimi_listed(text, "kimi-code/kimi-for-coding-highspeed");
+            assert!(none.is_empty(), "{none:?}");
+        }
+        assert!(kimi_listed(config, "kimi-code/k9").is_empty());
+        assert_eq!(kimi_level(&[], "max"), None);
+        let high = ["high".to_string()];
+        assert_eq!(kimi_level(&high, "low").as_deref(), Some("high"));
     }
 
     #[test]

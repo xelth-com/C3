@@ -1024,10 +1024,12 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
 - **Old rule text.** `c3 doctor` reports a C3-written rules file that still has an old template
   sentence naming `.eck/`, and `c3 doctor --fix` replaces exactly that line with the current one;
   a sentence the user rewrote is reported and left alone.
-- **Old skill copies and two warnings.** `c3 doctor` names `.agents/skills/eck-*`, the old copies of
+- **Old skill copies and three warnings.** `c3 doctor` names `.agents/skills/eck-*`, the old copies of
   the plugin's `c3-scout` / `c3-fetch`; `--fix` removes those that are still as C3 or eckSnapshot
   shipped them. It also warns, without failing, when Muse's skill lock does not hold the installed C3
-  skill files, and when a task's `state.md` waits on the operator's word without saying the question.
+  skill files, when the Z Code marketplace copy in the home (`C3-zcode-market`) names another version
+  than the plugin beside it, and when a task's `state.md` waits on the operator's word without saying
+  the question. `--fix` lets Muse install those skills again and writes that version.
 
 ### Keeping a repository's model settings current
 

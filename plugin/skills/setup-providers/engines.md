@@ -179,7 +179,7 @@ routing Kimi through the `claude` engine against an Anthropic-compatible endpoin
 3. **The model - the USER decides:** required, one of the ids kimi's `config.toml` declares, e.g.
    `kimi-code/k3` (default), `kimi-code/k3-256k`, `kimi-code/k3.1-pro`, `kimi-code/k3.1-pro-highspeed`,
    `kimi-code/k3.2-flash` (the newest; 1M context; a natural flash seat), `kimi-code/kimi-for-coding`,
-   `kimi-code/kimi-for-coding-highspeed`. All but the last declare the efforts low, high and max.
+   `kimi-code/kimi-for-coding-highspeed`. All but the last declare the efforts low, high and max; C3 reads them there and sends a reviewer the highest.
    A model the kimi config does not list fails with `... is not configured in config.toml` (marked
    model-unsupported).
 4. **Roster entry:** `{ "provider": "kimi", "engine": "kimi", "model": "kimi-code/k3", "plan":

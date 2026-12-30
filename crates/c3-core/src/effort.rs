@@ -206,11 +206,13 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
-        // (C3) the kimi engine: kimi -p has no effort flag (the model's own `default_effort`
-        // applies; re-checked on 2.11.0) and no schema flag, so effort is `model-tier` (nothing is sent) and the schema
-        // travels in the prompt (prompt-only).
+        // (C3) the kimi engine: kimi -p has no effort flag, but takes the level from the environment
+        // variable `KIMI_MODEL_THINKING_EFFORT` (measured on 2.11.0: `low` and `max` answer, a level the
+        // model does not take ends the turn with an API error). The levels of a model stand in kimi's own
+        // `config.toml` (`support_efforts`); a model without them is sent nothing and runs at its default.
+        // No schema flag: the schema travels in the prompt (prompt-only).
         "engine:kimi" => Caps {
-            vocabulary: "model-tier",
+            vocabulary: "kimi",
             models: Models::Any,
             schema_transport: "prompt-only",
         },

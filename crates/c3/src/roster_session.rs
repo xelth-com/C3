@@ -3,7 +3,8 @@
 //!
 //! One small file per project checkout and host session under `<codex home>/c3/roster-sessions/`,
 //! never in the repository. A host that gives no session id gets a file bound to the project, which
-//! every session of the project uses that has none of its own. It ends with the session (another
+//! every session of the project uses that has none of its own; such a session's first edit copies it
+//! into its own file. It ends with the session (another
 //! session has another id), 12 hours after the last run that used it, or by `clear`.
 //!
 //! [`routing_roster`] is the one place a routing path takes the roster from: the entries it leaves
@@ -88,29 +89,37 @@ struct Place {
 }
 
 impl Place {
-    /// `None` without a codex home: nothing can be kept, so nothing is there.
-    fn here() -> Option<Place> {
+    /// `None` without a codex home: nothing can be kept, so nothing is there. `Err`: the project's
+    /// folder has no canonical name now, so a file kept under it would not be found again.
+    fn here() -> Result<Option<Place>, String> {
         let home = providers::get_codex_home();
         if home.trim().is_empty() {
-            return None;
+            return Ok(None);
         }
         let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
         let root = providers::resolve_repo_root(&cwd);
-        let root = std::fs::canonicalize(&root).map_or(root, providers::dunce_simplify);
+        let root = std::fs::canonicalize(&root)
+            .map(providers::dunce_simplify)
+            .map_err(|e| {
+                format!(
+                    "the project's folder {} cannot be resolved ({e}), so no roster of a session can be kept or found for it",
+                    root.display()
+                )
+            })?;
         let mut project = root.to_string_lossy().to_string();
         if cfg!(windows) {
             project = project.to_lowercase();
         }
         let session = c3_core::host::host_session_from(&|k| std::env::var(k).ok())
             .map(|(host, id)| (host.to_string(), id));
-        Some(Place {
+        Ok(Some(Place {
             dir: Path::new(&home)
                 .join("c3")
                 .join("roster-sessions")
                 .join(short_hash(&project)),
             project,
             session,
-        })
+        }))
     }
 
     fn file(&self, session: Option<&(String, String)>) -> PathBuf {
@@ -210,9 +219,11 @@ fn short_hash(text: &str) -> String {
 }
 
 fn unreadable(path: &Path, why: &str) -> String {
+    let shared = path.file_name().is_some_and(|n| n == "project.json");
     format!(
-        "this session's roster {} cannot be read ({why}), so nobody can be chosen by it; nothing was started - `c3 roster session clear` removes it",
-        path.display()
+        "this session's roster {} cannot be read ({why}), so nobody can be chosen by it; nothing was started - `c3 roster session clear{}` removes it",
+        path.display(),
+        if shared { " --project" } else { "" }
     )
 }
 
@@ -388,8 +399,10 @@ fn over(roster: &mut Roster, run: bool) -> Result<Vec<String>, String> {
     {
         return Ok(Vec::new());
     }
-    let Some(place) = Place::here() else {
-        return Ok(Vec::new());
+    let place = match Place::here() {
+        Ok(Some(place)) => place,
+        Ok(None) => return Ok(Vec::new()),
+        Err(why) => return Ok(vec![format!("{why}; the whole roster is in force")]),
     };
     let now = now()?;
     let found = place.find(now)?;
@@ -411,13 +424,19 @@ fn over(roster: &mut Roster, run: bool) -> Result<Vec<String>, String> {
         }
     }
     match &found.live {
-        Some((path, overlay, _)) => {
+        Some((path, overlay, used)) => {
             lay(roster, overlay);
             if run {
-                let _ = c3_core::store::write_text_atomic(
-                    &stamp_path(path),
-                    now.to_rfc3339().as_bytes(),
-                );
+                let stamp = stamp_path(path);
+                if let Err(e) =
+                    c3_core::store::write_text_atomic(&stamp, now.to_rfc3339().as_bytes())
+                {
+                    notes.push(format!(
+                        "this run could not be noted as a use of this session's roster ({}: {e}), so it still ends {IDLE_HOURS} hours after {}",
+                        stamp.display(),
+                        used.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                    ));
+                }
             }
         }
         None if place.session.is_none() => notes.extend(other_sessions(place.others(now))),
@@ -569,7 +588,7 @@ fn resolve(
 }
 
 fn place() -> Result<Place, String> {
-    Place::here().ok_or_else(|| "no codex home is known, so nothing can be kept".to_string())
+    Place::here()?.ok_or_else(|| "no codex home is known, so nothing can be kept".to_string())
 }
 
 fn loaded() -> Result<Roster, String> {
@@ -581,19 +600,30 @@ fn loaded() -> Result<Roster, String> {
     }
 }
 
-/// `only`, `also` and `role`: change what is in force (or start it) and say what holds now.
-pub fn set(change: Change, names: &[String]) -> Result<String, String> {
+/// `only`, `also` and `role`: change what is in force (or start it) and say what holds now. A
+/// session with an id writes only its own file: what the project's says is copied there at the
+/// first edit. `project` edits the shared one.
+pub fn set(change: Change, names: &[String], project: bool) -> Result<String, String> {
     let roster = loaded()?;
-    let place = place()?;
+    let mut place = place()?;
+    let own = if project { place.session.take() } else { None };
     let now = now()?;
-    let (names, notes) = resolve(&roster, names, change)?;
+    let (names, mut notes) = resolve(&roster, names, change)?;
     let _lock = place.lock()?;
     let found = place.find(now)?;
     for (path, _) in &found.ended {
         remove(path)?;
     }
     let (path, mut overlay) = match found.live {
-        Some((path, overlay, _)) => (path, overlay),
+        Some((path, mut overlay, _)) => match &place.session {
+            Some((host, id)) if overlay.session.is_empty() => {
+                overlay.host = host.clone();
+                overlay.session = id.clone();
+                notes.push("copied from the roster bound to this project, which stays as it is for the other sessions (`--project` edits that one)".to_string());
+                (place.file(place.session.as_ref()), overlay)
+            }
+            _ => (path, overlay),
+        },
         None => {
             let (host, session) = place.session.clone().unwrap_or_default();
             let overlay = Overlay {
@@ -634,10 +664,11 @@ pub fn set(change: Change, names: &[String]) -> Result<String, String> {
                 let inside = positions(&roster, &inside);
                 if let Some(n) = names.iter().find(|n| !inside.contains(&n.position)) {
                     return Err(format!(
-                        "#{} {} is outside this session's `only` - `c3 roster session also \"#{}\"` takes it in first",
+                        "#{} {} is outside this session's `only` - `c3 roster session also \"#{}\"{}` takes it in first",
                         n.position,
                         shown(&n.provider),
-                        n.position
+                        n.position,
+                        if project { " --project" } else { "" }
                     ));
                 }
             }
@@ -648,6 +679,9 @@ pub fn set(change: Change, names: &[String]) -> Result<String, String> {
     let text = serde_json::to_string_pretty(&overlay).map_err(|e| e.to_string())?;
     c3_core::store::write_text_atomic(&path, text.as_bytes())
         .map_err(|e| format!("could not write {} ({e})", path.display()))?;
+    if own.is_some_and(|s| place.file(Some(&s)).is_file()) {
+        notes.push("this session has a roster of its own, which holds here instead".to_string());
+    }
     let mut said = describe(roster, &overlay, now);
     for n in notes {
         said.push_str(&format!("\nnote: {n}"));
@@ -655,23 +689,49 @@ pub fn set(change: Change, names: &[String]) -> Result<String, String> {
     Ok(said)
 }
 
-/// `clear`: nothing is in force for this session any more; a file that cannot be read goes too.
-pub fn clear() -> Result<String, String> {
+/// `clear`: this session's own roster ends; without a session id, or with `project`, the one bound
+/// to the project, which other sessions may use too. What still holds afterwards is said. A file
+/// that cannot be read goes too.
+pub fn clear(project: bool) -> Result<String, String> {
     let place = place()?;
-    if !place.dir.is_dir() {
-        return Ok("no session roster was in force".to_string());
-    }
-    let _lock = place.lock()?;
-    let mut removed = false;
-    for (path, _) in place.candidates() {
-        removed |= remove(&path)?;
-    }
-    Ok(if removed {
-        "the session's roster is cleared; the whole roster is in force again"
+    let own = place.session.as_ref().filter(|_| !project);
+    let removed = if place.dir.is_dir() {
+        let _lock = place.lock()?;
+        remove(&place.file(own))?
     } else {
-        "no session roster was in force"
-    }
-    .to_string())
+        false
+    };
+    let what = if own.is_some() {
+        "this session's own roster"
+    } else {
+        "the roster bound to this project"
+    };
+    let done = if removed {
+        format!("{what} is cleared")
+    } else {
+        format!("{what}: there was none")
+    };
+    let live = match place.find(now()?) {
+        Ok(found) => found.live,
+        Err(why) => return Ok(format!("{done}; {why}")),
+    };
+    let Some((_, overlay, _)) = live else {
+        return Ok(format!("{done}; the whole roster is in force"));
+    };
+    let text = match loaded() {
+        Ok(mut roster) => {
+            lay(&mut roster, &overlay);
+            roster.session.unwrap_or_default().text
+        }
+        Err(why) => format!("not shown, {why}"),
+    };
+    Ok(if overlay.session.is_empty() {
+        format!("{done}; the one bound to this project still holds here: {text} - `c3 roster session clear --project` ends it for every session of the project")
+    } else {
+        format!(
+            "{done}; this session's own still holds: {text} - `c3 roster session clear` ends it"
+        )
+    })
 }
 
 /// `show`: what holds for this session, or a JSON object.
@@ -739,7 +799,7 @@ fn describe(mut roster: Roster, overlay: &Overlay, used: DateTime<Utc>) -> Strin
     ] {
         let at = left(&roster, role);
         lines.push(if at.is_empty() {
-            format!("  {what}: nobody - such a run is refused unless it names its model")
+            format!("  {what}: nobody - such a run is refused unless the command names the reviewer (--provider or --model)")
         } else {
             format!("  {what}: {}", labels(&roster, &at))
         });
@@ -750,8 +810,9 @@ fn describe(mut roster: Roster, overlay: &Overlay, used: DateTime<Utc>) -> Strin
         "with the session, "
     };
     lines.push(format!(
-        "  ends {ends}{IDLE_HOURS} hours after the last run that used it ({}), or by `c3 roster session clear`",
-        used.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+        "  ends {ends}{IDLE_HOURS} hours after the last run that used it ({}), or by `c3 roster session clear{}`",
+        used.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"),
+        if overlay.session.is_empty() { " --project" } else { "" }
     ));
     lines.join("\n")
 }

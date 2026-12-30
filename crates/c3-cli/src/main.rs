@@ -421,6 +421,10 @@ mod child_gate_tests {
             &["roster", "session", "clear"],
             Refused("c3 roster session"),
         ),
+        (
+            &["roster", "session", "clear", "--project"],
+            Refused("c3 roster session"),
+        ),
         (&["panel"], Refused("c3 panel")),
         (
             &[

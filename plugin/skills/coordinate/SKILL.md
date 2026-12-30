@@ -136,6 +136,7 @@ these advise, these work", set it yourself (the MCP tool `c3_roster` has the sam
 
 - `only <names>`, `also <names>` (an on-request entry by `"#<n>"`), `role reviewer|advisor|worker <names>` (advisor:
   framing, decision, stuck; a role you do not set stays open to all). `show` says who is left, `clear` ends it.
+  You change only this session's own (a project-wide one is copied first); `--project` changes the shared one.
 - The roster file stays; a wish "from now on" belongs there. It holds for this session and checkout, and ends 12 hours
   after the last run. A reviewer named with `--provider` or `--model` still runs, with a warning.
 - It lifts no reserve, outage or switched-off plan. When a run is refused because nobody is left, tell the operator.
