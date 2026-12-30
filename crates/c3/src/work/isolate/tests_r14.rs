@@ -499,3 +499,93 @@ fn a_record_is_written_only_by_its_own_generation() {
     write_own_record(rec.path(), &own, &row.generation).unwrap_err();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
+
+/// Astra's second pass, 4: another run's record that arrives after the last look is not lost: where ours
+/// was, it is kept beside; where none was, it stays and the write is refused. One that is no JSON is
+/// kept beside too. Without an atomic exchange the record is written all the same.
+#[test]
+fn a_record_that_arrives_during_the_write_is_kept() {
+    let fx = Fx::new("arrives");
+    let row = fx.row("01-r");
+    let rec = public_record(&fx, &row, "running", None);
+    let own = read_record_for_root(&rec, TASK, "01-r").unwrap().unwrap();
+    let mut other = own.clone();
+    other.generation = "another-generation".into();
+    let file = rec.path().join("run.json");
+    let foreign = serde_json::to_string(&other).unwrap(); // one line, for the hook
+    let write = || write_own_record_in(rec.dir(), rec.path(), &own, &row.generation);
+    let there = || std::fs::read_to_string(&file).unwrap();
+    let ours = there();
+    let beside = || -> Vec<String> {
+        let mut all: Vec<String> = std::fs::read_dir(rec.path())
+            .unwrap()
+            .map(|x| x.unwrap().path())
+            .filter(|p| *p != file)
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        all.sort();
+        all
+    };
+    let arriving = || {
+        let hook = format!("work-record-verified|write:{}|{foreign}", file.display());
+        set_thread_hook(contain::RACE_HOOK, &hook)
+    };
+    write().unwrap();
+    assert!(beside().is_empty(), "its own version is no leftover");
+    {
+        let _g = arriving();
+        write().unwrap();
+    }
+    assert_eq!((there(), beside()), (ours.clone(), vec![foreign.clone()]));
+    std::fs::remove_file(&file).unwrap();
+    {
+        let _g = arriving();
+        let err = write().unwrap_err();
+        assert!(err.contains("belongs to another run"), "{err}");
+    }
+    assert_eq!(
+        (there(), beside()),
+        (foreign.clone(), vec![foreign.clone()])
+    );
+    std::fs::write(&file, "half a rec").unwrap();
+    write().unwrap();
+    assert_eq!(there(), ours);
+    assert!(beside().contains(&"half a rec".to_string()));
+    {
+        let _g = set_thread_hook(contain::NO_EXCHANGE_HOOK, "1");
+        write().unwrap();
+    }
+    assert_eq!((there(), beside().len()), (ours, 2));
+}
+
+/// Astra's second pass, 3: a `run.json` that is there and cannot be read is not absent; both writers leave
+/// it, and it stays as it was.
+#[cfg(unix)]
+#[test]
+fn a_record_that_cannot_be_read_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fx::new("recunread");
+    let row = fx.row("01-r");
+    let rec = public_record(&fx, &row, "running", None);
+    let own = read_record_for_root(&rec, TASK, "01-r").unwrap().unwrap();
+    let file = rec.path().join("run.json");
+    let text = std::fs::read(&file).unwrap();
+    let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::read(&file).is_ok() {
+        return; // root reads everything
+    }
+    let g = &row.generation;
+    let tried = [
+        write_own_record_in(rec.dir(), rec.path(), &own, g),
+        crate::work::record::write_own_record(rec.path(), &own, g),
+    ];
+    let still = std::fs::read(&file).is_err();
+    mode(0o600);
+    for t in tried {
+        let err = t.unwrap_err();
+        assert!(err.contains("could not be read"), "{err}");
+    }
+    assert!(still);
+    assert_eq!(std::fs::read(&file).unwrap(), text);
+}

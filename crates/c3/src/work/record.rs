@@ -391,20 +391,32 @@ fn foreign_bytes(bytes: &[u8], task: &str, id: &str, generation: &str) -> Option
     )
 }
 
-/// [`foreign_bytes`] of the `run.json` in `rec_root`, with its path. `None` also when there is none or it
-/// cannot be read: the reader that needs it says that.
+/// The bytes of the `run.json` in `dir`, shown as `path`. `None` only when there is none: one that is
+/// there and cannot be read may be anybody's, and is an `Err`.
+fn record_bytes_in(dir: &cap_std::fs::Dir, path: &Path) -> Result<Option<Vec<u8>>, String> {
+    use crate::contain::Step;
+    let why = match crate::contain::read_file_in(dir, OsStr::new("run.json")) {
+        Ok(bytes) => return Ok(Some(bytes)),
+        Err(Step::Missing) => return Ok(None),
+        Err(Step::Link { .. }) => "is a link or reparse point; refusing access".to_string(),
+        Err(Step::NotFile) => "is not a regular file".to_string(),
+        Err(e) => format!("could not be read ({e}); it was left as it is"),
+    };
+    Err(format!("{} {why}", path.display()))
+}
+
+/// [`foreign_bytes`] of the `run.json` in `rec_root`, with its path; `None` also when there is none.
 pub(crate) fn foreign_record_in(
     rec_root: &crate::contain::Root,
     task: &str,
     id: &str,
     generation: &str,
-) -> Option<String> {
-    let bytes = crate::contain::read_file_in(rec_root.dir(), OsStr::new("run.json")).ok()?;
-    let why = foreign_bytes(&bytes, task, id, generation)?;
-    Some(format!(
-        "{} {why}",
-        rec_root.path().join("run.json").display()
-    ))
+) -> Result<Option<String>, String> {
+    let path = rec_root.path().join("run.json");
+    let there = record_bytes_in(rec_root.dir(), &path)?;
+    Ok(there
+        .and_then(|b| foreign_bytes(&b, task, id, generation))
+        .map(|why| format!("{} {why}", path.display())))
 }
 
 /// What a writer of `run.json` has to know: `rec` is the record of `generation` (or has none yet), and so
@@ -435,17 +447,15 @@ pub fn write_record(dir: &Path, rec: &RunRecord) -> Result<(), String> {
     c3_core::store::write_text_atomic(&dir.join("run.json"), &bytes).map_err(|e| e.to_string())
 }
 
-/// Write `run.json` (atomic replace) as the run of `generation`; a record of another run is refused
-/// ([`refuse_foreign`]).
+/// [`write_own_record_in`] for the run directory `dir`.
 pub(crate) fn write_own_record(
     dir: &Path,
     rec: &RunRecord,
     generation: &str,
 ) -> Result<(), String> {
-    let path = dir.join("run.json");
-    refuse_foreign(run_fs::read(&path).ok().as_deref(), &path, rec, generation)?;
-    let bytes = rec.to_bytes()?;
-    c3_core::store::write_text_atomic(&dir.join("run.json"), &bytes).map_err(|e| e.to_string())
+    let root =
+        crate::contain::Root::open(dir).map_err(|e| format!("{} {}", dir.display(), e.words()))?;
+    write_own_record_in(root.dir(), dir, rec, generation)
 }
 
 /// Read one `run.json`. (0.2.4, F91-2) FAIL CLOSED: only a confirmed `NotFound` is absence
@@ -476,19 +486,8 @@ pub(crate) fn read_record_in(
     display_dir: &Path,
 ) -> Result<Option<RunRecord>, String> {
     let p = display_dir.join("run.json");
-    let bytes = match crate::contain::read_file_in(dir, OsStr::new("run.json")) {
-        Ok(b) => b,
-        Err(crate::contain::Step::Missing) => return Ok(None),
-        Err(crate::contain::Step::Link { .. }) => {
-            return Err(format!(
-                "{} is a link or reparse point; refusing access",
-                p.display()
-            ));
-        }
-        Err(crate::contain::Step::NotFile) => {
-            return Err(format!("{} is not a regular file", p.display()));
-        }
-        Err(e) => return Err(format!("{} could not be read ({e})", p.display())),
+    let Some(bytes) = record_bytes_in(dir, &p)? else {
+        return Ok(None);
     };
     let rec: RunRecord = serde_json::from_slice(&bytes)
         .map_err(|e| format!("{} does not parse: {e}", p.display()))?;
@@ -523,72 +522,116 @@ pub(crate) fn write_record_in(
     display_dir: &Path,
     rec: &RunRecord,
 ) -> Result<(), String> {
-    publish_record_in(dir, display_dir, rec, &|| Ok(()))
+    publish_record(
+        dir,
+        &display_dir.join("run.json"),
+        &rec.to_bytes()?,
+        &|| Ok(()),
+        |p| crate::contain::publish(p).map(|()| None),
+    )
+    .map(|_| ())
+    .map_err(|(_, why)| why)
 }
 
 /// Atomically publish `run.json` relative to an already-open non-following directory handle (`F12-6`), as
-/// the run of `generation`; a record of another run is refused ([`refuse_foreign`]), looked at once more
-/// right before the rename.
+/// the run of `generation`; a record of another run, and one that cannot be read, is refused
+/// ([`refuse_foreign`]). The write replaces exactly the record that was judged: another one that arrives
+/// until then is not lost, it is kept beside under a name that is said - and so is one that is no JSON.
+/// Where the file system has no atomic exchange, the last look is right before a plain rename.
 pub(crate) fn write_own_record_in(
     dir: &cap_std::fs::Dir,
     display_dir: &Path,
     rec: &RunRecord,
     generation: &str,
 ) -> Result<(), String> {
-    publish_record_in(dir, display_dir, rec, &|| {
-        let there = crate::contain::read_file_in(dir, OsStr::new("run.json")).ok();
-        let path = display_dir.join("run.json");
-        refuse_foreign(there.as_deref(), &path, rec, generation)
-    })
+    use crate::contain::{publish_exchange_strict, ExchangeExpect};
+    use std::io::ErrorKind;
+    let path = display_dir.join("run.json");
+    let bytes = rec.to_bytes()?;
+    let judged = || {
+        let there = record_bytes_in(dir, &path)?;
+        refuse_foreign(there.as_deref(), &path, rec, generation).map(|()| there)
+    };
+    let allowed = || judged().map(|_| ());
+    let mut tries = 0;
+    let done = loop {
+        tries += 1;
+        let there = judged()?;
+        let (basis, expect) = match there.as_deref() {
+            // nobody can say whose it is: nothing equals it, so it is kept
+            Some(b) if serde_json::from_slice::<serde_json::Value>(b).is_err() => {
+                (&b""[..], ExchangeExpect::MustExist)
+            }
+            Some(b) => (b, ExchangeExpect::MustExist),
+            None => (&b""[..], ExchangeExpect::MustNotExist),
+        };
+        let tried = publish_record(dir, &path, &bytes, &allowed, |p| {
+            publish_exchange_strict(p, basis, None, expect).map(|x| x.kept)
+        });
+        match tried {
+            // it came or went since it was read: it is judged again
+            Err((ErrorKind::AlreadyExists | ErrorKind::NotFound, _)) if tries < 3 => {}
+            Err((ErrorKind::Unsupported, _)) => {
+                break publish_record(dir, &path, &bytes, &allowed, |p| {
+                    crate::contain::publish(p).map(|()| None)
+                })
+            }
+            done => break done,
+        }
+    };
+    if let Some(kept) = done.map_err(|(_, why)| why)? {
+        eprintln!(
+            "{}: {} was not the record this run had written; that one is kept as {}",
+            super::TOOL,
+            path.display(),
+            display_dir.join(&kept.name).display()
+        );
+    }
+    Ok(())
 }
 
-fn publish_record_in(
+/// Publish `bytes` at `path`, the `run.json` of `dir`, with `how`. `Err`: the kind of the file system's
+/// error (`Other` for a refusal of ours), and the words.
+fn publish_record(
     dir: &cap_std::fs::Dir,
-    display_dir: &Path,
-    rec: &RunRecord,
+    path: &Path,
+    bytes: &[u8],
     allowed: &dyn Fn() -> Result<(), String>,
-) -> Result<(), String> {
-    let bytes = rec.to_bytes()?;
+    how: impl Fn(
+        &crate::contain::Publish<'_>,
+    ) -> Result<Option<crate::contain::Kept>, crate::contain::PublishFailure>,
+) -> Result<Option<crate::contain::Kept>, (std::io::ErrorKind, String)> {
     let leaf = OsStr::new("run.json");
     let tmp = format!(".run.json.{}.tmp", uuid::Uuid::new_v4().simple());
     let check = |_: crate::contain::Stage| match crate::contain::entry(dir, leaf) {
         Ok(None) | Ok(Some(crate::contain::Kind::File)) => allowed(),
         Ok(Some(crate::contain::Kind::Link { .. })) => Err(format!(
             "{} is a link or reparse point; refusing write",
-            display_dir.join("run.json").display()
+            path.display()
         )),
-        Ok(Some(_)) => Err(format!(
-            "{} is not a regular file",
-            display_dir.join("run.json").display()
-        )),
-        Err(e) => Err(format!(
-            "{} cannot be inspected ({e})",
-            display_dir.join("run.json").display()
-        )),
+        Ok(Some(_)) => Err(format!("{} is not a regular file", path.display())),
+        Err(e) => Err(format!("{} cannot be inspected ({e})", path.display())),
     };
-    crate::contain::publish(&crate::contain::Publish {
+    how(&crate::contain::Publish {
         dir,
         leaf,
         tmp: OsStr::new(&tmp),
-        bytes: &bytes,
+        bytes,
         permissions: None,
         check: &check,
         race: "work-record",
     })
-    .map(|_| ())
     .map_err(|f| {
-        let msg = match &f.error {
-            crate::contain::PublishError::Check(why) => why.clone(),
+        let (kind, msg) = match &f.error {
+            crate::contain::PublishError::Check(why) => (std::io::ErrorKind::Other, why.clone()),
             crate::contain::PublishError::Create(e)
             | crate::contain::PublishError::Write(e)
-            | crate::contain::PublishError::Rename(e) => {
-                format!(
-                    "{} could not be written ({e})",
-                    display_dir.join("run.json").display()
-                )
-            }
+            | crate::contain::PublishError::Rename(e) => (
+                e.kind(),
+                format!("{} could not be written ({e})", path.display()),
+            ),
         };
-        f.with_cleanup(msg)
+        (kind, f.with_cleanup(msg))
     })
 }
 

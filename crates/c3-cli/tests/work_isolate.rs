@@ -1573,6 +1573,37 @@ fn an_apply_keeps_a_worktree_with_a_mode_only_edit() {
     );
 }
 
+/// Astra's second pass, 3: while the worker works, its `run.json` is replaced by another run's that cannot be
+/// read. It stays, and how the worker ended is printed; the exit code is not 0.
+#[cfg(unix)]
+#[test]
+fn a_worker_whose_record_cannot_be_written_says_how_it_ended() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = IsoEnv::new("rec-unreadable");
+    let probe = e.work.join("probe");
+    std::fs::write(&probe, "x").unwrap();
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&probe).is_ok() {
+        return; // root reads everything
+    }
+    let first = format!(
+        "f=$(ls {}/.collab/tru/work/*/run.json); sed -i 's/\"generation\": *\"[^\"]*\"/\"generation\": \"another\"/' \"$f\"; chmod 000 \"$f\"",
+        e.repo.display()
+    );
+    let exe = writes_second(&e, "codex-ru", &first);
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let out = r10_start(&e, "tru", &[], &env);
+    let file = r10_rec_dir(&e, "tru").join("run.json");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(read_json(&file)["generation"], "another");
+    assert!(!out.status.success());
+    let said = stderr_of(&out);
+    assert!(
+        said.contains("could not be read") && said.contains("had ended as `done`"),
+        "{said}"
+    );
+}
+
 /// The look right before the apply: a file hidden after the check was judged is named, nothing is applied.
 #[cfg(unix)]
 #[test]

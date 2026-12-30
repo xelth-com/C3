@@ -2081,7 +2081,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         Some(trusted_exec),
     ) {
         Ok(r) => r,
-        Err(e) => return fail_attempt(&session_id, result.exit_code, &e),
+        Err(e) => return fail_attempt(&session_id, result.exit_code, &after_the_end(&status, &e)),
     };
     if let Some(snap_before) = live_before.as_ref() {
         match isolate::capture_live_snapshot(&pre.repo_root, &pre.collab_root) {
@@ -2208,7 +2208,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 live_before.as_ref(),
                 run_start,
                 result.exit_code,
-                &e,
+                &after_the_end(&status, &e),
             );
         }
         // Keep the run `running` on disk while verification / self-fix runs so concurrent apply,
@@ -2236,7 +2236,10 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 live_before.as_ref(),
                 run_start,
                 result.exit_code,
-                &format!("the work run could not update its verification record ({e})"),
+                &after_the_end(
+                    &status,
+                    &format!("the work run could not update its verification record ({e})"),
+                ),
             );
         }
         let eff_str = effort.as_deref().unwrap_or("");
@@ -2284,7 +2287,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                     live_before.as_ref(),
                     run_start,
                     result.exit_code,
-                    &e,
+                    &after_the_end(&status, &e),
                 );
             }
         }
@@ -2354,7 +2357,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             live_before.as_ref(),
             run_start,
             result.exit_code,
-            &e,
+            &after_the_end(&rec.status, &e),
         );
     }
     if rec.status != "quota" {
@@ -2409,7 +2412,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             live_before.as_ref(),
             run_start,
             result.exit_code,
-            &e,
+            &after_the_end(&rec.status, &e),
         );
     }
     remove_captures(&run_key, &deferred_temps);
@@ -2982,6 +2985,12 @@ fn claim_resume(
         owner_pid: pid,
         owner_start: start,
     })
+}
+
+/// `why` the result of an attempt could not be kept, and how the worker itself had ended (`status`): the
+/// record may say nothing of it.
+fn after_the_end(status: &str, why: &str) -> String {
+    format!("{why}; the worker itself had ended as `{status}`")
 }
 
 /// Unified post-attempt error finalizer (`F12-4`, `F14-4`, `F14-14`, `F17-11`): uses
@@ -4596,7 +4605,7 @@ fn resume_once(
     ) {
         Ok(r) => r,
         Err(e) => {
-            let _ = fail_attempt(&e);
+            let _ = fail_attempt(&after_the_end(&status, &e));
             return Ok("artifact_error".to_string());
         }
     };
@@ -4663,7 +4672,7 @@ fn resume_once(
                 live_before.as_ref(),
                 resume_t0,
                 result.exit_code,
-                &e,
+                &after_the_end(&status, &e),
             );
             return Ok("artifact_error".to_string());
         }
@@ -4712,7 +4721,7 @@ fn resume_once(
                 live_before.as_ref(),
                 resume_t0,
                 result.exit_code,
-                &e,
+                &after_the_end(&status, &e),
             );
             return Ok("artifact_error".to_string());
         }
@@ -4792,7 +4801,7 @@ fn resume_once(
             live_before.as_ref(),
             resume_t0,
             result.exit_code,
-            &e,
+            &after_the_end(&nrec.status, &e),
         );
         return Ok("artifact_error".to_string());
     }
@@ -4848,7 +4857,7 @@ fn resume_once(
             live_before.as_ref(),
             resume_t0,
             result.exit_code,
-            &e,
+            &after_the_end(&nrec.status, &e),
         );
         return Ok("artifact_error".to_string());
     }
@@ -5226,10 +5235,11 @@ fn do_kick(o: &Options, repo_root: &Path, collab_root: &Path, task: &str) -> i32
     let trusted = isolate::find_trusted_run(repo_root, collab_root, task, &rec.id)
         .ok()
         .flatten();
-    if let Some(why) = trusted
-        .as_ref()
-        .and_then(|t| record::foreign_record_in(&rec_root, task, &t.run_id, &t.generation))
-    {
+    let foreign = match trusted.as_ref() {
+        Some(t) => record::foreign_record_in(&rec_root, task, &t.run_id, &t.generation),
+        None => Ok(None),
+    };
+    if let Some(why) = foreign.unwrap_or_else(Some) {
         return refuse(&format!(
             "{why}; there is nothing of work run {} to wake",
             rec.id

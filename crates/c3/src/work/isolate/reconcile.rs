@@ -338,7 +338,7 @@ fn sync_public_died(rec_root: Option<&Root>, row: &TrustedRunRecord) -> Result<b
     let Some(root) = rec_root else {
         return Ok(true);
     };
-    if let Some(foreign) = foreign_record_in(root, &row.task, &row.run_id, &row.generation) {
+    if let Some(foreign) = foreign_record_in(root, &row.task, &row.run_id, &row.generation)? {
         say_foreign_left(&row.run_id, &foreign);
         return Ok(false);
     }
@@ -509,7 +509,9 @@ pub(crate) fn reconcile_run(
     let rec_root = open_rec_root()?;
     let foreign = rec_root
         .as_ref()
-        .and_then(|r| foreign_record_in(r, task, run_id, &row.generation));
+        .map(|r| foreign_record_in(r, task, run_id, &row.generation))
+        .transpose()?
+        .flatten();
     // (another run's record says nothing about this one)
     let public = match rec_root.as_ref().filter(|_| foreign.is_none()) {
         Some(r) => read_record_for_root(r, task, run_id)?,
