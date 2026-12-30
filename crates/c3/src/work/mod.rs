@@ -1974,8 +1974,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     // not started wrote nothing, and nothing is published for it (`F29-2`).
     let output = if result.started {
         capture.finish().and_then(|captured| {
-            let text =
-                events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes())?;
+            let text = events::append_attempt(&run_key, &rec_root_handle, None, &captured.stream)?;
             attempt::keep_public_copy(
                 &rec_root_handle,
                 std::ffi::OsStr::new(".stderr"),
@@ -3469,8 +3468,8 @@ fn read_events_strict_in(
 }
 
 /// (0.2.4, F89-5) The project's single outbound sanitizer: `run.json`, `report.md` and `diff.txt`
-/// pass through it (secret-shaped values redacted, the same rules as a pack). `events.jsonl` does
-/// NOT — it is the child's raw stream, retained verbatim.
+/// pass through it (secret-shaped values redacted, the same rules as a pack). The worker's stream and
+/// stderr lose theirs when they are read back ([`attempt`], 0.3.1).
 fn sanitize(text: &str) -> String {
     crate::pack::redact::redact(text).0
 }
@@ -4491,7 +4490,7 @@ fn resume_once(
         &renv.run_key(),
         rec_root,
         Some(attempt_n),
-        captured.event_bytes(),
+        &captured.stream,
     ) {
         Ok(t) => t,
         Err(e) => {
@@ -6394,7 +6393,7 @@ fn run_check_and_self_fix(
                     &renv.run_key(),
                     ctx.rec_root,
                     Some(attempt_n),
-                    captured.event_bytes(),
+                    &captured.stream,
                 )?;
                 let (att_ev, att_stderr) = (captured.events, captured.stderr);
                 deferred_temps.extend(captured.files);

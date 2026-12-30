@@ -8,6 +8,10 @@
 //! name still leads to it (`F25-16`). A name that leads elsewhere is an error, never an input. What
 //! was already there under the name is moved aside, never deleted (`F25-15`).
 //!
+//! (0.3.1) What is read from them passes the redactor first ([`crate::pack::clean::clean`]): the run is
+//! judged by, and its record holds, the text without the secrets the worker printed. The private files stay
+//! as the worker wrote them until they are removed.
+//!
 //! The record directory gets copies: `events.jsonl` ([`super::isolate::events`]) and `.stderr` when
 //! the attempt has ended, and the raw files of an attempt that was interrupted or whose result could
 //! not be recorded ([`keep_public_copy`]). Nothing is ever read back from the latter.
@@ -16,6 +20,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read;
 
 use crate::contain::{self, FileId, Kind, Root};
+use crate::pack::clean::clean;
 
 /// An attempt file that is kept until the run's result is durable, and how it is recognized then.
 pub(super) struct DeferredTemp {
@@ -54,10 +59,12 @@ pub(super) struct Capture {
     pub(super) stderr_path: std::path::PathBuf,
 }
 
-/// What a worker wrote, read back from the files C3 made for it.
+/// What a worker wrote, read back from the files C3 made for it, without its secrets.
 pub(super) struct Captured {
     pub(super) events: String,
     pub(super) stderr: String,
+    /// The event stream as the record gets it: byte for byte when nothing was taken out of it.
+    pub(super) stream: Vec<u8>,
     /// The two files, events first, to be removed ([`cleanup`]) once the result is recorded.
     pub(super) files: [DeferredTemp; 2],
 }
@@ -96,11 +103,13 @@ impl Capture {
 
     /// The worker has ended: what it wrote. Closes the private directory.
     pub(super) fn finish(self) -> Result<Captured, String> {
-        let (events, events_file) = self.events.finish(&self.root)?;
+        let (_, events_file) = self.events.finish(&self.root)?;
         let (stderr, stderr_file) = self.stderr.finish(&self.root)?;
+        let stream = without_secrets(&events_file.bytes);
         Ok(Captured {
-            events,
-            stderr,
+            events: String::from_utf8_lossy(&stream).into_owned(),
+            stderr: clean(&stderr).text,
+            stream,
             files: [events_file, stderr_file],
         })
     }
@@ -120,10 +129,13 @@ fn discard<const N: usize>(root: &Root, files: [AttemptFile; N]) {
     }
 }
 
-impl Captured {
-    /// The event stream, byte for byte.
-    pub(super) fn event_bytes(&self) -> &[u8] {
-        &self.files[0].bytes
+/// `bytes` of a worker's output as a record may hold them; untouched when nothing is in them.
+pub(super) fn without_secrets(bytes: &[u8]) -> Vec<u8> {
+    let c = clean(&String::from_utf8_lossy(bytes));
+    if c.hits.is_empty() {
+        bytes.to_vec()
+    } else {
+        c.text.into_bytes()
     }
 }
 
