@@ -699,11 +699,22 @@ pub struct ProcessTable<'a> {
     pub command_line: &'a dyn Fn(u32) -> String,
 }
 
+/// (0.3.1) The machine's processes without the ended ones: a zombie nobody reaped has no start time
+/// and no command line, and would be counted as a possible reviewer for as long as its parent runs.
+/// One whose start time cannot be told (`Some("")`) stays; on Windows every row stays.
+fn live_processes() -> Result<Vec<proc::ScanProc>, String> {
+    let mut rows = proc::enumerate_processes_checked()?;
+    rows.retain(|p| {
+        cfg!(windows) || p.created.is_some() || proc::process_start_iso(p.pid).is_some()
+    });
+    Ok(rows)
+}
+
 impl ProcessTable<'static> {
-    /// This machine's table ([`proc::enumerate_processes_checked`], [`proc::process_command_line`]).
+    /// This machine's table ([`live_processes`], [`proc::process_command_line`]).
     pub fn live() -> ProcessTable<'static> {
         ProcessTable {
-            read: &proc::enumerate_processes_checked,
+            read: &live_processes,
             command_line: &proc::process_command_line,
         }
     }
@@ -1346,6 +1357,32 @@ mod tests {
     //! harness-fixes28e RECORD samples that need no test hook; the hooked ones run in
     //! `tests/recovery_wave3a.rs`).
     use super::*;
+
+    /// (0.3.1) An ended child nobody reaped is no possible reviewer; a running one is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_zombie_is_no_running_process() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let listed = || {
+            live_processes()
+                .unwrap()
+                .iter()
+                .any(|p| p.pid == child.id())
+        };
+        assert!(listed());
+        proc::terminate_pid(child.id());
+        let ended = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            proc::process_start_iso(child.id()).is_none()
+        });
+        assert!(ended && !listed());
+        let raw = proc::enumerate_processes_checked().unwrap();
+        assert!(raw.iter().any(|p| p.pid == child.id()), "still a zombie");
+        child.wait().unwrap();
+    }
 
     /// (Wave 7, F30-2) A kill's fallback file is `<name>-kill.json` next to its record - a name the
     /// recovery of both bridges reads (`.consult.pending-*.json`): listed after the classic record
