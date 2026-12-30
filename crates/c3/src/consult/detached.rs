@@ -133,6 +133,10 @@ pub struct DetachedRecord {
     /// (0.4.0) When the operator cancelled the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<String>,
+    /// (0.4.0) What of a cancelled run could not be released: while something is here, it is not
+    /// cancelled in full and `--cancel` may be repeated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_released: Vec<String>,
     /// (F11-11) The engine stream of the turn the run is in (or ended in), persisted on every turn
     /// transition of a detached single run - so a reader of a run whose bridge was killed still
     /// finds it. Absent until the first turn starts.
@@ -297,6 +301,7 @@ impl Default for DetachedRecord {
             args: None,
             death: None,
             cancelled: None,
+            not_released: Vec::new(),
             stream: None,
         }
     }
@@ -470,7 +475,13 @@ pub fn judgement(
                 _ => 1,
             },
             text: match &record.cancelled {
-                Some(when) => format!("cancelled by the operator at {when}"),
+                Some(when) if record.not_released.is_empty() => {
+                    format!("cancelled by the operator at {when}")
+                }
+                Some(when) => format!(
+                    "stopped by the operator at {when}, not cancelled in full (--cancel tries again); left as it was: {}",
+                    record.not_released.join("; ")
+                ),
                 None => format!("done, exit {exit_text}"),
             },
             finished,

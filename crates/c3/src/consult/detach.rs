@@ -1875,22 +1875,42 @@ pub fn detached_run_may_be_live(task_dir: &Path) -> bool {
 }
 
 /// (0.4.0) Write that a run was cancelled: final, its unfinished members `cancelled`. Its process
-/// `ended` is gone; a final record that appeared meanwhile stays. `Ok(false)`: another process has
-/// reported since, nothing was written.
+/// `ended` is gone; a final record that appeared meanwhile stays. `left` is what could not be
+/// released. `Ok(false)`: another process has reported since, nothing was written.
 pub(super) fn record_cancelled(
     task_dir: &Path,
     path: &Path,
     ended: Option<i64>,
+    left: &[String],
 ) -> Result<bool, String> {
     let _lock = take_status_lock(task_dir).ok_or("the task is locked by another run")?;
     let mut rec = read_detached_status(path)?.ok_or("it is gone")?;
+    let owed = super::cancel::owes(&rec);
+    if left.is_empty() {
+        for m in &mut rec.members {
+            if let Some((said, _)) = m.outcome.split_once(super::cancel::NOT_RELEASED) {
+                m.outcome = said.to_string();
+            }
+        }
+    }
     if rec.state == "done" {
+        // cancelled before, or a panel that ended after a member was: only what is left changes
+        if owed {
+            if rec.cancelled.is_some() {
+                rec.not_released = left.to_vec();
+                if left.is_empty() {
+                    rec.summary = format!("{TOOL}: {}", super::cancel::CANCELLED);
+                }
+            }
+            write_status_retry(path, &mut rec)?;
+        }
         return Ok(true);
     }
     if rec.pid.is_some() && rec.pid != ended {
         return Ok(false);
     }
     rec.cancelled = Some(iso_now());
+    rec.not_released = left.to_vec();
     rec.args = None;
     for m in &mut rec.members {
         if matches!(m.state.as_str(), "pending" | "running") {
@@ -1898,7 +1918,11 @@ pub(super) fn record_cancelled(
             m.outcome = super::cancel::CANCELLED.into();
         }
     }
-    let line = format!("{TOOL}: {}", super::cancel::CANCELLED);
+    let line = if left.is_empty() {
+        format!("{TOOL}: {}", super::cancel::CANCELLED)
+    } else {
+        format!("{TOOL}: stopped by the operator, not cancelled in full")
+    };
     complete_record(&mut rec, 1, &line);
     write_status_retry(path, &mut rec).map(|_| true)
 }
@@ -2223,12 +2247,6 @@ pub fn query(o: &Options) -> i32 {
         .unwrap_or(0)
 }
 
-fn written_by_a_live_run(record: &Path) -> bool {
-    crate::liveness::pending::read_pending_file(record)
-        .record
-        .is_some_and(|r| crate::liveness::pending::test_pending_active(&r, record).writer_alive)
-}
-
 /// `-Status -Prune` (D6): delete the files of done/died/never-started/unreadable runs last written
 /// more than 7 days ago.
 /// (0.4.0) Whatever its age, a run that ended gives up what it still owns ([`super::release`]); its
@@ -2241,23 +2259,27 @@ fn prune(runs: &[RunEntry], repo: &Path) {
         if let (true, Some(rec)) = (j.state == "died" || j.state == "done", run.record.as_ref()) {
             let dir = run.path.parent().unwrap_or(Path::new("."));
             let say = |line: &str| println!("{TOOL}: detached {}: {line}", run.id8);
+            let mut left = Vec::new();
             let records = super::cancel::records_of(dir, rec).unwrap_or_else(|why| {
-                whole = false;
+                left.push(why.clone());
                 say(&why);
                 Vec::new()
             });
             for path in records {
-                // a later run may have taken the number of one that ended without a result
-                if j.state == "done" && written_by_a_live_run(&path) {
-                    continue;
-                }
                 match super::release::release(repo, dir, &path, By::Prune) {
                     Release::Released(lines) => lines.iter().for_each(|l| say(l)),
                     Release::Nothing => {}
                     Release::Kept(why) => {
-                        whole = false;
                         why.iter().for_each(|l| say(l));
+                        left.extend(why);
                     }
+                }
+            }
+            whole = left.is_empty();
+            if super::cancel::owes(rec) {
+                if let Err(why) = record_cancelled(dir, &run.path, rec.pid, &left) {
+                    whole = false;
+                    say(&format!("the status record could not be written: {why}"));
                 }
             }
         }
@@ -2645,10 +2667,10 @@ mod tests {
             ..Default::default()
         };
         write_status(&path, &mut rec).unwrap();
-        assert_eq!(record_cancelled(&dir, &path, None), Ok(false));
+        assert_eq!(record_cancelled(&dir, &path, None, &[]), Ok(false));
         let state = || read_detached_status(&path).unwrap().unwrap().state;
         assert_eq!(state(), "running");
-        assert_eq!(record_cancelled(&dir, &path, Some(4242)), Ok(true));
+        assert_eq!(record_cancelled(&dir, &path, Some(4242), &[]), Ok(true));
         assert_eq!(state(), "done");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -7,7 +7,8 @@
 //! panel is ended by the panel itself, asked through `<task>/.consult.cancel-<NN>`: only the panel
 //! can keep a waiting member from starting. A result that is being written is never cut off. Exit
 //! `0` cancelled and nothing of it is left, `1` nothing was cancelled (it had ended, or cannot be reached)
-//! or something of it had to stay (named; the next run of the task or `--prune` tries again), `3` the panel did
+//! or something of it had to stay (named; the status record says "not cancelled in full", and
+//! `--cancel` again, the next run of the task or `--prune` tries once more), `3` the panel did
 //! not answer in time (the request stays), `4` the command is misused.
 
 use std::path::{Path, PathBuf};
@@ -93,8 +94,21 @@ pub fn run(o: &Options) -> i32 {
             ))
         }
     };
+    // the panel is over and that member still owes something: released from here
+    let owed = |nn: u32, r: &DetachedRecord| {
+        let nn = format!("{nn:02}");
+        r.state == "done"
+            && r.members
+                .iter()
+                .any(|m| m.handoff == nn && m.outcome.contains(NOT_RELEASED))
+    };
     match member {
-        Some(nn) if run.record.as_ref().is_some_and(|r| r.kind == "panel") => {
+        Some(nn)
+            if run
+                .record
+                .as_ref()
+                .is_some_and(|r| r.kind == "panel" && !owed(nn, r)) =>
+        {
             cancel_member(&task_dir, run, nn)
         }
         Some(nn) if !names_member(run, nn) => fail(&format!(
@@ -103,6 +117,11 @@ pub fn run(o: &Options) -> i32 {
         )),
         _ => cancel_run(&repo, &task_dir, run),
     }
+}
+
+/// Whether a cancel of this run, or of a member of it, had to leave something.
+pub(super) fn owes(rec: &DetachedRecord) -> bool {
+    !rec.not_released.is_empty() || rec.members.iter().any(|m| m.outcome.contains(NOT_RELEASED))
 }
 
 fn names_member(run: &RunEntry, nn: u32) -> bool {
@@ -129,6 +148,12 @@ fn cancel_member(task_dir: &Path, run: &RunEntry, nn: u32) -> i32 {
     };
     match run.record.as_ref().and_then(state) {
         None => return fail(&format!("{shown} does not exist.")),
+        Some((true, _, outcome)) if outcome.contains(NOT_RELEASED) => {
+            let why = outcome.split_once(NOT_RELEASED).unwrap_or_default().1;
+            return fail(&format!(
+                "{shown} is stopped, but not cancelled in full; the panel tries again at its end, after that --cancel does. Left as it is: {why}"
+            ));
+        }
         Some((true, s, _)) => return fail(&format!("{shown} has already ended (state {s}).")),
         _ => {}
     }
@@ -174,8 +199,8 @@ fn cancel_member(task_dir: &Path, run: &RunEntry, nn: u32) -> i32 {
     3
 }
 
-/// The recovery records of a detached run: by its members' handoff numbers, or by the process that
-/// wrote them (a run stopped before it noted its number).
+/// The recovery records of a detached run: those its own process wrote, or a member of the panel it is.
+/// Never by the handoff number alone - a later run may have taken it.
 pub(super) fn records_of(task_dir: &Path, rec: &DetachedRecord) -> Result<Vec<PathBuf>, String> {
     let listed = pending::pending_paths(task_dir);
     if let Some(why) = listed.error {
@@ -188,17 +213,15 @@ pub(super) fn records_of(task_dir: &Path, rec: &DetachedRecord) -> Result<Vec<Pa
             return Err(why);
         }
         let Some(r) = rd.record else { continue };
-        let nn = r.get("nn").and_then(|v| v.as_str()).unwrap_or("");
-        let pid = r.get("pid").and_then(|v| v.as_i64());
-        let start = r.get("start_time").and_then(|v| v.as_str()).unwrap_or("");
-        let wrote = pid.is_some()
-            && pid == rec.pid
-            && proc::same_start_time(start, rec.start_time.as_deref().unwrap_or(""));
-        if wrote
-            || rec
-                .members
-                .iter()
-                .any(|m| !m.handoff.is_empty() && m.handoff == nn)
+        let wrote = |by: &serde_json::Value, pid: &str, start: &str| {
+            let start = by.get(start).and_then(|v| v.as_str()).unwrap_or("");
+            rec.pid.is_some()
+                && by.get(pid).and_then(|v| v.as_i64()) == rec.pid
+                && proc::same_start_time(start, rec.start_time.as_deref().unwrap_or(""))
+        };
+        if wrote(&r, "pid", "start_time")
+            || r.get("panel")
+                .is_some_and(|p| wrote(p, "parent_pid", "parent_start_time"))
         {
             own.push(path);
         }
@@ -221,7 +244,8 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
         }
         std::thread::sleep(Duration::from_millis(200));
     };
-    if rec.state == "done" {
+    let done = rec.state == "done";
+    if done && !owes(&rec) {
         return fail(&format!(
             "{shown} has already ended (exit {}).",
             rec.exit.unwrap_or(1)
@@ -232,7 +256,7 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
     }
     let pid = rec.pid.unwrap_or(0) as u32;
     let start = rec.start_time.clone().unwrap_or_default();
-    if pid != 0 && proc::pid_alive(pid, &start) {
+    if !done && pid != 0 && proc::pid_alive(pid, &start) {
         match records_of(task_dir, &rec) {
             Err(why) => return fail(&why),
             Ok(paths) => {
@@ -288,7 +312,7 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
             }
         }
     }
-    match detach::record_cancelled(task_dir, &run.path, rec.pid) {
+    match detach::record_cancelled(task_dir, &run.path, rec.pid, &kept) {
         Ok(true) => {}
         // its background reported meanwhile: that process is ended too
         Ok(false) => return cancel_run(repo, task_dir, run),
@@ -298,10 +322,14 @@ fn cancel_run(repo: &Path, task_dir: &Path, run: &RunEntry) -> i32 {
         eprintln!("{TOOL}: --cancel: left as it is: {why}");
     }
     if !kept.is_empty() {
-        println!("{TOOL}: {shown} is not cancelled in full.");
+        println!("{TOOL}: {shown} is not cancelled in full; --cancel may be repeated.");
         return 1;
     }
-    println!("{TOOL}: {shown} is cancelled.");
+    if done && rec.cancelled.is_none() {
+        println!("{TOOL}: what a cancelled member of {shown} had left is released.");
+    } else {
+        println!("{TOOL}: {shown} is cancelled.");
+    }
     0
 }
 
@@ -320,6 +348,39 @@ pub fn committing(path: &Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A later run that took the number of a run is not that run.
+    #[test]
+    fn a_record_is_a_runs_by_who_wrote_it() {
+        let dir = std::env::temp_dir().join(format!("c3-records-of-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = "2026-12-30T10:00:00.0000000Z";
+        let rec = DetachedRecord {
+            pid: Some(4242),
+            start_time: Some(at.into()),
+            members: vec![DetachedMember {
+                handoff: "01".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let path = dir.join(".consult.pending-01.json");
+        let own = |v: serde_json::Value| {
+            std::fs::write(&path, v.to_string()).unwrap();
+            records_of(&dir, &rec).unwrap().len()
+        };
+        let by = |pid: i64, start: &str| serde_json::json!({"state": "running", "nn": "01", "pid": pid, "start_time": start});
+        assert_eq!(own(by(4243, at)), 0);
+        assert_eq!(own(by(4242, "2026-12-30T11:00:00.0000000Z")), 0);
+        assert_eq!(own(by(4242, at)), 1);
+        // a member of the run's panel, under its own process
+        let mut member = by(4243, at);
+        member["panel"] = serde_json::json!({"parent_pid": 4242, "parent_start_time": at});
+        assert_eq!(own(member.clone()), 1);
+        member["panel"]["parent_pid"] = 4244.into();
+        assert_eq!(own(member), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A record that cannot be read may be one that is committing: nothing is stopped on it.
     #[test]
