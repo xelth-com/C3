@@ -2288,6 +2288,43 @@ fn a_cache_that_is_a_pipe_is_refused_and_replaced() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+/// A cache over the limit may hold a reading: neither a refresh that failed nor one that worked writes
+/// over it, and what was read just now still counts.
+#[test]
+fn a_cache_that_is_refused_is_never_written_over() {
+    let path = scratch_cache("huge");
+    let now = utc("2026-12-30T12:00:00Z");
+    write_cache(Some(&path), utc("2026-12-30T11:00:00Z"), "old");
+    let mut text = std::fs::read(&path).unwrap();
+    text.resize(c3_core::run_fs::MAX_READ as usize + 1, b' ');
+    std::fs::write(&path, &text).unwrap();
+    TEST_FETCH.with(|c| c.set(true));
+    let read = |answer: Result<String, String>| {
+        live_read(
+            Some(&path),
+            now,
+            true,
+            "",
+            || Some(answer),
+            |body, _| {
+                assert_eq!(body, "new");
+                vec![win("week", 0.5, 0.5, false)]
+            },
+        )
+    };
+    let failed = read(Err("timeout".into()));
+    let good = read(Ok("new".into()));
+    TEST_FETCH.with(|c| c.set(false));
+    assert_eq!(
+        (failed.windows.len(), failed.failure.as_str()),
+        (0, "timeout")
+    );
+    assert_eq!((good.windows.len(), good.failure.as_str()), (1, ""));
+    assert!(std::fs::read(&path).unwrap() == text, "it was written over");
+    assert!(kept_unread(&path).unwrap().contains(path.to_str().unwrap()));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
 /// The whole way: a recorded 402 on the grok seat, and the verdict with the billing answer beside it.
 #[test]
 fn the_verdict_of_a_spent_grok_follows_the_billing_answer() {

@@ -2308,7 +2308,35 @@ fn read_cache_state(path: Option<&Path>) -> CacheState {
     }
 }
 
+/// Why the file at `path` must not be written over: a regular file that cannot be read may hold a
+/// reading. A pipe or the like holds none, and what does not parse is no reading.
+fn kept_unread(path: &Path) -> Option<String> {
+    match std::fs::metadata(path) {
+        Ok(m) if !m.is_file() => return None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        _ => {}
+    }
+    match c3_core::run_fs::read_bounded(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Some(format!(
+            "the quota reading {} cannot be used ({}) and is left as it is - move it away",
+            path.display(),
+            c3_core::one_line(&e.to_string())
+        )),
+        _ => None,
+    }
+}
+
+/// Every cache of a live reading is written here. One that is [`kept_unread`] stays, said once a process.
 fn write_cache_value(path: &Path, v: &Value) {
+    static SAID: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    if let Some(why) = kept_unread(path) {
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if !said.iter().any(|p| p == path) {
+            said.push(path.to_path_buf());
+            eprintln!("c3: warning: {why}");
+        }
+        return;
+    }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -2650,6 +2678,9 @@ pub fn write_snapshot(
         snapshot_path(plan).ok_or_else(|| "no codex home (set CODEX_HOME or HOME)".to_string())?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    if let Some(why) = kept_unread(&path) {
+        return Err(why);
     }
     let v = snapshot_json(window, used_ratio, resets_at, now, period_days);
     let text = serde_json::to_string_pretty(&v).unwrap_or_default();
