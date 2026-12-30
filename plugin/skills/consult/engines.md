@@ -71,8 +71,10 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   full assembled prompt is written to a temp file; the argv carries only a short POINTER to it
   (`-p "Your brief is the file <abs>. Read it completely first …"`), which keeps a large review
   prompt off the Windows command line (refused over 30000 argv chars, class `capability`). The reply
-  is the final assistant `content` line, the schema is PROMPT-ONLY (kimi has no schema flag), effort
-  is the model's own `default_effort` (no flag to override), the session id (`session_<uuid>`) is
+  is the final assistant `content` line, the schema is PROMPT-ONLY (kimi has no schema flag), the
+  effort travels as `KIMI_MODEL_THINKING_EFFORT` in the child's environment: one of the levels kimi's
+  `config.toml` lists for the model (`support_efforts`), the highest for a reviewer; a model without
+  them is sent none, and a `--native-effort` it does not list is left out with a warning. The session id (`session_<uuid>`) is
   read from the `session.resume_hint` line and resumed with `-S <id>`; files
   `handoffs/<NN>-kimi-<slug>.*`. **Write isolation:** kimi `-p` has NO tool-restriction flag
   (`--yolo`/`--auto`/`--plan` all refuse to combine with `--prompt`) and CAN write, so every kimi

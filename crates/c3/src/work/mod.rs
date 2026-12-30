@@ -931,7 +931,11 @@ pub(crate) fn codex_or_muse_env_allowed(
                 || u.starts_with("NODE_")
         }
         WorkerEngine::Mcode => u.starts_with("MINIMAX_") || u.starts_with("MCODE_"),
-        WorkerEngine::Kimi => u.starts_with("KIMI_") || u.starts_with("MOONSHOT_"),
+        // the effort is C3's to set (`prepare_engine_runtime`), never the coordinator's
+        WorkerEngine::Kimi => {
+            (u.starts_with("KIMI_") && u != crate::engines::kimi::KIMI_EFFORT_ENV)
+                || u.starts_with("MOONSHOT_")
+        }
         WorkerEngine::Grok => {
             u == "GROK_HOME"
                 || (crate::engines::grok::grok_allow_api_key()
@@ -1273,10 +1277,15 @@ fn prepare_engine_runtime(
             )?);
             runtime_dirs.push(qwen_root);
         }
+        WorkerEngine::Kimi => {
+            // asked again on a resume: its record may hold a level kimi does not list
+            let levels = crate::consult::effort::kimi_levels(model);
+            let level = effort.and_then(|e| crate::consult::effort::kimi_level(&levels, e));
+            extra_env.extend(crate::engines::kimi::kimi_effort_env(level.as_deref()));
+        }
         WorkerEngine::Claude
         | WorkerEngine::Codex
         | WorkerEngine::Muse
-        | WorkerEngine::Kimi
         | WorkerEngine::Grok
         | WorkerEngine::Agy => {}
     }
@@ -1627,6 +1636,18 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 "{TOOL}: --effort {e} is not sent: the level is part of the model id {}",
                 pre.model
             );
+        }
+    }
+    if pre.engine == WorkerEngine::Kimi {
+        if let Some(e) = effort.take() {
+            let levels = crate::consult::effort::kimi_levels(&pre.model);
+            effort = crate::consult::effort::kimi_level(&levels, &e);
+            if effort.is_none() {
+                eprintln!(
+                    "{TOOL}: --effort {e} is not sent: kimi's config.toml names no effort level for {}",
+                    pre.model
+                );
+            }
         }
     }
     let mut session_id = match pre.engine {
@@ -6958,6 +6979,7 @@ mod tests {
                 "private-reg-secret".into(),
             ),
             ("GITHUB_TOKEN".into(), "ghp-secret".into()),
+            ("KIMI_MODEL_THINKING_EFFORT".into(), "low".into()),
         ];
         for eng in [
             WorkerEngine::Codex,
@@ -6983,6 +7005,12 @@ mod tests {
                 eng
             );
             assert!(!env.iter().any(|(k, _)| k == "GITHUB_TOKEN"), "{:?}", eng);
+            // the effort of a kimi turn is C3's to set, never the coordinator's
+            assert!(
+                !env.iter().any(|(k, _)| k == "KIMI_MODEL_THINKING_EFFORT"),
+                "{:?}",
+                eng
+            );
         }
         let (codex_env, _) = build_codex_or_muse_child_env(WorkerEngine::Codex, &vars, "");
         let cenv = codex_env.unwrap();

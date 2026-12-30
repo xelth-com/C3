@@ -24,7 +24,9 @@ pub struct DoctorArgs {
     /// -> the roster's successor; a kimi review's stale throwaway worktree -> removed; the
     /// "BRANCHES AND WORKTREES" section appended to a C3-written `02-delegation.md` that lacks it;
     /// an old template sentence naming `.eck/` in a rules file -> the current one; the
-    /// idle-compaction threshold missing in Claude Code's user settings -> set), then report
+    /// idle-compaction threshold missing in Claude Code's user settings -> set; C3 skills Muse's lock
+    /// does not hold -> installed again by `muse skills install --force`; the version in the Z Code
+    /// marketplace copy -> the one of the plugin beside it), then report
     /// what is left. The edits are left uncommitted; a repair that cannot be made safely is
     /// reported; inside a C3 child nothing is repaired, moved or removed.
     #[arg(long)]
@@ -186,12 +188,22 @@ pub fn run(args: DoctorArgs) -> i32 {
         None
     };
 
-    let report = doctor::scan(&repo_root);
-    // a warning, never a finding: what Muse keeps of the skills it installed
-    let muse_lock = real_env("HOME")
+    // `--fix` also mends the two copies of the plugin C3 knows in the user's home: Muse's skill lock
+    // (by Muse itself) and the Z Code marketplace file - never inside a C3 child.
+    let home = real_env("HOME")
         .or_else(|| real_env("USERPROFILE"))
         .filter(|h| !h.is_empty())
-        .and_then(|h| doctor::muse_lock_problem(std::path::Path::new(&h)));
+        .map(PathBuf::from);
+    let to_fix = home.as_deref().filter(|_| args.fix && !in_child);
+    let (muse_fixed, muse_problems) = to_fix.map(doctor::fix_muse_lock).unwrap_or_default();
+    let market_fix = to_fix
+        .and_then(doctor::zcode_market_problem)
+        .map(|m| (doctor::fix_zcode_market(&m), m));
+
+    let report = doctor::scan(&repo_root);
+    // warnings, never findings: what Muse keeps of the skills it installed, and the marketplace copy
+    let muse_lock = home.as_deref().and_then(doctor::muse_lock_problem);
+    let market = home.as_deref().and_then(doctor::zcode_market_problem);
     // information only: never a finding, whatever the state
     let idle = idle_compact::inspect(&real_env);
     // (0.2.5) what the repairs did not read because a link is on the way (an `AGENTS.md` that is a
@@ -308,6 +320,22 @@ pub fn run(args: DoctorArgs) -> i32 {
             })).collect::<Vec<_>>(),
             "removed_eck_skills": removed_skills,
             "muse_skill_lock": muse_lock,
+            "muse_skills_installed": muse_fixed,
+            "muse_skill_problems": muse_problems.iter().map(|(skill, why)| serde_json::json!({
+                "skill": skill,
+                "why": why,
+            })).collect::<Vec<_>>(),
+            "zcode_marketplace": market.as_ref().map(|m| serde_json::json!({
+                "file": m.file.display().to_string(),
+                "version": m.listed,
+                "plugin_version": m.plugin,
+            })),
+            "zcode_marketplace_fixed": market_fix.as_ref().filter(|(r, _)| r.is_ok()).map(|(_, m)| serde_json::json!({
+                "file": m.file.display().to_string(),
+                "old": m.listed,
+                "new": m.plugin,
+            })),
+            "zcode_marketplace_fix_problem": market_fix.as_ref().and_then(|(r, _)| r.as_ref().err()),
             "waiting_states": report.waiting_states,
             "pinned_agents": report.pinned_agents.iter().map(|p| serde_json::json!({
                 "file": p.file,
@@ -541,8 +569,37 @@ pub fn run(args: DoctorArgs) -> i32 {
                 );
             }
         }
+        if !muse_fixed.is_empty() {
+            println!(
+                "[fixed] installed again with `muse skills install --force`, so Muse's skill lock holds them: {}",
+                muse_fixed.join(", ")
+            );
+        }
+        for (skill, why) in &muse_problems {
+            println!("[warn] {skill}: not installed again - {why}");
+        }
         if let Some(line) = &muse_lock {
             println!("[warn] {line}");
+        }
+        match &market_fix {
+            Some((Ok(()), m)) => println!(
+                "[fixed] {}: version {} -> {}; now refresh the marketplace in Z Code and update the plugin",
+                m.file.display(),
+                m.listed,
+                m.plugin
+            ),
+            Some((Err(why), m)) => {
+                println!("[warn] {}: version not changed - {why}", m.file.display())
+            }
+            None => {}
+        }
+        if let Some(m) = &market {
+            println!(
+                "[warn] {}: version {}, but the plugin beside it is {} - Z Code sees no update; c3 doctor --fix writes the version",
+                m.file.display(),
+                m.listed,
+                m.plugin
+            );
         }
         for file in &report.waiting_states {
             println!(

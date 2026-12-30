@@ -12,8 +12,9 @@
 //! alias; branches not merged and without a recorded state, worktrees without one, an unknown
 //! default branch and a kimi review's stale throwaway worktree ([`crate::setup::branches`]); and
 //! the size and file count of `.c3/snapshots/`. Exit 0 when
-//! there is nothing to fix, 1 otherwise. Two warnings never force exit 1: a Muse skill lock that does not
-//! hold the installed skill files ([`muse_lock_problem`]) and a task `state.md` that waits on the
+//! there is nothing to fix, 1 otherwise. Three warnings never force exit 1: a Muse skill lock that does not
+//! hold the installed skill files ([`muse_lock_problem`]), a Z Code marketplace copy whose version is not
+//! the one of the plugin beside it ([`zcode_market_problem`]) and a task `state.md` that waits on the
 //! operator's word without the question ([`waiting_states`]). The folder notes, the snapshot-folder size and the start
 //! folder's branch / uncommitted changes are diagnostic context only and never force exit 1.
 
@@ -607,6 +608,91 @@ const PLUGIN_SKILLS: &[&str] = &[
 /// skill files whose hash the lock does not hold. Silent without a lock, or with one that holds no
 /// such hash at all (then its form is not the one C3 knows). Reads only.
 pub fn muse_lock_problem(home: &Path) -> Option<String> {
+    let (lock, stale) = muse_lock_stale(home)?;
+    let first = stale.first()?;
+    Some(format!(
+        "Muse's skill lock {} does not hold {} installed C3 skill file(s) (first: {first}) - c3 doctor --fix installs the skill again with `muse skills install <path> --force`",
+        lock.display(),
+        stale.len()
+    ))
+}
+
+/// Install the skills [`muse_lock_problem`] names again, by Muse itself (`muse skills install <path>
+/// --scope user --force`; the lock is Muse's and never edited): `(installed, (skill, why not))`. The
+/// path is the source the lock names when it holds the same files as the installed skill, else the
+/// installed folder itself (measured on Muse Code 1.5.5: its files stay, the lock gets their hashes),
+/// so what is installed never changes.
+pub fn fix_muse_lock(home: &Path) -> (Vec<String>, Vec<(String, String)>) {
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    let Some((lock, stale)) = muse_lock_stale(home) else {
+        return (done, failed);
+    };
+    let mut names: Vec<&str> = stale.iter().filter_map(|s| s.split('/').next()).collect();
+    names.dedup();
+    if names.is_empty() {
+        return (done, failed);
+    }
+    let launcher = match crate::providers::resolve_engine_launcher("muse", "") {
+        Ok(Some(l)) => l,
+        Ok(None) => {
+            failed.push((names.join(", "), "the muse CLI was not found".into()));
+            return (done, failed);
+        }
+        Err(why) => {
+            failed.push((names.join(", "), c3_core::one_line(&why)));
+            return (done, failed);
+        }
+    };
+    let sources: Value = std::fs::read_to_string(&lock)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    for name in names {
+        let installed = home.join(".config/muse/skills").join(name);
+        let from = sources["skills"][name]["source"]["path"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && same_files(p, &installed))
+            .unwrap_or(installed);
+        let path = from.to_string_lossy();
+        let args = ["skills", "install", &path, "--scope", "user", "--force"];
+        let limit = std::time::Duration::from_secs(60);
+        match crate::providers::run_with_timeout(&launcher, &args, limit) {
+            Some((0, _, _)) => done.push(name.to_string()),
+            Some((code, _, err)) => {
+                let last = err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("");
+                let why = format!("muse skills install ended with {code}: {last}");
+                failed.push((
+                    name.to_string(),
+                    c3_core::one_line(why.trim_end_matches(": ")),
+                ));
+            }
+            None => failed.push((
+                name.to_string(),
+                "muse skills install did not start or did not end in 60 s".into(),
+            )),
+        }
+    }
+    (done, failed)
+}
+
+/// Whether two skill folders hold the same files (one level, as [`muse_lock_problem`] reads them).
+fn same_files(a: &Path, b: &Path) -> bool {
+    let read = |dir: &Path| {
+        let mut out = Vec::new();
+        for f in std::fs::read_dir(dir).ok()?.flatten() {
+            if !f.path().is_dir() {
+                out.push((f.file_name(), std::fs::read(f.path()).ok()?));
+            }
+        }
+        out.sort();
+        Some(out)
+    };
+    read(a).is_some_and(|x| !x.is_empty() && Some(x) == read(b))
+}
+
+/// Muse's lock file and the installed C3 skill files (`<skill>/<file>`, sorted) it does not hold.
+fn muse_lock_stale(home: &Path) -> Option<(PathBuf, Vec<String>)> {
     let skills = home.join(".config").join("muse").join("skills");
     let lock = skills.join(".muse").join("lock.json");
     let text = std::fs::read_to_string(&lock).ok()?.to_ascii_lowercase();
@@ -631,12 +717,75 @@ pub fn muse_lock_problem(home: &Path) -> Option<String> {
         }
     }
     stale.sort();
-    let first = stale.first()?;
-    Some(format!(
-        "Muse's skill lock {} does not hold {} installed C3 skill file(s) (first: {first}) - install the skill again with `muse skills install <C3 checkout>/plugin/skills/<name> --scope user`",
-        lock.display(),
-        stale.len()
-    ))
+    Some((lock, stale))
+}
+
+/// The folder `docs/hosts.md` gives Z Code as its marketplace: a copy of C3's `marketplace.json` and,
+/// beside it, of the plugin. Z Code takes the plugin's version from that marketplace file.
+const ZCODE_MARKET: &str = "C3-zcode-market";
+
+/// A Z Code marketplace copy whose version is not the one of the plugin copy beside it: then
+/// `zcode plugins update` says "already up to date" although the plugin is another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaleMarket {
+    pub file: PathBuf,
+    /// The version the marketplace file gives the plugin `c3`.
+    pub listed: String,
+    /// The version of the plugin copy in the same folder.
+    pub plugin: String,
+}
+
+/// The stale marketplace copy in `home`, if any. Silent without the folder (C3 knows only the place
+/// its documentation names) or when one of the two files names no version. Reads only.
+pub fn zcode_market_problem(home: &Path) -> Option<StaleMarket> {
+    let market = home.join(ZCODE_MARKET);
+    let file = market.join(".claude-plugin").join("marketplace.json");
+    let read = |p: &Path| -> Option<Value> {
+        let text = std::fs::read_to_string(p).ok()?;
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+    };
+    let listed = market_version(&mut read(&file)?)?.as_str()?.to_string();
+    let manifest = market.join("plugin/.claude-plugin/plugin.json");
+    let plugin = read(&manifest)?["version"].as_str()?.to_string();
+    let plain = |v: &str| {
+        !v.is_empty()
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+    };
+    (plain(&listed) && plain(&plugin) && listed != plugin).then_some(StaleMarket {
+        file,
+        listed,
+        plugin,
+    })
+}
+
+/// The version member of the plugin `c3` in a marketplace file.
+fn market_version(v: &mut Value) -> Option<&mut Value> {
+    v.get_mut("plugins")?
+        .as_array_mut()?
+        .iter_mut()
+        .find(|p| p["name"] == "c3")?
+        .get_mut("version")
+}
+
+/// Write the plugin copy's version into the marketplace file: that one value, every other byte stays.
+pub fn fix_zcode_market(m: &StaleMarket) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(&m.file).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("it is a link; change the file it leads to".into());
+    }
+    let text = std::fs::read_to_string(&m.file).map_err(|e| e.to_string())?;
+    let parse = |t: &str| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok();
+    let mut wanted = parse(&text).ok_or("it is not valid JSON")?;
+    *market_version(&mut wanted).ok_or("it names no version for c3")? =
+        Value::String(m.plugin.clone());
+    let (old, new) = (format!("\"{}\"", m.listed), format!("\"{}\"", m.plugin));
+    let edited = text
+        .match_indices(&old)
+        .map(|(i, _)| format!("{}{new}{}", &text[..i], &text[i + old.len()..]))
+        .find(|t| parse(t).as_ref() == Some(&wanted))
+        .ok_or("the version was not found in its text")?;
+    c3_core::store::write_text_atomic(&m.file, edited.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// The task `state.md` files of `.collab/` with a paragraph that waits on the operator's word and asks
@@ -984,6 +1133,41 @@ mod tests {
             &format!("[\"{}\",\"{}\"]", hash("new\n"), hash("ref\n")),
         );
         assert_eq!(muse_lock_problem(&home), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_zcode_marketplace_copy_with_another_version_is_named_and_mended() {
+        let home = scratch("market");
+        assert_eq!(zcode_market_problem(&home), None);
+        let market = "C3-zcode-market/.claude-plugin/marketplace.json";
+        // the same version stands elsewhere in the file first, and a second plugin has one too
+        let text = concat!(
+            "{\n  \"name\": \"c3\",\n  \"metadata\": { \"version\": \"0.2.26\" },\n  \"plugins\": [\n",
+            "    { \"name\": \"other\", \"version\": \"0.2.26\" },\n",
+            "    { \"version\": \"0.2.26\", \"name\": \"c3\", \"source\": \"./plugin\" }\n  ]\n}\n"
+        );
+        put(&home, market, text);
+        assert_eq!(zcode_market_problem(&home), None, "no plugin copy");
+        put(&home, market, "[1]");
+        assert_eq!(zcode_market_problem(&home), None, "another form");
+        put(&home, market, text);
+        let manifest = "C3-zcode-market/plugin/.claude-plugin/plugin.json";
+        put(&home, manifest, "{\"name\":\"c3\",\"version\":\"0.2.26\"}");
+        assert_eq!(zcode_market_problem(&home), None);
+        put(&home, manifest, "{\"name\":\"c3\",\"version\":\"0.3.1\"}");
+        let m = zcode_market_problem(&home).unwrap();
+        assert_eq!((m.listed.as_str(), m.plugin.as_str()), ("0.2.26", "0.3.1"));
+        fix_zcode_market(&m).unwrap();
+        let after = std::fs::read_to_string(home.join(market)).unwrap();
+        assert_eq!(
+            after,
+            text.replace(
+                "{ \"version\": \"0.2.26\", \"name\"",
+                "{ \"version\": \"0.3.1\", \"name\""
+            )
+        );
+        assert_eq!(zcode_market_problem(&home), None);
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -77,6 +77,29 @@ pub struct KimiEngine {
     pub resume_note: String,
 }
 
+/// The variable the kimi CLI takes a turn's effort from (`thinking.forcedEffort`; read at request
+/// time in print mode, measured on 2.11.0). It has no flag for it.
+pub(crate) const KIMI_EFFORT_ENV: &str = "KIMI_MODEL_THINKING_EFFORT";
+
+/// This process's environment without a [`KIMI_EFFORT_ENV`] of the coordinator: only the level C3
+/// chose for the turn reaches the child.
+fn kimi_child_env() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .filter(|(k, _)| !k.eq_ignore_ascii_case(KIMI_EFFORT_ENV))
+        .collect()
+}
+
+/// The pair that sets a turn's effort on the child; empty when none is sent.
+pub(crate) fn kimi_effort_env(effort: Option<&str>) -> Vec<(String, String)> {
+    effort
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(|e| (KIMI_EFFORT_ENV.to_string(), e.to_string()))
+        .into_iter()
+        .collect()
+}
+
 /// (0.2.5 D7) The words of the kimi CLI's refusal to resume a session from another directory than
 /// the one it was created in (`failed to run prompt: Session "<id>" was created under a different
 /// directory.`): kimi binds a session to its working directory.
@@ -245,6 +268,8 @@ impl KimiEngine {
         let timeout = std::time::Duration::from_secs_f64(turn.request.timeout_sec.max(0.0));
         let is_primary = matches!(turn.kind, TurnKind::Primary);
         let td = |l: &str| kimi_tool_flight(l);
+        let child_env = kimi_child_env();
+        let effort_env = kimi_effort_env(turn.request.effort.as_deref());
         let spawn = SpawnRequest {
             launcher: &self.launcher,
             argv: &args,
@@ -266,13 +291,13 @@ impl KimiEngine {
                 a.as_ref()
                     as &dyn Fn(super::subprocess::KillEvent<'_>) -> super::subprocess::KillRecord
             }),
-            // No per-token API-key billing route to guard: the child inherits this process's
-            // environment (minus the host markers, scrubbed by `run_turn`).
-            env: None,
+            // No per-token API-key billing route to guard: the child gets this process's environment
+            // minus a foreign effort and the host markers (scrubbed by `run_turn`).
+            env: Some(&child_env),
             // The prompt TEXT travels in argv (`-p`): quote it by the C runtime rules on a batch
             // launcher, like the claude/grok engines (harmless on an `.exe` launcher).
             crt_quote: true,
-            extra_env: &[],
+            extra_env: &effort_env,
             budget: None,
         };
         let result = run_turn(&spawn);
@@ -1139,6 +1164,86 @@ mod tests {
             std::fs::write(d.join(".git"), "gitdir: x\n").unwrap();
             assert_eq!(is_throwaway_worktree(&d), expected, "{name}");
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // The level of the turn is in the child's environment on a new turn and on a resumed secondary
+    // one, and a turn without a level gets none, not the coordinator's own.
+    #[cfg(unix)]
+    #[test]
+    fn the_child_environment_holds_the_effort_of_the_turn() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("c3-kimi-eff-{}", uuid::Uuid::new_v4()));
+        let cwd = base.join(format!(
+            "{}{}",
+            super::super::worktree::THROWAWAY_WORKTREE_PREFIX,
+            "3".repeat(32)
+        ));
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::write(cwd.join(".git"), "gitdir: x\n").unwrap();
+        let fake = base.join("kimi");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\necho \"[${KIMI_MODEL_THINKING_EFFORT-unset}]\" >> seen.txt\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let files = TurnFiles {
+            events: base.join("events.jsonl"),
+            stderr: base.join("err.txt"),
+        };
+        let eng = KimiEngine {
+            launcher: fake.to_string_lossy().into_owned(),
+            cwd: cwd.clone(),
+            primary: files.clone(),
+            secondary: files,
+            stall_sec: 0,
+            purpose: "framing".into(),
+            kick_path: None,
+            on_running: None,
+            on_kill: None,
+            resume_note: String::new(),
+        };
+        let run = |effort: Option<&str>, mode: Mode, kind: TurnKind| {
+            let request = Request {
+                prompt: String::new(),
+                brief_path: None,
+                model: "kimi-code/k3.1-pro".into(),
+                provider: "kimi".into(),
+                engine: EngineKind::Kimi,
+                effort: effort.map(String::from),
+                timeout_sec: 20.0,
+                mode,
+                sandbox: String::new(),
+                schema_path: None,
+                extra_config: Vec::new(),
+                agent_config: Vec::new(),
+                output_last_message: None,
+                prompt_file: Some(base.join("prompt.md")),
+                max_model_steps: None,
+                new_thread: None,
+                add_dirs: Vec::new(),
+            };
+            eng.run_detailed(&TurnRequest {
+                request,
+                consultation: c3_core::engine::ConsultationId("c".into()),
+                attempt: c3_core::engine::AttemptId("a".into()),
+                kind,
+                continuation: None,
+            })
+            .unwrap();
+        };
+        let resume = || Mode::Resume {
+            thread: "session_c6f82457-e408-4931-b986-a8e2edd596b1".into(),
+            lineage: c3_core::engine::Lineage("kimi :: kimi-code/k3.1-pro [kimi]".into()),
+        };
+        std::env::set_var(KIMI_EFFORT_ENV, "foreign");
+        run(Some("max"), Mode::New, TurnKind::Primary);
+        run(Some("low"), resume(), TurnKind::FormatRepair);
+        run(None, Mode::New, TurnKind::Primary);
+        std::env::remove_var(KIMI_EFFORT_ENV);
+        let seen = std::fs::read_to_string(cwd.join("seen.txt")).unwrap();
+        assert_eq!(seen, "[max]\n[low]\n[unset]\n");
         let _ = std::fs::remove_dir_all(&base);
     }
 

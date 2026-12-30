@@ -1222,6 +1222,12 @@ fn repair_effort(ctx: &Context) -> Option<String> {
         return ctx.effort.sent.clone();
     }
     let host = &ctx.identity.host;
+    if host == "engine:kimi" {
+        // only a level the model lists, and none where the run's own turn got none
+        ctx.effort.sent.as_ref()?;
+        let levels = crate::consult::effort::kimi_levels(&ctx.identity.model);
+        return crate::consult::effort::kimi_level(&levels, "low");
+    }
     if !host.is_empty() {
         if let Some(cap) = caps(host) {
             if let Some((_, low)) = vocabulary_map(cap.vocabulary, "low") {
