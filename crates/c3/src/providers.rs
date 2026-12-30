@@ -4462,6 +4462,7 @@ pub(crate) fn run_with_timeout(
         .stderr(Stdio::piped());
     // (wave 27 / 27b) a launcher probe (login status, models, `--version`) gets no host marker.
     crate::engines::scrub_host_markers(&mut cmd);
+    let spawned_at = chrono::Utc::now();
     let mut child = cmd.spawn().ok()?;
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
@@ -4485,6 +4486,8 @@ pub(crate) fn run_with_timeout(
             }
             Ok(None) => {
                 if start.elapsed() >= timeout {
+                    // the launcher may be a script (`cmd /c x.cmd`): what it started ends with it
+                    crate::bounded::stop_held_tree(child.id(), spawned_at);
                     let _ = child.kill();
                     crate::engines::subprocess::root_exited_within(&mut child, 10_000);
                     return None;
@@ -5149,24 +5152,28 @@ pub(crate) fn get_zcode_harness(launcher: &str) -> String {
 /// its managed-oauth token there and has no `models`/`login status` probe. Signed in when the
 /// directory holds at least one entry.
 fn get_kimi_sign_in() -> CredentialResult {
-    const SHOWN: &str = "~/.kimi-code/credentials";
     let Some(home) = crate::consult::effort::kimi_home() else {
         return CredentialResult::unknown(
             "sign-in not checkable: no home directory (USERPROFILE / HOME)".to_string(),
         );
     };
     let creds = home.join("credentials");
+    let shown = if std::env::var_os("KIMI_CODE_HOME").is_some_and(|v| !v.is_empty()) {
+        creds.display().to_string()
+    } else {
+        "~/.kimi-code/credentials".to_string()
+    };
     let signed = creds.is_dir()
         && std::fs::read_dir(&creds)
             .map(|mut d| d.next().is_some())
             .unwrap_or(false);
     if signed {
         CredentialResult::ok(format!(
-            "signed in ({SHOWN}) - Kimi Code plan (managed oauth)"
+            "signed in ({shown}) - Kimi Code plan (managed oauth)"
         ))
     } else {
         CredentialResult::missing(format!(
-            "not signed in: {SHOWN} is empty or missing (run `kimi login`)"
+            "not signed in: {shown} is empty or missing (run `kimi login`)"
         ))
     }
 }
@@ -6654,6 +6661,32 @@ wire_api = \"responses\"
                 .map(|e| e.position),
             Some(1)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_probe_that_ran_out_of_time_takes_what_it_started_along() {
+        let d = std::env::temp_dir().join(format!("c3-probe-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("pid");
+        let script = format!("sleep 60 & echo $! > '{}'; wait", file.display());
+        let limit = Duration::from_millis(1500);
+        assert_eq!(run_with_timeout("/bin/sh", &["-c", &script], limit), None);
+        let pid: u32 = std::fs::read_to_string(&file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let gone = || {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            stat.is_empty() || stat.contains(") Z ")
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        while !gone() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(gone(), "{pid} still runs");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

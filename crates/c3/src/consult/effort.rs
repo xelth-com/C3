@@ -183,18 +183,34 @@ fn kimi_listed(config: &str, model: &str) -> Vec<String> {
     // the scanner names the array's line and leaves its members to the reader
     let rest: Vec<&str> = config.lines().skip(entry.line - 1).collect();
     let rest = rest.join("\n");
-    let Some(list) = rest
-        .split_once('[')
-        .and_then(|(_, r)| r.split_once(']'))
-        .map(|(l, _)| l)
-    else {
+    let Some((_, members)) = rest.split_once('[') else {
         return Vec::new();
     };
-    list.split(',')
-        .map(|m| m.trim().trim_matches(['"', '\'']))
+    quoted_members(members)
+        .into_iter()
         .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .map(str::to_string)
         .collect()
+}
+
+/// The strings of a TOML array from behind its `[` to its `]`; what a comment holds is none.
+fn quoted_members(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['"', '\'', '#', ']']) {
+        let (mark, after) = (rest.as_bytes()[at], &rest[at + 1..]);
+        rest = match mark {
+            b']' => break,
+            b'#' => after.split_once('\n').map_or("", |(_, r)| r),
+            quote => match after.split_once(quote as char) {
+                Some((member, r)) => {
+                    out.push(member.to_string());
+                    r
+                }
+                None => break,
+            },
+        };
+    }
+    out
 }
 
 /// The level `requested` becomes for a Kimi model with these `levels`: the highest one for `max`,
@@ -374,7 +390,7 @@ mod tests {
             "default_model = \"kimi-code/k3\"\n\n",
             "[models.\"kimi-code/k3.1-pro\"]\nmodel = \"k3.1-pro\"\n",
             "support_efforts = [ \"low\", \"high\", \"max\" ]\ndefault_effort = \"high\"\n\n",
-            "[models.\"kimi-code/two\"]\nsupport_efforts = [\n  \"low\",\n  \"high\",\n]\n\n",
+            "[models.\"kimi-code/two\"]\nsupport_efforts = [\n  \"low\", # \"max\" [not yet], it's dear\n  'high' # the top\n]\n\n",
             "[models.\"kimi-code/kimi-for-coding-highspeed\"]\ncapabilities = [ \"thinking\" ]\n",
         );
         let pro = kimi_listed(config, "kimi-code/k3.1-pro");
