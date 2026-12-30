@@ -227,6 +227,10 @@ pub struct RunRecord {
     /// has its engine's own end record; what they held is lost.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stream_damage: Vec<usize>,
+    /// (`--isolate --check`) Files only C3's own check before the worker made or changed: not in
+    /// `files_changed`, and not applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_by_check: Vec<String>,
 }
 
 /// What the coordinator had to do with the result of a run (`--mark`).

@@ -472,6 +472,9 @@ impl Locked<'_> {
             rec.files_changed = row.verified_files.clone();
             rec.worker_end_fingerprints = row.verified_fingerprints.clone();
             rec.scope_violations = row.scope_violations.clone();
+            if !row.ended.is_empty() {
+                rec.ended = Some(row.ended.clone());
+            }
             rec.ended.get_or_insert_with(crate::work::iso_now);
             rec.death = None;
             rec.error.clear();
@@ -482,7 +485,7 @@ impl Locked<'_> {
             && !row.check_cmd.trim().is_empty()
             && !check_known(row, rec)
         {
-            rec.check = Some(CheckRecord {
+            rec.check = row.check.clone().filter(|c| c.passed).or(Some(CheckRecord {
                 command: row.check_cmd.clone(),
                 baseline_red: row.baseline_red,
                 passed: true,
@@ -491,7 +494,7 @@ impl Locked<'_> {
                 self_fix_attempts: rec.check.as_ref().map_or(0, |c| c.self_fix_attempts),
                 // (no `log_path`: nobody knows whether check.log was written)
                 ..Default::default()
-            });
+            }));
             if let Some(a) = rec.arena.as_mut() {
                 a.check_passed = Some(true);
             }
@@ -503,6 +506,39 @@ impl Locked<'_> {
     fn promote(&mut self) -> Result<(), String> {
         self.edit_row(|r| r.apply_eligible = eligible(r))
     }
+}
+
+/// Finish the record of an isolated run whose coordinator ended between the ledger's `done` and the
+/// last two writes, `run.json` and the eligibility, without which `--apply` refuses it for good.
+/// `Ok(false)`: the run is not such a one, and nothing was changed.
+pub(crate) fn complete_finished_run(
+    repo_lock: &RepoMutationLock,
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+) -> Result<bool, String> {
+    let row = find_trusted_run(repo_root, collab_root, task, run_id)?;
+    let Some(row) = row.filter(|r| {
+        eligible(r) && !r.apply_eligible && r.lifecycle == "active" && r.tx_plan.is_none()
+    }) else {
+        return Ok(false);
+    };
+    if let Some(pid) = row
+        .owner_pid
+        .filter(|pid| is_owner_alive(*pid, &row.owner_start))
+    {
+        return Err(format!(
+            "work run {run_id} is not interrupted: its coordinator, pid {pid}, is still running"
+        ));
+    }
+    with_run_open(repo_lock, repo_root, collab_root, task, run_id, |l, _| {
+        l.mirror(|_| {})?;
+        l.promote()
+    })
+    .map_err(String::from)
+    .and_then(|done| done)
+    .map(|()| true)
 }
 
 /// Why [`with_run_open`] could not hand out the run.
@@ -639,6 +675,7 @@ fn holds_verified_output(
         &row.base_head,
         &row.overlay_hashes,
         &row.overlay_fingerprints,
+        &row.left_by_check,
         collab_root,
         repo_root,
     )?;
@@ -675,6 +712,17 @@ fn prepare_check(
     holds_verified_output(repo_root, collab_root, row, &worktree.root).map_err(|why| {
         format!("work run {id}: {why}; its check was not run and nothing was done")
     })?;
+    let unseen = unseen_changes(
+        &worktree.root,
+        row.unseen_before.as_ref(),
+        &row.verified_files,
+    )?;
+    if !unseen.is_empty() {
+        return Err(format!(
+            "work run {id}: git does not report everything that is different in its worktree ({}), so its check would prove nothing; nothing was done",
+            unseen.join(", ")
+        ));
+    }
     let live = capture_live_snapshot(repo_root, collab_root).map_err(|why| {
         format!("work run {id}: the live checkout could not be read before the check ({why}); nothing was done")
     })?;

@@ -278,7 +278,7 @@ pub fn zcode_work_args(
 /// Ephemeral YAML config for an isolated/unrestricted `mcode` coding worker: workspace read/write/bash
 /// enabled, while sub-agents (`delegation`, `mavis`), `webSearch`, `askUser`, and external skills
 /// remain off.
-pub fn render_mcode_worker_yaml(has_minimax_api_key: bool) -> String {
+pub fn render_mcode_worker_yaml(has_minimax_api_key: bool, model: &str) -> String {
     let mut yaml = String::new();
     if has_minimax_api_key {
         yaml.push_str(
@@ -287,6 +287,7 @@ pub fn render_mcode_worker_yaml(has_minimax_api_key: bool) -> String {
                apiKey: \"${MINIMAX_API_KEY}\"\n  \
                baseURL: \"https://api.minimax.io/anthropic\"\n",
         );
+        yaml.push_str(&crate::engines::mcode::mcode_model_yaml(model));
     }
     yaml.push_str(
         "agents:\n  \
@@ -528,11 +529,21 @@ pub fn agy_work_args(
         a.push("--conversation".to_string());
         a.push(t.to_string());
     }
-    if let Some(e) = effort.filter(|e| !e.trim().is_empty()) {
+    if let Some(e) = effort.filter(|e| !e.trim().is_empty() && !agy_id_carries_level(model)) {
         a.push("--effort".to_string());
         a.push(e.to_string());
     }
     a
+}
+
+/// Whether an agy model id carries its effort level (`gemini-4-neon-xhigh`): agy refuses `--effort`
+/// beside it.
+pub fn agy_id_carries_level(model: &str) -> bool {
+    model.rsplit_once('-').is_some_and(|(_, last)| {
+        ["minimal", "low", "medium", "high", "xhigh", "max"]
+            .iter()
+            .any(|l| last.eq_ignore_ascii_case(l))
+    })
 }
 
 fn set_or_replace_flag(argv: &mut Vec<String>, flag: &str, val: &str) {
@@ -1696,6 +1707,11 @@ mod tests {
 
         let aa = agy_work_args("gemini-4", Some("high"), None);
         assert!(aa.contains(&"--sandbox".to_string()));
+        assert!(aa.contains(&"--effort".to_string()));
+        for id in ["gemini-4-neon-xhigh", "claude-opus-5-5-high"] {
+            let with_level = agy_work_args(id, Some("high"), None);
+            assert!(!with_level.contains(&"--effort".to_string()), "{id}");
+        }
         let ar = resume_args(WorkerEngine::Agy, &aa, "c-1", "/p/res.md").unwrap();
         assert!(ar.contains(&"--conversation".to_string()));
     }

@@ -618,6 +618,9 @@ pub fn query(o: &Options) -> i32 {
         } else {
             println!("  files changed: {}", rec.files_changed.join(", "));
         }
+        if !rec.left_by_check.is_empty() {
+            println!("  left by the check: {}", rec.left_by_check.join(", "));
+        }
         if !rec.role.is_empty() {
             let of = if rec.of.is_empty() {
                 "the working tree".to_string()
@@ -841,6 +844,23 @@ mod tests {
             }),
             error: String::new(),
         }
+    }
+
+    /// (@914) A worktree that is not there is said to be on its way or gone, never shown as if it stood.
+    #[test]
+    fn the_status_says_what_became_of_the_worktree() {
+        let of = |status: &str, path: &str, there| {
+            let rec = RunRecord {
+                status: status.into(),
+                worktree_path: path.into(),
+                ..Default::default()
+            };
+            worktree_words(&rec, there)
+        };
+        assert_eq!(of("running", "", false), "being prepared");
+        assert_eq!(of("died", "", false), "(none)");
+        assert_eq!(of("done", "/t/wt", true), "/t/wt");
+        assert_eq!(of("done", "/t/wt", false), "removed (was /t/wt)");
     }
 
     #[test]
