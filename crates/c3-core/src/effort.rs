@@ -104,6 +104,29 @@ pub const DECLARED_HOSTS: &[&str] = &[
     "token-plan.ap-southeast-1.maas.aliyuncs.com",
 ];
 
+/// Why `model` on the caps key `host` is sent no effort although the host's row would name one, or
+/// `None`. The rows of [`caps`] speak for a host; these are the models that differ from it.
+pub fn no_effort_reason(host: &str, model: &str) -> Option<&'static str> {
+    match host {
+        // the plan's model list declares no level for it, only for the other Kimi models
+        "api.kimi.ai" if model.eq_ignore_ascii_case("kimi-for-coding-highspeed") => {
+            Some("the model declares no effort level")
+        }
+        // agy refuses --effort beside such an id ("conflicts with --effort")
+        "engine:agy" if id_carries_level(model) => Some("the level is part of the model id"),
+        _ => None,
+    }
+}
+
+/// Whether a model id ends in an effort level (`gemini-4-neon-xhigh`).
+fn id_carries_level(model: &str) -> bool {
+    model.rsplit_once('-').is_some_and(|(_, last)| {
+        ["minimal", "low", "medium", "high", "xhigh", "max"]
+            .iter()
+            .any(|l| last.eq_ignore_ascii_case(l))
+    })
+}
+
 /// The caps-v1 row for a caps key (a host name, or `engine:<name>`), or `None`.
 pub fn caps(key: &str) -> Option<Caps> {
     let row = match key {
@@ -184,7 +207,7 @@ pub fn caps(key: &str) -> Option<Caps> {
             schema_transport: "prompt-only",
         },
         // (C3) the kimi engine: kimi -p has no effort flag (the model's own `default_effort`
-        // applies) and no schema flag, so effort is `model-tier` (nothing is sent) and the schema
+        // applies; re-checked on 2.11.0) and no schema flag, so effort is `model-tier` (nothing is sent) and the schema
         // travels in the prompt (prompt-only).
         "engine:kimi" => Caps {
             vocabulary: "model-tier",
@@ -246,4 +269,25 @@ pub fn caps(key: &str) -> Option<Caps> {
         _ => return None,
     };
     Some(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // the exceptions are per model; the neighbours on the same host keep their level
+    #[test]
+    fn a_model_without_a_level_is_sent_none() {
+        assert!(no_effort_reason("api.kimi.ai", "kimi-for-coding-highspeed").is_some());
+        assert!(no_effort_reason("api.kimi.ai", "kimi-for-coding").is_none());
+        assert!(no_effort_reason("api.kimi.ai", "k3.1-pro-highspeed").is_none());
+        for m in ["gemini-4-neon-xhigh", "gemini-3.8-flash-HIGH", "x-low"] {
+            assert!(no_effort_reason("engine:agy", m).is_some(), "{m}");
+        }
+        for m in ["claude-opus-5-5", "gemini-4-carbon", "high", ""] {
+            assert!(no_effort_reason("engine:agy", m).is_none(), "{m}");
+        }
+        assert!(no_effort_reason("engine:qwen", "qwen4-max").is_none());
+        assert!(no_effort_reason("engine:muse", "x-high").is_none());
+    }
 }

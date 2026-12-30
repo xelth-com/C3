@@ -696,6 +696,29 @@ fn model_declared(list: &[&str], model: &str) -> bool {
 
 fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPlan {
     let caps_v = c3_core::effort::CAPS_VERSION.to_string();
+    // a model that takes no effort is sent none; an explicit value goes through, except where the id
+    // itself is the level (agy refuses the two together)
+    if let Some(why) = c3_core::effort::no_effort_reason(&id.host, &id.model)
+        .filter(|_| native.is_empty() || id.host == "engine:agy")
+    {
+        let ignored = if native.is_empty() {
+            String::new()
+        } else {
+            format!(" (-NativeEffort {native} is not sent)")
+        };
+        return EffortPlan {
+            requested: if native.is_empty() { requested } else { native }.to_string(),
+            sent: None,
+            mapping: "model-tier".into(),
+            caps: caps_v,
+            basis: format!(
+                "{}: {}, {why}{ignored}",
+                c3_core::effort::CAPS_VERSION,
+                id.model
+            ),
+            error: String::new(),
+        };
+    }
     if !native.is_empty() {
         return EffortPlan {
             requested: native.to_string(),
@@ -737,9 +760,14 @@ fn effort_plan(id: &ReviewerIdentity, requested: &str, native: &str) -> EffortPl
             mapping: "model-tier".into(),
             caps: caps_v,
             basis: format!(
-                "{}: engine {}, the tier is part of the model id",
+                "{}: engine {}, {}",
                 c3_core::effort::CAPS_VERSION,
-                host.trim_start_matches("engine:")
+                host.trim_start_matches("engine:"),
+                if host == "engine:kimi" {
+                    "the CLI has no effort switch, the model's own default applies"
+                } else {
+                    "the tier is part of the model id"
+                }
             ),
             error: String::new(),
         };
@@ -2852,6 +2880,9 @@ fn build_context(
     // plugin plans effort only after the identity is confirmed usable.
     if !effort.error.is_empty() && identity.resolved {
         return Err((effort.error, 1));
+    }
+    if !o.native_effort.is_empty() && effort.sent.is_none() {
+        run_warnings.push(format!("no effort is sent: {}", effort.basis));
     }
     let transport = resolve_transport(&identity, &r);
 
@@ -8734,6 +8765,37 @@ mod parent_walk_tests {
             },
             ..Default::default()
         }
+    }
+
+    // a model id that is a level already, and a model that takes none
+    #[test]
+    fn a_model_without_an_effort_level_is_sent_nothing() {
+        let plan = |host: &str, model: &str, native: &str| {
+            let mut i = id("p", model, "fp");
+            i.host = host.into();
+            effort_plan(&i, "max", native)
+        };
+        let p = plan("engine:agy", "gemini-4-neon-xhigh", "max");
+        assert_eq!(p.sent, None);
+        assert!(p.error.is_empty());
+        assert!(
+            p.basis.contains("-NativeEffort max is not sent"),
+            "{}",
+            p.basis
+        );
+        // an agy model whose id is no level takes the explicit value as before
+        let p = plan("engine:agy", "claude-opus-5-5", "max");
+        assert_eq!(p.sent.as_deref(), Some("max"));
+        let p = plan("api.kimi.ai", "kimi-for-coding-highspeed", "");
+        assert_eq!((p.sent, p.error.as_str()), (None, ""));
+        let p = plan("api.kimi.ai", "k3.1-pro-highspeed", "");
+        assert_eq!(p.sent.as_deref(), Some("max"));
+        // verbatim is verbatim where nothing refuses it
+        let p = plan("api.kimi.ai", "kimi-for-coding-highspeed", "low");
+        assert_eq!(p.sent.as_deref(), Some("low"));
+        let p = plan("engine:kimi", "k3.1-pro", "");
+        assert_eq!(p.sent, None);
+        assert!(p.basis.contains("no effort switch"), "{}", p.basis);
     }
 
     #[test]
