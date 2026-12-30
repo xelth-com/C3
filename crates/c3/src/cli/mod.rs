@@ -6,6 +6,7 @@ pub mod arena;
 pub mod branches;
 pub mod budget;
 pub mod consult;
+pub mod dashboard;
 pub mod doctor;
 pub mod explain;
 pub mod fail;

@@ -1579,6 +1579,7 @@ const NOT_A_RUN: &[&str] = &[
     "cli/router.rs",
     "cli/telemetry.rs",
     "contain.rs",
+    "dashboard/",
     "maintain/",
     "pack/",
     "router/",

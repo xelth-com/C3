@@ -95,6 +95,7 @@ pub fn run(args: FinishArgs) -> i32 {
 
     match finish::run_finish(&opts) {
         Ok(r) => {
+            crate::dashboard::projects::record(&repo_root, &opts.collab_root);
             crate::state_dir::print_notes("c3 finish", &r.folder_notes, args.json);
             // After the commit: name the branches and worktrees that have no recorded state, and an
             // unknown default branch (a note, never a refusal; read-only - no optional git locks -,

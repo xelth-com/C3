@@ -16,6 +16,7 @@ stands for **C**laude **C**odex **C**onsult: it began with Claude asking Codex f
   room: commit what you want to keep before a worker starts.
 - **An eye on the limits.** C3 reads how much of each plan is used and chooses accordingly.
 - **Everything is a file.** Questions, answers and findings lie next to your code.
+- **One page to look at.** `c3 dashboard` shows what each model used, which limits will last and what runs now.
 
 It works from Claude Code, Codex, Antigravity, Kimi Code, Qwen Code, Muse, Z Code, Grok, Mistral Vibe
 and MiniMax Code, on Windows and Linux. **To start,** tell your assistant: *"Install C3 from
@@ -39,6 +40,7 @@ exact and long; read the section you need.
 | know what a reviewer engine does and needs | [Engines](#engines) and the sections after it |
 | give a coding task to another model | [Worker runs](#worker-runs-c3-work), [docs/work-mode.md](docs/work-mode.md) |
 | understand who is seated and why someone is out | [Quota windows and the reading budget](#quota-windows-and-the-reading-budget) |
+| show the user spend, limits and running work on one page | `c3 dashboard`, [docs/dashboard.md](docs/dashboard.md) |
 | see what leaves the machine | [Telemetry](#telemetry-on-by-default-off-with-one-line) |
 | keep C3, the CLIs and the model ids current | [Updating C3](#updating-c3), [Keeping the reviewer CLIs current](#keeping-the-reviewer-clis-current) |
 | know what C3 writes into a repository | [The project folder `.c3/`](#the-project-folder-c3), [Branches and worktrees](#branches-and-worktrees) |
