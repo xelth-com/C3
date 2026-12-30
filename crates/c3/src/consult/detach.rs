@@ -106,6 +106,12 @@ pub fn is_active() -> bool {
     sink().lock().map(|s| s.is_some()).unwrap_or(false)
 }
 
+/// The first eight characters of this background's detach id; `None` in every other process.
+pub fn own_id8() -> Option<String> {
+    let g = sink().lock().ok()?;
+    g.as_ref().map(|s| s.record.id.chars().take(8).collect())
+}
+
 /// Remember the last refusal / error line (`refuse()` calls this so a run refused after the lock
 /// records the refusal as its final summary — D3).
 pub fn note_line(line: &str) {
@@ -1153,6 +1159,8 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
     }
     crate::contain::race_point("background-started");
     let paths = detached_paths(&task_dir, &o.detach_id);
+    // (0.3.1) a `--cancel` writes under this lock: it sees the run either starting or running
+    let lock = take_status_lock(&task_dir);
     let (mut rec, err) = match read_detached_status(&paths.status) {
         Ok(Some(r)) => (r, String::new()),
         Ok(None) => {
@@ -1194,6 +1202,7 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
         );
         return 1;
     }
+    drop(lock);
     println!(
         "{TOOL}: detached run {} (detach id {}) - pid {pid} on {}, started {}; status file {}",
         paths.id8,
@@ -1855,13 +1864,21 @@ pub fn detached_run_may_be_live(task_dir: &Path) -> bool {
     })
 }
 
-/// (0.3.1) Write that a run was cancelled: final, its unfinished members `cancelled`. Its processes
-/// are gone; a final record that appeared meanwhile stays.
-pub(super) fn record_cancelled(task_dir: &Path, path: &Path) -> Result<(), String> {
-    let _lock = take_status_lock(task_dir);
+/// (0.3.1) Write that a run was cancelled: final, its unfinished members `cancelled`. Its process
+/// `ended` is gone; a final record that appeared meanwhile stays. `Ok(false)`: another process has
+/// reported since, nothing was written.
+pub(super) fn record_cancelled(
+    task_dir: &Path,
+    path: &Path,
+    ended: Option<i64>,
+) -> Result<bool, String> {
+    let _lock = take_status_lock(task_dir).ok_or("the task is locked by another run")?;
     let mut rec = read_detached_status(path)?.ok_or("it is gone")?;
     if rec.state == "done" {
-        return Ok(());
+        return Ok(true);
+    }
+    if rec.pid.is_some() && rec.pid != ended {
+        return Ok(false);
     }
     rec.cancelled = Some(iso_now());
     rec.args = None;
@@ -1873,7 +1890,7 @@ pub(super) fn record_cancelled(task_dir: &Path, path: &Path) -> Result<(), Strin
     }
     let line = format!("{TOOL}: {}", super::cancel::CANCELLED);
     complete_record(&mut rec, 1, &line);
-    write_status_retry(path, &mut rec)
+    write_status_retry(path, &mut rec).map(|_| true)
 }
 
 /// (0.3.1) What a member of a live run is doing, for the report: `running` means that its engine turn
@@ -2589,6 +2606,27 @@ mod tests {
         assert_eq!(phrase_task_name("t_1-x.y"), "t_1-x.y");
         assert_eq!(phrase_task_name(""), "<invalid name>");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A background that reported while `--cancel` was at work is not written off: it is named.
+    #[test]
+    fn a_cancel_does_not_overwrite_a_background_that_reported() {
+        let dir = std::env::temp_dir().join(format!("c3-cancel-race-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(".consult.detached-0123abcd.status.json");
+        let mut rec = DetachedRecord {
+            id: "0123abcd-0000-4000-8000-000000000000".into(),
+            state: "running".into(),
+            pid: Some(4242),
+            ..Default::default()
+        };
+        write_status(&path, &mut rec).unwrap();
+        assert_eq!(record_cancelled(&dir, &path, None), Ok(false));
+        let state = || read_detached_status(&path).unwrap().unwrap().state;
+        assert_eq!(state(), "running");
+        assert_eq!(record_cancelled(&dir, &path, Some(4242)), Ok(true));
+        assert_eq!(state(), "done");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

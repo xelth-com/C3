@@ -3287,6 +3287,7 @@ fn build_context(
     // (0.3.1) A brief (or ask) names a range, no `--diff` is given and the reviewer has no shell: the
     // patch of that range is attached, said in one line. A range git does not know, or one that holds
     // no change, is only warned of below.
+    let mut not_attached = false;
     if !c3_core::spelling::plugin() {
         let scan = brief_path
             .as_ref()
@@ -3296,18 +3297,34 @@ fn build_context(
         if let Some(range) = super::reviewed::range_to_attach(&engine_name, &o.diff, &texts) {
             if let Ok(spec) = super::reviewed::check_diff_spec(&repo_root, &range) {
                 if super::revision::range_stat(&repo_root, &range).files > 0 {
-                    super::reviewed::check_patch_not_empty(
+                    // nobody asked for this patch: one that would be empty is only said
+                    match super::reviewed::check_patch_not_empty(
                         &repo_root,
                         &collab_root,
                         &spec,
                         &range,
                         false,
-                    )
-                    .map_err(|m| (m, 1))?;
-                    println!(
-                        "diff        : {range} is attached as a patch file: the brief names it and the {engine_name} reviewer has no shell to run git"
-                    );
-                    o.diff = range;
+                    ) {
+                        Ok(_) => {
+                            println!(
+                                "diff        : {range} is attached as a patch file: the brief names it and the {engine_name} reviewer has no shell to run git"
+                            );
+                            o.diff = range;
+                        }
+                        Err(why) => {
+                            let why = why.trim_start_matches(&format!("-Diff '{range}': "));
+                            let w = format!(
+                                "the range {range} the brief names is not attached as a patch: {}",
+                                why.trim_end_matches("; nothing was started.")
+                            );
+                            if !o.dry_run && !o.detach {
+                                println!("WARNING: {}", super::flags::flags(&w));
+                                said_warnings.push(w.clone());
+                            }
+                            run_warnings.push(w);
+                            not_attached = true;
+                        }
+                    }
                 }
             }
         }
@@ -3316,7 +3333,7 @@ fn build_context(
         None
     } else {
         let spec = super::reviewed::check_diff_spec(&repo_root, &o.diff).map_err(|m| (m, 1))?;
-        super::reviewed::check_patch_not_empty(
+        let undecided = super::reviewed::check_patch_not_empty(
             &repo_root,
             &collab_root,
             &spec,
@@ -3324,6 +3341,13 @@ fn build_context(
             o.diff_untracked,
         )
         .map_err(|m| (m, 1))?;
+        if let Some(w) = undecided {
+            if !o.dry_run && !o.detach {
+                println!("WARNING: {}", super::flags::flags(&w));
+                said_warnings.push(w.clone());
+            }
+            run_warnings.push(w);
+        }
         // (R5, F19-3) a panel member names a patch without a conventional brief after the panel's
         // first number, so members that render the same bytes share one file
         let stem_nn = member
@@ -3364,7 +3388,9 @@ fn build_context(
             &engine_name,
             &o.diff,
             &[&brief_scan, &o.prompt],
-        ) {
+        )
+        .filter(|_| !not_attached)
+        {
             if !o.dry_run && !o.detach {
                 println!("WARNING: {}", super::flags::flags(&w));
                 said_warnings.push(w.clone());
@@ -3754,8 +3780,9 @@ fn build_context(
                 "C3 itself stopped the last run of thread {parent_thread}: it is resumed although it replays {} KB on every tool call (CODEX_CONSULT_FORK_MAX_KB {})",
                 g.kb, g.max_kb
             );
-            if !o.dry_run {
+            if !o.dry_run && !o.detach {
                 println!("WARNING: {w}");
+                said_warnings.push(w.clone());
             }
             run_warnings.push(w);
         } else if !g.refusal.is_empty() {
@@ -3766,8 +3793,9 @@ fn build_context(
             run_warnings.push(format!("a real run is refused: {}", g.refusal));
         } else if !g.warning.is_empty() {
             run_warnings.push(g.warning.clone());
-            if !o.dry_run {
+            if !o.dry_run && !o.detach {
                 println!("WARNING: {}", super::flags::flags(&g.warning));
+                said_warnings.push(g.warning.clone());
             }
         }
         fork_guard = Some(g);

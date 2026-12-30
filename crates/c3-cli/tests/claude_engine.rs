@@ -1632,7 +1632,7 @@ fn a_one_revision_diff_leaves_untracked_files_out_and_says_so() {
     let t = text(&x);
     assert_eq!(x.status.code(), Some(0), "{t}");
     let notice = "the -Diff patch holds the tracked changes only: 1 untracked file(s) were left out: `scratch-notes.txt`";
-    assert!(t.contains(notice), "{t}");
+    assert!(t.contains(&notice.replace("-Diff", "--diff")), "{t}");
     let l = e.last();
     assert_eq!(l["diff"]["untracked_left_out_count"], 1, "{l}");
     assert!(l["diff"].get("untracked").is_none(), "{l}");
@@ -1661,7 +1661,7 @@ fn a_one_revision_diff_leaves_untracked_files_out_and_says_so() {
     assert!(patch.contains("+PRIVATE-NOTES"), "{patch}");
     assert!(
         ty.contains(
-            "the -Diff patch includes 1 untracked file(s) with their content (--diff-untracked;"
+            "the --diff patch includes 1 untracked file(s) with their content (--diff-untracked;"
         ),
         "{ty}"
     );

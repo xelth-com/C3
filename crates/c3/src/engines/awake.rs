@@ -1,6 +1,7 @@
 //! (0.3.1) A sleep of the machine is no silence of the engine. A loop that looks every few
 //! milliseconds and finds a minute between two looks was not running itself: the gap counts neither
-//! towards the stall nor towards the timeout.
+//! towards the stall nor towards the timeout. (On Linux and macOS the clock of `Instant` stands still
+//! in a suspend, so nothing has to be left out there and no gap is seen or told; a stopped process is.)
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -53,6 +54,11 @@ impl Awake {
     }
 }
 
+/// The moment `since` with a sleep of `gap` left out: what passed before the sleep still counts.
+pub fn shifted(since: Instant, gap: Duration) -> Instant {
+    (since + gap).min(Instant::now())
+}
+
 impl Default for Awake {
     fn default() -> Self {
         Awake::new()
@@ -62,6 +68,17 @@ impl Default for Awake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_silence_before_a_sleep_still_counts() {
+        let Some(silent) = Instant::now().checked_sub(Duration::from_secs(920)) else {
+            return; // the machine has just started
+        };
+        let left = shifted(silent, Duration::from_secs(70)).elapsed().as_secs();
+        assert!((850..860).contains(&left), "{left}");
+        // never into the future
+        assert!(shifted(Instant::now(), Duration::from_secs(70)) <= Instant::now());
+    }
 
     #[test]
     fn only_a_gap_between_two_looks_is_a_sleep() {

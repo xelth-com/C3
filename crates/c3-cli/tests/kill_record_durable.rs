@@ -1348,7 +1348,7 @@ fn rc2_f40_a_kick_whose_kill_record_is_written_nowhere_is_acknowledged_not_kille
     assert!(!st.success(), "{text}");
     assert!(
         text.contains(
-            "failed: stopped by the operator (-Kick) (not killed: the kill record could not be written anywhere ("
+            "failed: stopped by the operator (--kick) (not killed: the kill record could not be written anywhere ("
         ) && text.contains(&format!(
             "the reviewer tree (pid {root}) is left alive as the evidence; the task is refused until it is gone or recorded"
         )),

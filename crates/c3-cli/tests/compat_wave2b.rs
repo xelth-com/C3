@@ -1156,7 +1156,7 @@ fn role_and_topic_are_slugs_lowercased_and_resolved() {
         &["--panel", "--role", "docs", "--roles", "tests"],
         "--role and --roles exclude each other",
     );
-    refused(&["--topic", "a/b"], "-Topic 'a/b' is not a slug");
+    refused(&["--topic", "a/b"], "--topic 'a/b' is not a slug");
 }
 
 // ------------------------------------------------------------------ EXPLAIN / -Task / HOOK

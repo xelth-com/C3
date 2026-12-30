@@ -4,8 +4,8 @@
 //! and stays in the patch - it was once dropped with the whole directory, and the reviewers got an
 //! empty patch that nothing explained.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use crate::state_dir;
 
@@ -63,10 +63,10 @@ struct Inside<'a> {
 
 /// The scope of a patch of the repository at `repo_root` whose runs write into `collab_root`.
 pub fn patch_scope(repo_root: &Path, collab_root: &Path) -> PatchScope {
-    let magic = if cfg!(any(windows, target_os = "macos")) {
-        "exclude,glob,icase"
+    let icase = if cfg!(any(windows, target_os = "macos")) {
+        ",icase"
     } else {
-        "exclude,glob"
+        ""
     };
     let mut collab = vec![".collab".to_string()];
     if let Some(r) = c3_core::paths::repo_relative(repo_root, collab_root) {
@@ -74,10 +74,12 @@ pub fn patch_scope(repo_root: &Path, collab_root: &Path) -> PatchScope {
             collab.push(r);
         }
     }
-    let mut untracked_excludes: Vec<String> =
-        collab.iter().map(|p| format!(":(exclude){p}")).collect();
+    let mut untracked_excludes: Vec<String> = collab
+        .iter()
+        .map(|p| format!(":(exclude{icase}){p}"))
+        .collect();
     for state in [state_dir::STATE_DIR, state_dir::LEGACY_STATE_DIR] {
-        untracked_excludes.push(format!(":({magic})**/{state}/**"));
+        untracked_excludes.push(format!(":(exclude,glob{icase})**/{state}/**"));
     }
     PatchScope {
         collab,
@@ -89,7 +91,8 @@ impl PatchScope {
     /// Where `path` (repo-relative, `/`) lies in one of C3's directories; `None`: in none.
     fn inside<'a>(&'a self, path: &'a str) -> Option<Inside<'a>> {
         for c in &self.collab {
-            if let Some(below) = path.strip_prefix(c.as_str()) {
+            let at = path.split_at_checked(c.len());
+            if let Some((_, below)) = at.filter(|(dir, _)| state_dir::names_equal(dir, c)) {
                 if let Some(below) = below.strip_prefix('/') {
                     return Some(Inside {
                         above: "",
@@ -165,6 +168,7 @@ impl PatchScope {
             .collect();
         let bare_hidden = super::reviewed::ignore_excluded(repo, &bare)?;
         let mut context_ignore = state_dir::ContextIgnore::new(repo);
+        let mut other = OtherRules::new(repo);
         let mut out: Vec<String> = Vec::new();
         for (p, bare) in documents.iter().zip(&bare) {
             let own_rule = rules.iter().any(|(path, rule)| {
@@ -173,12 +177,160 @@ impl PatchScope {
                         .inside(p)
                         .is_some_and(|i| !names_whole_dir(rule, i.above, i.dir))
             });
-            if own_rule || bare_hidden.contains(bare) || context_ignore.excluded(p, false) {
+            // git stops at the rule for the whole directory: the rules it covers up are read here
+            let covered = self
+                .inside(p)
+                .is_some_and(|i| other.excludes(p, i.above, i.dir) != Ok(false));
+            if own_rule
+                || covered
+                || bare_hidden.contains(bare)
+                || context_ignore.excluded(p, false)
+            {
                 out.push(p.clone());
             }
         }
         Ok(out)
     }
+
+    /// The documents of `changed` that stay out of a patch only because an ignore file could not be
+    /// read, each with the reason.
+    pub fn undecided(&self, repo: &Path, changed: &[String]) -> Vec<String> {
+        let mut other = OtherRules::new(repo);
+        changed
+            .iter()
+            .filter(|p| !self.c3_writes(p))
+            .filter_map(|p| {
+                let i = self.inside(p)?;
+                let why = other.excludes(p, i.above, i.dir).err()?;
+                Some(format!("{p} ({why})"))
+            })
+            .collect()
+    }
+}
+
+/// The rules of one ignore file, `Err` when it cannot be read.
+type IgnoreLines = Result<Vec<String>, String>;
+
+/// The ignore rules of a repository without those that name a whole C3 directory: git looks at
+/// nothing below a directory such a rule excludes.
+struct OtherRules<'a> {
+    repo: &'a Path,
+    /// The user's global excludes and `.git/info/exclude`.
+    general: Vec<IgnoreLines>,
+    /// The `.gitignore` of a directory (`""`, or ending in `/`).
+    files: HashMap<String, IgnoreLines>,
+}
+
+fn ignore_lines(file: &Path) -> IgnoreLines {
+    match std::fs::read(file) {
+        Ok(b) => Ok(String::from_utf8_lossy(&b)
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .map(str::to_string)
+            .collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{} cannot be read: {e}", file.display())),
+    }
+}
+
+impl<'a> OtherRules<'a> {
+    fn new(repo: &'a Path) -> OtherRules<'a> {
+        let line = |args: &[&str]| -> Result<String, String> {
+            let o = crate::engines::worktree::git_cmd(repo)
+                .args(args)
+                .output()
+                .map_err(|e| format!("git {}: {e}", args[0]))?;
+            Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+        };
+        let global = line(&["config", "--type=path", "--get", "core.excludesFile"]).and_then(|p| {
+            let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+            let default = || {
+                var("XDG_CONFIG_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        var("HOME")
+                            .or_else(|| var("USERPROFILE"))
+                            .map(|h| Path::new(&h).join(".config"))
+                    })
+                    .map(|d| d.join("git/ignore"))
+            };
+            let file = if p.is_empty() {
+                default()
+            } else {
+                Some(repo.join(p))
+            };
+            file.map_or(Ok(Vec::new()), |f| ignore_lines(&f))
+        });
+        let exclude = line(&["rev-parse", "--git-path", "info/exclude"]).and_then(|p| {
+            if p.is_empty() {
+                return Err("the repository's info/exclude was not found".into());
+            }
+            ignore_lines(&repo.join(p))
+        });
+        OtherRules {
+            repo,
+            general: vec![global, exclude],
+            files: HashMap::new(),
+        }
+    }
+
+    /// Whether another rule than the one for the whole directory `dir` (below `above`) excludes the
+    /// file `path`; `Err`: it cannot be told.
+    fn excludes(&mut self, path: &str, above: &str, dir: &str) -> Result<bool, String> {
+        let mut dirs = vec![String::new()];
+        dirs.extend(path.match_indices('/').map(|(i, _)| path[..=i].to_string()));
+        for d in &dirs {
+            if !self.files.contains_key(d) {
+                let lines = ignore_lines(&self.repo.join(d).join(".gitignore"));
+                self.files.insert(d.clone(), lines);
+            }
+        }
+        // from the general rules to the deepest file; the last one that speaks decides
+        let sources = self.general.iter().map(|l| ("", l)).chain(
+            dirs.iter()
+                .filter_map(|d| self.files.get(d).map(|l| (d.as_str(), l))),
+        );
+        let mut matchers = Vec::new();
+        for (at, lines) in sources {
+            let mut b = ignore::gitignore::GitignoreBuilder::new(self.repo.join(at));
+            b.case_insensitive(cfg!(any(windows, target_os = "macos")))
+                .map_err(|e| e.to_string())?;
+            for l in lines.as_ref().map_err(Clone::clone)? {
+                if !names_whole_dir(l.trim_end(), above, dir) {
+                    b.add_line(None, l)
+                        .map_err(|e| format!("an ignore rule cannot be read: {e}"))?;
+                }
+            }
+            matchers.push((at, b.build().map_err(|e| e.to_string())?));
+        }
+        // git judges each directory above the file first, and goes into none that is excluded
+        let ends = dirs[1..].iter().map(|d| d.trim_end_matches('/'));
+        for part in ends.chain([path]) {
+            let full = self.repo.join(part);
+            for (at, m) in matchers.iter().rev() {
+                if !part.starts_with(at) {
+                    continue;
+                }
+                match m.matched(&full, part != path) {
+                    ignore::Match::Ignore(_) => return Ok(true),
+                    ignore::Match::Whitelist(_) => break,
+                    ignore::Match::None => {}
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// `list` has `name`, compared as the file system compares names.
+fn has(list: &[&str], name: &str) -> bool {
+    list.iter().any(|x| state_dir::names_equal(x, name))
+}
+
+/// `name` without the ending `end`, which is compared as the file system compares names.
+fn without_end<'a>(name: &'a str, end: &str) -> Option<&'a str> {
+    let (stem, tail) = name.split_at_checked(name.len().checked_sub(end.len())?)?;
+    state_dir::names_equal(tail, end).then_some(stem)
 }
 
 /// Whether C3 writes `below` (relative to its state directory).
@@ -189,12 +341,15 @@ fn state_file(below: &str) -> bool {
     };
     match rest {
         Some(r) if state_dir::names_equal(first, "collab") => ledger_file(r),
-        Some(_) => STATE_DIRS.iter().any(|d| state_dir::names_equal(first, d)),
+        Some(_) => has(STATE_DIRS, first),
         None => {
-            let manifest = first.strip_suffix(".md").is_some_and(|n| {
-                crate::setup::init::STUB_MANIFESTS.contains(&n) || n.starts_with("last-report")
+            let manifest = without_end(first, ".md").is_some_and(|n| {
+                let report = "last-report";
+                has(crate::setup::init::STUB_MANIFESTS, n)
+                    || n.get(..report.len())
+                        .is_some_and(|s| state_dir::names_equal(s, report))
             });
-            manifest || first.starts_with('.') || STATE_FILES.contains(&first)
+            manifest || first.starts_with('.') || has(STATE_FILES, first)
         }
     }
 }
@@ -209,7 +364,7 @@ fn ledger_file(below: &str) -> bool {
     }
     parts
         .next()
-        .is_some_and(|e| e.starts_with('.') || TASK_ENTRIES.contains(&e))
+        .is_some_and(|e| e.starts_with('.') || has(TASK_ENTRIES, e))
 }
 
 /// Whether an ignore rule names the whole directory `dir` (`.c3/`, `/.c3`, `**/.c3/**`, `x/.c3/*`).
@@ -290,6 +445,26 @@ mod tests {
         ] {
             assert!(!s.c3_writes(doc), "{doc}");
         }
+    }
+
+    /// The file system decides whether another spelling is the same name.
+    #[test]
+    fn names_are_compared_as_the_file_system_does() {
+        let s = patch_scope(Path::new("/r"), Path::new("/r/.collab"));
+        let folded = cfg!(any(windows, target_os = "macos"));
+        for p in [
+            ".c3/context.MD",
+            ".c3/Config.json",
+            ".C3/CONTEXT.md",
+            ".Collab/t/sessions.json",
+            ".collab/t/Sessions.json",
+        ] {
+            assert_eq!(s.c3_writes(p), folded, "{p}");
+        }
+        assert_eq!(
+            s.untracked_excludes.iter().all(|x| x.contains("icase")),
+            folded
+        );
     }
 
     #[test]

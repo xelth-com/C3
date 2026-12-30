@@ -1246,8 +1246,8 @@ impl Ctx {
                     reason = verdict.reason.clone();
                     skip_kind = "unavailable".into();
                     until = verdict.until;
-                } else if let Some(at) = verdict.reason.find("low quota: ") {
-                    low_quota = verdict.reason[at..].trim_end_matches(')').to_string();
+                } else {
+                    low_quota = verdict.quota_warning.clone();
                 }
             }
             // (0.2.4, reviewer-protection, F06-1) on-request and the reserve hold are judged BEFORE
