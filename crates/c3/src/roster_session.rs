@@ -3,7 +3,8 @@
 //!
 //! One small file per project checkout and host session under `<codex home>/c3/roster-sessions/`,
 //! never in the repository. A host that gives no session id gets a file bound to the project, which
-//! every session of the project uses that has none of its own. It ends with the session (another
+//! every session of the project uses that has none of its own; such a session's first edit copies it
+//! into its own file. It ends with the session (another
 //! session has another id), 12 hours after the last run that used it, or by `clear`.
 //!
 //! [`routing_roster`] is the one place a routing path takes the roster from: the entries it leaves
@@ -599,19 +600,30 @@ fn loaded() -> Result<Roster, String> {
     }
 }
 
-/// `only`, `also` and `role`: change what is in force (or start it) and say what holds now.
-pub fn set(change: Change, names: &[String]) -> Result<String, String> {
+/// `only`, `also` and `role`: change what is in force (or start it) and say what holds now. A
+/// session with an id writes only its own file: what the project's says is copied there at the
+/// first edit. `project` edits the shared one.
+pub fn set(change: Change, names: &[String], project: bool) -> Result<String, String> {
     let roster = loaded()?;
-    let place = place()?;
+    let mut place = place()?;
+    let own = if project { place.session.take() } else { None };
     let now = now()?;
-    let (names, notes) = resolve(&roster, names, change)?;
+    let (names, mut notes) = resolve(&roster, names, change)?;
     let _lock = place.lock()?;
     let found = place.find(now)?;
     for (path, _) in &found.ended {
         remove(path)?;
     }
     let (path, mut overlay) = match found.live {
-        Some((path, overlay, _)) => (path, overlay),
+        Some((path, mut overlay, _)) => match &place.session {
+            Some((host, id)) if overlay.session.is_empty() => {
+                overlay.host = host.clone();
+                overlay.session = id.clone();
+                notes.push("copied from the roster bound to this project, which stays as it is for the other sessions (`--project` edits that one)".to_string());
+                (place.file(place.session.as_ref()), overlay)
+            }
+            _ => (path, overlay),
+        },
         None => {
             let (host, session) = place.session.clone().unwrap_or_default();
             let overlay = Overlay {
@@ -652,10 +664,11 @@ pub fn set(change: Change, names: &[String]) -> Result<String, String> {
                 let inside = positions(&roster, &inside);
                 if let Some(n) = names.iter().find(|n| !inside.contains(&n.position)) {
                     return Err(format!(
-                        "#{} {} is outside this session's `only` - `c3 roster session also \"#{}\"` takes it in first",
+                        "#{} {} is outside this session's `only` - `c3 roster session also \"#{}\"{}` takes it in first",
                         n.position,
                         shown(&n.provider),
-                        n.position
+                        n.position,
+                        if project { " --project" } else { "" }
                     ));
                 }
             }
@@ -666,6 +679,9 @@ pub fn set(change: Change, names: &[String]) -> Result<String, String> {
     let text = serde_json::to_string_pretty(&overlay).map_err(|e| e.to_string())?;
     c3_core::store::write_text_atomic(&path, text.as_bytes())
         .map_err(|e| format!("could not write {} ({e})", path.display()))?;
+    if own.is_some_and(|s| place.file(Some(&s)).is_file()) {
+        notes.push("this session has a roster of its own, which holds here instead".to_string());
+    }
     let mut said = describe(roster, &overlay, now);
     for n in notes {
         said.push_str(&format!("\nnote: {n}"));

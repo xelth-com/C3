@@ -1127,6 +1127,47 @@ fn it_holds_for_its_own_session_and_a_call_without_an_id_is_told() {
     assert!(!short("two").contains("only #"), "{}", short("two"));
 }
 
+/// The first edit of a session copies the project's roster into its own; --project edits the shared.
+#[test]
+fn a_session_edits_its_own_copy_of_the_projects_roster() {
+    let f = Fixture::new("copy", SESSION, 9);
+    let edit = |id: &str, args: &[&str]| {
+        let mut all = vec!["roster", "session"];
+        all.extend(args);
+        let (code, out, err) = f.of_session(id, &all);
+        assert_eq!(code, 0, "{err}");
+        out
+    };
+    let short = |id: &str| f.of_session(id, &["providers", "--short"]).1;
+    let copied = "copied from the roster bound to this project";
+    f.ok(&["roster", "session", "only", "#1", "#3"]);
+    f.ok(&["roster", "session", "role", "worker", "#3"]);
+    let shared = "only #1 nat-route, #3 spare; worker #3 spare (bound to this project";
+    assert!(short("one").contains(shared) && short("two").contains(shared));
+
+    let said = edit("one", &["also", "#4"]);
+    let own = "only #1 nat-route, #3 spare and also #4 third; worker #3 spare (this claude-code";
+    assert!(said.contains(own) && said.contains(copied), "{said}");
+    assert!(short("one").contains(own), "{}", short("one"));
+    assert!(short("two").contains(shared), "{}", short("two"));
+    // the next edit is of its own file
+    let said = edit("one", &["role", "reviewer", "#4"]);
+    assert!(!said.contains(copied), "{said}");
+    assert!(short("two").contains(shared), "{}", short("two"));
+
+    let said = edit("one", &["only", "--project", "#1"]);
+    assert!(
+        said.contains("only #1 nat-route; worker #3 spare (bound to this project")
+            && said.contains("a roster of its own, which holds here instead"),
+        "{said}"
+    );
+    assert!(short("two").contains("only #1 nat-route; worker #3 spare (bound"));
+    assert!(short("one").contains("reviewer #4 third"));
+    let said = edit("two", &["role", "reviewer", "#1", "--project"]);
+    assert!(!said.contains(copied), "{said}");
+    assert_eq!(f.overlay_files().len(), 2);
+}
+
 /// A label with one entry inside the session's roster and one outside.
 #[test]
 fn a_label_half_outside_the_session_is_refused_or_said() {

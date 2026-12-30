@@ -65,6 +65,9 @@ pub struct ClearArgs {
 /// The names of `c3 roster session only` and `also`.
 #[derive(Args, Debug)]
 pub struct NamesArgs {
+    /// Edit the one bound to the project, for every session that uses it.
+    #[arg(long)]
+    pub project: bool,
     #[arg(required = true)]
     pub names: Vec<String>,
 }
@@ -75,6 +78,9 @@ pub struct RoleArgs {
     /// reviewer, advisor (framing, decision, stuck) or worker (`c3 work`).
     #[arg(value_parser = ["reviewer", "advisor", "worker"])]
     pub role: String,
+    /// Edit the one bound to the project, for every session that uses it.
+    #[arg(long)]
+    pub project: bool,
     #[arg(required = true)]
     pub names: Vec<String>,
 }
@@ -90,14 +96,14 @@ pub struct ShowArgs {
 impl SessionAction {
     fn run(&self) -> Result<String, String> {
         match self {
-            SessionAction::Only(a) => roster_session::set(Change::Only, &a.names),
-            SessionAction::Also(a) => roster_session::set(Change::Also, &a.names),
+            SessionAction::Only(a) => roster_session::set(Change::Only, &a.names, a.project),
+            SessionAction::Also(a) => roster_session::set(Change::Also, &a.names, a.project),
             SessionAction::Role(a) => {
                 let role = SessionRole::ALL
                     .into_iter()
                     .find(|r| r.as_str() == a.role)
                     .ok_or_else(|| format!("no role '{}'", a.role))?;
-                roster_session::set(Change::Role(role), &a.names)
+                roster_session::set(Change::Role(role), &a.names, a.project)
             }
             SessionAction::Show(a) => roster_session::show(a.json),
             SessionAction::Clear(a) => roster_session::clear(a.project),
