@@ -515,6 +515,8 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   by the new one and goes with it. It reads files
   only and changes nothing; what it cannot read it calls unknown. The session start says in one line what
   is off, and `c3 doctor` warns of a codex or claude route that carries the bare name of another lab.
+- **Whom one session uses (`c3 roster session only|also|role|show|clear`)**: a layer over the roster file for this session
+  and checkout (12 hours without a run end it). It lifts `on_request` for what `also` names, never a reserve or an outage.
 - **Protected and on-request reviewers (`ext.reserve_percent`, `ext.on_request`)**: two settings
   under a roster entry's own `ext`. `"reserve_percent": N` (1..50) protects a scarce reviewer: on a
   long budget window (24 h or more, reset still ahead) the entry is HELD when

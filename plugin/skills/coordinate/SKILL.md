@@ -131,6 +131,15 @@ earlier reply over forking a large thread (a parent rollout over `CODEX_CONSULT_
 it would be replayed on every tool call); the bridge stops a run at `--budget` when one is given, with its
 partial kept, and turns the reviewer's sub-agents off.
 
+**Whom this session uses (`c3 roster session`).** When the operator says "only these", "these too" or "these review,
+these advise, these work", set it yourself (the MCP tool `c3_roster` has the same as `session_` actions):
+
+- `only <names>`, `also <names>` (an on-request entry by `"#<n>"`), `role reviewer|advisor|worker <names>` (advisor:
+  framing, decision, stuck; a role you do not set stays open to all). `show` says who is left, `clear` ends it.
+- The roster file stays; a wish "from now on" belongs there. It holds for this session and checkout, and ends 12 hours
+  after the last run. A reviewer named with `--provider` or `--model` still runs, with a warning.
+- It lifts no reserve, outage or switched-off plan. When a run is refused because nobody is left, tell the operator.
+
 ## Supporting c3 commands
 
 - `c3 pack --brief <b> --out <o> [--focus <glob>] [--budget <n>] [--task <t>]` — build a

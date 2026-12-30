@@ -11,6 +11,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Added
 
+- `c3 roster session only|also|role|show|clear` (and the `session_` actions of `c3_roster`): whom this session uses - only
+  these, these too (an on-request one by `#n`), these as reviewer, advisor or worker. The roster file is not changed. It
+  ends with the session, or 12 hours after the last run that used it. Each run, `c3 providers` and the session start say it.
 - Grok's weekly window is read from the CLI itself (`grok agent stdio`, its billing method; no model runs), so QUOTA is
   filled without a TUI session. Kept for 5 minutes; the TUI's log counts when it is the newer reading.
 - The windows a `claude` run on the Anthropic sign-in is told are kept: QUOTA, the draw and the verdict use them. A model's
