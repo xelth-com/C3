@@ -951,3 +951,24 @@ fn a_store_is_never_cleaned_out_of_its_shape() {
     }
     assert_eq!(stores(), before);
 }
+
+// A match only the JSON of the reply shows: the reply is kept whole, and the run says that it is not clean.
+#[test]
+fn a_reply_that_cannot_be_cleaned_is_kept_and_named() {
+    let e = setup("reply");
+    e.put(
+        "repo/.c3/secret-patterns",
+        "\"schema_version\"\\s*:\\s*\"1\"\n",
+    );
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "{t}");
+    let kept: Value = serde_json::from_str(&e.read("01-codex-reply.reply.json")).unwrap();
+    assert_eq!(kept, serde_json::from_str::<Value>(&reply("m")).unwrap());
+    let md = e.read("01-codex-reply.md");
+    assert!(
+        md.contains(
+            "`handoffs/01-codex-reply.reply.json` could NOT be cleaned of secrets (project"
+        ),
+        "{md}"
+    );
+}

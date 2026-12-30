@@ -7073,7 +7073,8 @@ fn finish(args: Finish) -> i32 {
     ctx.run_warnings
         .extend(super::scrub::run_files(&ctx.handoffs_dir, &stem).unwrap_or_else(|said| said));
     let main_events_text = crate::pack::clean::clean(&main_events_text).text;
-    raw_text = crate::pack::clean::clean(&raw_text).text;
+    ctx.run_warnings
+        .extend(super::scrub::reply(&mut raw_text, &ctx.hf("reply.json")));
     if let Some(s) = structured.as_mut() {
         super::scrub::value(s);
     }
