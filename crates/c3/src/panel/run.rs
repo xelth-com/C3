@@ -1323,6 +1323,27 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
 
     // -------------------------------------------------------------------- reserved records
     if !dry {
+        // What dead runs of the task left goes first; a record that has to stay keeps its number,
+        // which the seats skipped.
+        for item in &assessed.items {
+            println!("{TOOL}: {}", crate::consult::recovery::run_line(item));
+            if let Release::Released(lines) | Release::Kept(lines) =
+                release::release(&repo_root, &task_dir, &item.path, By::Recovery)
+            {
+                lines.iter().for_each(|l| println!("{TOOL}: {l}"));
+            }
+        }
+        for s in &slots {
+            let there = run_fs::metadata(&s.record_path);
+            if there.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+                continue;
+            }
+            eprintln!(
+                "{TOOL}: the recovery record '{}' has to stay and is in the way; no panel member was started.",
+                s.record_path.display()
+            );
+            return 1;
+        }
         let mut written: Vec<PathBuf> = Vec::new();
         for s in &slots {
             let ru = &b.runners[s.runner];
@@ -1347,31 +1368,6 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 return 1;
             }
             written.push(s.record_path.clone());
-        }
-        // Consume the other pending records (numbering skipped past them already).
-        for item in &assessed.items {
-            let is_member_own = slots.iter().any(|s| {
-                s.record_path
-                    .file_name()
-                    .zip(item.path.file_name())
-                    .map(|(a, c)| {
-                        a.to_string_lossy()
-                            .eq_ignore_ascii_case(&c.to_string_lossy())
-                    })
-                    .unwrap_or(false)
-            });
-            println!("{TOOL}: {}", crate::consult::recovery::run_line(item));
-            // a record under a member's name is that member's now
-            let by = if is_member_own {
-                By::Prune
-            } else {
-                By::Recovery
-            };
-            if let Release::Released(lines) | Release::Kept(lines) =
-                release::release(&repo_root, &task_dir, &item.path, by)
-            {
-                lines.iter().for_each(|l| println!("{TOOL}: {l}"));
-            }
         }
     } else {
         for item in &assessed.items {
@@ -2816,6 +2812,7 @@ fn build_spec(
         provider: ru.entry.provider.clone(),
         model: ru.entry.model.clone(),
         engine: ru.entry.engine.clone(),
+        lineage: ru.shown.clone(),
         skipped: b.skipped_record.clone(),
         listed_ids: listed.iter().map(|f| f.id.clone()).collect(),
         listed: listed.to_vec(),

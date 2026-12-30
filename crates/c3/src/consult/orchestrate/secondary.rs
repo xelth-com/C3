@@ -201,14 +201,126 @@ struct RunSecondary<'a> {
     events_path: &'a Path,
     stderr_path: &'a Path,
     timeout_sec: f64,
-    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
-    // (wave 3e, F30-2) the turn's kill writes its record BEFORE the kill
-    on_kill: Option<crate::engines::subprocess::KillHook>,
+    // the name of the event stream the turn keeps (`None`: it keeps none)
+    stream: Option<&'a str>,
 }
 
+/// (0.4.0) The one place that wires a further turn into the run and settles its stop. Both turn
+/// runners go through [`TurnWires::of`] and [`TurnWires::settle`] themselves, so no further turn
+/// runs without them: its child is in the recovery record (`--kick` and the liveness check find
+/// it), its kill writes the record that names the tree BEFORE the kill, it watches the kick file,
+/// and what its kill left keeps the record.
+struct TurnWires {
+    name: &'static str,
+    kick: Option<PathBuf>,
+    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
+    on_kill: Option<crate::engines::subprocess::KillHook>,
+    record: std::sync::Arc<std::sync::Mutex<PendingRecord>>,
+}
+
+impl TurnWires {
+    fn of(ctx: &Context, sec: &mut Secondary, kind: TurnKind, stream: Option<&str>) -> TurnWires {
+        let (name, note) = match kind {
+            TurnKind::Primary => ("main turn", ""),
+            TurnKind::TimeoutContinuation => (
+                "timeout continuation",
+                "the timeout continuation turn is running",
+            ),
+            TurnKind::DenialRetry => ("denial retry", "the denial retry turn is running"),
+            TurnKind::FormatRepair => ("format repair", "format repair turn"),
+            TurnKind::ReadInsist => ("read-insist", "a read-insist re-ask is running"),
+        };
+        // (F11-11) the turn transition names its stream where a death record of this run looks
+        if let Some(suffix) = stream {
+            note_turn_stream(ctx, name, suffix);
+        }
+        let mut wires = TurnWires {
+            name,
+            kick: Some(ctx.kick_path.clone()),
+            on_running: None,
+            on_kill: None,
+            record: Default::default(),
+        };
+        if let Some(site) = sec.kill_site.as_mut() {
+            if let Some(suffix) = stream {
+                site.on.events = ctx.hf(suffix);
+            }
+            wires.record = std::sync::Arc::new(std::sync::Mutex::new(site.on.clone()));
+            wires.on_running = Some(turn_on_running(
+                &site.store,
+                &site.pending,
+                &wires.record,
+                note,
+            ));
+            wires.on_kill = Some(site.hook(name));
+        }
+        wires
+    }
+
+    /// After the turn: a turn that was stopped (timeout, `--kick`, a guard) has its kill told and
+    /// recorded ([`secondary_kill`]). Returns the turn's problem text, `None`: it was not stopped.
+    fn settle(
+        self,
+        ctx: &Context,
+        sec: &mut Secondary,
+        outcome: &AttemptOutcome,
+        timeout_sec: f64,
+    ) -> Option<String> {
+        // (wave 3c, F23-3) a kill of this turn writes its record on the one the turn has on disk
+        if let (Some(site), Ok(r)) = (sec.kill_site.as_mut(), self.record.lock()) {
+            site.on = r.clone();
+        }
+        let (survivors, kill, kind) = match outcome {
+            AttemptOutcome::TimedOut {
+                survivors, kill, ..
+            } => (survivors, kill, None),
+            AttemptOutcome::Stopped {
+                survivors,
+                kill,
+                kind,
+                ..
+            } => (survivors, kill, Some(kind)),
+            _ => return None,
+        };
+        let stop = match kind {
+            Some(c3_core::engine::StopKind::Kick) => {
+                let _ = run_fs::remove_file(&ctx.kick_path);
+                "stopped by the operator (-Kick)".to_string()
+            }
+            Some(c3_core::engine::StopKind::Guard { reason }) => {
+                let stop = format!("stopped by C3's init guard: {reason}");
+                // (C3, qwen, F03-1) a turn that had ended by itself was not killed
+                if kill.is_none() && survivors.is_empty() {
+                    return Some(stop);
+                }
+                stop
+            }
+            _ => format!("timeout after {timeout_sec} s"),
+        };
+        Some(secondary_kill(
+            &stop,
+            kill.clone(),
+            survivors,
+            self.name,
+            sec,
+        ))
+    }
+}
+
+/// Returns the outcome, the wall seconds, the engine's own outcome text, the claude run, whether
+/// the stream is withheld and - a turn that was stopped - its problem text.
+#[allow(clippy::type_complexity)]
 fn run_codex_secondary(
     args: RunSecondary,
-) -> (AttemptOutcome, f64, String, Option<ClaudeRunDetail>, bool) {
+    sec: &mut Secondary,
+) -> (
+    AttemptOutcome,
+    f64,
+    String,
+    Option<ClaudeRunDetail>,
+    bool,
+    Option<String>,
+) {
     let RunSecondary {
         ctx,
         kind,
@@ -221,8 +333,7 @@ fn run_codex_secondary(
         events_path,
         stderr_path,
         timeout_sec,
-        on_running,
-        on_kill,
+        stream,
     } = args;
     let engine = engine_kind_of(&ctx.engine);
     // muse takes its prompt through a fresh `--prompt-file` per turn (distinct from the main one);
@@ -294,15 +405,15 @@ fn run_codex_secondary(
     };
     let start = std::time::Instant::now();
     let mut withheld = false;
-    // (wave 26c, D1) the FORMAT REPAIR turn watches the kick file (a kicked repair leaves the first
-    // reply standing); (wave 27c, D2 / F30-5) so does the TIMEOUT CONTINUATION - a kick addresses the
-    // RUN: found during the continuation it cancels it, and the run keeps the main turn's timeout
-    // outcome and its salvage (`run_timeout_continuation`). The denial retry does not watch it.
-    let secondary_kick = if matches!(kind, TurnKind::FormatRepair | TurnKind::TimeoutContinuation) {
-        Some(ctx.kick_path.clone())
-    } else {
-        None
-    };
+    let mut wires = TurnWires::of(ctx, sec, kind, stream);
+    // (wave 26c, D1) every further turn watches the kick file: a kicked format repair leaves the
+    // first reply standing; (wave 27c, D2 / F30-5) a kicked timeout continuation is cancelled and
+    // the run keeps the main turn's timeout outcome and its salvage.
+    let (secondary_kick, on_running, on_kill) = (
+        wires.kick.take(),
+        wires.on_running.take(),
+        wires.on_kill.take(),
+    );
     // `engine_outcome` is the engine turn's own framed outcome text (`AgyTurn`/`MuseTurn`
     // `.outcome`), used to frame an engine repair/continuation failure exactly; empty for codex.
     let mut claude_run: Option<ClaudeRunDetail> = None;
@@ -524,13 +635,9 @@ fn run_codex_secondary(
             (eng.run(&turn).unwrap_or_else(plan_err), String::new())
         }
     };
-    (
-        outcome,
-        round1(start.elapsed().as_secs_f64()),
-        engine_outcome,
-        claude_run,
-        withheld,
-    )
+    let wall = round1(start.elapsed().as_secs_f64());
+    let stopped = wires.settle(ctx, sec, &outcome, timeout_sec);
+    (outcome, wall, engine_outcome, claude_run, withheld, stopped)
 }
 
 /// The timeout continuation (`codex-consult.ps1:3626`): after a killed main turn, ONE
@@ -562,10 +669,6 @@ pub(super) struct TimeoutContinuation<'a> {
     // (wave 26b, D12) `Some(n)` when the main turn was STOPPED by the stall cut (n s without an
     // event) rather than the wall-clock timeout — the console line says so.
     pub(super) stalled_secs: Option<i64>,
-    // (wave 27c, D2) rewrites the pending record to `running` with the CONTINUATION's child pid the
-    // moment it spawns, so a concurrent `--kick` (and the liveness check) find a live child of this
-    // run — the main turn's child was killed at the timeout.
-    pub(super) on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
 }
 
 pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
@@ -586,7 +689,6 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
         usable,
         provider_failure,
         stalled_secs,
-        on_running,
     } = args;
     let continue_thread = if thread.is_empty() && !candidate.is_empty() {
         candidate.to_string()
@@ -724,10 +826,8 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
     sec.continue_ran = true;
     // The continuation event stream is a further turn (added before the run, like the plugin).
     sec.continue_events_rel = Some(continue_events_rel.clone());
-    // (F11-11) the turn transition names its stream where a death record of this run looks
-    note_turn_stream(ctx, "timeout continuation", "continue.events.jsonl");
 
-    let (outcome, wall, engine_outcome, claude_run, withheld) = run_codex_secondary(RunSecondary {
+    let continue_turn = RunSecondary {
         ctx,
         kind: TurnKind::TimeoutContinuation,
         sandbox: &sandbox_label(&ctx.o),
@@ -739,13 +839,11 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
         events_path: &continue_events_path,
         stderr_path: &continue_stderr,
         timeout_sec: ctx.r.continue_sec as f64,
-        on_running,
-        // (wave 3e, F30-2) its kill writes the record that names the tree BEFORE the kill
-        on_kill: sec
-            .kill_site
-            .as_ref()
-            .map(|s| s.hook("timeout continuation")),
-    });
+        stream: Some("continue.events.jsonl"),
+    };
+    let (outcome, wall, engine_outcome, claude_run, withheld, stopped) =
+        run_codex_secondary(continue_turn, sec);
+    let stopped = stopped.unwrap_or_default();
     let is_engine = !ctx.is_codex();
     sec.continue_wall = wall;
     sec.continue_withheld = withheld;
@@ -794,61 +892,32 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
         }
         AttemptOutcome::Stopped {
             kind: c3_core::engine::StopKind::Kick,
-            survivors,
-            kill,
             ..
         } => {
             // (D2) the operator kicked the continuation: the continuation records the operator
             // stop, but the RUN keeps the main turn's timeout outcome and its salvage. No operator
             // provider_failure (the failure of record is the timeout, not the operator).
-            // (wave 28e, E18/E23) its kill keeps the record as any kill does
-            let _ = secondary_kill(
-                "stopped by the operator (-Kick)",
-                kill,
-                &survivors,
-                "timeout continuation",
-                sec,
-            );
             continue_problem = "stopped by the operator (-Kick)".to_string();
             sec.continue_kicked = true;
-            let _ = run_fs::remove_file(&ctx.kick_path);
         }
         AttemptOutcome::Stopped {
             kind: c3_core::engine::StopKind::Guard { reason },
-            survivors,
-            kill,
             ..
         } => {
             // (C3, qwen, F03-1) the engine's stream guard stopped the continuation: its kill (if
             // one ran) is told and recorded as a timeout's; nothing of this turn is kept (no
             // `continue_killed`, so no salvage of it), and the run's failure is `capability`.
-            let stop = format!("stopped by C3's init guard: {reason}");
-            continue_problem = if kill.is_none() && survivors.is_empty() {
-                stop.clone()
-            } else {
-                secondary_kill(&stop, kill, &survivors, "timeout continuation", sec)
-            };
+            continue_problem = stopped;
             *provider_failure = Some(finalize_pf(c3_core::ledger::ProviderFailure {
                 class: "capability".into(),
-                message: stop,
+                message: format!("stopped by C3's init guard: {reason}"),
                 ..Default::default()
             }));
         }
-        AttemptOutcome::TimedOut {
-            survivors, kill, ..
-        }
-        | AttemptOutcome::Stopped {
-            survivors, kill, ..
-        } => {
+        AttemptOutcome::TimedOut { .. } | AttemptOutcome::Stopped { .. } => {
             // (wave 27c D16; 28e E1/E18/E23) the kill told as confirmed or not; survivors,
             // unverified descendants or an unknown tree keep the record
-            continue_problem = secondary_kill(
-                &format!("timeout after {} s", ctx.r.continue_sec),
-                kill,
-                &survivors,
-                "timeout continuation",
-                sec,
-            );
+            continue_problem = stopped;
             sec.continue_killed = true;
         }
         AttemptOutcome::ProviderFailure {
@@ -969,21 +1038,10 @@ pub(super) fn run_format_repair(args: FormatRepair) {
     launching.note = "format repair turn being started; its pid is not recorded yet".to_string();
     let _ = store.write_pending(pending, &launching);
 
-    let rec_arc = std::sync::Arc::new(std::sync::Mutex::new(launching));
-    let on_running: std::sync::Arc<crate::engines::subprocess::OnRunning> = {
-        let cb_store = store.clone();
-        let cb_pending = pending.clone();
-        let cb_rec = std::sync::Arc::clone(&rec_arc);
-        std::sync::Arc::new(move |child_pid: u32, child_start: String, _| {
-            if let Ok(mut r) = cb_rec.lock() {
-                r.state = PendingState::Running;
-                r.child_pid = Some(child_pid);
-                r.child_start_time = child_start;
-                r.note = "format repair turn".to_string();
-                let _ = cb_store.write_pending(&cb_pending, &r);
-            }
-        })
-    };
+    // a kill of the repair writes its record on this one: it names the saved prose
+    if let Some(site) = sec.kill_site.as_mut() {
+        site.on = launching;
+    }
 
     let repair_timeout = ctx.r.timeout_sec.min(300);
     sec.repair_timeout = repair_timeout;
@@ -999,10 +1057,6 @@ pub(super) fn run_format_repair(args: FormatRepair) {
         tmp.join(format!("codex-consult-repair-events-{id}.jsonl"))
     };
     let repair_events_rel = ctx.hf("repair.events.jsonl");
-    // (F11-11) an engine keeps its repair stream: the turn transition names it
-    if is_engine {
-        note_turn_stream(ctx, "format repair", "repair.events.jsonl");
-    }
     let repair_stderr = tmp.join(format!("codex-consult-repair-stderr-{id}.txt"));
     // An engine on a native transport passes the schema flag on the repair turn too (codex is
     // always prompt-only on a repair turn — no schema flag).
@@ -1014,7 +1068,7 @@ pub(super) fn run_format_repair(args: FormatRepair) {
 
     let repair_prompt = format_repair_prompt(&ctx.consult_id);
 
-    let (outcome, wall, engine_outcome, claude_run, _) = run_codex_secondary(RunSecondary {
+    let repair_turn = RunSecondary {
         ctx,
         kind: TurnKind::FormatRepair,
         sandbox: "read-only",
@@ -1026,15 +1080,12 @@ pub(super) fn run_format_repair(args: FormatRepair) {
         events_path: &repair_events,
         stderr_path: &repair_stderr,
         timeout_sec: repair_timeout as f64,
-        on_running: Some(on_running),
-        // (wave 3e, F30-2) its kill writes the record that names the tree BEFORE the kill
-        on_kill: sec.kill_site.as_ref().map(|s| s.hook("format repair")),
-    });
-    // (wave 3c, F23-3) a kill of this turn writes its record on the one this turn has on disk (it
-    // names the saved prose and the repair's pid)
-    if let (Some(site), Ok(r)) = (sec.kill_site.as_mut(), rec_arc.lock()) {
-        site.on = r.clone();
-    }
+        // an engine keeps its repair stream
+        stream: is_engine.then_some("repair.events.jsonl"),
+    };
+    let (outcome, wall, engine_outcome, claude_run, _, stopped) =
+        run_codex_secondary(repair_turn, sec);
+    let stopped = stopped.unwrap_or_default();
 
     sec.claude_turns.extend(claude_run);
     let mut repair_problem = String::new();
@@ -1070,53 +1121,25 @@ pub(super) fn run_format_repair(args: FormatRepair) {
         }
         AttemptOutcome::Stopped {
             kind: c3_core::engine::StopKind::Kick,
-            survivors,
-            kill,
             ..
         } => {
             // (wave 26c, D1) the operator stopped the format repair only: the first reply STANDS
             // (not converted). No operator class; a warning is emitted in the caller.
-            // (wave 28e, E18/E23) its kill keeps the record as any kill does
-            let _ = secondary_kill(
-                "stopped by the operator (-Kick)",
-                kill,
-                &survivors,
-                "format repair",
-                sec,
-            );
             sec.repair_kicked = true;
             repair_problem = "the operator stopped the format repair (-Kick)".to_string();
         }
         AttemptOutcome::Stopped {
-            kind: c3_core::engine::StopKind::Guard { reason },
-            survivors,
-            kill,
+            kind: c3_core::engine::StopKind::Guard { .. },
             ..
         } => {
             // (C3, qwen, F03-1) the stream guard stopped the format repair: its kill (if one ran)
             // is told and recorded as a timeout's; nothing of the repair is kept (no
             // `repair_killed`), and the first reply stands as after any failed repair.
-            let stop = format!("stopped by C3's init guard: {reason}");
-            repair_problem = if kill.is_none() && survivors.is_empty() {
-                stop
-            } else {
-                secondary_kill(&stop, kill, &survivors, "format repair", sec)
-            };
+            repair_problem = stopped;
         }
-        AttemptOutcome::TimedOut {
-            survivors, kill, ..
-        }
-        | AttemptOutcome::Stopped {
-            survivors, kill, ..
-        } => {
+        AttemptOutcome::TimedOut { .. } | AttemptOutcome::Stopped { .. } => {
             // (wave 27c D16; 28e E1/E18/E23) as the continuation's kill
-            repair_problem = secondary_kill(
-                &format!("timeout after {repair_timeout} s"),
-                kill,
-                &survivors,
-                "format repair",
-                sec,
-            );
+            repair_problem = stopped;
             sec.repair_killed = true;
         }
         AttemptOutcome::ProviderFailure { failure, exit_code } => {
@@ -1242,9 +1265,8 @@ fn repair_effort(ctx: &Context) -> Option<String> {
 /// engine detail, the wall seconds and the kept events-file rel path.
 /// `new_conversation` runs the turn as a fresh thread (`Mode::New`, no resume / no continuation) -
 /// the grok read-insist re-ask uses it so a stubborn zero-tool thread is abandoned, not resumed;
-/// every other caller (the denial retry, the kimi read-insist) resumes `thread`. `on_kill` is told
-/// around a kill of the turn. (0.4.0) `kick` is the kick file the turn watches and `on_running` writes its
-/// child into the recovery record, so `--kick` finds a live turn.
+/// every other caller (the denial retry, the kimi read-insist) resumes `thread`. (0.4.0) The last value
+/// is the problem text of a turn that was stopped ([`TurnWires::settle`]).
 #[allow(clippy::too_many_arguments)]
 fn run_engine_secondary(
     ctx: &Context,
@@ -1254,10 +1276,14 @@ fn run_engine_secondary(
     events_suffix: &str,
     timeout_sec: f64,
     new_conversation: bool,
-    on_kill: Option<crate::engines::subprocess::KillHook>,
-    kick: Option<PathBuf>,
-    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
-) -> (AttemptOutcome, EngineDetail, f64, String) {
+    sec: &mut Secondary,
+) -> (AttemptOutcome, EngineDetail, f64, String, Option<String>) {
+    let mut wires = TurnWires::of(ctx, sec, kind, Some(events_suffix));
+    let (kick, on_running, on_kill) = (
+        wires.kick.take(),
+        wires.on_running.take(),
+        wires.on_kill.take(),
+    );
     let events_path = ctx.hpath(events_suffix);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let stderr_path =
@@ -1547,7 +1573,8 @@ fn run_engine_secondary(
         String::new()
     };
     let _ = run_fs::remove_file(&stderr_path);
-    (outcome, detail, wall, events_rel)
+    let stopped = wires.settle(ctx, sec, &outcome, timeout_sec);
+    (outcome, detail, wall, events_rel, stopped)
 }
 
 /// The agy denial retry (F11): a tool was auto-denied and the turn produced nothing → one more
@@ -1566,6 +1593,8 @@ pub(super) struct DenialRetry<'a> {
     pub(super) thread_source: &'a mut String,
     pub(super) usable: &'a mut bool,
     pub(super) forced_class: &'a mut String,
+    // (0.4.0) whether the operator kicked the retry
+    pub(super) kicked: &'a mut bool,
 }
 
 pub(super) fn run_engine_denial_retry(args: DenialRetry) {
@@ -1580,6 +1609,7 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
         thread_source,
         usable,
         forced_class,
+        kicked,
     } = args;
     let denial_ok = c3_core::lineage::engine_spec(&ctx.engine)
         .map(|s| s.denial_retry)
@@ -1629,9 +1659,7 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
         .r
         .timeout_sec
         .min(crate::consult::detached::DENIAL_RETRY_SEC);
-    // (F11-11) the turn transition names its stream where a death record of this run looks
-    note_turn_stream(ctx, "denial retry", "denial-retry.events.jsonl");
-    let (outcome, det, wall, events_rel) = run_engine_secondary(
+    let (outcome, det, wall, events_rel, stopped) = run_engine_secondary(
         ctx,
         TurnKind::DenialRetry,
         &thread_id,
@@ -1639,9 +1667,7 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
         "denial-retry.events.jsonl",
         timeout as f64,
         false,
-        None,
-        None,
-        None,
+        sec,
     );
     sec.engine_turns += 1;
     sec.claude_turns.extend(det.claude.clone());
@@ -1675,8 +1701,17 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
                 sec.engine_warnings.push(w.clone());
             }
         }
-        _ => {
-            let stripped = det.turn_outcome.trim_start_matches("failed: ");
+        other => {
+            *kicked |= matches!(
+                &other,
+                AttemptOutcome::Stopped {
+                    kind: c3_core::engine::StopKind::Kick,
+                    ..
+                }
+            );
+            let stripped = stopped
+                .as_deref()
+                .unwrap_or_else(|| det.turn_outcome.trim_start_matches("failed: "));
             *bridge_outcome = format!(
                 "{} (denial retry failed: {})",
                 bridge_outcome,
@@ -1729,8 +1764,7 @@ pub(super) struct ReadInsist<'a> {
     // (Item 4) the run's wall: the re-ask turns' time is added so a grok guard-failure run (whose
     // ProviderFailure primary carried no wall) reports the total, not 0.
     pub(super) wall_seconds: &'a mut f64,
-    // (0.4.0) registers a re-ask's child, and whether the operator kicked one
-    pub(super) on_running: std::sync::Arc<crate::engines::subprocess::OnRunning>,
+    // (0.4.0) whether the operator kicked a re-ask
     pub(super) kicked: &'a mut bool,
 }
 
@@ -1747,7 +1781,6 @@ pub(super) fn run_read_insist(args: ReadInsist) {
         engine_pf,
         forced_class,
         wall_seconds,
-        on_running,
         kicked,
     } = args;
     // Max attempts from the environment (default 2; 0 disables = the guard fails at once as today).
@@ -1795,9 +1828,7 @@ pub(super) fn run_read_insist(args: ReadInsist) {
             read_insist_other_prompt(&ctx.consult_id)
         };
         let suffix = format!("read-insist-{attempt}.events.jsonl");
-        // (F11-11) the turn transition names its stream where a death record of this run looks
-        note_turn_stream(ctx, "read-insist", &suffix);
-        let (outcome, det, wall, events_rel) = run_engine_secondary(
+        let (outcome, det, wall, events_rel, _) = run_engine_secondary(
             ctx,
             TurnKind::ReadInsist,
             &insist_thread,
@@ -1805,10 +1836,7 @@ pub(super) fn run_read_insist(args: ReadInsist) {
             &suffix,
             timeout as f64,
             fresh,
-            // its kill writes the record that names the tree BEFORE the kill, as the other turns'
-            sec.kill_site.as_ref().map(|s| s.hook("read-insist")),
-            Some(ctx.kick_path.clone()),
-            Some(on_running.clone()),
+            sec,
         );
         insist_wall += wall;
         sec.engine_turns += 1;
@@ -1860,25 +1888,6 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 } else {
                     c3_core::one_line(reason)
                 };
-                // its kill (none when a guard refused a turn that had ended by itself) is told and
-                // recorded as a continuation's: survivors keep the recovery record
-                if let AttemptOutcome::TimedOut {
-                    survivors, kill, ..
-                }
-                | AttemptOutcome::Stopped {
-                    survivors, kill, ..
-                } = &other
-                {
-                    if kill.is_some() || !survivors.is_empty() {
-                        let _ = secondary_kill(
-                            "the re-ask was stopped",
-                            kill.clone(),
-                            survivors,
-                            "read-insist",
-                            sec,
-                        );
-                    }
-                }
                 if matches!(
                     &other,
                     AttemptOutcome::Stopped {
@@ -1887,7 +1896,6 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                     }
                 ) {
                     *kicked = true;
-                    let _ = run_fs::remove_file(&ctx.kick_path);
                 }
                 let (pf, class) = match &other {
                     AttemptOutcome::ProviderFailure { failure, .. } => {

@@ -129,7 +129,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - An `--artifact` the reviewed revision does not hold (untracked, or in an ignored directory) is copied into the reviewer's throwaway
   worktree, and the prompt says so. One outside the repository gets a warning.
 - A detached run keeps the reviewers its start announced, drawn or named by `--provider`: the background draws no second time, and
-  refuses before a turn when another reviewer would run.
+  refuses before a turn when another reviewer would run. A panel seat that waited for its turn does so too, and goes to the reserve.
 - A panel seat whose provider turns the turn away before any reply (quota, billing, sign-in, capacity) goes to the next reviewer of
   the draw. A required member that fails keeps nobody from running. A reviewer whose availability check got no answer is seated only
   when no checked one is left.
@@ -148,8 +148,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   and `--status --prune` remove the throwaway worktree of a run that died.
 - What a run owns (its files, its worktree, its reservation) goes only when every process recorded for it is gone. While a reviewer
   outlives C3 or a stop, `--status --prune`, `--cancel`, `c3 doctor --fix` and the end of the run leave its worktree and the files it
-  may write to; what could not be removed is named, a `--cancel` (of a run or a member) exits 1 then, and the next start or prune
-  tries again.
+  may write to; what could not be removed is named, a `--cancel` (of a run or a member) exits 1 then, `--status` says "not cancelled
+  in full", and `--cancel` again, the next start or a prune tries once more. A panel does so before it reserves its seats.
 - Linux: an ended process that its parent has not collected is not taken for a reviewer that may still run, which held a task's
   next run back.
 - A sleep of the machine counts neither towards the stall limit nor towards the timeout; the silence before it still does. Where the
@@ -157,7 +157,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - MCP: the state of a run is never a failed call. A dry run returns the plan and the path of a file with the prompts. The answer no
   longer waits for a process that keeps the command's output open.
 - A run that ended in failure is reported as ended, not as a death.
-- `--kick` stops a re-ask of a reviewer that had read nothing, too.
+- `--kick` stops a re-ask of a reviewer that had read nothing and the retry after a denied tool, too; what a stop of that retry
+  left running holds the task as after any other turn.
 - The salvage of a stopped turn begins with what the reviewer said; its reasoning and tool calls follow.
 - Keys a reviewer read stayed in its event stream, partial reply and reply. They are taken out at the end of the run, for every
   engine; a file that cannot be cleaned is named in the reply file; what a dead run left is cleaned by the next run of the task,
