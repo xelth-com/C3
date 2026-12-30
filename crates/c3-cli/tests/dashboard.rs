@@ -603,11 +603,16 @@ fn the_server_answers_this_machine_and_refuses_the_rest() {
     );
 
     // without the key: another account of this machine
-    for request in ["GET / ", "GET /?k=0 ", "GET /api/state "] {
+    for request in ["GET /?k=0 ", "GET /api/state "] {
         let answer = server.send(&format!("{request}HTTP/1.1\r\nHost: {host}\r\n\r\n"));
         assert!(answer.starts_with("HTTP/1.1 403 "), "{request}: {answer}");
         assert!(!answer.contains("pay") && !answer.contains(&server.2));
     }
+
+    // the page alone, as after a reload: no data and no key in it
+    let bare = server.send(&format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+    assert!(bare.starts_with("HTTP/1.1 200 ") && !bare.contains(&server.2));
+    assert!(!bare.contains("\"pay\""));
 
     let code = |first: &str, host: &str| server.ask(first, host)[9..12].to_string();
     assert_eq!(code("GET /api/state", "rebound.example"), "403");

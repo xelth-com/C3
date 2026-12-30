@@ -38,8 +38,8 @@ slow collection runs the page keeps the last state and says since when.
 file contents.
 
 **Who can open it.** Every account of a machine reaches its loopback ports, so the printed address carries a random key
-that is new with every start (`/?k=...`); without it nothing is answered. The page takes it out of the address bar, so a
-reload needs the printed address again. With `--open` the address is an argument of the browser's command line, which other
+that is new with every start (`/?k=...`); without it no data is answered. The page takes it out of the address bar and
+keeps it for its own tab, so a reload works; a new tab needs the printed address. With `--open` the address is an argument of the browser's command line, which other
 accounts may see; without `--open` it is only printed. The page answers only requests addressed to this machine's
 loopback names with its own port, only `GET`, and only `/` and `/api/state`.
 

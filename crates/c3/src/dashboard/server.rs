@@ -319,6 +319,8 @@ fn route(head: &str, port: u16, key: &str) -> Route {
     }
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let (page, given) = match path {
+        // the page itself holds no data: a reload finds it, and the tab still has the key
+        "/" if query.is_empty() => return Route::Page,
         "/" => (Route::Page, query.strip_prefix("k=").unwrap_or("")),
         "/api/state" if query.is_empty() => match all(KEY_HEADER)[..] {
             [given] => (Route::State, given),
@@ -444,19 +446,18 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_answered_without_the_key() {
+    fn no_data_is_answered_without_the_key() {
         let host = "Host: 127.0.0.1:7833";
         let get = |target: &str, more: &str| {
             route(&format!("GET {target} HTTP/1.1\r\n{host}{more}"), 7833, KEY)
         };
         assert_eq!(get("/?k=0123456789abcdef", ""), Route::Page);
+        assert_eq!(get("/", ""), Route::Page);
         assert_eq!(
             get("/api/state", "\r\nx-c3-key: 0123456789abcdef"),
             Route::State
         );
         for (target, more) in [
-            ("/", ""),
-            ("/", "\r\nX-C3-Key: 0123456789abcdef"),
             ("/?k=", ""),
             ("/?k=0123456789abcde", ""),
             ("/?k=0123456789abcdef0", ""),
