@@ -2446,6 +2446,23 @@ mod tests {
         }
         check_patch_not_empty(&r, &collab, &range, "HEAD~1..HEAD", false).unwrap();
 
+        // a collab directory below the ignored state folder
+        write(".c3/collab/t/design.md", "INNER-DESIGN\n");
+        write(".c3/collab/t/sessions.json", "INNER-LEDGER\n");
+        write(".c3/collab/t/keys.env", "INNER-ENV\n");
+        commit(&[
+            ".c3/collab/t/design.md",
+            ".c3/collab/t/sessions.json",
+            ".c3/collab/t/keys.env",
+        ]);
+        let inner = diff_excludes(&r, &r.join(".c3/collab"));
+        let p = String::from_utf8(render_patch(&r, &range, &inner).unwrap()).unwrap();
+        assert!(p.contains("+INNER-DESIGN"), "{p}");
+        for gone in ["INNER-LEDGER", "INNER-ENV"] {
+            assert!(!p.contains(gone), "{gone}: {p}");
+        }
+        git_capture(&r, &["reset", "-q", "--hard", "HEAD~1"]).unwrap();
+
         // a rule for another path says nothing about the document
         write(
             ".gitignore",
@@ -2486,6 +2503,11 @@ mod tests {
         let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
         assert!(!p.contains("SHARED-TEXT"), "{p}");
         std::fs::remove_dir(r.join(".c3/.gitignore")).unwrap();
+        // a `core.excludesFile` that is empty names no file
+        git_capture(&r, &["config", "core.excludesFile", ""]).unwrap();
+        let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
+        assert!(p.contains("+SHARED-TEXT"), "{p}");
+        git_capture(&r, &["config", "--unset", "core.excludesFile"]).unwrap();
 
         // the working tree: the tracked document's change is in, an untracked file beside it is not
         write(".c3/CONNECTOR_HOOK.md", "HOOK-CONTRACT-2\n");
