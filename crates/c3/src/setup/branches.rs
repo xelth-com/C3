@@ -1199,7 +1199,11 @@ pub(crate) fn remove_recorded_worktree(
         .find(|w| Path::new(&w.path).file_name() == path.file_name())
     else {
         // stopped before git knew of it: the directory made for it is empty
-        if own_path && std::fs::remove_dir(path).is_ok() {
+        // (a link there is not it: on Windows `remove_dir` takes a junction away)
+        if own_path
+            && ThrowawayPath::of(path) == ThrowawayPath::Dir
+            && std::fs::remove_dir(path).is_ok()
+        {
             return Ok(true);
         }
         return Err("it is not registered as a worktree of this repository".to_string());
