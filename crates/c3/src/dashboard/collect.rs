@@ -240,6 +240,7 @@ pub struct Collector {
 struct Project {
     name: String,
     root: PathBuf,
+    repo: PathBuf,
     collabs: Vec<PathBuf>,
 }
 
@@ -247,6 +248,7 @@ struct Project {
 struct Found {
     project: String,
     root: PathBuf,
+    repo: PathBuf,
     task: String,
     parsed: Arc<Parsed>,
 }
@@ -304,7 +306,7 @@ impl Collector {
         flow.running.sort_by(|a, b| b.started.cmp(&a.started));
         flow.parked.sort_by(|a, b| a.resume_at.cmp(&b.resume_at));
 
-        let (entries, plans, out) = match crate::providers::recorded_state(now) {
+        let (entries, plans, out) = match crate::providers::recorded_state(now, records_known) {
             Ok(r) => (
                 r.entries,
                 plan_rows(r.plans, now),
@@ -413,7 +415,7 @@ impl Collector {
         for c in consults {
             let Some(at) = c.at else { continue };
             let key = if c.id.is_empty() {
-                format!("{task}/{}/{at}", c.n)
+                format!("{}/{task}/{}/{at}", p.repo.display(), c.n)
             } else {
                 c.id.clone()
             };
@@ -464,6 +466,7 @@ impl Collector {
                 Some(Parsed::Detached(Some(_)) | Parsed::Work(Some(_))) => found.push(Found {
                     project: p.name.clone(),
                     root: p.root.clone(),
+                    repo: p.repo.clone(),
                     task: task.to_string(),
                     parsed: parsed.unwrap(),
                 }),
@@ -631,10 +634,17 @@ fn work_rows(found: &[Found], now: DateTime<Utc>, flow: &mut Flow, runs: &mut Ve
         Parsed::Work(Some(r)) => Some((f, r.as_ref())),
         _ => None,
     });
-    // `<NN>-<provider>-<model>` is counted per task: with its start it names one run
+    // `<NN>-<provider>-<model>` is counted per task: with its start it names one run of a repository
     let once = one_of_each(
         records,
-        |f, r| (f.task.clone(), r.id.clone(), r.started.clone()),
+        |f, r| {
+            (
+                f.repo.clone(),
+                f.task.clone(),
+                r.id.clone(),
+                r.started.clone(),
+            )
+        },
         |r| {
             let state = match crate::work::record::is_pending(&r.status) {
                 false => 0,
@@ -782,6 +792,13 @@ fn word(s: &str) -> String {
     if ok { s } else { "failed" }.to_string()
 }
 
+/// What a checkout and its linked worktrees have in common: the git common directory; without one
+/// the folder itself.
+fn repository(root: &Path) -> PathBuf {
+    let dir = crate::state_dir::git_common_dir(root).unwrap_or_else(|| root.to_path_buf());
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
 /// Where a repository's consultations lie without a `--collab-dir`, and in C3's project folder
 /// (`.eck/` where it has not moved): the paths a consultation started with them would use.
 fn collab_places(root: &Path) -> [PathBuf; 2] {
@@ -840,6 +857,7 @@ fn known_projects(
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| p.root.clone()),
+            repo: repository(&root),
             root,
             collabs,
         });

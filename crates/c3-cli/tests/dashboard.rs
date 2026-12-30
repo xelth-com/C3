@@ -49,6 +49,12 @@ impl Machine {
         repo
     }
 
+    /// `shop-tree`, a linked worktree of `shop`, by the files git keeps.
+    fn worktree(&self) {
+        self.write("shop-tree/.git", "gitdir: ../shop/.git/worktrees/shop-tree");
+        self.write("shop/.git/worktrees/shop-tree/commondir", "../..\n");
+    }
+
     fn write(&self, path: &str, text: &str) {
         let p = self.base.join(path);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -198,7 +204,7 @@ fn the_state_of_a_fixture_machine() {
         .to_string(),
     );
     // a linked worktree carries a copy of the ledger, and one consultation of its own
-    m.write("shop-tree/.git", "gitdir: ../shop/.git/worktrees/shop-tree");
+    m.worktree();
     let own = consult(
         "id-4",
         "2026-12-30T09:00:00Z",
@@ -355,7 +361,7 @@ fn a_repository_with_its_ledger_in_the_project_folder_is_shown() {
 #[test]
 fn a_run_that_several_worktrees_carry_is_shown_once() {
     let m = Machine::new("copies");
-    m.write("shop-tree/.git", "gitdir: ../shop/.git/worktrees/shop-tree");
+    m.worktree();
     let me = std::process::id();
     let status = |id: &str, state: &str, pid: u32| {
         json!({
@@ -411,6 +417,92 @@ fn a_run_that_several_worktrees_carry_is_shown_once() {
         (&recent[0]["kind"], &recent[0]["outcome"]),
         (&json!("work"), &json!("done"))
     );
+}
+
+/// The same task, run number and second in another repository is another run.
+#[test]
+fn runs_of_unrelated_repositories_stay_apart() {
+    let m = Machine::new("apart");
+    m.worktree();
+    m.repo("other");
+    let work = |state: &str, pid: u32| {
+        json!({
+            "id": "01-a-b", "task": "pay", "seq": 1, "provider": "a", "model": "b", "engine": "claude",
+            "argv": [], "child_env_scrubbed": [], "started": "2026-12-30T11:00:00Z",
+            "ended": if state == "done" { json!("2026-12-30T11:30:00Z") } else { Value::Null },
+            "status": state, "pid": pid
+        })
+        .to_string()
+    };
+    let run = ".collab/pay/work/01-a-b/run.json";
+    m.write(&format!("shop/{run}"), &work("done", 1));
+    m.write(&format!("shop-tree/{run}"), &work("done", 1));
+    m.write(
+        &format!("other/{run}"),
+        &work("running", std::process::id()),
+    );
+    let project = |name: &str| {
+        let root = m.base.join(name).to_string_lossy().into_owned();
+        json!({ "root": root, "collabs": [], "last_used": NOW })
+    };
+    let projects = ["shop-tree", "shop", "other"].map(project);
+    m.write(
+        "codex/c3/projects.json",
+        &json!({ "version": 1, "projects": projects }).to_string(),
+    );
+    let (s, text) = m.state();
+    let projects = |list: &str| -> Vec<String> {
+        let rows = s["flow"][list].as_array().unwrap().iter();
+        rows.map(|r| r["project"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(projects("running"), ["other"], "{text}");
+    assert_eq!(projects("recent"), ["shop"], "{text}");
+}
+
+/// Pipes in place of the machine-wide health file and Grok's log hold nothing up either.
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_codex_home_or_for_the_grok_log_is_not_opened() {
+    let m = Machine::new("homepipe");
+    m.write(
+        "codex/codex-consult-roster.json",
+        r#"{ "roster_version": 1, "reviewers": [
+            { "provider": "grok", "engine": "grok", "model": "grok-4.7", "plan": "supergrok" }
+        ] }"#,
+    );
+    let book = ledger(&[consult("id-1", "2026-12-30T10:00:00Z", json!({}))]);
+    m.write("shop/.collab/pay/sessions.json", &book);
+    std::fs::create_dir_all(m.base.join("grok/logs")).unwrap();
+    for pipe in ["codex/codex-consult-health.json", "grok/logs/unified.jsonl"] {
+        let path = m.base.join(pipe);
+        assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+        let mut child = m
+            .command(&["dashboard", "--once", "--json"])
+            .env("GROK_HOME", m.base.join("grok"))
+            .env("CODEX_CONSULT_NOW", NOW)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let began = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if began.elapsed() > Duration::from_secs(20) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{pipe} held the reader");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut text = String::new();
+        let mut out = child.stdout.take().unwrap();
+        out.read_to_string(&mut text).unwrap();
+        let s: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(s["flow"]["recent"][0]["task"], "pay", "{text}");
+        assert_eq!(s["plans"][0]["name"], "supergrok", "{text}");
+        let unknown = pipe.contains("health");
+        assert_eq!(s["health"]["out"].is_null(), unknown, "{pipe}: {text}");
+        std::fs::remove_file(m.base.join(pipe)).unwrap();
+    }
 }
 
 /// A pipe nobody writes to, and a file over the limit, are named and hold nothing up.

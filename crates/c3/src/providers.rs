@@ -532,11 +532,17 @@ pub(crate) struct Recorded {
 /// The roster judged by the machine-wide health records and the cached quota windows alone: no vendor
 /// CLI is started, no quota read, no network call. Whether somebody is signed in is therefore not
 /// looked at.
-pub(crate) fn recorded_state(now: DateTime<Utc>) -> Result<Recorded, String> {
+///
+/// `health`: read the machine-wide health records; `false` when the caller found them unusable.
+pub(crate) fn recorded_state(now: DateTime<Utc>, health: bool) -> Result<Recorded, String> {
     let roster = read_reviewer_roster()?;
     let mut ctx = Ctx::for_consult(
         read_codex_config(&get_codex_config_path()),
-        machine_health_consults(),
+        if health {
+            machine_health_consults()
+        } else {
+            Vec::new()
+        },
         roster,
         resolve_codex_launcher("").unwrap_or_default(),
         std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
