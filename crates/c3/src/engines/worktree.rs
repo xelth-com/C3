@@ -949,7 +949,7 @@ const REAL_REMOVAL: RemovalOps = RemovalOps {
 /// ([`contain::remove_contents`]: each file and link removed relative to its directory's handle,
 /// each subdirectory opened without following it) and of the emptied directory itself
 /// ([`contain::remove_root`]: the entry must still be the same directory) all go through it; then
-/// `git worktree prune` drops the registration. No `git worktree remove --force` and no
+/// [`forget_registration`] drops the registration. No `git worktree remove --force` and no
 /// `remove_dir_all` on a path name any more.
 ///
 /// (0.2.5 R7b, F43-6) An entry that cannot be removed (a locked file, a denied delete) does not
@@ -968,8 +968,7 @@ fn remove_worktree_dir(
         None => {
             if let Err(e) = std::fs::symlink_metadata(path) {
                 if e.kind() == std::io::ErrorKind::NotFound {
-                    let _ = (ops.git)(repo, &["worktree", "prune"]);
-                    return Ok(());
+                    return forget_registration(repo, path, ops);
                 }
             }
             Root::open(path).map_err(|e| format!("the worktree root {}", e.words()))?
@@ -981,8 +980,41 @@ fn remove_worktree_dir(
     }
     contain::remove_contents(&root, ops.unlink, Some(OsStr::new(".git")))?;
     contain::remove_root(root)?;
-    let _ = (ops.git)(repo, &["worktree", "prune"]);
-    Ok(())
+    forget_registration(repo, path, ops)
+}
+
+/// (0.4.0) Drop git's registration of the worktree at `path`, whose directory is gone, and look that
+/// it is: `git worktree prune` passes over a locked one (git locks a worktree itself while it makes
+/// it) without a word. It is C3's own, so it is unlocked first. `Err`: it is still there (why).
+fn forget_registration(repo: &Path, path: &Path, ops: &RemovalOps) -> Result<(), String> {
+    // by its name, which holds a uuid: git may spell the path another way
+    let left = || -> Result<Option<crate::setup::branches::WorktreeEntry>, String> {
+        let _ = (ops.git)(repo, &["worktree", "prune"]);
+        let out = (ops.git)(repo, &["worktree", "list", "--porcelain"])
+            .map_err(|e| format!("git cannot tell whether it is still registered ({e})"))?;
+        Ok(crate::setup::branches::parse_worktrees(&out)
+            .into_iter()
+            .find(|w| {
+                Path::new(&w.path).file_name() == path.file_name()
+                    && std::fs::symlink_metadata(&w.path)
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            }))
+    };
+    let Some(entry) = left()? else {
+        return Ok(());
+    };
+    let why = if entry.locked {
+        match (ops.git)(repo, &["worktree", "unlock", &entry.path]) {
+            Ok(_) if left()?.is_none() => return Ok(()),
+            Ok(_) => String::new(),
+            Err(e) => format!(": {e}"),
+        }
+    } else {
+        String::new()
+    };
+    Err(format!(
+        "its directory is gone, but git still has it registered{why}"
+    ))
 }
 
 /// The result of one unlink pass: how many links were removed and every error met.
@@ -1872,6 +1904,26 @@ mod tests {
         ))
     }
 
+    // A removal says it is done only when git has forgotten the worktree too.
+    #[test]
+    fn a_registration_that_stays_is_no_removal() {
+        fn keeps_it(_repo: &Path, args: &[&str]) -> Result<String, String> {
+            match args[1] {
+                "list" => Ok("worktree /nowhere/c3-kimi-wt-0\nHEAD 0\nlocked\n".into()),
+                "unlock" => Err("not allowed".into()),
+                _ => Ok(String::new()),
+            }
+        }
+        let ops = RemovalOps {
+            git: keeps_it,
+            unlink: contain::remove_link,
+        };
+        let gone = |p: &str| remove_worktree_dir(Path::new("."), Path::new(p), None, &ops);
+        let why = gone("/nowhere/c3-kimi-wt-0").unwrap_err();
+        assert!(why.contains("registered: not allowed"), "{why}");
+        assert_eq!(gone("/nowhere/c3-kimi-wt-1"), Ok(()));
+    }
+
     // (F02-21, F04-5) a link that could not be removed stops the destructive cleanup: no forced
     // `worktree remove`, no prune, no directory removal - the worktree, its link and the link's
     // target are all left as they were.
@@ -1908,7 +1960,7 @@ mod tests {
             unlink: contain::remove_link,
         };
         assert_eq!(remove_worktree_dir(&base, &wt, None, &ok), Ok(()));
-        assert_eq!(git_calls(), vec!["worktree prune".to_string()]);
+        assert_eq!(git_calls(), ["worktree prune", "worktree list --porcelain"]);
         assert!(
             std::fs::symlink_metadata(&wt).is_err(),
             "the removal through the handles removed it"
