@@ -488,7 +488,7 @@ fn rev_runs_kimi_in_a_worktree_of_that_revision_with_the_untracked_brief() {
     let t2 = text(&o2);
     assert!(
         t2.contains(&format!(
-            "WARNING: -Rev {head}: the resume thread {}",
+            "WARNING: --rev {head}: the resume thread {}",
             last["thread"].as_str().unwrap_or("?")
         )) && t2.contains(&format!("was recorded on revision {}", &first[..12])),
         "{t2}"
@@ -509,7 +509,7 @@ fn rev_runs_kimi_in_a_worktree_of_that_revision_with_the_untracked_brief() {
     let t3 = text(&o3);
     assert_eq!(o3.status.code(), Some(1), "{t3}");
     assert!(
-        t3.contains("-Rev 'no-such-rev' is not a commit git knows"),
+        t3.contains("--rev 'no-such-rev' is not a commit git knows"),
         "{t3}"
     );
     assert!(t3.contains("nothing was started"), "{t3}");

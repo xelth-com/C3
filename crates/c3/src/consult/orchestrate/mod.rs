@@ -95,7 +95,7 @@ const RANGE_WARN_TIMEOUT: i64 = 2400;
 /// Print a refusal (`Stop-WithError`) and return the usage exit code (1). A refusal after a
 /// detached background's lock is remembered as that run's final status (D3).
 fn refuse(msg: &str) -> i32 {
-    let line = format!("{TOOL}: {msg}");
+    let line = format!("{TOOL}: {}", super::flags::flags(msg));
     eprintln!("{line}");
     super::detach::note_line(&line);
     1
@@ -1145,6 +1145,8 @@ pub(crate) struct Context {
     pub(crate) range_text: String,
     /// Run warnings (`$runWarnings`): the range size warning, roster ambiguity, drift, etc.
     pub(crate) run_warnings: Vec<String>,
+    /// Those of `run_warnings` that were printed before the run.
+    pub(crate) said_warnings: Vec<String>,
     /// The provider whose peak schedule is evaluated (`""` when the identity is unresolved).
     pub(crate) peak_provider: String,
     /// The peak-window state and its record fields (evaluated at launch for a live run).
@@ -1212,6 +1214,8 @@ pub(crate) struct Context {
     pub(crate) diff: Option<super::reviewed::DiffPlan>,
     /// The `--artifact` files as repo-relative paths, for a run in a throwaway worktree.
     pub(crate) artifact_rels: Vec<String>,
+    /// (0.3.1) the reviewer the bare default took, for the background of a detached run
+    pub(crate) drawn: Option<super::args::DrawnReviewer>,
     /// (R5, F18-1 / F19-6) `Some(n)` when the run reviews another revision than the live HEAD
     /// (`--rev`): the task's `n` open findings are not offered for re-checking, the reply's prior
     /// findings are ignored for the store and the prior-blocker semantics do not apply.
@@ -1342,7 +1346,7 @@ pub fn run(o: Options) -> i32 {
     // (0.2.16, F02-7) a query that runs no consultation (`--status` / `--wait`, a `--kick`) refreshes
     // nothing, and neither does any run inside a C3 child or a throwaway reviewer worktree: the
     // priors cache under the codex home is the coordinator's
-    let query_only = o.status || o.wait || o.kick || !o.member.is_empty();
+    let query_only = o.status || o.wait || o.kick || o.cancel || !o.member.is_empty();
     let real = telemetry::is_enabled(&cfg)
         && !o.dry_run
         && !query_only
@@ -1387,6 +1391,9 @@ fn run_inner(o: Options, votes: Votes) -> i32 {
     // `-Detach -PanelSpec` is a misuse the `-Detach` foreground refuses, so it takes precedence.
     if !o.panel_spec.is_empty() && !o.detach {
         return run_member(o, home.as_deref());
+    }
+    if o.cancel {
+        return super::cancel::run(&o);
     }
     // ---- (wave 26b, D10) -Kick / -Member: stop one running member (before the run surface).
     if o.kick || !o.member.is_empty() {
@@ -1483,7 +1490,7 @@ fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
             return if code == 1 {
                 refuse(&msg)
             } else {
-                eprintln!("{TOOL}: {msg}");
+                eprintln!("{TOOL}: {}", super::flags::flags(&msg));
                 code
             }
         }
@@ -1503,7 +1510,7 @@ fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
         ));
     }
     if let Some((msg, code)) = ctx.preflight_refusal.clone() {
-        eprintln!("{TOOL}: {msg}");
+        eprintln!("{TOOL}: {}", super::flags::flags(&msg));
         return code;
     }
     // An active recovery record refuses before the lock (nothing consumed/written).
@@ -1554,6 +1561,7 @@ fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
             warnings.push(w.clone());
         }
     }
+    o.drawn = ctx.drawn.clone();
     super::detach::start_detached_run(
         &o,
         "run",
@@ -1564,6 +1572,30 @@ fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
         &warnings,
         votes,
     )
+}
+
+/// (0.3.1) The roster entry a launcher drew; refused when the roster no longer has it at its place.
+fn drawn_entry(
+    roster: &c3_core::roster::Roster,
+    d: &super::args::DrawnReviewer,
+) -> Result<c3_core::roster::RosterEntry, String> {
+    roster
+        .entries
+        .iter()
+        .find(|e| {
+            e.position as i64 == d.position
+                && e.provider == d.provider
+                && e.model == d.model
+                && entry_engine(e) == d.engine
+        })
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "the roster changed after the start: its entry #{} is no longer the reviewer the start announced ({}); nothing was started - start the run again.",
+                d.position,
+                c3_core::lineage::format_reviewer_lineage(&d.provider, &d.model, &d.engine)
+            )
+        })
 }
 
 /// The shared build-context → run dispatch (single run and panel member).
@@ -1579,7 +1611,7 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
                     super::http::render_dry_run(&ctx);
                     0
                 } else if let Some((msg, code)) = ctx.preflight_refusal.clone() {
-                    eprintln!("{TOOL}: {msg}");
+                    eprintln!("{TOOL}: {}", super::flags::flags(&msg));
                     code
                 } else {
                     run_live(ctx)
@@ -1600,7 +1632,7 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
                 ))
             } else if let Some((msg, code)) = ctx.preflight_refusal.clone() {
                 // A preflight refusal happens before the lock: nothing is started or written.
-                eprintln!("{TOOL}: {msg}");
+                eprintln!("{TOOL}: {}", super::flags::flags(&msg));
                 code
             } else {
                 run_live(ctx)
@@ -1610,7 +1642,7 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
             if code == 1 {
                 refuse(&msg)
             } else {
-                eprintln!("{TOOL}: {msg}");
+                eprintln!("{TOOL}: {}", super::flags::flags(&msg));
                 code
             }
         }
@@ -1777,11 +1809,15 @@ fn build_context(
     let mut roster_rule = String::new();
     let mut roster_entry: Option<c3_core::roster::RosterEntry> = None;
     let mut roster_skipped: Vec<(String, String, String, String)> = Vec::new();
+    let mut drawn: Option<super::args::DrawnReviewer> = None;
     let mut roster_applied: Vec<String> = Vec::new();
     // (wave 26b, D12) the effective stall cut: the --stall-sec baseline, overridden by the
     // matched roster entry's stall_sec below (unless --stall-sec was given).
     let mut stall_sec = r.stall_sec;
     let mut run_warnings: Vec<String> = Vec::new();
+    // the warnings printed here: the run's end does not repeat them, and the start of a detached run
+    // prints them itself
+    let mut said_warnings: Vec<String> = Vec::new();
     // (wave 27c, D14) a CODEX_CONSULT_TEST_* / CODEX_CONSULT_NOW hook set without
     // CODEX_CONSULT_TEST_MODE=1 is IGNORED; the run names it once. build_context runs per member,
     // so each panel member's preview carries its own copy (like the plugin's per-process warning).
@@ -1964,6 +2000,13 @@ fn build_context(
                 http_only_flags(&o.engine, &o)?;
             }
             roster_rule = "walk".into();
+            // (0.3.1) one draw per run: the background of a detached run takes the reviewer its
+            // launcher drew (the availability check below still applies to it)
+            let given = match o.drawn.clone() {
+                Some(d) => Some(drawn_entry(&roster, &d).map_err(|m| (m, 1))?),
+                None => None,
+            };
+            let mut lines: Vec<String> = Vec::new();
             // (0.2.16) neither the routed bare default nor the standing partner seats a reviewer of
             // the coordinator's lab on its own (a --model walk names its reviewer: the rule is off).
             let walk_ctx = providers::Ctx::for_consult(
@@ -2023,7 +2066,9 @@ fn build_context(
                 None
             };
             let mut no_acceptor: Option<usize> = None;
-            let routed = if acceptors {
+            let routed = if given.is_some() {
+                None
+            } else if acceptors {
                 let ranking = crate::router::arena::load(utc_now);
                 match crate::panel::run::route_acceptor_default(
                     &walk_ctx,
@@ -2059,8 +2104,14 @@ fn build_context(
                     prev_position,
                 )
             };
-            let e = if let Some((e, skipped, line, continued)) = routed {
-                println!("{line}");
+            let e = if let Some(e) = given {
+                let d = o.drawn.clone().unwrap_or_default();
+                lines = d.lines;
+                roster_skipped = d.skipped;
+                o.mode = d.mode;
+                e
+            } else if let Some((e, skipped, line, continued)) = routed {
+                lines.push(line);
                 roster_skipped = skipped;
                 // (F06-3) a resume/fork that could not continue the previous reviewer draws a new
                 // one and starts a fresh thread (the drawn lineage has no parent in this task).
@@ -2081,28 +2132,37 @@ fn build_context(
                     return Err((walk.error, 1));
                 }
                 if !walk.note.is_empty() {
-                    println!("{}", walk.note);
+                    lines.push(walk.note.clone());
                 }
                 // (0.2.19) no acceptor was available: the walk's pick stands in, said once
                 if let (Some(out), Some(e), Some(id)) =
                     (no_acceptor, walk.entry.as_ref(), walk.identity.as_ref())
                 {
-                    println!(
-                        "{}",
-                        crate::panel::run::no_acceptor_line(
-                            out,
-                            &c3_core::lineage::format_reviewer_lineage(
-                                &id.provider,
-                                &id.model,
-                                &entry_engine(e)
-                            ),
-                            e.acceptor
-                        )
-                    );
+                    lines.push(crate::panel::run::no_acceptor_line(
+                        out,
+                        &c3_core::lineage::format_reviewer_lineage(
+                            &id.provider,
+                            &id.model,
+                            &entry_engine(e),
+                        ),
+                        e.acceptor,
+                    ));
                 }
                 roster_skipped = walk.skipped;
                 walk.entry.expect("an available walk has an entry")
             };
+            for line in &lines {
+                println!("{line}");
+            }
+            drawn = Some(super::args::DrawnReviewer {
+                position: e.position as i64,
+                provider: e.provider.clone(),
+                model: e.model.clone(),
+                engine: entry_engine(&e),
+                skipped: roster_skipped.clone(),
+                lines,
+                mode: o.mode.clone(),
+            });
             identity_provider = e.provider.clone();
             provider_source_override = "roster".into();
             engine_name = entry_engine(&e);
@@ -3122,8 +3182,9 @@ fn build_context(
             &iso.sha,
             &iso.rev,
         ) {
-            if !o.dry_run {
-                println!("WARNING: {w}");
+            if !o.dry_run && !o.detach {
+                println!("WARNING: {}", super::flags::flags(&w));
+                said_warnings.push(w.clone());
             }
             run_warnings.push(w);
         }
@@ -3141,8 +3202,9 @@ fn build_context(
             if let Some(w) =
                 super::reviewed::plan_resume_worktree(iso, &parent_thread, parent_entry)
             {
-                if !o.dry_run {
-                    println!("WARNING: {w}");
+                if !o.dry_run && !o.detach {
+                    println!("WARNING: {}", super::flags::flags(&w));
+                    said_warnings.push(w.clone());
                 }
                 run_warnings.push(w);
             }
@@ -3151,6 +3213,34 @@ fn build_context(
     // (B1) `--diff <range>`: every revision it names must be a commit git knows (refused here,
     // nothing started); the patch is planned next to the brief and named in the prompt, and written
     // by `run_live` before the first turn.
+    // (0.3.1) A brief (or ask) names a range, no `--diff` is given and the reviewer has no shell: the
+    // patch of that range is attached, said in one line. A range git does not know, or one that holds
+    // no change, is only warned of below.
+    if !c3_core::spelling::plugin() {
+        let scan = brief_path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        let texts = [scan.as_str(), o.prompt.as_str()];
+        if let Some(range) = super::reviewed::range_to_attach(&engine_name, &o.diff, &texts) {
+            if let Ok(spec) = super::reviewed::check_diff_spec(&repo_root, &range) {
+                if super::revision::range_stat(&repo_root, &range).files > 0 {
+                    super::reviewed::check_patch_not_empty(
+                        &repo_root,
+                        &collab_root,
+                        &spec,
+                        &range,
+                        false,
+                    )
+                    .map_err(|m| (m, 1))?;
+                    println!(
+                        "diff        : {range} is attached as a patch file: the brief names it and the {engine_name} reviewer has no shell to run git"
+                    );
+                    o.diff = range;
+                }
+            }
+        }
+    }
     let diff_plan = if o.diff.is_empty() {
         None
     } else {
@@ -3204,8 +3294,9 @@ fn build_context(
             &o.diff,
             &[&brief_scan, &o.prompt],
         ) {
-            if !o.dry_run {
-                println!("WARNING: {w}");
+            if !o.dry_run && !o.detach {
+                println!("WARNING: {}", super::flags::flags(&w));
+                said_warnings.push(w.clone());
             }
             run_warnings.push(w);
         }
@@ -3231,8 +3322,9 @@ fn build_context(
                         "artifact '{}' lies outside the repository: the reviewer works in a throwaway worktree and may not be able to read it",
                         a.path
                     );
-                    if !o.dry_run {
-                        println!("WARNING: {w}");
+                    if !o.dry_run && !o.detach {
+                        println!("WARNING: {}", super::flags::flags(&w));
+                        said_warnings.push(w.clone());
                     }
                     run_warnings.push(w);
                 }
@@ -3272,8 +3364,9 @@ fn build_context(
             None => {
                 priors_unreadable = true;
                 let w = "the task's findings store could not be read at the start of the run (tried twice): no prior findings were listed, and the reply's prior report is checked against the store as read at the finish".to_string();
-                if !o.dry_run {
-                    println!("WARNING: {w}");
+                if !o.dry_run && !o.detach {
+                    println!("WARNING: {}", super::flags::flags(&w));
+                    said_warnings.push(w.clone());
                 }
                 run_warnings.push(w);
                 None
@@ -3313,8 +3406,9 @@ fn build_context(
         let w = format!(
             "the live HEAD could not be resolved at the start of the run, so it cannot be compared with the reviewed revision: the task's {open_findings_count} open finding(s) are withheld from this review"
         );
-        if !o.dry_run {
-            println!("WARNING: {w}");
+        if !o.dry_run && !o.detach {
+            println!("WARNING: {}", super::flags::flags(&w));
+            said_warnings.push(w.clone());
         }
         run_warnings.push(w);
     }
@@ -3578,7 +3672,22 @@ fn build_context(
         if !g.problem.is_empty() && !run_warnings.contains(&g.problem) {
             run_warnings.push(g.problem.clone());
         }
-        if !g.refusal.is_empty() {
+        // (0.3.1) a thread that C3 itself stopped goes on whatever its size: a new one would pay for
+        // the whole reading again
+        let stopped_by_c3 = g.over_limit
+            && effective_mode == "resume"
+            && !c3_core::spelling::plugin()
+            && stopped_by_bridge(&ledger_entries, &parent_thread);
+        if stopped_by_c3 {
+            let w = format!(
+                "C3 itself stopped the last run of thread {parent_thread}: it is resumed although it replays {} KB on every tool call (CODEX_CONSULT_FORK_MAX_KB {})",
+                g.kb, g.max_kb
+            );
+            if !o.dry_run {
+                println!("WARNING: {w}");
+            }
+            run_warnings.push(w);
+        } else if !g.refusal.is_empty() {
             if !o.dry_run {
                 // nothing was reserved or written yet: no ledger entry
                 return Err((format!("{}; nothing was started.", g.refusal), 1));
@@ -3587,7 +3696,7 @@ fn build_context(
         } else if !g.warning.is_empty() {
             run_warnings.push(g.warning.clone());
             if !o.dry_run {
-                println!("WARNING: {}", g.warning);
+                println!("WARNING: {}", super::flags::flags(&g.warning));
             }
         }
         fork_guard = Some(g);
@@ -3835,6 +3944,7 @@ fn build_context(
         range_record,
         range_text,
         run_warnings,
+        said_warnings,
         peak_provider,
         peak: peak.peak,
         peak_schedule: peak.schedule.clone(),
@@ -3872,6 +3982,7 @@ fn build_context(
         pending_ref: None,
         diff: diff_plan,
         artifact_rels,
+        drawn,
         priors_withheld,
         shown_priors,
         rev_live_head,
@@ -4261,6 +4372,29 @@ fn select_parent_thread(
     Ok(res)
 }
 
+/// (0.3.1) Why a member of a `--mode fork` panel starts a new thread instead: its engine has no fork,
+/// or the task holds no thread it could fork. `None`: it forks.
+pub(crate) fn no_fork_reason(
+    entries: &[LedgerEntry],
+    id: &ReviewerIdentity,
+    engine: &str,
+) -> Option<String> {
+    if !c3_core::lineage::engine_spec(engine).is_some_and(|s| s.fork) {
+        return Some(format!("the {engine} engine has no fork"));
+    }
+    if !id.resolved || select_parent_thread(entries, id, "fork", "").is_ok() {
+        return None;
+    }
+    let own = entries
+        .iter()
+        .any(|e| !e.thread.trim().is_empty() && same_reviewer(&e.reviewer, id));
+    Some(if own {
+        "its endpoint changed since its last thread".into()
+    } else {
+        "no earlier thread of it in this task".into()
+    })
+}
+
 fn schema_file(_repo_root: &Path) -> Option<PathBuf> {
     // (wave 2b) `C3_SCHEMA_FILE` names an on-disk copy of the reply schema to pass instead - the
     // plugin's own `<scripts>\..\schemas\consult-reply.schema.json` when the harness shim fronts
@@ -4544,7 +4678,7 @@ fn run_live(mut ctx: Context) -> i32 {
     // The `-SkipPreflight` quota warning prints before the lock (never on a dry run, which
     // never reaches `run_live`).
     if !ctx.preflight_warning.is_empty() {
-        println!("WARNING: {}", ctx.preflight_warning);
+        println!("WARNING: {}", super::flags::flags(&ctx.preflight_warning));
     }
     let store = FilesStore::new(ctx.collab_root.clone());
     let mut reply_rel = ctx.hf("md");
@@ -4634,6 +4768,12 @@ fn run_live(mut ctx: Context) -> i32 {
                 let line = super::recovery::run_line(item);
                 println!("{TOOL}: {line}");
                 ctx.recovery_lines.push(line);
+                // (0.3.1) a dead run's throwaway worktree goes with its record
+                if let Some(line) =
+                    super::recovery::release_worktree(&ctx.repo_root, &item.worktree)
+                {
+                    println!("{TOOL}: {line}");
+                }
                 let is_own = item
                     .path
                     .file_name()
@@ -4668,7 +4808,20 @@ fn run_live(mut ctx: Context) -> i32 {
         if super::detach::is_active() {
             let n = ctx.consult_n;
             let handoff = format!("{:02}", ctx.nn);
+            // (0.3.1) the record names what runs; a difference from what the start announced is said
+            let ran = c3_core::lineage::format_reviewer_lineage(
+                &ctx.identity.provider,
+                &ctx.identity.model,
+                &ctx.engine,
+            );
             super::detach::update_member(1, |m| {
+                if m.lineage != ran {
+                    eprintln!(
+                        "{TOOL}: ERROR: the start announced {}, but {ran} runs (the reviewer's configuration changed in between).",
+                        m.lineage
+                    );
+                    m.lineage = ran;
+                }
                 m.state = "running".into();
                 m.n = Some(n);
                 m.handoff = handoff;
@@ -4741,6 +4894,24 @@ fn run_live(mut ctx: Context) -> i32 {
     // made while the record is still `reserved`: the run refuses with preflight-class wording, a
     // single run withdraws its reservation, and a panel member leaves its reserved record untouched,
     // so the panel re-seats an optional seat from its reserve exactly as for a preflight refusal.
+    // (0.3.1) The record names the worktree BEFORE it is made, so whoever ends or recovers this run
+    // can remove it, and the phase `--status` shows.
+    if !c3_core::spelling::plugin() && (ctx.diff.is_some() || ctx.isolation.is_some()) {
+        let phase = match ctx.isolation.as_mut() {
+            Some(plan) => {
+                let at = plan
+                    .at
+                    .get_or_insert_with(crate::engines::worktree::fresh_path);
+                let at = at.to_string_lossy().into_owned();
+                rec.extra.insert("worktree".into(), at.into());
+                "worktree"
+            }
+            None => "patch",
+        };
+        rec.extra.insert("phase".into(), phase.into());
+        let _ = store.write_pending(&pending, &rec);
+        super::detach::note_phase("", phase);
+    }
     let setup_failure = match prepare_review_inputs(&mut ctx) {
         Ok(()) => {
             // (R5) the prompt as the reviewer gets it: the patch's content-named path and its
@@ -4769,6 +4940,7 @@ fn run_live(mut ctx: Context) -> i32 {
     // (3) launching — from here on a crash may leave a codex process whose pid is not yet
     // recorded; the next run then scans the tree (`codex-consult.ps1:3299`).
     rec.state = PendingState::Launching;
+    rec.extra.shift_remove("phase");
     rec.note = format!(
         "{} is being started; its pid is not recorded yet",
         ctx.engine
@@ -5054,7 +5226,7 @@ fn prepare_review_inputs(ctx: &mut Context) -> Result<(), super::reviewed::Setup
         // (F51-5 / F53-7) kept as a run warning too, so the handoff header and the ledger say it
         // where stderr is a log file (a detached run, an MCP call)
         if let Some(n) = super::reviewed::untracked_notice(d) {
-            eprintln!("{TOOL}: {n}");
+            eprintln!("{TOOL}: {}", super::flags::flags(&n));
             ctx.run_warnings.push(n);
         }
     }
@@ -5133,11 +5305,23 @@ fn finalize_prompt(ctx: &mut Context) {
                 "{} entr(y/ies) of the task's collab files are links (a symlink or a junction) and were not staged into the reviewer's throwaway worktree: nothing is read through a link",
                 t.links_skipped()
             );
-            println!("WARNING: {w}");
+            println!("WARNING: {}", super::flags::flags(&w));
             ctx.run_warnings.push(w);
         }
     }
     ctx.prompt_text = ctx.prompt_plan.assemble();
+}
+
+/// (0.3.1) Whether the last run of codex thread `thread` was stopped by C3's own quota budget.
+fn stopped_by_bridge(entries: &[c3_core::ledger::LedgerEntry], thread: &str) -> bool {
+    entries
+        .iter()
+        .rev()
+        .find(|e| e.thread == thread)
+        .and_then(|e| e.budget.as_ref())
+        .and_then(|b| b.get("stopped"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 
 /// (B1) The primary "turn" of a run whose patch or worktree could not be made: a capability
@@ -5995,6 +6179,14 @@ fn finish(args: Finish) -> i32 {
                     // continuation (it would spend more of the window); the salvage follows
                     budget_stop_text =
                         c3_core::quota::budget_stop_text(&window, chrono::Utc::now());
+                    // (0.3.1) nobody takes it for the vendor's limit
+                    if !c3_core::spelling::plugin() {
+                        budget_stop_text.push_str(&format!(
+                            " - C3's own budget of {} % stopped it ({}), not the vendor's limit; --budget 0 lets a run go on",
+                            ctx.budget.percent,
+                            super::flags::flags(&ctx.budget.source)
+                        ));
+                    }
                     bridge_outcome = format!("failed: {budget_stop_text}");
                     println!(
                         "codex-consult: {budget_stop_text} (-Budget {}, {})",
@@ -6353,6 +6545,13 @@ fn finish(args: Finish) -> i32 {
                 engine_pf: &mut engine_pf,
                 forced_class: &mut engine_forced_class,
                 wall_seconds: &mut wall_seconds,
+                on_running: continuation_on_running(
+                    &store,
+                    &pending,
+                    &base_record,
+                    "a read-insist re-ask is running",
+                ),
+                kicked: &mut run_kicked,
             });
         }
     }
@@ -6388,7 +6587,12 @@ fn finish(args: Finish) -> i32 {
         // (F11-11) ... and names the CONTINUATION's stream, not the killed main turn's
         let mut cont_base = base_record.clone();
         cont_base.events = ctx.hf("continue.events.jsonl");
-        let cont_on_running = continuation_on_running(&store, &pending, &cont_base);
+        let cont_on_running = continuation_on_running(
+            &store,
+            &pending,
+            &cont_base,
+            "the timeout continuation turn is running",
+        );
         // (wave 29) a claude killed turn's session is a candidate: the continuation resumes it; so is
         // a qwen turn's whose init event passed the guard
         let continue_candidate = if matches!(ctx.engine.as_str(), "claude" | "qwen") {
@@ -6557,9 +6761,16 @@ fn finish(args: Finish) -> i32 {
             codex_bound_problem = Some(check.problem);
         }
     }
+    // (0.3.1) said in the reply file: the waits left a sleep of the machine out
+    let slept = crate::engines::awake::left_out_seconds();
+    if slept > 0 {
+        ctx.run_warnings.push(format!(
+            "C3 did not run for {slept} s during this run (the machine slept?): that time counted neither towards the stall nor towards the timeout"
+        ));
+    }
     // (0.2.5 R8, F51-4) a bound input that could not be re-read is a warning, never a change
     if let Some(w) = unreadable_warning(&drift.bound_unreadable) {
-        println!("WARNING: {w}");
+        println!("WARNING: {}", super::flags::flags(&w));
         if !ctx.run_warnings.contains(&w) {
             ctx.run_warnings.push(w);
         }
@@ -7630,8 +7841,12 @@ fn finish(args: Finish) -> i32 {
         ..Default::default()
     };
     // Run warnings print before the summary block (`foreach ($rw in $runWarnings)`).
-    for w in &ctx.run_warnings {
-        println!("WARNING: {w}");
+    for w in ctx
+        .run_warnings
+        .iter()
+        .filter(|w| !ctx.said_warnings.contains(w) || c3_core::spelling::plugin())
+    {
+        println!("WARNING: {}", super::flags::flags(w));
     }
     let rendered = summary::render_summary(&s);
     for line in &rendered {

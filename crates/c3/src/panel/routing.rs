@@ -224,7 +224,7 @@ pub fn read_all_task_ratings(collab_root: &std::path::Path) -> Vec<Rating> {
 }
 
 /// `Get-RoutingScore`'s result: the score and the basis behind it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RoutingScore {
     pub score: f64,
     /// `purpose+topics` | `purpose` | `all-purpose` | `neutral`.

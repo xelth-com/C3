@@ -151,8 +151,8 @@ hash.
   router used is recorded under one trailing `ext.c3` object of `panel.routing`; `c3 router replay` recomputes any
   recorded draw, the plugin's included, from the ledger alone.
 - Bare default by purpose (0.2.4): a single consultation with no `--provider` is no longer always the roster's first
-  entry. On the standing purposes **acceptance** and **core-contract** it stays the first available entry (the standing
-  partner). On every other purpose it is ONE reviewer picked by the SAME seeded weighted draw a panel uses, among the
+  entry. On the standing purposes **acceptance** and **core-contract** it is one entry drawn among the available acceptors
+  (`ext.c3.acceptor`), and without that mark in the roster the first available entry (the standing partner). On every other purpose it is ONE reviewer picked by the SAME seeded weighted draw a panel uses, among the
   entries a panel of that purpose would seat, weight `score x effective budget multiplier`; the seed is per consultation
   (reproducible with `--panel-seed`), so repeated bare consultations spread and a drained or held first entry yields.
 - Reviewer protection (0.2.4), two per-entry `ext` settings: `reserve_percent: N` (1..50) makes an entry PROTECTED - held

@@ -46,7 +46,7 @@ pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     match build(&o, &r) {
         Ok(built) => schedule(o, r, Built { votes, ..built }),
         Err((msg, code)) => {
-            eprintln!("{TOOL}: {msg}");
+            eprintln!("{TOOL}: {}", crate::consult::flags::flags(&msg));
             code
         }
     }
@@ -55,7 +55,7 @@ pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
 /// The foreground of `-Detach -Panel` (D2, D8): resolve the plan (no lock/records), compute the
 /// budget (D4) and the planned members, then spawn the background — or refuse with nothing written.
 /// `votes`: this run was allowed to make arena votes when it started.
-pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
+pub fn detach_foreground(mut o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     // A missing brief is refused in the foreground (D2), before anything is planned or written.
     if !o.brief.is_empty() {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -75,7 +75,7 @@ pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>, votes: bo
     let b = match build(&o, &r) {
         Ok(b) => b,
         Err((msg, code)) => {
-            eprintln!("{TOOL}: {msg}");
+            eprintln!("{TOOL}: {}", crate::consult::flags::flags(&msg));
             return code;
         }
     };
@@ -91,11 +91,11 @@ pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>, votes: bo
         let store = FilesStore::new(b.collab_root.clone());
         let assessed = crate::consult::recovery::assess(&store, &b.task);
         if let Some(err) = assessed.error {
-            eprintln!("{TOOL}: {err}");
+            eprintln!("{TOOL}: {}", crate::consult::flags::flags(&err));
             return 1;
         }
         if let Some(msg) = assessed.active_message() {
-            eprintln!("{TOOL}: {msg}");
+            eprintln!("{TOOL}: {}", crate::consult::flags::flags(&msg));
             return 1;
         }
     }
@@ -145,6 +145,7 @@ pub fn detach_foreground(o: Options, r: Resolved, _home: Option<&str>, votes: bo
         b.seated_count, b.entry_count, b.concurrency.text, r.purpose_label, r.timeout_sec
     );
     let warnings = b.warnings.clone();
+    o.drawn_panel = Some(b.route.clone());
     crate::consult::detach::start_detached_run(
         &o, "panel", &members, budget, &plan, "", &warnings, votes,
     )
@@ -162,6 +163,10 @@ struct RunnerInfo {
     /// (wave 26b, D13) the member's resolved endpoint fingerprint, for the machine-wide parallel
     /// limit (`""` when unresolved).
     fingerprint: String,
+    /// (0.3.1) its availability check reached no answer: the member runs without one.
+    unchecked: bool,
+    /// (0.3.1) why this member of a `--mode fork` panel starts a new thread (`""`: the run's mode).
+    new_thread: String,
 }
 
 /// A display row (roster order), for the plan block and the summary.
@@ -206,6 +211,8 @@ struct Built {
     range_warning: String,
     size_asked: i64,
     k: i64,
+    /// (0.3.1) the draw as a whole: a detached panel's launcher hands it to the background
+    route: PanelRoutingResult,
     members_record: Vec<MemberBrief>,
     skipped_record: Value,
     roles_note: String,
@@ -410,7 +417,8 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
                     && m.skip_kind != "weighty"
                     && m.skip_kind != "light"
                     && m.skip_kind != "request"
-                    && m.skip_kind != "standin" =>
+                    && m.skip_kind != "standin"
+                    && m.skip_kind != "unchecked" =>
             {
                 required_problems.push(providers::format_required_outage(m, utc_now));
             }
@@ -467,6 +475,16 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     } else {
         (plan::default_size(&o.purpose), "purpose")
     };
+    {
+        let lab = plan::coordinator_in(&coordinator, &roster.entries);
+        let rule = o.model.is_empty() && plan::coordinator_lab_rule_on() && !lab.lab.is_empty();
+        plan::admit_unchecked(
+            &mut members,
+            size_wanted as i64,
+            &required.positions,
+            &|l, model| rule && lab.keeps_out(l, model, &o.purpose),
+        );
+    }
     let (nonce, nonce_source) = panel_nonce(o, utc_now);
     let brief_sha = brief_sha256(o, &cwd);
     let (topics, _terr) = c3_core::roster::convert_to_slug_list(&o.topic, "-Topic");
@@ -479,24 +497,31 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     let ratings: Vec<Rating> = super::routing::read_all_task_ratings(&collab_root);
 
     let router_ctx = crate::router::load_context();
-    let route: PanelRoutingResult = plan::select_panel_routing_with(
-        &router_ctx,
-        &plan::PanelRoutingInput {
-            members: &members,
-            size: size_wanted,
-            size_source,
-            order: &order,
-            ratings: &ratings,
-            purpose: &o.purpose,
-            topics: &topics,
-            utc_now,
-            task: &o.task,
-            brief_sha: &brief_sha,
-            nonce: &nonce,
-            nonce_source,
-            required: &required.positions,
-        },
-    );
+    // (0.3.1) one draw per run: the background of a detached panel takes the launcher's seats. A seat
+    // that went out since is lost before its start and replaced from the launcher's reserve.
+    let route: PanelRoutingResult = if let Some(given) = &o.drawn_panel {
+        plan::check_given_seats(given, &members).map_err(|m| (m, 1))?;
+        given.clone()
+    } else {
+        plan::select_panel_routing_with(
+            &router_ctx,
+            &plan::PanelRoutingInput {
+                members: &members,
+                size: size_wanted,
+                size_source,
+                order: &order,
+                ratings: &ratings,
+                purpose: &o.purpose,
+                topics: &topics,
+                utc_now,
+                task: &o.task,
+                brief_sha: &brief_sha,
+                nonce: &nonce,
+                nonce_source,
+                required: &required.positions,
+            },
+        )
+    };
     if route.picked.is_empty() {
         return Err((
             if !selection.error.is_empty() {
@@ -747,6 +772,30 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
     let skipped_record: Value = Value::Array(skipped_rows);
 
+    // (0.3.1) in a fork panel a member that has nothing to fork starts a new thread
+    let forking = o.mode == "fork" && !c3_core::spelling::plugin();
+    let consults = if forking {
+        FilesStore::new(collab_root.clone())
+            .read_sessions(&task)
+            .ok()
+            .flatten()
+            .map(|s| s.codex.consults)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let new_thread_of = |m: &providers::PanelMemberRow| -> String {
+        if !forking {
+            return String::new();
+        }
+        let engine = if m.entry.engine.is_empty() {
+            "codex"
+        } else {
+            &m.entry.engine
+        };
+        crate::consult::orchestrate::no_fork_reason(&consults, &m.identity, engine)
+            .unwrap_or_default()
+    };
     let mut runners: Vec<RunnerInfo> = Vec::new();
     // (wave 27, R13 D3) seated members that ARE the coordinator's own model: warned once in the
     // plan (dry run and real-run header), NOT in the members' panel_warnings (each such member
@@ -778,6 +827,13 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             ) {
                 coordinator_warnings.push(w);
             }
+            // (0.3.1) said before the seat spends what is left of its window
+            if p.required && !m.low_quota.is_empty() && !c3_core::spelling::plugin() {
+                coordinator_warnings.push(format!(
+                    "the required reviewer #{} {} is likely to be cut before it answers: {}",
+                    p.position, p.lineage, m.low_quota
+                ));
+            }
         }
         runners.push(RunnerInfo {
             position: p.position,
@@ -790,6 +846,8 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             fingerprint: m
                 .map(|m| m.identity.fingerprint.clone())
                 .unwrap_or_default(),
+            unchecked: m.is_some_and(|m| m.unchecked),
+            new_thread: m.map(&new_thread_of).unwrap_or_default(),
         });
     }
     let seated_count = runners.len();
@@ -832,6 +890,8 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             required: false,
             group,
             fingerprint,
+            unchecked: m.is_some_and(|m| m.unchecked),
+            new_thread: m.map(&new_thread_of).unwrap_or_default(),
         });
     }
 
@@ -907,7 +967,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         rows,
         runners,
         routing_value: routing_value(&route.routing),
-        routing_rec: route.routing,
+        routing_rec: route.routing.clone(),
         concurrency,
         limits_value,
         warnings,
@@ -918,6 +978,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         range_warning,
         size_asked: route.size_asked,
         k: route.k,
+        route,
         members_record,
         skipped_record,
         roles_note,
@@ -969,6 +1030,8 @@ struct Slot {
     record_kept: bool,
     not_started: String,
     start_error: String,
+    /// (0.3.1) The operator cancelled it.
+    cancelled: bool,
 }
 
 /// The scheduler proper: launch the members and print the whole panel block, dry or real.
@@ -1001,7 +1064,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         ) {
             Ok(s) => Some(s),
             Err(e) => {
-                eprintln!("{TOOL}: {e}");
+                eprintln!("{TOOL}: {}", crate::consult::flags::flags(&e));
                 return 1;
             }
         }
@@ -1030,7 +1093,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     // Every recovery record of the task, judged before anything is written.
     let assessed = crate::consult::recovery::assess(&store, &b.task);
     if let Some(err) = assessed.error {
-        eprintln!("{TOOL}: {err}");
+        eprintln!("{TOOL}: {}", crate::consult::flags::flags(&err));
         return 1;
     }
     let mut pending_refusal = String::new();
@@ -1038,7 +1101,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         if dry {
             pending_refusal = msg;
         } else {
-            eprintln!("{TOOL}: {msg}");
+            eprintln!("{TOOL}: {}", crate::consult::flags::flags(&msg));
             return 1;
         }
     }
@@ -1047,7 +1110,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     let nn_n = match store.next_numbers(&b.task) {
         Ok(n) => n,
         Err(e) => {
-            eprintln!("{TOOL}: {e}");
+            eprintln!("{TOOL}: {}", crate::consult::flags::flags(&e.to_string()));
             return 1;
         }
     };
@@ -1116,7 +1179,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     if !c3_core::spelling::plugin() {
         match o.mode.as_str() {
             "fork" => println!(
-                "  mode: fork - each member forks the newest thread of its lineage (the fork guard CODEX_CONSULT_FORK_MAX_KB applies)"
+                "  mode: fork - each member forks the newest thread of its lineage (the fork guard CODEX_CONSULT_FORK_MAX_KB applies); one without a thread or a fork starts a new thread"
             ),
             _ => println!(
                 "  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)"
@@ -1138,8 +1201,12 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             } else {
                 format!(", {}", row.reason)
             };
+            let new_thread = match b.runners[s.runner].new_thread.as_str() {
+                "" => String::new(),
+                why => format!(", new thread - {why}"),
+            };
             format!(
-                "member, n={}, handoff {:02}{role}{required}{reason}",
+                "member, n={}, handoff {:02}{role}{required}{new_thread}{reason}",
                 s.n, s.nn
             )
         } else if row.state == "not-picked" {
@@ -1159,16 +1226,16 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         println!("{}", b.coordinator_lab_line);
     }
     for w in &b.warnings {
-        println!("WARNING: {w}");
+        println!("WARNING: {}", crate::consult::flags::flags(w));
     }
     // (wave 27, R13 D3) the coordinator-is-a-reviewer warnings for seated members (the dry run and
     // the real-run header alike); kept out of the members' panel_warnings.
     for w in &b.coordinator_warnings {
-        println!("WARNING: {w}");
+        println!("WARNING: {}", crate::consult::flags::flags(w));
     }
     // (wave 28b, D10) the panel run says it too (each member's warnings[] carries it).
     if let Some(w) = c3_core::test_hooks::test_mode_warning() {
-        println!("WARNING: {w}");
+        println!("WARNING: {}", crate::consult::flags::flags(w));
     }
     println!("{}", concurrency_line(&o, &b.concurrency));
     println!("{}", timeout_line(&r, &b.timeout_exceptions));
@@ -1176,7 +1243,10 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
         println!("{}", b.range_line);
     }
     if !b.range_warning.is_empty() {
-        println!("WARNING: {}", b.range_warning);
+        println!(
+            "WARNING: {}",
+            crate::consult::flags::flags(&b.range_warning)
+        );
     }
     if dry && !pending_refusal.is_empty() {
         println!("pending     : the real run would be REFUSED - {pending_refusal}");
@@ -1226,6 +1296,12 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 }
             }
             println!("{TOOL}: {}", crate::consult::recovery::run_line(item));
+            if let Some(line) = crate::consult::recovery::release_worktree(
+                &providers::resolve_repo_root(&b.caller_cwd),
+                &item.worktree,
+            ) {
+                println!("{TOOL}: {line}");
+            }
         }
     } else {
         for item in &assessed.items {
@@ -1237,6 +1313,18 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     // the panel's records exist (a live task lock and reserved records): the move lock goes
     if let Some(s) = &mut start {
         s.recorded();
+    }
+
+    // (0.3.1) `--cancel --member` names a member by its handoff, a waiting one too
+    if !dry && !c3_core::spelling::plugin() {
+        for s in &slots {
+            let _ = run_fs::remove_file(crate::consult::cancel::request_path(&task_dir, s.nn));
+            let (n, nn) = (s.n, format!("{:02}", s.nn));
+            crate::consult::detach::update_member(b.runners[s.runner].position, |m| {
+                m.n = Some(n);
+                m.handoff = nn;
+            });
+        }
     }
 
     // -------------------------------------------------------------------- launch + poll
@@ -1257,7 +1345,14 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     // over the FINAL seats and the not-picked line drops a promoted reserve.
     let mut replaced: Vec<(usize, usize)> = Vec::new();
     let mut promoted_positions: Vec<i64> = Vec::new();
+    let mut awake = crate::engines::awake::Awake::new();
     loop {
+        // (0.3.1) a sleep of the machine does not count towards a member's guard
+        if let Some(gap) = awake.look() {
+            for s in slots.iter_mut() {
+                s.watch = s.watch.map(|w| w + gap);
+            }
+        }
         let mut progress = false;
         // Reap finished/killed members.
         #[allow(clippy::needless_range_loop)]
@@ -1284,6 +1379,15 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 slots[i].exit = Some(code);
                 slots[i].wall = round1(elapsed);
                 slots[i].state = SlotState::Done;
+            } else if cancel_asked(&task_dir, &slots[i], dry) {
+                let spawned_at = slots[i].spawned_at;
+                if let Some(c) = slots[i].child.as_mut() {
+                    kill_tree(c, spawned_at);
+                }
+                slots[i].exit = Some(-1);
+                slots[i].wall = round1(elapsed);
+                slots[i].state = SlotState::Killed;
+                slots[i].cancelled = true;
             } else if elapsed > slots[i].guard {
                 let spawned_at = slots[i].spawned_at;
                 if let Some(c) = slots[i].child.as_mut() {
@@ -1297,6 +1401,21 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             }
             progress = true;
             complete_member(&mut slots[i], &store, &b, dry);
+            if slots[i].cancelled {
+                if slots[i].entry.is_some() {
+                    // its result was in the ledger before it was stopped
+                    slots[i].cancelled = false;
+                    slots[i].state = SlotState::Done;
+                } else {
+                    match crate::consult::cancel::release(
+                        &providers::resolve_repo_root(&b.caller_cwd),
+                        &slots[i].record_path,
+                    ) {
+                        Ok(lines) => lines.iter().for_each(|l| println!("{TOOL}: {l}")),
+                        Err(why) => println!("{TOOL}: left as it is: {why}"),
+                    }
+                }
+            }
             // A detached panel: record this member's final state as it finishes (D11).
             {
                 let pos = b.runners[slots[i].runner].position;
@@ -1333,7 +1452,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 && !slot_usable(&slots[i])
             {
                 required_failed = true;
-                if blocked.is_empty() {
+                // (0.3.1) the others run on (the panel ends incomplete, exit 5); the plugin's
+                // panel stops here
+                if blocked.is_empty() && c3_core::spelling::plugin() {
                     blocked = format!("not started: the required member {shown} produced no usable reply - the panel stops (exit 5)");
                 }
             }
@@ -1362,17 +1483,18 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             // (C3 panel re-seat (c)) a NON-required seat lost before it started (a preflight-class
             // refusal: the provider is unavailable, a credential is missing, or the model is not
             // supported on this login) is replaced from the reserve, in draw order, so the panel
-            // still runs at its planned size. A mid-run failure does not re-seat.
+            // still runs at its planned size. (0.3.1) So is one whose provider turned the turn away
+            // before any reply (quota, billing, sign-in, capacity). Any other failure keeps its seat.
             if !dry
                 && blocked.is_empty()
                 && !b.runners[slots[i].runner].required
                 && reserve_cursor < b.runners.len()
-                && lost_before_start(&slots[i])
+                && lost_seat(&slots[i]).is_some()
             {
                 let runner = reserve_cursor;
                 let lost_seat_k = slots[i].k;
                 let lost_shown = b.runners[slots[i].runner].shown.clone();
-                let lost_refusal = c3_core::one_line(&slots[i].refusal);
+                let lost_why = lost_seat(&slots[i]).unwrap_or_default();
                 let used = b.seated_count + promoted;
                 let n = nn_n.n + used as i64;
                 let nn = nn_n.nn + used as u32;
@@ -1406,10 +1528,11 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 match store.write_pending(&pref, &rec) {
                     Ok(()) => {
                         println!(
-                            "  re-seating as seat {new_seat_k}: {} replaces {lost_shown} (seat {lost_seat_k}, lost before start: {lost_refusal})",
+                            "  re-seating as seat {new_seat_k}: {} replaces {lost_shown} (seat {lost_seat_k}, {lost_why})",
                             b.runners[runner].shown
                         );
                         replaced.push((i, slots.len()));
+                        crate::consult::detach::add_member(substitute_row(&b.runners[runner], &ns));
                         promoted_positions.push(b.runners[runner].position);
                         reserve_cursor += 1;
                         promoted += 1;
@@ -1435,6 +1558,18 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             if !blocked.is_empty() {
                 slots[i].state = SlotState::Blocked;
                 slots[i].not_started = blocked.clone();
+                progress = true;
+                continue;
+            }
+            if cancel_asked(&task_dir, &slots[i], dry) {
+                slots[i].state = SlotState::Blocked;
+                slots[i].cancelled = true;
+                slots[i].not_started = crate::consult::cancel::CANCELLED.to_string();
+                let _ = run_fs::remove_file(&slots[i].record_path);
+                crate::consult::detach::update_member(b.runners[slots[i].runner].position, |m| {
+                    m.state = "cancelled".into();
+                    m.outcome = crate::consult::cancel::CANCELLED.into();
+                });
                 progress = true;
                 continue;
             }
@@ -1525,6 +1660,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                     if !dry && b.runners[slots[i].runner].required && !required_failed =>
                 {
                     required_failed = true;
+                    if !c3_core::spelling::plugin() {
+                        continue;
+                    }
                     let shown = b.runners[slots[i].runner].shown.clone();
                     blocked = format!("not started: the required member {shown} could not be started - the panel stops (exit 5)");
                 }
@@ -1874,7 +2012,7 @@ fn render_summary(
             rows.push(SummaryRow {
                 lineage: dr.shown.clone(),
                 status: format!("replaced by {sub_shown}"),
-                counts: c3_core::one_line(&slots[slot_idx].refusal),
+                counts: lost_seat(&slots[slot_idx]).unwrap_or_default(),
                 prior: String::new(),
                 tail: String::new(),
                 wide: true,
@@ -1956,6 +2094,35 @@ fn render_summary(
     }
 
     let mut exit = if all_usable { 0 } else { 1 };
+    if dry && !c3_core::spelling::plugin() {
+        // (0.3.1) the last line names every member that would not run
+        let refused: Vec<String> = slots
+            .iter()
+            .filter(|s| s.exit != Some(0))
+            .map(|s| b.runners[s.runner].shown.clone())
+            .collect();
+        block.push(if refused.is_empty() {
+            "  every seat of this plan would run".to_string()
+        } else {
+            format!("  WOULD NOT RUN: {}", refused.join(", "))
+        });
+    }
+    if !dry && !all_usable && !c3_core::spelling::plugin() {
+        // (0.3.1) what is lost is said; the exit asks only for the required members or, with none,
+        // for one usable reply
+        let short_of: Vec<String> = slots
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| !lost.contains_key(i) && !slot_usable(s))
+            .map(|(_, s)| b.runners[s.runner].shown.clone())
+            .collect();
+        block.push(format!(
+            "  WARNING: panel incomplete - no usable reply from {}",
+            short_of.join(", ")
+        ));
+        let any_required = slots.iter().any(|s| b.runners[s.runner].required);
+        exit = i32::from(!any_required && usable_count == 0);
+    }
     if !dry {
         let missing: Vec<String> = slots
             .iter()
@@ -2010,6 +2177,11 @@ fn format_prior_counts(prior: &[c3_core::ledger::PriorFindingRef]) -> String {
 /// `Get-PanelMemberStatus`: one phrase for a member that ran/stopped.
 fn member_status(s: &Slot, dry: bool) -> String {
     match s.state {
+        SlotState::Killed if s.cancelled => format!(
+            "{} after {} s",
+            crate::consult::cancel::CANCELLED,
+            fmt_ps(s.wall, 1)
+        ),
         SlotState::Killed => format!(
             "killed by the panel after {} s (its guard: {} s)",
             fmt_ps(s.wall, 1),
@@ -2046,12 +2218,29 @@ fn member_status(s: &Slot, dry: bool) -> String {
 /// The detached-run member state + outcome for a finished slot (D11).
 fn detach_member_state(s: &Slot, dry: bool) -> (String, String) {
     if s.state == SlotState::Killed {
-        return ("killed".into(), member_status(s, dry));
+        let state = if s.cancelled { "cancelled" } else { "killed" };
+        return (state.into(), member_status(s, dry));
     }
     if slot_usable(s) {
         return ("usable".into(), member_status(s, dry));
     }
     ("failed".into(), member_status(s, dry))
+}
+
+/// (0.3.1) Whether the operator asked for this member's end (`--cancel --member`); the request is taken.
+/// A member that writes its result into the ledger is left to finish.
+fn cancel_asked(task_dir: &Path, s: &Slot, dry: bool) -> bool {
+    if dry || c3_core::spelling::plugin() {
+        return false;
+    }
+    let request = crate::consult::cancel::request_path(task_dir, s.nn);
+    if !run_fs::exists(&request) {
+        return false;
+    }
+    let _ = run_fs::remove_file(&request);
+    let rd = crate::liveness::pending::read_pending_file(&s.record_path);
+    !rd.record
+        .is_some_and(|r| r.get("state").and_then(|v| v.as_str()) == Some("committing"))
 }
 
 /// `Test-PanelSlotUsable`.
@@ -2193,6 +2382,7 @@ fn build_slot(p: &SlotBuild) -> Slot {
         record_kept: false,
         not_started: String::new(),
         start_error: String::new(),
+        cancelled: false,
     }
 }
 
@@ -2203,6 +2393,71 @@ fn build_slot(p: &SlotBuild) -> Slot {
 /// this, so it does not re-seat.
 fn lost_before_start(s: &Slot) -> bool {
     !slot_usable(s) && s.record_state == "reserved" && is_preflight_refusal(&s.refusal)
+}
+
+/// (0.3.1) A finished seat whose turn its provider turned away before any reply: an exhausted quota,
+/// billing, sign-in or a model at capacity. The brief was not consumed, so another reviewer takes it.
+fn turned_away(s: &Slot) -> bool {
+    let Some(e) = s.entry.as_ref() else {
+        return false;
+    };
+    if s.state != SlotState::Done || slot_usable(s) || e.structured || !e.partial_reply.is_empty() {
+        return false;
+    }
+    let Some(f) = e.provider_failure.as_ref() else {
+        return false;
+    };
+    let text = format!("{} {}", f.code, f.message);
+    matches!(f.class.as_str(), "quota" | "auth")
+        || matches!(
+            c3_core::health::provider_failure_class(&text).as_str(),
+            "quota" | "auth"
+        )
+        || at_capacity(&text)
+}
+
+/// Whether a provider's message says the model has no capacity now.
+fn at_capacity(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "at capacity",
+        "no capacity",
+        "over capacity",
+        "overloaded",
+        "capacity exhausted",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// Why a finished seat is lost and may be given to the reserve: a refusal before its start, or
+/// (0.3.1) a provider that turned it away before any reply. `None` for every other end.
+fn lost_seat(s: &Slot) -> Option<String> {
+    if lost_before_start(s) {
+        return Some(format!(
+            "lost before start: {}",
+            c3_core::one_line(&s.refusal)
+        ));
+    }
+    if turned_away(s) && !c3_core::spelling::plugin() {
+        return Some(format!(
+            "turned away before a reply: {}",
+            c3_core::one_line(&member_status(s, false))
+        ));
+    }
+    None
+}
+
+/// The status record's row of a substitute.
+fn substitute_row(ru: &RunnerInfo, s: &Slot) -> crate::consult::detached::DetachedMember {
+    crate::consult::detached::DetachedMember {
+        position: ru.position,
+        lineage: ru.shown.clone(),
+        state: "pending".into(),
+        n: Some(s.n),
+        handoff: format!("{:02}", s.nn),
+        ..Default::default()
+    }
 }
 
 /// The refusal text of a preflight-class refusal (`Get-PreflightVerdict`'s refusals): an
@@ -2309,6 +2564,7 @@ fn start_member(slots: &mut [Slot], m: &MemberStart) {
             let pos = b.runners[slots[i].runner].position;
             let n = slots[i].n;
             let nn = format!("{:02}", slots[i].nn);
+            crate::consult::detach::note_phase(&b.runners[slots[i].runner].shown, "provider check");
             crate::consult::detach::update_member(pos, |m| {
                 m.state = "running".into();
                 m.n = Some(n);
@@ -2345,7 +2601,7 @@ fn build_spec(
     };
     let args = json!({
         "collab_dir": o.collab_dir,
-        "mode": o.mode,
+        "mode": if ru.new_thread.is_empty() { o.mode.as_str() } else { "new" },
         "brief": o.brief,
         "prompt": o.prompt,
         "purpose": o.purpose,
@@ -2377,7 +2633,7 @@ fn build_spec(
         "codex_exe": o.codex_exe,
         "native_effort": o.native_effort,
         "off_peak_only": o.off_peak_only,
-        "skip_preflight": o.skip_preflight,
+        "skip_preflight": o.skip_preflight || ru.unchecked,
         "codex_config": o.codex_config,
         "schema_transport": r.transport_override,
         "format_retry": o.format_retry,
@@ -2420,7 +2676,13 @@ fn build_spec(
         routing: Some(b.routing_value.clone()),
         role: ru.role.clone(),
         roles_note: b.roles_note.clone(),
-        panel_warnings: b.warnings.clone(),
+        panel_warnings: {
+            let mut w = b.warnings.clone();
+            if !ru.new_thread.is_empty() {
+                w.push(format!("a new thread instead of a fork: {}", ru.new_thread));
+            }
+            w
+        },
         args,
     }
 }

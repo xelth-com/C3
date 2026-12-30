@@ -34,6 +34,7 @@ pub const MEMBER_STATES: &[&str] = &[
     "blocked",
     "commit_blocked",
     "orphan",
+    "cancelled",
 ];
 /// The member states that count as "finished".
 pub const MEMBER_DONE: &[&str] = &[
@@ -43,6 +44,7 @@ pub const MEMBER_DONE: &[&str] = &[
     "blocked",
     "commit_blocked",
     "orphan",
+    "cancelled",
 ];
 
 /// One entry of a record's `members[]` (every field, in canonical order).
@@ -128,6 +130,9 @@ pub struct DetachedRecord {
     /// `died` because its background was killed and never wrote one. Absent on a clean run.
     #[serde(default)]
     pub death: Option<DeathRecord>,
+    /// (0.3.1) When the operator cancelled the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<String>,
     /// (F11-11) The engine stream of the turn the run is in (or ended in), persisted on every turn
     /// transition of a detached single run - so a reader of a run whose bridge was killed still
     /// finds it. Absent until the first turn starts.
@@ -287,6 +292,7 @@ impl Default for DetachedRecord {
             log: String::new(),
             args: None,
             death: None,
+            cancelled: None,
             stream: None,
         }
     }
@@ -453,8 +459,16 @@ pub fn judgement(
         let ok = record.exit == Some(0);
         return Judgement {
             state: "done".into(),
-            exit: if ok { 0 } else { 1 },
-            text: format!("done, exit {exit_text}"),
+            // (0.3.1) a panel without a required member's reply keeps its own exit
+            exit: match record.exit {
+                _ if ok => 0,
+                Some(5) if !c3_core::spelling::plugin() => 5,
+                _ => 1,
+            },
+            text: match &record.cancelled {
+                Some(when) => format!("cancelled by the operator at {when}"),
+                None => format!("done, exit {exit_text}"),
+            },
             finished,
             of,
         };

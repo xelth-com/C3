@@ -230,6 +230,14 @@ fn reusable_under(recorded: &str, temp: &Root) -> Result<PathBuf, String> {
     Ok(temp.path().join(name))
 }
 
+/// (0.3.1) The path of a throwaway worktree that is still to be made, for a run that records it first.
+pub fn fresh_path() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "{THROWAWAY_WORKTREE_PREFIX}{}",
+        uuid::Uuid::new_v4().simple()
+    ))
+}
+
 /// (0.2.5 D7) The pre-start refusal of a resuming seat whose worktree path is taken: one line that
 /// names the path and what to do, in preflight-class wording (" is not usable:"), so a panel
 /// re-seats an optional seat from its reserve exactly as for a preflight refusal.

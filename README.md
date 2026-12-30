@@ -104,7 +104,8 @@ vendor CLI or sets the key variable; an agent never handles a credential.
 ```sh
 c3 consult --task <slug> --brief <file> --purpose diff-review --diff <range>        # one routed reviewer
 c3 consult --task <slug> --brief <file> --purpose decision --panel --detach         # a panel, in the background
-c3 consult --task <slug> --status | --wait                                          # 0 done, 1 failed, 2 running
+c3 consult --task <slug> --status | --wait                                          # 0 done, 1 failed, 2 running, 5 a required one missing
+c3 consult --task <slug> --cancel --id <id> [--member <NN>]                         # end a detached run, or one member
 c3 findings --task <slug>                                                           # what they found
 c3 findings --task <slug> --rate <n> --useful yes|partly|no                         # rate each reply once read
 ```
@@ -510,10 +511,11 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   and its last N % is kept back. A held entry is skipped by the default and by a panel and refused
   when named; the hold is waived on `acceptance` and `core-contract` and by `--spend-reserve`.
   `"on_request": true` keeps an entry out of every automatic seat: it runs only when named exactly.
-  A consultation without `--provider` goes to the roster's first available entry only on
-  `acceptance` and `core-contract` (that standing partner, like the routed pick, skips reviewers of the
-  coordinator's lab as the next item says); on every other purpose it is one routed pick
-  (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
+  A consultation without `--provider` is one weighted pick (`--panel-seed` reproduces it): on
+  `acceptance` and `core-contract` among the roster's acceptors (`ext.c3.acceptor`; a roster that marks
+  none answers with its first available entry), on every other purpose among the entries a panel of it
+  would seat. Reviewers of the coordinator's lab are skipped as the next item says. A detached run is
+  drawn once, by the call that starts it. `c3 providers` and `c3 router explain` show both states.
 - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
   in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the
   lab of its active roster entries when they agree), else - under Claude Code and Antigravity - the
@@ -555,12 +557,12 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   multipliers whenever rounding changed them, so `c3 router replay` replays them exactly; `c3 router
   explain` judges each entry as the panel does (its member election, required entries, the upper
   tier) and marks why it would not run or which entry holds its lab's seat.
-- **`--budget <percent>`** (env `CODEX_CONSULT_QUOTA_BUDGET`, default 90, 0 = off): the stall watch
+- **`--budget <percent>`** (env `CODEX_CONSULT_QUOTA_BUDGET`, off unless given): the stall watch
   reads the run's rollout every 15 s and stops the main turn at the budget - the partial kept, no
   continuation, `failed: stopped at the quota budget: 5-hour window 91 % used, resets 18:32; the
-  partial is kept` (provider_failure class `operator`, telemetry class `quota`).
+  partial is kept`, and that it was C3's own budget (provider_failure class `operator`, telemetry class `quota`).
 - **Replay guard**: a `--mode fork|resume` whose parent rollout is over `CODEX_CONSULT_FORK_MAX_KB`
-  (default 512) is refused before anything starts; from 128 KB on it is warned about.
+  (default 512) is refused before anything starts (a resume of a thread the budget stopped is not); from 128 KB on it is warned about.
 - **Sub-agents off**: every codex turn passes `-c features.multi_agent=false` AND
   `-c agents.enabled=false` right after `-m` (the latter is what disables codex-cli 0.169.0's
   multi-agent v2, whose tool surface the feature flag alone no longer removes), unless

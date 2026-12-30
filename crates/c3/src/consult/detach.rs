@@ -189,11 +189,30 @@ fn member_stream_note(
         .max_by_key(|n| mtime(&n.events_file))
 }
 
+/// (0.3.1) One line per phase of a run's preparation, with its time, in a detached run's log. `who`:
+/// the panel's member (`""` for a single run).
+pub fn note_phase(who: &str, phase: &str) {
+    if is_active() && !c3_core::spelling::plugin() {
+        let of = if who.is_empty() { "" } else { ": " };
+        println!("phase       : {} {who}{of}preparing: {phase}", iso_now());
+    }
+}
+
 /// Replace the members of the detached run (a panel once its seats are known), and save.
 pub fn set_members(members: Vec<DetachedMember>) {
     if let Ok(mut g) = sink().lock() {
         if let Some(s) = g.as_mut() {
             s.record.members = members;
+            let _ = write_status(&s.path, &mut s.record);
+        }
+    }
+}
+
+/// (0.3.1) Add a panel's substitute to the detached run's members, and save.
+pub fn add_member(member: DetachedMember) {
+    if let Ok(mut g) = sink().lock() {
+        if let Some(s) = g.as_mut() {
+            s.record.members.push(member);
             let _ = write_status(&s.path, &mut s.record);
         }
     }
@@ -359,6 +378,11 @@ struct DetachArgs {
     /// take the notice its starter has just shown for an older one.
     #[serde(default)]
     arena: bool,
+    /// (0.3.1) the launcher's pick of a bare run, and its seats of a panel: one draw per run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drawn: Option<super::args::DrawnReviewer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drawn_panel: Option<crate::panel::plan::PanelRoutingResult>,
 }
 
 fn minus_one() -> i64 {
@@ -448,6 +472,8 @@ impl DetachArgs {
             budget: o.budget,
             telemetry: o.telemetry,
             arena,
+            drawn: o.drawn.clone(),
+            drawn_panel: o.drawn_panel.clone(),
         }
     }
 
@@ -529,8 +555,11 @@ impl DetachArgs {
             wait_timeout_sec_given: false,
             prune: false,
             kick: false,
+            cancel: false,
             member: String::new(),
             brief_prefix: self.brief_prefix,
+            drawn: self.drawn,
+            drawn_panel: self.drawn_panel,
         }
     }
 
@@ -702,7 +731,7 @@ pub fn start_detached_run(
     let test_mode_line = c3_core::test_hooks::TEST_MODE_WARNING;
     for w in warnings {
         if !w.is_empty() && w != test_mode_line {
-            println!("WARNING: {w}");
+            println!("WARNING: {}", crate::consult::flags::flags(w));
         }
     }
     let collab_for_cmd = (o.collab_dir != ".collab").then(|| collab_abs.to_string());
@@ -1184,6 +1213,9 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
         });
     }
 
+    if rec.kind != "panel" {
+        note_phase("", "provider check");
+    }
     let mut line = String::new();
     let code = match decode_and_run(&o.task, &args_text, run_flow) {
         Ok(c) => c,
@@ -1211,11 +1243,14 @@ pub fn background(o: Options, run_flow: impl FnOnce(Options, bool) -> i32) -> i3
             s.record
         })
         .unwrap_or(rec);
+    let summed_up = !final_rec.summary.is_empty();
     complete_record(&mut final_rec, code, &line);
     // (bridge reliability) A failed terminal write carries a death record the supervisor itself
     // writes (the bridge is alive here; the child exit is this run's code), so the diagnostics are
     // on disk even when no reader is called. A clean `done, exit 0` carries none.
-    if code != 0 && final_rec.death.is_none() {
+    // (0.3.1) A panel that reached its summary ended in order: its summary names the lost members.
+    let panel_ended = summed_up && final_rec.kind == "panel" && !c3_core::spelling::plugin();
+    if code != 0 && final_rec.death.is_none() && !panel_ended {
         let bases = vec![task_dir.clone(), repo_root.clone(), collab_root.clone()];
         final_rec.death = Some(build_run_death(&RunDeathInputs {
             record: &final_rec,
@@ -1710,7 +1745,8 @@ fn ensure_reader_death_record(
 }
 
 /// Print the death block of a run under its report (`write_report`).
-fn print_death_block(d: &DeathRecord) {
+/// (0.3.1) `ended`: the run ended in order and failed - the block is its evidence, not a death.
+fn print_death_block(d: &DeathRecord, ended: bool) {
     let elapsed = d
         .elapsed_sec
         .map(|s| format!(", elapsed {} s", fmt_num(s)))
@@ -1719,10 +1755,14 @@ fn print_death_block(d: &DeathRecord) {
         .child_exit
         .map(|c| format!("child exit {c}"))
         .unwrap_or_else(|| "child exit unknown".into());
-    println!(
-        "  death ({}): {} vanished{elapsed}; {exit}",
-        d.recorded_by, d.vanished
-    );
+    if ended {
+        println!("  ended with a failure{elapsed}; {exit}");
+    } else {
+        println!(
+            "  death ({}): {} vanished{elapsed}; {exit}",
+            d.recorded_by, d.vanished
+        );
+    }
     let le = (!d.last_event.is_empty()).then(|| format!("last engine event {}", d.last_event));
     let mt =
         (!d.events_mtime.is_empty()).then(|| format!("stream last written {}", d.events_mtime));
@@ -1753,10 +1793,10 @@ fn print_death_block(d: &DeathRecord) {
 // ------------------------------------------------------------------ the query surface: -Status / -Wait / -Prune
 
 /// A detached run of a task: its status file, id8, parsed record (or read error), and log path.
-struct RunEntry {
-    path: PathBuf,
-    id8: String,
-    record: Option<DetachedRecord>,
+pub(super) struct RunEntry {
+    pub(super) path: PathBuf,
+    pub(super) id8: String,
+    pub(super) record: Option<DetachedRecord>,
     error: String,
     log: PathBuf,
     when: chrono::DateTime<Utc>,
@@ -1764,7 +1804,7 @@ struct RunEntry {
 
 /// `Read-DetachedRuns`: every detached run of a task directory, newest first (by `started`, else
 /// the file's last-write; then id8 ascending).
-fn read_detached_runs(task_dir: &Path) -> Vec<RunEntry> {
+pub(super) fn read_detached_runs(task_dir: &Path) -> Vec<RunEntry> {
     let mut runs: Vec<RunEntry> = Vec::new();
     let rd = match run_fs::read_dir(task_dir) {
         Ok(rd) => rd,
@@ -1831,6 +1871,59 @@ pub fn detached_run_may_be_live(task_dir: &Path) -> bool {
     })
 }
 
+/// (0.3.1) Write that a run was cancelled: final, its unfinished members `cancelled`. Its processes
+/// are gone; a final record that appeared meanwhile stays.
+pub(super) fn record_cancelled(task_dir: &Path, path: &Path) -> Result<(), String> {
+    let _lock = take_status_lock(task_dir);
+    let mut rec = read_detached_status(path)?.ok_or("it is gone")?;
+    if rec.state == "done" {
+        return Ok(());
+    }
+    rec.cancelled = Some(iso_now());
+    rec.args = None;
+    for m in &mut rec.members {
+        if matches!(m.state.as_str(), "pending" | "running") {
+            m.state = "cancelled".into();
+            m.outcome = super::cancel::CANCELLED.into();
+        }
+    }
+    let line = format!("{TOOL}: {}", super::cancel::CANCELLED);
+    complete_record(&mut rec, 1, &line);
+    write_status_retry(path, &mut rec)
+}
+
+/// (0.3.1) What a member of a live run is doing, for the report: `running` means that its engine turn
+/// runs. Before that its recovery record names the phase.
+fn shown_state(task_dir: &Path, live: bool, single: bool, m: &DetachedMember) -> String {
+    if !live || c3_core::spelling::plugin() {
+        return m.state.clone();
+    }
+    if m.state != "running" {
+        return if single && m.state == "pending" {
+            "preparing: provider check".into()
+        } else {
+            m.state.clone()
+        };
+    }
+    let nn = m.handoff.parse::<u32>().unwrap_or(0);
+    let record = run_fs::read(task_dir.join(format!(".consult.pending-{nn:02}.json")))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let text = |k: &str| {
+        record
+            .as_ref()
+            .and_then(|r| r.get(k))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+    };
+    match (text("state"), text("phase")) {
+        ("reserved", "") => "preparing: provider check".into(),
+        ("reserved", phase) => format!("preparing: {phase}"),
+        ("launching", _) => "preparing: the reviewer is being started".into(),
+        _ => m.state.clone(),
+    }
+}
+
 /// The id8 of a `.consult.detached-<id8>.status.json` file name (else `None`).
 fn parse_status_name(name: &str) -> Option<String> {
     let rest = name.strip_prefix(".consult.detached-")?;
@@ -1842,7 +1935,7 @@ fn parse_status_name(name: &str) -> Option<String> {
     }
 }
 
-fn judge(run: &RunEntry, now: chrono::DateTime<Utc>) -> Judgement {
+pub(super) fn judge(run: &RunEntry, now: chrono::DateTime<Utc>) -> Judgement {
     judgement(run.record.as_ref(), &run.error, now, &machine_name())
 }
 
@@ -1994,7 +2087,7 @@ pub fn query(o: &Options) -> i32 {
     }
 
     if o.prune {
-        prune(&runs);
+        prune(&runs, &repo_root);
         runs = select(&want);
     }
 
@@ -2106,22 +2199,39 @@ pub fn query(o: &Options) -> i32 {
         return 3;
     }
     // The worst state decides: 2 running > 1 failed/died > 0 all done and usable.
-    let mut worst = 0;
-    for r in &runs {
-        let e = judge(r, now).exit;
-        if e > worst {
-            worst = e;
-        }
-    }
-    worst
+    // (0.3.1) a missing required reviewer (5) ranks above a failure, a running run above both
+    let rank = |e: i32| match e {
+        0 => 0,
+        1 => 1,
+        5 => 2,
+        _ => 3,
+    };
+    runs.iter()
+        .map(|r| judge(r, now).exit)
+        .max_by_key(|e| rank(*e))
+        .unwrap_or(0)
 }
 
 /// `-Status -Prune` (D6): delete the files of done/died/never-started/unreadable runs last written
 /// more than 7 days ago.
-fn prune(runs: &[RunEntry]) {
+/// (0.3.1) A run that died keeps its recovery records for the next run of the task; the throwaway
+/// worktree they name goes at once, whatever its age.
+fn prune(runs: &[RunEntry], repo: &Path) {
     let now = Utc::now();
     for run in runs {
         let j = judge(run, now);
+        if let (true, Some(rec)) = (j.state == "died", run.record.as_ref()) {
+            let dir = run.path.parent().unwrap_or(Path::new("."));
+            for path in super::cancel::records_of(dir, rec).unwrap_or_default() {
+                let read = crate::liveness::pending::read_pending_file(&path).record;
+                let named = read.map(|r| super::recovery::recorded_worktree(&r));
+                if let Some(line) =
+                    super::recovery::release_worktree(repo, &named.unwrap_or_default())
+                {
+                    println!("{TOOL}: detached {}: {line}", run.id8);
+                }
+            }
+        }
         if !["done", "died", "never-started", "unreadable"].contains(&j.state.as_str()) {
             continue;
         }
@@ -2190,11 +2300,11 @@ fn prune(runs: &[RunEntry]) {
 }
 
 fn status_query_refusal(message: &str) -> i32 {
-    eprintln!("{TOOL}: {message}");
+    eprintln!("{TOOL}: {}", crate::consult::flags::flags(message));
     4
 }
 
-fn is_id_prefix(s: &str) -> bool {
+pub(super) fn is_id_prefix(s: &str) -> bool {
     let b = s.as_bytes();
     if b.is_empty() || b.len() > 36 {
         return false;
@@ -2278,6 +2388,8 @@ fn write_report(runs: &[RunEntry], now: chrono::DateTime<Utc>) {
             if outcome == m.state {
                 outcome = String::new();
             }
+            let dir = run.path.parent().unwrap_or(Path::new("."));
+            let shown = shown_state(dir, j.state == "running", rec.kind != "panel", m);
             let mut details: Vec<String> = Vec::new();
             if let Some(n) = m.n {
                 details.push(format!("n={n}"));
@@ -2292,7 +2404,7 @@ fn write_report(runs: &[RunEntry], now: chrono::DateTime<Utc>) {
                 "  #{} {} - {}{}{}",
                 m.position,
                 m.lineage,
-                m.state,
+                shown,
                 if outcome.is_empty() {
                     String::new()
                 } else {
@@ -2312,7 +2424,8 @@ fn write_report(runs: &[RunEntry], now: chrono::DateTime<Utc>) {
         };
         println!("  log: {log}");
         if let Some(d) = &rec.death {
-            print_death_block(d);
+            let ended = j.state == "done" && !c3_core::spelling::plugin();
+            print_death_block(d, ended);
         }
         if j.state == "done" && !rec.summary.is_empty() {
             println!();

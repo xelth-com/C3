@@ -117,7 +117,7 @@ pub(crate) fn console_lines(ctx: &Context) -> Vec<String> {
         out.push(ctx.roster_line.clone());
     }
     for w in &ctx.run_warnings {
-        out.push(format!("WARNING: {w}"));
+        out.push(format!("WARNING: {}", super::flags::flags(w)));
     }
     if !ctx.preflight_warning.is_empty() {
         out.push(format!("WARNING: {}", ctx.preflight_warning));

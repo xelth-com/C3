@@ -18,6 +18,31 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - An `--artifact` the reviewed revision does not hold (untracked, or in an ignored directory) is copied into the reviewer's throwaway
   worktree, and the prompt says so. One outside the repository gets a warning.
 
+- A detached run keeps the reviewers its start announced: the background draws no second time, and `--status` names what ran.
+- A panel seat whose provider turns the turn away before any reply (quota, billing, sign-in, capacity) goes to the next reviewer of
+  the draw. A required member that fails keeps nobody from running. A reviewer whose availability check got no answer is seated only
+  when no checked one is left.
+- The end of a panel names every member without a usable reply (`WARNING: panel incomplete`). The exit is 0 when every required
+  member answered, or with none required at least one; 5 stays for a missing required one, and `--status` and `--wait` give it too.
+- `--mode fork` with a panel: a member that has no thread, or whose engine has no fork, starts a new thread with the same brief.
+- Refusals and warnings name the switches as they are typed (`--budget`, not `-Budget`), and a warning is printed once.
+- A range named in the brief is attached as a patch by itself when the reviewer has no shell to run git, the `claude` engine included.
+- `--require <label>` never seats an entry that runs on request; name it by `#n` or in full.
+- A run that has started is no longer stopped at 90 % of its 5-hour window; it goes on to the vendor's own limit. `--budget` still
+  stops one, says that it was C3's stop, and that thread may be resumed whatever its size. A panel warns before it starts a required
+  reviewer whose window is 80 % used or more.
+- `c3 consult --cancel --id <id> [--member <NN>]` ends a detached run, or one member of its panel, in any state: the reservation is
+  released and its throwaway worktree removed. `--status` names the phase before the reviewer's turn. The next run of the task
+  and `--status --prune` remove the throwaway worktree of a run that died.
+- Linux: an ended process that its parent has not collected is not taken for a reviewer that may still run, which held a task's
+  next run back.
+- A sleep of the machine counts neither towards the stall limit nor towards the timeout; the reply file says how long it was.
+- MCP: the state of a run is never a failed call. A dry run returns the plan and the path of a file with the prompts. The answer no
+  longer waits for a process that keeps the command's output open.
+- A run that ended in failure is reported as ended, not as a death.
+- `--kick` stops a re-ask of a reviewer that had read nothing, too.
+- The salvage of a stopped turn begins with what the reviewer said; its reasoning and tool calls follow.
+
 ## [0.3.0] - 2026-12-30
 
 The release that closes the list planned for 0.3.0: a native engine for Qwen Code, a run's records bound to the

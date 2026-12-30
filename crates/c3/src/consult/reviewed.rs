@@ -242,6 +242,15 @@ pub fn named_ranges(text: &str) -> Vec<String> {
 /// without `--diff`: the reviewer cannot run `git diff` (grok spent ~15 tool calls on `.git`
 /// archaeology in such a run). `None` when nothing applies.
 pub fn range_without_shell_warning(engine: &str, diff: &str, texts: &[&str]) -> Option<String> {
+    let first = range_to_attach(engine, diff, texts)?;
+    Some(format!(
+        "the brief names the git range `{first}`, but the {engine} reviewer has no shell to run git: pass -Diff {first} so the change reaches it as a patch file"
+    ))
+}
+
+/// The first range `texts` name that `engine` cannot look at by itself; `None` when it has a shell or
+/// the run carries a `--diff`.
+pub fn range_to_attach(engine: &str, diff: &str, texts: &[&str]) -> Option<String> {
     if engine_runs_commands(engine) || !diff.trim().is_empty() {
         return None;
     }
@@ -253,10 +262,7 @@ pub fn range_without_shell_warning(engine: &str, diff: &str, texts: &[&str]) -> 
             }
         }
     }
-    let first = ranges.first()?;
-    Some(format!(
-        "the brief names the git range `{first}`, but the {engine} reviewer has no shell to run git: pass -Diff {first} so the change reaches it as a patch file"
-    ))
+    ranges.into_iter().next()
 }
 
 /// (`--rev` with `--mode resume|fork`) The warning when the continued thread was recorded on another

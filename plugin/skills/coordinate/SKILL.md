@@ -86,6 +86,8 @@ skill's `reference.md`.
   `<s>` below your tool's command timeout.
 - `c3 consult --task <task> --kick --member <NN> [--id <id>]` — stop ONE hung member; its partial
   is salvaged and the panel goes on. Ask the operator before kicking a merely-slow member.
+- `c3 consult --task <task> --cancel --id <id> [--member <NN>]` — end a detached run, or one member, that is
+  still waiting or preparing too; nothing of it is kept.
 
 Park a detached run in the task's `state.md` (the detach id, the brief path, the come-back
 command); a later session finds it there and in the SessionStart line.
@@ -126,7 +128,7 @@ for that time instead of blocking (in Qwen Code use a `loop_wakeup` or a one-sho
 the reviewer out until its reset, like a usage limit - ask the operator whether to wait or to go on
 without that reviewer. Keep review threads small: prefer `--mode new` with a brief that names the
 earlier reply over forking a large thread (a parent rollout over `CODEX_CONSULT_FORK_MAX_KB` is refused,
-it would be replayed on every tool call); the bridge stops a run at `--budget` (90 % by default) with its
+it would be replayed on every tool call); the bridge stops a run at `--budget` when one is given, with its
 partial kept, and turns the reviewer's sub-agents off.
 
 ## Supporting c3 commands

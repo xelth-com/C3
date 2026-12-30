@@ -51,6 +51,7 @@ hand it to a cheap roster member. `--effort` and `--max-words` override the pres
 | `--stall-sec <n>` | stall cut without an event; 0 = off, -1 = roster entry's `stall_sec` else 900 |
 | `--range <base..head>` | diff-review/acceptance only; a single revision is refused |
 | `--diff <range>` | hand the reviewer the change as a patch in the task's handoffs: `base..head`, `base...head`, or ONE revision diffed against the working tree. A one-revision diff carries the tracked changes only; the untracked files left out are counted and up to ten named before the reviewer starts (stderr, the handoff's warnings, the ledger's `untracked_left_out`). C3's own files under `.c3/`, `.eck/` and the collab directory are left out, a document the project tracks there is not; a change of nothing but left-out files refuses before the start. The patch is `<stem>.<sha256>.patch` (the full sha256 of its bytes): the same bytes there are reused, a file of that name with other bytes is never overwritten (the run fails); on a file system without hard links it is published under a name of its own, `<stem>.<sha256>.<32 hex>.patch`. The prompt and the ledger's `diff.patch` name the file the run wrote |
+| (no `--diff`) | a brief or prompt that names a range is enough for a reviewer without a shell (also `claude`): C3 attaches the patch itself and says so in one line |
 | `--diff-untracked` | with a one-revision `--diff`: carry every untracked, not ignored file in the patch too, with its content (only secret-shaped values are redacted); the run names them the same way. MCP: `diff_untracked` on `c3_consult` / `c3_panel` |
 | `--diff-tracked-only` | still accepted: names the default (tracked changes only) |
 | `--reply-name <slug>` | the handoff base name; default `reply` |
@@ -155,12 +156,17 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
 - `--panel-seed <nonce>` — pins the draw so a dry run and the real run seat the same members.
 - `--panel-concurrency <k>` — 0 = no cap, 1 = strictly sequential, k = at most k at once.
 - Each member is a complete, independent consultation: its own preflight, lineage and reply
-  file. Members see the same pre-panel open-findings snapshot. A failing member does not stop
-  the rest (at the default concurrency). The run exits 0 only when every member produced a
-  usable reply.
+  file. Members see the same pre-panel open-findings snapshot. A failing member stops nobody,
+  a required one neither. A seat (not a required one) whose provider refuses the turn before any reply -
+  quota, billing, sign-in, capacity - goes to the next reviewer of the draw. The run exits 0 when every
+  required member (with none required: at least one) produced a usable reply, 5 when a required one did
+  not; `WARNING: panel incomplete` names the lost ones.
+- A reviewer whose availability check got no answer is seated only when no checked one is left, or when required.
+- `--mode fork` with `--panel`: a member without a thread or without a fork in its engine starts a new
+  thread with the same brief; the plan and the header say so.
 
 `--require <matcher>` (repeatable) — reviewers that must take part: `#<n>`, a provider label,
-or `<provider> :: <model> [engine]`. One that is out refuses the run before anything starts;
+or `<provider> :: <model> [engine]`. A bare label never seats an on-request entry. One that is out refuses the run before anything starts;
 `--require none` alone drops the roster's requirement (only after the operator agreed).
 
 `--role <name>` (one role for every member) / `--roles <a> --roles <b>` (roles by willingness, then seat order):
@@ -199,14 +205,21 @@ A panel acceptance runs 15–60 minutes. Add `--detach` and carry on.
   brief, no available reviewer, a live consultation of the task) comes back immediately, exit 1,
   nothing written. Success prints the detach id, the status file and the come-back commands.
 - `--status [--id <id>]` — read status files only, never blocks: exit 0 = done and every member
-  usable, 1 = done with a failure (or the background died), 2 = still running. An ambiguous id
-  prefix is refused. `--status --prune` deletes status files/logs of runs done/died > 7 days.
+  usable (a panel: every required one), 1 = done with a failure (or the background died), 2 = still
+  running, 5 = done without a required member. Before its engine turn a member shows its phase
+  (`preparing: worktree`), not `running`. An ambiguous id
+  prefix is refused. `--status --prune` deletes status files/logs of runs done/died > 7 days
+  and the throwaway worktree a dead run left.
 - `--wait [--id <id>] [--wait-timeout-sec <s>]` — block until done; without a timeout, up to the
   run's own budget. Use a value below your tool's command timeout.
 - `--kick --member <NN> [--id <id>]` — stop ONE running member by its handoff number; its
   partial is salvaged, it is recorded `failed: stopped by the operator`, and the panel goes on.
   Exit 0 once acknowledged, 3 if not within 10 s. Ask the operator before kicking a merely-slow
   member.
+
+- `--cancel --id <id> [--member <NN>]` — end a detached run, or one member of its panel, in ANY state (waiting,
+  preparing, running): processes stopped, reservation released, its throwaway worktree removed, state
+  `cancelled`, no ledger entry and no partial. To keep what a running reviewer wrote, use `--kick`.
 
 Record the detach id, the brief path and the come-back command in the task's `state.md`. While
 a detached run is live: never start a second consultation on the task, never edit the brief or
