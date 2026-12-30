@@ -3,7 +3,7 @@
 A read-only page about this machine. It is served by the `c3` binary on 127.0.0.1 while the command runs.
 
 ```sh
-c3 dashboard                  # http://127.0.0.1:7833/, or the next free port
+c3 dashboard                  # prints the address: port 7833, or the next free one
 c3 dashboard --open           # and open the browser
 c3 dashboard --port 8000      # this port or none
 c3 dashboard --once --json    # print the document the page reads, and end
@@ -27,12 +27,21 @@ call is started, so a limit is as fresh as the last `c3 providers` or run left i
 sign-in was checked.
 
 **Projects.** `consult`, `work` and `finish` add their repository to `<codex home>/c3/projects.json` (at most 200, the one
-unused longest goes first; never sent). The repository you start the command in is shown too. A folder that is gone is
-skipped, a repository in the temp directory is not kept. A consultation that several worktrees carry counts once.
+unused longest goes first; never sent). The repository you start the command in is shown too. Consultations are looked for
+where they were started, in `.collab` and in `.c3/collab`. A folder that is gone is skipped, a repository in the temp
+directory is not kept. A run that several worktrees carry counts once.
+
+**What it cannot read** it names, and calls unknown what depends on it. Only regular files up to 64 MB are read. While a
+slow collection runs the page keeps the last state and says since when.
 
 **What it never shows.** Credentials or the names of their variables, endpoints, vendor messages, replies, briefs or other
-file contents. The page answers only requests addressed to this machine's loopback names with its own port, only `GET`, and
-only `/` and `/api/state`.
+file contents.
 
-**From a phone or another computer** it is reached only through a tunnel, with the same port on both ends:
-`ssh -L 7833:127.0.0.1:7833 <this machine>`.
+**Who can open it.** Every account of a machine reaches its loopback ports, so the printed address carries a random key
+that is new with every start (`/?k=...`); without it no data is answered. The page takes it out of the address bar and
+keeps it for its own tab, so a reload works; a new tab needs the printed address. With `--open` the address is an argument of the browser's command line, which other
+accounts may see; without `--open` it is only printed. The page answers only requests addressed to this machine's
+loopback names with its own port, only `GET`, and only `/` and `/api/state`.
+
+**From a phone or another computer** it is reached only through a tunnel with the same port on both ends,
+`ssh -L 7833:127.0.0.1:7833 <this machine>`, and then by the printed address, key included.

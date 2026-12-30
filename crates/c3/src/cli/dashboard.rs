@@ -72,12 +72,13 @@ fn run_inner(args: &DashboardArgs) -> Result<(), String> {
     }
     let listener = server::bind(args.port)?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let url = format!("http://127.0.0.1:{port}/");
-    println!("c3 dashboard: {url}  (read-only, this machine only; Ctrl-C ends it)");
+    let key = server::new_key();
+    let url = format!("http://127.0.0.1:{port}/?k={key}");
+    println!("c3 dashboard: {url}\n(read-only, this machine only; the address is the key to it; Ctrl-C ends it)");
     if args.open && !open(&url) {
         eprintln!("c3 dashboard: no browser could be started - open the address yourself");
     }
-    server::serve(listener, Some(here))
+    server::serve(listener, key, Some(here))
 }
 
 fn add(dir: &str) -> Result<(), String> {

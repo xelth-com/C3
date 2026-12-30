@@ -55,7 +55,7 @@ fn is_scratch(repo_root: &Path, list: &Path, temp: &Path) -> bool {
 /// The list, the last used first. A missing file is an empty list; one that cannot be read is an
 /// error, never an empty list.
 pub fn read(path: &Path) -> Result<Vec<Project>, String> {
-    let bytes = match std::fs::read(path) {
+    let bytes = match super::collect::read_bounded(path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("{} could not be read ({e})", path.display())),

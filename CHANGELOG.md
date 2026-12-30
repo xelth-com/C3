@@ -11,7 +11,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Added
 
-- `c3 dashboard`: a read-only page on this machine (http://127.0.0.1:7833/) with the plans' limits and a forecast at the
+- `c3 dashboard`: a read-only page on this machine (port 7833; the printed address holds a key that is new with every start) with the plans' limits and a forecast at the
   present pace, tokens, time and failures per model, what runs now and last finished across projects, and who is out until
   when. English and Russian, light and dark, usable on a phone's width. It starts no vendor CLI and asks no network; it runs until
   Ctrl-C. `--open` opens the browser, `--port` names the port, `--once --json` prints the document the page reads.
