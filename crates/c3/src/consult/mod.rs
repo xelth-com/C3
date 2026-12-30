@@ -31,6 +31,7 @@ pub mod prompt;
 pub mod recovery;
 pub mod reviewed;
 pub mod revision;
+pub mod scrub;
 pub mod secondary;
 pub mod section;
 pub mod semantics;

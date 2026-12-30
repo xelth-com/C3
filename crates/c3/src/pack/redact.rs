@@ -285,7 +285,11 @@ pub fn install(
     names: &[String],
     known: &[(String, String)],
 ) -> Result<(), String> {
-    let patterns = project_patterns(repo_root)?;
+    // the values are known whatever that file is like: a command that only reads goes on without it
+    let (patterns, outcome) = match project_patterns(repo_root) {
+        Ok(p) => (p, Ok(())),
+        Err(e) => (Vec::new(), Err(e)),
+    };
     let mut values: Vec<KeyScrub> = Vec::new();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for n in names.iter().filter(|n| seen.insert(n)) {
@@ -298,7 +302,7 @@ pub fn install(
         values.extend(exact(n, v));
     }
     *EXTRA.write().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(Extra { values, patterns }));
-    Ok(())
+    outcome
 }
 
 fn exact(name: &str, value: &str) -> Option<KeyScrub> {
@@ -375,13 +379,13 @@ fn is_single_word(v: &str) -> bool {
 /// secret (`auth = "endpoint"`, `auth: "subscription"`): there a value that is one single word of
 /// letters ([`is_single_word`]) is a setting, and every other value - a passphrase with spaces, a
 /// digit string, a key-shaped value - is a secret. A value that is C3's own redaction marker
-/// (`[REDACTED:<kind>]`, as a saved `--diff` patch holds it) is never a secret, under any keyword -
+/// (`[REDACTED:<kind>]`, `<redacted:<name>>`, as a saved `--diff` patch holds it) is never a secret, under any keyword -
 /// so redacting twice changes nothing and the finish gate passes such a patch; a value an earlier
 /// rule of the same scan already replaced part of keeps that rule's kind.
 fn assignment_value_can_be_secret(caps: &regex::Captures) -> bool {
     let keyword = caps.get(1).map(|m| m.as_str()).unwrap_or("");
     let value = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-    if value.contains("[REDACTED:") {
+    if value.contains("[REDACTED:") || value.contains("<redacted:") {
         return false;
     }
     if keyword.eq_ignore_ascii_case("auth") {

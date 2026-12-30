@@ -289,6 +289,13 @@ fn clean_text(text: &str, kinds: &mut Vec<String>) -> String {
     c.text
 }
 
+/// Clean the texts of a JSON value C3 itself writes; whether anything was in it.
+pub fn clean_json(v: &mut Value) -> bool {
+    let mut kinds = Vec::new();
+    clean_value(v, &mut kinds);
+    !kinds.is_empty()
+}
+
 fn clean_value(v: &mut Value, kinds: &mut Vec<String>) {
     match v {
         Value::String(s) => {
@@ -432,6 +439,9 @@ pub fn clean_file(path: &Path) -> Result<Vec<Hit>, String> {
     Ok(c.hits)
 }
 
+/// Why a link or a pipe is not cleaned.
+pub const NO_FILE: &str = "it is a link or no file";
+
 /// A file of a task's records with secret-shaped values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileHits {
@@ -457,7 +467,7 @@ pub fn scan_handoffs(dir: &Path, fix: bool) -> std::io::Result<Vec<FileHits>> {
     for path in paths {
         let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
         let (hits, error) = if !regular {
-            (Vec::new(), Some("it is a link or no file".to_string()))
+            (Vec::new(), Some(NO_FILE.to_string()))
         } else {
             match run_fs::read(&path) {
                 Err(e) => (Vec::new(), Some(e.to_string())),

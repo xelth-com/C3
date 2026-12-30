@@ -116,9 +116,13 @@ c3 findings --task <slug> --rate <n> --useful yes|partly|no                     
 - **Who is asked:** without `--provider` the seat is drawn from the roster, with better chances for a
   plan that has more budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
   decision and the command and starts nothing.
-- **What they see:** the repository (an `http` reviewer gets a redacted pack instead of tools);
+- **What they see:** a throwaway worktree of HEAD without your uncommitted changes; `codex`, `muse` and
+  `grok` the live checkout; an `http` reviewer a redacted pack instead of tools. The reply file says which.
   `--rev` reviews a given commit in a throwaway worktree, `--diff` writes the patch, redacted, beside
   the brief and tells the reviewer to read it (an `http` reviewer gets it in its pack).
+- **Keys:** tracked files that hold a key are named before the reviewer starts, and secret-shaped values
+  are taken out of the run's files at its end (also the values of your key variables, and what
+  `.c3/secret-patterns` matches). `c3 consult --scan-secrets [--task <t>] [--fix]` does it for old records.
 - **Afterwards** a finding is verified by the coordinator and moved by hand: a reviewer's word is a
   claim, not a result. `--same-as <id>` and `--odc <tag>` mark a repeated finding and its kind.
 

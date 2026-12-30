@@ -245,6 +245,13 @@ pub struct ConsultArgs {
     /// its reservation is released and its throwaway worktree removed.
     #[arg(long)]
     pub cancel: bool,
+    /// (0.3.1) List the secret-shaped values in the handoffs of --task (without it: of every task) by file,
+    /// line and kind, never the value; exit 1 when there are any.
+    #[arg(long)]
+    pub scan_secrets: bool,
+    /// (0.3.1) With --scan-secrets: take them out, in place.
+    #[arg(long)]
+    pub fix: bool,
     /// (wave 26b, D10) The handoff number (NN) --kick or --cancel acts on.
     #[arg(long, default_value = "")]
     pub member: String,
@@ -262,6 +269,30 @@ pub fn run(args: ConsultArgs) -> i32 {
     // predicate the binary checks before the dispatch.
     if let Some(code) = args.child_gate().refuse() {
         return code;
+    }
+    if args.fix && !args.scan_secrets {
+        eprintln!("codex-consult: --fix goes with --scan-secrets.");
+        return 1;
+    }
+    if args.scan_secrets
+        && (args.status || args.wait || args.cancel || args.kick || args.detach || args.dry_run)
+    {
+        eprintln!("codex-consult: --scan-secrets goes with --task, --collab-dir and --fix only.");
+        return 1;
+    }
+    // (0.3.1) a listing, a wait or a stop starts nothing, so a bad pattern does not keep it back
+    if args.status || args.wait || args.cancel || args.kick {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let repo_root = crate::providers::resolve_repo_root(&cwd);
+        let _ = crate::pack::clean::install(&repo_root, &[]);
+    } else if let Some(code) = super::know_secrets("codex-consult", &[&args.key_env]) {
+        return code;
+    }
+    if args.scan_secrets {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let repo_root = crate::providers::resolve_repo_root(&cwd);
+        let collab = crate::providers::resolve_collab_root(&repo_root, &args.collab_dir);
+        return crate::consult::scrub::scan(&repo_root, &collab, args.task.trim(), args.fix);
     }
     // Every other form needs -Task (the plugin refuses instead of prompting).
     if args.task.trim().is_empty() {
@@ -376,12 +407,13 @@ fn reads_only(a: &ConsultArgs) -> bool {
         || a.prune
         || a.kick
         || a.cancel
+        || a.fix
         || !a.member.is_empty()
         || a.detach
         || !a.detach_id.is_empty()
         || !a.panel_spec.is_empty()
         || !a.panel_spec_file.is_empty();
-    !writes && (a.status || a.dry_run)
+    !writes && (a.status || a.dry_run || a.scan_secrets)
 }
 
 impl ConsultArgs {

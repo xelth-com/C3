@@ -215,6 +215,31 @@ fn main() {
             std::process::exit(code);
         }
     }
+    // (0.3.1) what these commands write or send is redacted with this machine's keys and the project's
+    // patterns too; `c3 consult` and `c3 work` do it themselves, for the forms that start something
+    if let Some(ChildGate::Refused(tool)) = cli
+        .command
+        .as_ref()
+        .filter(|c| {
+            matches!(
+                c,
+                Commands::Pack(_)
+                    | Commands::Explain(_)
+                    | Commands::Snapshot(_)
+                    | Commands::Index(_)
+                    | Commands::Finish(_)
+                    | Commands::Fail(_)
+                    | Commands::Scout(_)
+                    | Commands::Fetch(_)
+                    | Commands::Complain(_)
+            )
+        })
+        .map(child_gate)
+    {
+        if let Some(code) = c3::cli::know_secrets(tool, &[]) {
+            std::process::exit(code);
+        }
+    }
     // (wave 8 = plugin wave 30) the built-in openai endpoint's live quota windows: the codex home's
     // newest rollout, read while the machine-wide health is on (CODEX_CONSULT_HEALTH not none)
     providers::enable_quota_live_source();
@@ -287,6 +312,11 @@ mod child_gate_tests {
         (&["roster"], Mcp("c3_roster")),
         (&["roster", "openai", "--json"], Mcp("c3_roster")),
         (&["consult", "--task", "t", "--status"], Mcp("c3_status")),
+        (&["consult", "--scan-secrets"], LocalRead),
+        (
+            &["consult", "--scan-secrets", "--fix"],
+            Refused("codex-consult"),
+        ),
         (
             &["findings", "--task", "t", "--list"],
             Mcp("c3_findings_list"),
