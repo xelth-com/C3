@@ -2010,9 +2010,14 @@ fn build_context(
             }
         } else if !o.provider.is_empty() {
             roster_rule = "provider".into();
-            roster_entry = providers::find_roster_entry(&roster, &o.provider, &o.model).cloned();
+            // the background of a detached run takes the entry its start resolved
+            roster_entry = match &o.drawn {
+                Some(d) => Some(drawn_entry(&roster, d).map_err(|m| (m, 1))?),
+                None => providers::find_roster_entry(&roster, &o.provider, &o.model).cloned(),
+            };
             // a bare label means the entry of it this session's roster keeps, when there is one
             if o.model.is_empty()
+                && o.drawn.is_none()
                 && roster_entry
                     .as_ref()
                     .is_some_and(|e| roster.session_out(e, session_role).is_some())
@@ -2303,6 +2308,18 @@ fn build_context(
                 roster_applied.push("model".into());
             }
             roster_entry = Some(e);
+        }
+        // an explicit choice travels to the background as a drawn one does
+        if let (None, Some(e)) = (&drawn, &roster_entry) {
+            drawn = Some(super::args::DrawnReviewer {
+                position: e.position as i64,
+                provider: e.provider.clone(),
+                model: e.model.clone(),
+                engine: entry_engine(e),
+                skipped: Vec::new(),
+                lines: Vec::new(),
+                mode: o.mode.clone(),
+            });
         }
         // (ext.c3.inactive) What is off runs in no way: not as a thread's own reviewer, not as a panel
         // member switched off while the panel ran, and not as a provider of the Codex config that
@@ -5055,6 +5072,18 @@ fn run_live(mut ctx: Context) -> i32 {
             }
         }
 
+        // (0.4.0) the background runs the reviewer its start announced, or nothing
+        let runs = c3_core::lineage::format_reviewer_lineage(
+            &ctx.identity.provider,
+            &ctx.identity.model,
+            &ctx.engine,
+        );
+        if let Some(announced) = super::detach::own_lineage(1).filter(|a| *a != runs) {
+            return refuse(&format!(
+                "the start announced {announced}, but {runs} would run now (the reviewer's configuration changed in between); nothing was started - start the run again."
+            ));
+        }
+
         // Reserve the recovery record (`New-PendingRecord -State reserved`): this bridge's pid and
         // start time (the writer-pid liveness rule), the host and this run's numbers/reply.
         let rec = new_pending_record(PendingState::Reserved, &ctx, &reply_rel);
@@ -5073,20 +5102,7 @@ fn run_live(mut ctx: Context) -> i32 {
         if super::detach::is_active() {
             let n = ctx.consult_n;
             let handoff = format!("{:02}", ctx.nn);
-            // (0.4.0) the record names what runs; a difference from what the start announced is said
-            let ran = c3_core::lineage::format_reviewer_lineage(
-                &ctx.identity.provider,
-                &ctx.identity.model,
-                &ctx.engine,
-            );
             super::detach::update_member(1, |m| {
-                if m.lineage != ran {
-                    eprintln!(
-                        "{TOOL}: ERROR: the start announced {}, but {ran} runs (the reviewer's configuration changed in between).",
-                        m.lineage
-                    );
-                    m.lineage = ran;
-                }
                 m.state = "running".into();
                 m.n = Some(n);
                 m.handoff = handoff;

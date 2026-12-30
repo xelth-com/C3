@@ -236,6 +236,15 @@ pub fn update_member<F: FnOnce(&mut DetachedMember)>(position: i64, f: F) {
     }
 }
 
+/// The reviewer this detached run announced for `position` (`None`: not a detached run).
+pub fn own_lineage(position: i64) -> Option<String> {
+    let g = sink().lock().ok()?;
+    let m = g.as_ref()?.record.members.iter();
+    m.into_iter()
+        .find(|m| m.position == position)
+        .map(|m| m.lineage.clone())
+}
+
 /// Set the summary block the run printed (a single run: its outcome lines up to `events file:`; a
 /// panel: its `Panel <id8>: ...` block), and save.
 pub fn note_summary(lines: &[String]) {

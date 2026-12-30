@@ -120,7 +120,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   reviewers an empty patch.
 - An `--artifact` the reviewed revision does not hold (untracked, or in an ignored directory) is copied into the reviewer's throwaway
   worktree, and the prompt says so. One outside the repository gets a warning.
-- A detached run keeps the reviewers its start announced: the background draws no second time, and `--status` names what ran.
+- A detached run keeps the reviewers its start announced, drawn or named by `--provider`: the background draws no second time, and
+  refuses before a turn when another reviewer would run.
 - A panel seat whose provider turns the turn away before any reply (quota, billing, sign-in, capacity) goes to the next reviewer of
   the draw. A required member that fails keeps nobody from running. A reviewer whose availability check got no answer is seated only
   when no checked one is left.
