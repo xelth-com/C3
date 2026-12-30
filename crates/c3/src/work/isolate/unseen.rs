@@ -1,7 +1,8 @@
 //! What git does not report as a change in a worktree: tracked files marked `skip-worktree` or
 //! `assume-unchanged`, and permission bits git does not look at. A `--check` sees them, a checkout the
 //! work is applied to does not get them. So they are compared by what is ON DISK - existence, kind,
-//! content, mode - with what was there right before the worker; the flags only say where to look.
+//! content, mode - with what was there right before the worker; the flags only say where to look. A
+//! path that git reported then and is hidden at any later look proves nothing for good, whoever hid it.
 
 use super::*;
 
@@ -10,6 +11,8 @@ const MAX_PATHS: usize = 10_000;
 /// The largest hidden file that is read, and how much is read of all of them together.
 const MAX_FILE: u64 = 64 << 20;
 const MAX_TOTAL: u64 = 512 << 20;
+/// How many hidden paths are compared with the commit before a worktree is removed (two runs of git each).
+const MAX_COMPARED: usize = 1_000;
 /// How many differences a message names.
 const NAMED: usize = 5;
 /// A path that could not be looked at: never equal to anything, itself included.
@@ -33,6 +36,9 @@ pub struct UnseenState {
     usual: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     paths: BTreeMap<String, Unseen>,
+    /// Paths that were not hidden here and were found hidden at a later look.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    hidden_since: BTreeSet<String>,
     /// Why nothing was compared; empty otherwise.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     too_many: String,
@@ -52,10 +58,14 @@ fn same(before: Option<&Unseen>, now: Option<&Unseen>) -> bool {
     }
 }
 
-fn difference(path: &str, before: Option<&Unseen>, now: Option<&Unseen>) -> String {
+/// `since`: the path is one of [`UnseenState::hidden_since`].
+fn difference(path: &str, before: Option<&Unseen>, now: Option<&Unseen>, since: bool) -> String {
     let hidden_before = before.is_some_and(|b| !b.flags.is_empty());
     let what = match now {
         None if hidden_before => "was hidden from git and is not tracked any more".to_string(),
+        _ if since && now.is_none_or(|n| n.flags.is_empty()) => {
+            "was hidden from git for a while".to_string()
+        }
         None => "has another mode on disk than before".to_string(),
         Some(n) => {
             let on_disk = match n.disk.strip_prefix(UNKNOWN) {
@@ -77,44 +87,26 @@ fn difference(path: &str, before: Option<&Unseen>, now: Option<&Unseen>) -> Stri
 }
 
 const ABSENT: &str = "<absent>";
+const EMPTY_DIR: &str = "an empty directory";
+const LINK: &str = "link:";
+const SKIP_WORKTREE: &str = "skip-worktree";
 
 impl UnseenState {
     /// The state of the worktree now. `before`: the one it will be compared with - its usual modes are
     /// taken, and what was hidden then is read again although it may not be hidden any more.
     pub(crate) fn read(wt_root: &Root, before: Option<&UnseenState>) -> Result<Self, String> {
-        let o = run_git_in_root(wt_root, &["ls-files", "-v", "-s", "-z"])?;
-        if !o.status.success() {
-            return Err(format!(
-                "git ls-files failed ({}): {}",
-                o.status,
-                String::from_utf8_lossy(&o.stderr).trim()
-            ));
-        }
+        let listing = ls_files(wt_root)?;
         let mut entries = Vec::new();
         let mut counts: BTreeMap<(String, u32), usize> = BTreeMap::new();
-        // `<tag> <mode> <object> <stage>\t<path>`
-        for entry in o.stdout.split(|b| *b == 0) {
-            let Some(tab) = entry.iter().position(|b| *b == b'\t') else {
-                continue;
-            };
-            let (head, path) = (String::from_utf8_lossy(&entry[..tab]), &entry[tab + 1..]);
-            let mut head = head.split(' ');
-            let (tag, git_mode) = (head.next().unwrap_or(""), head.next().unwrap_or(""));
-            let mut flags = Vec::new();
-            if tag.eq_ignore_ascii_case("s") {
-                flags.push("skip-worktree");
-            }
-            if tag.starts_with(|c: char| c.is_ascii_lowercase()) {
-                flags.push("assume-unchanged");
-            }
-            let mode = match git_mode {
+        for (path, flags, git_mode) in listed(&listing) {
+            let mode = match git_mode.as_str() {
                 "100644" | "100755" => mode_on_disk(wt_root, path),
                 _ => None,
             };
             if let Some(m) = mode {
-                *counts.entry((git_mode.to_string(), m)).or_default() += 1;
+                *counts.entry((git_mode.clone(), m)).or_default() += 1;
             }
-            entries.push((path, flags.join(", "), git_mode.to_string(), mode));
+            entries.push((path, flags, git_mode, mode));
         }
         let mut state = UnseenState::default();
         match before {
@@ -162,65 +154,232 @@ impl UnseenState {
     }
 
     /// What is different in the worktree since `self` and in no list of `reported` changes, in words
-    /// (empty: nothing), and the state now.
+    /// (empty: nothing), and the state now. A path hidden since then is named also when it is reported.
     pub(crate) fn changes(
         &self,
         wt_root: &Root,
         reported: &[String],
     ) -> Result<(Vec<String>, UnseenState), String> {
-        if !self.too_many.is_empty() {
+        let Some(now) = self.look(wt_root)? else {
             return Ok((vec![self.too_many.clone()], self.clone()));
-        }
-        let now = UnseenState::read(wt_root, Some(self))?;
+        };
         if !now.too_many.is_empty() {
             return Ok((vec![now.too_many.clone()], now));
         }
         let reported: BTreeSet<&String> = reported.iter().collect();
-        let different: Vec<&String> = self
-            .all_paths(&now)
-            .into_iter()
-            .filter(|p| !reported.contains(p) && !same(self.paths.get(*p), now.paths.get(*p)))
-            .collect();
-        let mut words: Vec<String> = different
-            .iter()
-            .take(NAMED)
-            .map(|p| difference(p, self.paths.get(*p), now.paths.get(*p)))
-            .collect();
-        if different.len() > NAMED {
-            words.push(format!("and {} more", different.len() - NAMED));
-        }
-        Ok((words, now))
+        let mut different = self.hidden_by(&now);
+        different.extend(
+            self.all_paths(&now)
+                .into_iter()
+                .filter(|p| !reported.contains(p) && !same(self.paths.get(*p), now.paths.get(*p)))
+                .cloned(),
+        );
+        Ok((self.words(&different, &now), now))
     }
 
-    /// The state to compare with after a run of the check, which found `found` and left what is there
-    /// now: what the check itself did is not the worker's; what was different before it stays so.
+    /// The paths that git reported at `self` and that were hidden at a look since then, now included, in
+    /// words: what a check says is no proof for them.
+    pub(crate) fn newly_hidden(&self, wt_root: &Root) -> Result<Vec<String>, String> {
+        let Some(now) = self.look(wt_root)? else {
+            return Ok(vec![self.too_many.clone()]);
+        };
+        if !now.too_many.is_empty() {
+            return Ok(vec![now.too_many]);
+        }
+        Ok(self.words(&self.hidden_by(&now), &now))
+    }
+
+    /// The state to compare with after a run of the check, which found `found`, and in words what that run
+    /// hid ([`UnseenState::newly_hidden`]). Only the content of a path that was hidden before the worker
+    /// is taken over from the check, and only when it was as before right before that run.
     pub(crate) fn after_check(
         &self,
         wt_root: &Root,
         found: &UnseenState,
-    ) -> Result<UnseenState, String> {
-        if !self.too_many.is_empty() || !found.too_many.is_empty() {
-            return Ok(self.clone());
-        }
-        let left = UnseenState::read(wt_root, Some(self))?;
-        if !left.too_many.is_empty() {
-            return Ok(left);
-        }
+    ) -> Result<(UnseenState, Vec<String>), String> {
         let mut next = self.clone();
-        for path in self.all_paths(found).into_iter().chain(left.paths.keys()) {
-            if same(self.paths.get(path), found.paths.get(path)) {
-                match left.paths.get(path) {
-                    Some(u) => next.paths.insert(path.clone(), u.clone()),
-                    None => next.paths.remove(path),
-                };
+        let Some(left) = self.look(wt_root)? else {
+            return Ok((next, vec![self.too_many.clone()]));
+        };
+        if let Some(why) = [found, &left]
+            .map(|s| &s.too_many)
+            .into_iter()
+            .find(|w| !w.is_empty())
+        {
+            next.too_many = why.clone();
+            return Ok((next, vec![why.clone()]));
+        }
+        next.hidden_since = self.hidden_by(found);
+        next.hidden_since.extend(self.hidden_by(&left));
+        for (path, was) in &mut next.paths {
+            if was.flags.is_empty() || !same(self.paths.get(path), found.paths.get(path)) {
+                continue;
+            }
+            if let Some(is) = left.paths.get(path) {
+                was.disk = is.disk.clone();
             }
         }
-        Ok(next)
+        let words = self.words(&next.hidden_since, &left);
+        Ok((next, words))
+    }
+
+    /// The state now, to compare with this one; `None`: this one compares with nothing.
+    fn look(&self, wt_root: &Root) -> Result<Option<UnseenState>, String> {
+        if !self.too_many.is_empty() {
+            return Ok(None);
+        }
+        UnseenState::read(wt_root, Some(self)).map(Some)
+    }
+
+    /// [`Self::hidden_since`] and what is hidden in `now` and was not here.
+    fn hidden_by(&self, now: &UnseenState) -> BTreeSet<String> {
+        let hidden =
+            |s: &UnseenState, p: &String| s.paths.get(p).is_some_and(|u| !u.flags.is_empty());
+        let mut all = self.hidden_since.clone();
+        all.extend(
+            now.paths
+                .keys()
+                .filter(|p| hidden(now, p) && !hidden(self, p))
+                .cloned(),
+        );
+        all
+    }
+
+    fn words(&self, paths: &BTreeSet<String>, now: &UnseenState) -> Vec<String> {
+        let since = self.hidden_by(now);
+        named(
+            paths
+                .iter()
+                .map(|p| difference(p, self.paths.get(p), now.paths.get(p), since.contains(p))),
+        )
     }
 
     fn all_paths<'a>(&'a self, other: &'a UnseenState) -> BTreeSet<&'a String> {
         self.paths.keys().chain(other.paths.keys()).collect()
     }
+}
+
+/// At most [`NAMED`] of them, and how many more there are.
+fn named(all: impl ExactSizeIterator<Item = String>) -> Vec<String> {
+    let more = all.len().saturating_sub(NAMED);
+    let mut words: Vec<String> = all.take(NAMED).collect();
+    if more > 0 {
+        words.push(format!("and {more} more"));
+    }
+    words
+}
+
+fn ls_files(wt_root: &Root) -> Result<Vec<u8>, String> {
+    let o = run_git_in_root(wt_root, &["ls-files", "-v", "-s", "-z"])?;
+    if !o.status.success() {
+        return Err(format!(
+            "git ls-files failed ({}): {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    Ok(o.stdout)
+}
+
+/// Path, flags in words and mode in git of each entry of [`ls_files`]
+/// (`<tag> <mode> <object> <stage>\t<path>`).
+fn listed(listing: &[u8]) -> impl Iterator<Item = (&[u8], String, String)> {
+    listing.split(|b| *b == 0).filter_map(|entry| {
+        let tab = entry.iter().position(|b| *b == b'\t')?;
+        let head = String::from_utf8_lossy(&entry[..tab]);
+        let mut head = head.split(' ');
+        let (tag, git_mode) = (head.next()?, head.next()?);
+        let mut flags = Vec::new();
+        if tag.eq_ignore_ascii_case("s") {
+            flags.push(SKIP_WORKTREE);
+        }
+        if tag.starts_with(|c: char| c.is_ascii_lowercase()) {
+            flags.push("assume-unchanged");
+        }
+        Some((&entry[tab + 1..], flags.join(", "), git_mode.to_string()))
+    })
+}
+
+/// What the worktree of `row` holds that git does not report and that was not carried over: the hidden
+/// paths whose content is neither the one the run started from nor a verified one of the worker's. In
+/// words; empty: nothing, the worktree may go.
+pub(super) fn held_back(wt_root: &Root, row: &TrustedRunRecord) -> Result<Vec<String>, String> {
+    let before = row.unseen_before.as_ref().filter(|b| b.too_many.is_empty());
+    let was = |p: &str| {
+        before
+            .and_then(|b| b.paths.get(p))
+            .filter(|u| !u.flags.is_empty())
+    };
+    let mut hidden: BTreeMap<&[u8], (String, String)> = BTreeMap::new();
+    let listing = ls_files(wt_root)?;
+    for (path, flags, git_mode) in listed(&listing) {
+        if !flags.is_empty() || std::str::from_utf8(path).is_ok_and(|p| was(p).is_some()) {
+            hidden.insert(path, (flags, git_mode));
+        }
+    }
+    let (mut budget, mut compared, mut held) = (MAX_TOTAL, 0usize, Vec::new());
+    for (raw, (flags, git_mode)) in hidden {
+        let shown = String::from_utf8_lossy(raw);
+        let Ok(path) = std::str::from_utf8(raw) else {
+            held.push(format!("`{shown}`: its name is not UTF-8"));
+            continue;
+        };
+        let disk = match on_disk(wt_root, path, &mut budget) {
+            Ok(disk) => disk,
+            Err(why) => {
+                held.push(format!("`{shown}`: {why}"));
+                continue;
+            }
+        };
+        let known = [
+            was(path).map(|u| &u.disk),
+            row.verified_fingerprints.get(path),
+            row.overlay_fingerprints.get(path),
+            row.left_by_check.get(path),
+        ];
+        if known.into_iter().flatten().any(|k| *k == disk) {
+            continue;
+        }
+        // nobody knows the state before (a run of an earlier version): a sparse checkout looks like this
+        if disk == ABSENT && before.is_none() && flags.contains(SKIP_WORKTREE) {
+            continue;
+        }
+        // a submodule that is not checked out
+        if git_mode == "160000" && disk == EMPTY_DIR {
+            continue;
+        }
+        compared += 1;
+        if compared > MAX_COMPARED {
+            held.push(format!(
+                "more than {MAX_COMPARED} hidden paths, too many to compare"
+            ));
+            break;
+        }
+        if !is_base(wt_root, &row.base_head, path, &disk)? {
+            let what = if disk == ABSENT { "removed" } else { "changed" };
+            held.push(format!("`{shown}`: {what} on disk"));
+        }
+    }
+    Ok(named(held.into_iter()))
+}
+
+/// Whether what is at `path` (`disk`, of [`on_disk`]) is what commit `base` has there.
+fn is_base(wt_root: &Root, base: &str, path: &str, disk: &str) -> Result<bool, String> {
+    let Some(in_base) = tree_entry_in(wt_root, base, path)? else {
+        return Ok(disk == ABSENT);
+    };
+    if let Some(target) = disk.strip_prefix(LINK) {
+        let blob = run_git_in_root(wt_root, &["cat-file", "blob", &in_base.blob])?;
+        return Ok(in_base.mode == "120000"
+            && blob.status.success()
+            && c3_core::sha256_hex(&blob.stdout) == target);
+    }
+    let Some((bytes, mode)) = read_bytes_and_mode_under_root(wt_root, path).ok().flatten() else {
+        return Ok(false);
+    };
+    let git_mode = git_mode_of_fingerprint(&format_raw_fingerprint(&bytes, mode));
+    Ok(git_mode.is_none_or(|m| m == in_base.mode)
+        && hash_bytes_for_path_in(wt_root, path, &bytes)? == in_base.blob)
 }
 
 #[cfg(unix)]
@@ -250,7 +409,7 @@ fn on_disk(wt_root: &Root, rel: &str, budget: &mut u64) -> Result<String, String
                 .read_link_contents(&leaf)
                 .map_err(|e| format!("a link that cannot be read ({e})"))?;
             let to = c3_core::sha256_hex(to.as_os_str().as_encoded_bytes());
-            Ok(format!("link:{to}"))
+            Ok(format!("{LINK}{to}"))
         }
         Some(Kind::File) => {
             let f = contain::open_file_in(&dir, &leaf).map_err(|e| e.to_string())?;
@@ -278,7 +437,7 @@ fn on_disk(wt_root: &Root, rel: &str, budget: &mut u64) -> Result<String, String
             Ok(format_raw_fingerprint(&bytes, mode))
         }
         Some(Kind::Dir) => match dir.read_dir(&leaf).map(|mut d| d.next().is_none()) {
-            Ok(true) => Ok("an empty directory".to_string()),
+            Ok(true) => Ok(EMPTY_DIR.to_string()),
             Ok(false) => Err("a directory with something in it".to_string()),
             Err(e) => Err(format!("a directory that cannot be read ({e})")),
         },

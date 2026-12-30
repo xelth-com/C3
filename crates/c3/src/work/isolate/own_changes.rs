@@ -853,7 +853,22 @@ fn run_check_once(
         duration_ms,
         output,
         hits: seen.unwrap_or_else(|why| vec![format!("<snapshot-error:{why}>")]),
-        drift: holds_verified_output(repo_root, collab_root, row, wt_root).err(),
+        drift: holds_verified_output(repo_root, collab_root, row, wt_root)
+            .and_then(|()| {
+                let hidden = match row.unseen_before.as_ref() {
+                    Some(before) => before.newly_hidden(wt_root)?,
+                    None => Vec::new(),
+                };
+                if hidden.is_empty() {
+                    return Ok(());
+                }
+                Err(format!(
+                    "files are hidden from git in its worktree {} since the worker started ({})",
+                    row.worktree_path,
+                    hidden.join("; ")
+                ))
+            })
+            .err(),
     }
 }
 
