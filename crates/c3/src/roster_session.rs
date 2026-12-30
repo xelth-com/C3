@@ -235,7 +235,7 @@ fn stamp_path(path: &Path) -> PathBuf {
 
 /// The overlay at `path` and when it was last set or used; `None` when there is none.
 fn read(path: &Path) -> Result<Option<(Overlay, DateTime<Utc>)>, String> {
-    let text = match std::fs::read_to_string(path) {
+    let text = match c3_core::run_fs::read_bounded_text(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(unreadable(path, &e.to_string())),
@@ -251,7 +251,7 @@ fn read(path: &Path) -> Result<Option<(Overlay, DateTime<Utc>)>, String> {
             .map_err(|_| unreadable(path, "it has no readable time"))
     };
     let set_at = time(&overlay.set_at)?;
-    let used = match std::fs::read_to_string(stamp_path(path)) {
+    let used = match c3_core::run_fs::read_bounded_text(stamp_path(path)) {
         Ok(t) => time(&t)?.max(set_at),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => set_at,
         Err(e) => return Err(unreadable(path, &e.to_string())),
@@ -815,4 +815,45 @@ fn describe(mut roster: Roster, overlay: &Overlay, used: DateTime<Utc>) -> Strin
         if overlay.session.is_empty() { " --project" } else { "" }
     ));
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pipe or an endless file in the place of a session's file is refused at once, not taken for none.
+    #[test]
+    fn a_session_file_that_is_no_file_is_refused() {
+        let dir = std::env::temp_dir().join(format!("c3-session-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("project.json");
+        let block = |at: &Path| {
+            let _ = std::fs::remove_file(at);
+            #[cfg(unix)]
+            assert!(std::process::Command::new("mkfifo")
+                .arg(at)
+                .status()
+                .unwrap()
+                .success());
+            #[cfg(not(unix))]
+            std::fs::File::create(at)
+                .unwrap()
+                .set_len(c3_core::run_fs::MAX_READ + 1)
+                .unwrap();
+        };
+        assert!(read(&path).unwrap().is_none());
+        block(&path);
+        assert!(read(&path).unwrap_err().contains("cannot be read"));
+        std::fs::remove_file(&path).unwrap();
+        let overlay = Overlay {
+            version: 1,
+            set_at: "2026-12-30T12:00:00Z".into(),
+            ..Default::default()
+        };
+        std::fs::write(&path, serde_json::to_string(&overlay).unwrap()).unwrap();
+        assert!(read(&path).unwrap().is_some());
+        block(&stamp_path(&path));
+        assert!(read(&path).unwrap_err().contains("cannot be read"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -217,7 +217,11 @@ pub fn load() -> Result<Option<C3Config>, String> {
 pub fn load_from(path: &Path) -> Result<Option<C3Config>, String> {
     let meta = match std::fs::metadata(path) {
         Ok(m) => m,
-        Err(_) => return Ok(None), // no file → no configuration
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => {
+            c3_core::run_fs::note_unread(path, false);
+            return Err("c3 config: the file could not be read".to_string());
+        }
     };
     if meta.len() > MAX_CONFIG_BYTES {
         c3_core::run_fs::note_unread(path, false);
@@ -743,6 +747,13 @@ mod tests {
     fn missing_file_and_none_are_no_config() {
         let d = scratch("none");
         assert!(load_from(&d.join("does-not-exist.json")).unwrap().is_none());
+        // only a file that is not there is "no configuration": here a file stands in the path
+        std::fs::write(d.join("plain"), "x").unwrap();
+        #[cfg(unix)]
+        assert_eq!(
+            load_from(&d.join("plain/config.json")).unwrap_err(),
+            "c3 config: the file could not be read"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

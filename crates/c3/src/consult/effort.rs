@@ -163,7 +163,7 @@ pub(crate) fn kimi_home() -> Option<PathBuf> {
 /// not take ends the turn with an API error, so an empty list means: send nothing.
 pub(crate) fn kimi_levels(model: &str) -> Vec<String> {
     kimi_home()
-        .and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok())
+        .and_then(|h| c3_core::run_fs::read_bounded_text(h.join("config.toml")).ok())
         .map(|t| kimi_listed(&t, model))
         .unwrap_or_default()
 }
@@ -241,7 +241,7 @@ pub(crate) fn kimi_level(levels: &[String], requested: &str) -> Option<String> {
 }
 
 fn read_json(path: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = c3_core::run_fs::read_bounded_text(path).ok()?;
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 

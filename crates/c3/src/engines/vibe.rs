@@ -936,7 +936,7 @@ pub struct VibeExport {
 
 /// Read `<output_dir>/export.json` if written by Vibe.
 pub fn read_vibe_export(path: &Path) -> Option<VibeExport> {
-    let raw = std::fs::read_to_string(path).ok()?;
+    let raw = c3_core::run_fs::read_bounded_text(path).ok()?;
     parse_vibe_export(&raw)
 }
 

@@ -95,11 +95,30 @@ pub(crate) fn recorded_state_path() -> PathBuf {
     state_dir().map(|d| state_path(&d)).unwrap_or_default()
 }
 
-fn read_state(dir: &Path) -> State {
-    c3_core::run_fs::read_bounded(state_path(dir))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+/// A record of the state directory: `None` only when there is none. One that is there and cannot be used is
+/// an error, never an empty record: what is written next would lose what it holds.
+fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let bytes = match c3_core::run_fs::read_bounded(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| format!("{} is not readable", path.display()))
+}
+
+fn read_state(dir: &Path) -> Result<State, String> {
+    Ok(read_record(&state_path(dir))?.unwrap_or_default())
+}
+
+/// The state for a pass or the hook, when the journal of pending updates can be used as well; else the
+/// line that says why nothing was done.
+fn usable_state(dir: &Path) -> Result<State, String> {
+    let state = read_state(dir).and_then(|s| read_pending(dir).map(|_| s));
+    state.map_err(|why| {
+        format!("c3 maintain: {why} - nothing was checked or updated; move the file away to start a new record")
+    })
 }
 
 /// (0.2.5 R2, F13-6) The model part of the maintain state on disk (the catalogs' ids and dates, the
@@ -107,7 +126,8 @@ fn read_state(dir: &Path) -> State {
 /// `AGENTS.md` repair reads its date evidence here.
 pub fn models_state() -> models::ModelsState {
     state_dir()
-        .map(|d| read_state(&d).models)
+        .and_then(|d| read_state(&d).ok())
+        .map(|s| s.models)
         .unwrap_or_default()
 }
 
@@ -117,15 +137,7 @@ pub(crate) fn recorded_state() -> Result<Option<State>, String> {
     let Some(dir) = state_dir() else {
         return Ok(None);
     };
-    let path = state_path(&dir);
-    let bytes = match c3_core::run_fs::read_bounded(&path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
-    };
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|_| format!("{} is not readable", path.display()))
+    read_record(&state_path(&dir))
 }
 
 /// What the last model step collected, for a view: when that pass ended and the ids per source; `Err`
@@ -173,11 +185,8 @@ fn pending_path(dir: &Path) -> PathBuf {
     dir.join("pending.json")
 }
 
-fn read_pending(dir: &Path) -> Vec<PendingUpdate> {
-    c3_core::run_fs::read_bounded(pending_path(dir))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+fn read_pending(dir: &Path) -> Result<Vec<PendingUpdate>, String> {
+    Ok(read_record(&pending_path(dir))?.unwrap_or_default())
 }
 
 /// Write the pending-update journal atomically (temp + rename), so a crash mid-write never corrupts
@@ -196,7 +205,7 @@ fn write_pending(dir: &Path, list: &[PendingUpdate]) -> std::io::Result<()> {
 /// Record (or replace) the pending update for one engine. (R2) Returns the persistence error so the
 /// caller can fail closed before the install.
 fn set_pending(dir: &Path, rec: PendingUpdate) -> std::io::Result<()> {
-    let mut list = read_pending(dir);
+    let mut list = read_pending(dir).map_err(std::io::Error::other)?;
     list.retain(|p| p.engine != rec.engine);
     list.push(rec);
     write_pending(dir, &list)
@@ -204,7 +213,9 @@ fn set_pending(dir: &Path, rec: PendingUpdate) -> std::io::Result<()> {
 
 /// Clear the pending update for one engine (a no-op when there is none).
 fn clear_pending(dir: &Path, engine: &str) {
-    let mut list = read_pending(dir);
+    let Ok(mut list) = read_pending(dir) else {
+        return; // it became unusable during the pass: left as it is, the next pass names it
+    };
     let before = list.len();
     list.retain(|p| p.engine != engine);
     if list.len() != before {
@@ -673,7 +684,8 @@ pub struct PassOpts {
 }
 
 /// `c3 maintain --run`: run one pass in the foreground. Exit 0 always (a pass never fails the
-/// caller); 1 only when the state directory cannot be resolved or another pass is running.
+/// caller); 1 only when the state directory cannot be resolved, a record in it cannot be used or another
+/// pass is running.
 pub fn run_pass(opts: PassOpts) -> i32 {
     let now = Utc::now();
     let Some(dir) = state_dir() else {
@@ -710,7 +722,13 @@ fn pass_inner(env: &dyn Env, dir: &Path, opts: &PassOpts, now: DateTime<Utc>) ->
     if opts.models_only {
         return models_pass(env, dir, opts, now);
     }
-    let mut state = read_state(dir);
+    let mut state = match usable_state(dir) {
+        Ok(s) => s,
+        Err(line) => {
+            println!("{line}");
+            return 1;
+        }
+    };
     let roster = pass_roster();
     let skip = skip_set();
     let only: Vec<String> = opts
@@ -776,7 +794,14 @@ fn pass_inner(env: &dyn Env, dir: &Path, opts: &PassOpts, now: DateTime<Utc>) ->
         // A pending update from an interrupted pass is resolved before anything else (a real pass
         // only; a dry run touches nothing).
         if !opts.dry_run {
-            if let Some(p) = read_pending(dir).into_iter().find(|p| p.engine == name) {
+            let pending = match read_pending(dir) {
+                Ok(p) => p,
+                Err(why) => {
+                    println!("c3 maintain: {why} - the pass ends here");
+                    return 1;
+                }
+            };
+            if let Some(p) = pending.into_iter().find(|p| p.engine == name) {
                 let (clause, action, resolved) = handle_pending(
                     env,
                     name,
@@ -875,7 +900,13 @@ fn models_pass(env: &dyn Env, dir: &Path, opts: &PassOpts, now: DateTime<Utc>) -
         println!("{MODELS_OFF_LINE}");
         return 0;
     }
-    let mut state = read_state(dir);
+    let mut state = match usable_state(dir) {
+        Ok(s) => s,
+        Err(line) => {
+            println!("{line}");
+            return 1;
+        }
+    };
     let roster = pass_roster();
     let self_exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
@@ -2036,7 +2067,13 @@ pub fn run_report() -> i32 {
         println!("c3 maintain: no codex home - set CODEX_HOME");
         return 0;
     };
-    let s = read_state(dir.as_path());
+    let s = match usable_state(&dir) {
+        Ok(s) => s,
+        Err(line) => {
+            println!("{line}");
+            return 0;
+        }
+    };
     let on = enabled();
     println!("c3 maintain");
     println!("  feature:   {}", if on { "on" } else { "off" });
@@ -2107,7 +2144,11 @@ pub fn hook_line(now: DateTime<Utc>) -> Option<String> {
         return None;
     }
     let dir = state_dir()?;
-    let mut state = read_state(&dir);
+    let mut state = match usable_state(&dir) {
+        Ok(s) => s,
+        // no pass runs until a person has looked: said each time, and none is started
+        Err(line) => return Some(line),
+    };
 
     // (a) a finished pass not yet reported → return its line once.
     if !state.reported && !state.report.is_empty() {
@@ -2684,10 +2725,59 @@ mod tests {
         assert!(engine_in_scope("codex", &none, &skip));
     }
 
+    /// A record that is there and cannot be used stops the pass before anything is run or written.
+    #[test]
+    fn a_pass_does_not_start_over_a_record_it_cannot_use() {
+        struct Nothing;
+        impl Env for Nothing {
+            fn run(
+                &self,
+                _: &str,
+                _: &[&str],
+                _: &[(&str, &str)],
+                _: Option<&Path>,
+            ) -> env::RunResult {
+                panic!("something was run");
+            }
+            fn http_get(
+                &self,
+                _: &str,
+                _: &[(&str, &str)],
+                _: env::GetPolicy,
+            ) -> Result<(u16, String), String> {
+                panic!("something was fetched");
+            }
+        }
+        for name in ["state.json", "pending.json"] {
+            for huge in [false, true] {
+                let dir = lock_dir("unusable");
+                let path = dir.join(name);
+                std::fs::write(&path, "{ damaged").unwrap();
+                if huge {
+                    let f = std::fs::File::options().write(true).open(&path).unwrap();
+                    f.set_len(c3_core::run_fs::MAX_READ + 1).unwrap();
+                }
+                let len = std::fs::metadata(&path).unwrap().len();
+                for models_only in [false, true] {
+                    let opts = PassOpts {
+                        models_only,
+                        ..Default::default()
+                    };
+                    assert_eq!(pass_inner(&Nothing, &dir, &opts, now()), 1, "{name} {huge}");
+                }
+                assert!(usable_state(&dir).unwrap_err().contains(name));
+                let rec = PendingUpdate::default();
+                assert_eq!(set_pending(&dir, rec).is_err(), name == "pending.json");
+                assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+
     #[test]
     fn the_pending_journal_round_trips() {
         let dir = lock_dir("pending");
-        assert!(read_pending(&dir).is_empty());
+        assert!(read_pending(&dir).unwrap().is_empty());
         set_pending(
             &dir,
             PendingUpdate {
@@ -2698,12 +2788,12 @@ mod tests {
             },
         )
         .unwrap();
-        let got = read_pending(&dir);
+        let got = read_pending(&dir).unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].previous, "1.0.77");
         assert_eq!(got[0].target, "1.0.80");
         clear_pending(&dir, "grok");
-        assert!(read_pending(&dir).is_empty());
+        assert!(read_pending(&dir).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
