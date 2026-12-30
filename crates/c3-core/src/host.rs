@@ -417,6 +417,25 @@ pub fn coordinator_host_detection() -> HostDetection {
 /// The `coordinator.source` value when the host's active model was read from its session transcript.
 pub const HOST_MODEL_SOURCE: &str = "host-model";
 
+/// The host and the id of the session this process belongs to, by the host's own variable; `None`
+/// for a host that gives none (Vibe, MiniMax Code) and outside a host.
+pub fn host_session_from(get: &dyn Fn(&str) -> Option<String>) -> Option<(&'static str, String)> {
+    let host = coordinator_host_from(get);
+    let var = match host {
+        "claude-code" => "CLAUDE_CODE_SESSION_ID",
+        "zcode" => "ZCODE_SESSION_ID",
+        "grok" => "GROK_SESSION_ID",
+        "antigravity" => "ANTIGRAVITY_CONVERSATION_ID",
+        "kimi-code" => "KIMI_CODE_SESSION_ID",
+        "codex" => "CODEX_SESSION_ID",
+        "qwen-code" => "QWEN_CODE_SESSION_ID",
+        "muse" => "MUSE_SESSION_ID",
+        _ => return None,
+    };
+    let id = get(var)?.trim().to_string();
+    (!id.is_empty()).then_some((host, id))
+}
+
 /// A host's session id when it is a clean `[A-Za-z0-9-]` id (1..=64 bytes, no traversal).
 fn clean_session_id(raw: &str) -> Option<&str> {
     let id = raw.trim();
@@ -1191,6 +1210,27 @@ mod tests {
     /// The resolver with the bare defaults (`openai`, no configured model).
     fn parse(value: &str, roster: Option<&[RosterEntry]>) -> Result<CoordinatorMatch, String> {
         resolve_coordinator_match(value, roster, &CodexDefaults::default())
+    }
+
+    #[test]
+    fn the_session_id_is_the_hosts_own() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            host_session_from(&|k| {
+                let hit = pairs.iter().find(|(n, _)| *n == k);
+                hit.map(|(_, v)| v.to_string())
+            })
+        };
+        let some = |h: &'static str, id: &str| Some((h, id.to_string()));
+        assert_eq!(
+            env(&[("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", " a ")]),
+            some("claude-code", "a")
+        );
+        assert_eq!(env(&[("GROK_SESSION_ID", "g")]), some("grok", "g"));
+        assert_eq!(env(&[("CODEX_SESSION_ID", "c")]), some("codex", "c"));
+        // another host's id is not this one's, and a host that gives none has none
+        assert_eq!(env(&[("CLAUDECODE", "1"), ("CODEX_SESSION_ID", "c")]), None);
+        assert_eq!(env(&[("VIBE_SESSION", "1")]), None);
+        assert_eq!(env(&[]), None);
     }
 
     #[test]

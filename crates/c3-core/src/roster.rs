@@ -163,6 +163,56 @@ pub struct RosterEntry {
     /// (0.2.19, `ext.c3.arena`) The Arena board row this entry's model corresponds to, for when the
     /// automatic name matching cannot find it (trimmed, at most 80 characters); `None` when none.
     pub arena: Option<String>,
+    /// (`c3 roster session`) For which roles this session's roster leaves the entry out, by
+    /// [`SessionRole`]. Never read from the roster file; all `false` without a session roster.
+    pub session_out: [bool; 3],
+}
+
+/// What a run asks of a roster entry, as a session's roster sorts it (`c3 roster session role`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionRole {
+    /// Every consultation that is not an advisor's: diff-review, checkpoint, acceptance, none.
+    Reviewer = 0,
+    /// The purposes framing, decision and stuck.
+    Advisor = 1,
+    /// `c3 work`.
+    Worker = 2,
+}
+
+impl SessionRole {
+    pub const ALL: [SessionRole; 3] = [
+        SessionRole::Reviewer,
+        SessionRole::Advisor,
+        SessionRole::Worker,
+    ];
+
+    /// The role a consultation of `purpose` asks for.
+    pub fn of_purpose(purpose: &str) -> SessionRole {
+        match purpose {
+            "framing" | "decision" | "stuck" => SessionRole::Advisor,
+            _ => SessionRole::Reviewer,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionRole::Reviewer => "reviewer",
+            SessionRole::Advisor => "advisor",
+            SessionRole::Worker => "worker",
+        }
+    }
+}
+
+/// The roster of one session in force over the roster file (`c3 roster session`): what it says, for
+/// the lines and records of a run. Which entries it leaves out is in [`RosterEntry::session_out`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SessionRoster {
+    /// `only #1 zai, #3 kimi; advisor #3 kimi (this claude-code session)`.
+    pub text: String,
+    /// The ledger's record of it.
+    pub record: Value,
+    /// Per [`SessionRole`]: whether it limits who takes that role.
+    pub limits: [bool; 3],
 }
 
 /// When (`YYYY-MM-DD`) and why a plan or a label was switched off; empty where nothing is recorded.
@@ -214,10 +264,48 @@ pub struct Roster {
     /// this build does not know ([`RosterEntry::unknown_engine`]). The roster still loads; these
     /// are surfaced by `c3 providers` as `warning: ...` lines.
     pub warnings: Vec<String>,
+    /// The session's roster in force; set by the `c3` loader of a routing path only, never here.
+    pub session: Option<SessionRoster>,
     pub error: String,
 }
 
 impl Roster {
+    /// Why this session's roster leaves `e` out of `role`; `None` when it does not.
+    pub fn session_out(&self, e: &RosterEntry, role: SessionRole) -> Option<String> {
+        e.session_out[role as usize].then(|| {
+            format!(
+                "outside this session's roster for the role {}",
+                role.as_str()
+            )
+        })
+    }
+
+    /// The refusal when this session's roster leaves no active entry that `can` take `role`.
+    pub fn session_nobody(
+        &self,
+        role: SessionRole,
+        can: &dyn Fn(&RosterEntry) -> bool,
+    ) -> Option<String> {
+        let s = self.session.as_ref()?;
+        let left = |e: &RosterEntry| !e.session_out[role as usize] && can(e);
+        if !s.limits[role as usize] || self.active_entries().any(left) {
+            return None;
+        }
+        Some(format!(
+            "this session's roster leaves nobody for the role {} ({}); nothing was started - `c3 roster session show` lists it, `c3 roster session clear` ends it",
+            role.as_str(),
+            s.text
+        ))
+    }
+
+    /// ` - this session's roster is in force: ...`, the end of a refusal; `""` without one.
+    pub fn session_note(&self) -> String {
+        self.session
+            .as_ref()
+            .map(|s| format!(" - this session's roster is in force: {}", s.text))
+            .unwrap_or_default()
+    }
+
     /// The entries that are NOT inactive, in roster order - the choke point every surface that
     /// selects, schedules, probes or lists reviewers/workers iterates instead of `entries`, so an
     /// inactive entry is invisible to it while its position stays stable (`entries` keeps it).
@@ -1313,6 +1401,7 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                 stands_in_for_matcher,
                 stands_in_for: None,
                 arena,
+                session_out: [false; 3],
             });
         }
     }

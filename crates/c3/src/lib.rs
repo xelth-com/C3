@@ -13,6 +13,7 @@
 pub mod providers;
 
 pub mod cli;
+pub mod roster_session;
 pub mod roster_tree;
 
 pub mod engines;

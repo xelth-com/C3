@@ -684,9 +684,11 @@ pub fn recommend_worker(
         .map(|m| ((m.provider.as_str(), m.model.as_str()), m))
         .collect();
 
+    // whom this session's roster leaves out of `c3 work` is no candidate
+    let out = |e: &RosterEntry| e.session_out[c3_core::roster::SessionRole::Worker as usize];
     let mut worker_entries: Vec<(WorkerTier, Option<SpareAllowance>, &RosterEntry)> = roster
         .active_entries()
-        .filter(|e| can_work(e))
+        .filter(|e| can_work(e) && !out(e))
         .map(|e| (classify_tier(e), spare(e), e))
         .collect();
     // a stable sort: whoever is equal keeps the roster's order
@@ -715,6 +717,7 @@ pub fn recommend_worker(
                     effective_stats_for_candidate(stats, kind_norm.as_deref());
                 classify_tier(e) == tier
                     && can_work(e)
+                    && !out(e)
                     && !out_providers.contains(&e.provider)
                     && escalation_reason(evaluated, rework, samples, survival, tampered).is_none()
             })

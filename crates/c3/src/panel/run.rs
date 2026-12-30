@@ -141,8 +141,16 @@ pub fn detach_foreground(mut o: Options, r: Resolved, _home: Option<&str>, votes
         .collect();
     members.sort_by_key(|m| m.position);
     let plan = format!(
-        "a review panel of {} of {} roster entries, {} (purpose {}, timeout {} s per member)",
-        b.seated_count, b.entry_count, b.concurrency.text, r.purpose_label, r.timeout_sec
+        "a review panel of {} of {} roster entries, {} (purpose {}, timeout {} s per member{})",
+        b.seated_count,
+        b.entry_count,
+        b.concurrency.text,
+        r.purpose_label,
+        r.timeout_sec,
+        b.session
+            .as_ref()
+            .map(|s| format!(", roster session: {}", s.text))
+            .unwrap_or_default()
     );
     let warnings = b.warnings.clone();
     o.drawn_panel = Some(b.route.clone());
@@ -206,6 +214,8 @@ struct Built {
     coordinator_warnings: Vec<String>,
     /// (0.2.16) the coordinator-lab line (`""` when the rule changed nothing).
     coordinator_lab_line: String,
+    /// This session's roster the seats were chosen by (`c3 roster session`).
+    session: Option<c3_core::roster::SessionRoster>,
     topics: Vec<String>,
     range_line: String,
     range_warning: String,
@@ -297,7 +307,8 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     let config = providers::read_codex_config(&providers::get_codex_config_path());
     let openai_base_url = std::env::var("OPENAI_BASE_URL").unwrap_or_default();
 
-    let roster = providers::read_reviewer_roster().map_err(|m| (m, 1))?;
+    let (roster, mut session_warnings) =
+        crate::roster_session::routing_roster(!o.dry_run).map_err(|m| (m, 1))?;
     if !roster.exists {
         let msg = if roster.disabled {
             "-Panel needs a reviewer roster, and CODEX_CONSULT_ROSTER=none switches it off."
@@ -336,7 +347,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         .map(|(u, _, _)| u)
         .unwrap_or_else(|_| chrono::Utc::now());
 
-    let ctx = providers::Ctx::for_consult(
+    let mut ctx = providers::Ctx::for_consult(
         config.clone(),
         providers::read_all_task_consults_health(&collab_root),
         roster.clone(),
@@ -344,6 +355,11 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         openai_base_url.clone(),
         utc_now,
     );
+    session_warnings.extend(ctx.let_named_model_in(&o.model, &o.engine, &o.purpose));
+    let session_role = c3_core::roster::SessionRole::of_purpose(&o.purpose);
+    if let Some(why) = ctx.roster.session_nobody(session_role, &|_| true) {
+        return Err((why, 1));
+    }
     // (wave 26b, D16 b) the new prompt's estimated token size ((ask + brief) / 4 chars a token);
     // a member whose context window the brief alone would overflow is skipped before its start
     // (inside `panel_members`, before the light gate, as `Select-PanelMembers` does).
@@ -377,6 +393,12 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         plan::resolve_required_reviewers(&roster, &o.require, &o.purpose, require_given, true);
     if !required.error.is_empty() {
         return Err((format!("{}.", required.error), 1));
+    }
+    for m in &required.dropped {
+        session_warnings.push(format!(
+            "the roster file requires '{m}' on {}, and this session's roster leaves it out: not required in this run",
+            o.purpose
+        ));
     }
     let mut required_problems: Vec<String> = Vec::new();
     for &pos in &required.positions {
@@ -528,9 +550,10 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
                 selection.error
             } else {
                 format!(
-                    "no reviewer of the roster '{}' is eligible for this panel; nothing was started (run {} for the full picture)",
+                    "no reviewer of the roster '{}' is eligible for this panel; nothing was started (run {} for the full picture){}",
                     roster.path,
-                    c3_core::spelling::providers_cmd()
+                    c3_core::spelling::providers_cmd(),
+                    roster.session_note()
                 )
             },
             1,
@@ -574,7 +597,8 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             .collect()
     };
 
-    let mut warnings: Vec<String> = route.warnings.clone();
+    let mut warnings: Vec<String> = session_warnings;
+    warnings.extend(route.warnings.iter().cloned());
 
     // Roles: `-Role` names one role for every seat; `-Roles` assigns by score rank + willingness.
     let mut role_of: HashMap<i64, String> = HashMap::new();
@@ -973,6 +997,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         warnings,
         coordinator_warnings,
         coordinator_lab_line,
+        session: roster.session.clone(),
         topics,
         range_line,
         range_warning,
@@ -1221,6 +1246,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     }
     if !b.topics.is_empty() {
         println!("Topics: {}", b.topics.join(", "));
+    }
+    if let Some(s) = &b.session {
+        println!("Roster session: {}", s.text);
     }
     if !b.coordinator_lab_line.is_empty() {
         println!("{}", b.coordinator_lab_line);
@@ -2676,6 +2704,10 @@ fn build_spec(
         routing: Some(b.routing_value.clone()),
         role: ru.role.clone(),
         roles_note: b.roles_note.clone(),
+        session: b
+            .session
+            .as_ref()
+            .map(|s| (s.text.clone(), s.record.clone())),
         panel_warnings: {
             let mut w = b.warnings.clone();
             if !ru.new_thread.is_empty() {

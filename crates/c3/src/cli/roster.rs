@@ -3,6 +3,9 @@
 
 use clap::{Args, Subcommand};
 
+use c3_core::roster::SessionRole;
+
+use crate::roster_session::{self, Change};
 use crate::roster_tree::{self, Kind};
 
 /// Arguments of `c3 roster`.
@@ -25,6 +28,73 @@ pub enum RosterAction {
     Off(OffArgs),
     /// Switch a plan or a label on again.
     On(ItemArgs),
+    /// Whom this session uses; the roster file stays as it is.
+    Session(SessionArgs),
+}
+
+/// Arguments of `c3 roster session`.
+#[derive(Args, Debug)]
+pub struct SessionArgs {
+    #[command(subcommand)]
+    pub action: SessionAction,
+}
+
+/// The forms of `c3 roster session`. A name is `#<n>`, a label or `<label> :: <model>`.
+#[derive(Subcommand, Debug)]
+pub enum SessionAction {
+    /// Use only these (drops an earlier `only` and `also`; the roles stay).
+    Only(NamesArgs),
+    /// These too; an on-request entry named by `#<n>` or its full name may then be seated.
+    Also(NamesArgs),
+    /// Only these take this role in this session.
+    Role(RoleArgs),
+    /// What is in force, and who is left for each role.
+    Show(ShowArgs),
+    /// End it: the whole roster is in force again.
+    Clear,
+}
+
+/// The names of `c3 roster session only` and `also`.
+#[derive(Args, Debug)]
+pub struct NamesArgs {
+    #[arg(required = true)]
+    pub names: Vec<String>,
+}
+
+/// Arguments of `c3 roster session role`.
+#[derive(Args, Debug)]
+pub struct RoleArgs {
+    /// reviewer, advisor (framing, decision, stuck) or worker (`c3 work`).
+    #[arg(value_parser = ["reviewer", "advisor", "worker"])]
+    pub role: String,
+    #[arg(required = true)]
+    pub names: Vec<String>,
+}
+
+/// Arguments of `c3 roster session show`.
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// Emit a JSON object instead of the text.
+    #[arg(long)]
+    pub json: bool,
+}
+
+impl SessionAction {
+    fn run(&self) -> Result<String, String> {
+        match self {
+            SessionAction::Only(a) => roster_session::set(Change::Only, &a.names),
+            SessionAction::Also(a) => roster_session::set(Change::Also, &a.names),
+            SessionAction::Role(a) => {
+                let role = SessionRole::ALL
+                    .into_iter()
+                    .find(|r| r.as_str() == a.role)
+                    .ok_or_else(|| format!("no role '{}'", a.role))?;
+                roster_session::set(Change::Role(role), &a.names)
+            }
+            SessionAction::Show(a) => roster_session::show(a.json),
+            SessionAction::Clear => roster_session::clear(),
+        }
+    }
 }
 
 /// The name of what is switched.
@@ -56,7 +126,11 @@ impl RosterArgs {
     /// offers a child too, `off` and `on` are refused. The binary and [`run`] both ask it.
     pub fn child_gate(&self) -> super::ChildGate {
         match self.action {
-            None => super::ChildGate::Mcp("c3_roster"),
+            None
+            | Some(RosterAction::Session(SessionArgs {
+                action: SessionAction::Show(_),
+            })) => super::ChildGate::Mcp("c3_roster"),
+            Some(RosterAction::Session(_)) => super::ChildGate::Refused("c3 roster session"),
             Some(_) => super::ChildGate::Refused("c3 roster off/on"),
         }
     }
@@ -87,6 +161,7 @@ pub fn run(args: RosterArgs) -> i32 {
             let (item, kind) = a.named();
             roster_tree::switch(item, kind, None)
         }
+        Some(RosterAction::Session(a)) => a.action.run(),
     };
     match done {
         Ok(text) => {

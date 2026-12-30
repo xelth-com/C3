@@ -141,9 +141,60 @@ fn is_child_allowed_tool(name: &str) -> bool {
     CHILD_READ_ONLY_TOOLS.contains(&name)
 }
 
-/// Whether a call of `c3_roster` writes (its `off` and `on`): not offered to a child.
+/// Whether a call of `c3_roster` writes (its `off` and `on`, and a change of the session's roster): not offered to a child.
 fn roster_write(name: &str, args: &Value) -> bool {
-    name == "c3_roster" && opt_str(args, "action").is_some_and(|a| a != "view")
+    name == "c3_roster"
+        && opt_str(args, "action").is_some_and(|a| a != "view" && a != "session_show")
+}
+
+/// The actions of `c3_roster`.
+const ROSTER_ACTIONS: &[&str] = &[
+    "view",
+    "off",
+    "on",
+    "session_only",
+    "session_also",
+    "session_role",
+    "session_show",
+    "session_clear",
+];
+
+/// The arguments of `c3 roster` for a `session_` action of `c3_roster`.
+fn session_argv(form: &str, args: &Value) -> Result<Vec<String>, String> {
+    let takes = |k: &str| match form {
+        "only" | "also" => k == "names",
+        "role" => k == "names" || k == "role",
+        "show" => k == "json",
+        _ => false,
+    };
+    if let Some(k) = [
+        "lab", "item", "plan", "label", "why", "names", "role", "json",
+    ]
+    .into_iter()
+    .find(|k| args.get(*k).is_some() && !takes(k))
+    {
+        return Err(format!("'{k}' does not go with action session_{form}"));
+    }
+    let mut v = vec!["session".to_string(), form.to_string()];
+    if form == "show" && opt_bool(args, "json") {
+        v.push("--json".into());
+    }
+    if form == "role" {
+        let role = req_str(args, "role")?;
+        validate_enum(&role, &["reviewer", "advisor", "worker"], "role")?;
+        v.push(role);
+    }
+    if takes("names") {
+        let names: Vec<String> = args
+            .get("names")
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().map(|n| n.as_str().map(String::from)).collect())
+            .filter(|n: &Vec<String>| !n.is_empty())
+            .ok_or("'names' must be a non-empty array of strings")?;
+        v.push("--".into());
+        v.extend(names);
+    }
+    Ok(v)
 }
 
 /// (0.2.16, F04) The `c3` argv (without the program) this server runs for one of the tools it
@@ -385,7 +436,11 @@ fn call_tool_with_child(
         }
         if roster_write(name, args) {
             return Err(format!(
-                "c3_roster with action off or on is refused inside a C3 child ({})",
+                "c3_roster with action {} is refused inside a C3 child ({})",
+                match opt_str(args, "action") {
+                    Some(a) if a.starts_with("session_") => a,
+                    _ => "off or on".to_string(),
+                },
                 child.reason()
             ));
         }
@@ -471,8 +526,19 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
         }
         "c3_roster" => {
             let action = opt_str(args, "action").unwrap_or_else(|| "view".into());
-            validate_enum(&action, &["view", "off", "on"], "action")?;
+            validate_enum(&action, ROSTER_ACTIONS, "action")?;
             v.push("roster".into());
+            if let Some(form) = action.strip_prefix("session_") {
+                return session_argv(form, args).map(|rest| {
+                    v.extend(rest);
+                    (v, DEFAULT_TIMEOUT)
+                });
+            }
+            for k in ["names", "role"] {
+                if args.get(k).is_some() {
+                    return Err(format!("'{k}' goes with the session_ actions"));
+                }
+            }
             // `--flag=value` and `--`: no value can be read as an option
             if action == "view" {
                 if let Some(k) = ["item", "plan", "label", "why"]
@@ -486,8 +552,8 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 }
                 if let Some(lab) = opt_str(args, "lab") {
                     // a lab of that name, not the subcommand
-                    if ["off", "on", "help"].contains(&lab.as_str()) {
-                        return Err(format!("no lab '{lab}': to switch, pass action '{lab}'"));
+                    if ["off", "on", "session", "help"].contains(&lab.as_str()) {
+                        return Err(format!("no lab '{lab}': name it as the action"));
                     }
                     v.push("--".into());
                     v.push(lab);
@@ -1626,13 +1692,15 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_roster",
-            "description": "The reviewers and workers as a tree: per lab its native route and its fallback routes, what is switched off, and what the machine knows but the roster lacks (signed-in engines, models of a plan's list, plans whose recorded failures say no access) - the same output as `c3 roster`. `lab` shows one lab in full, with since when and why something is off. action `off` / `on` switches every entry of a plan or a label (writes the roster file; positions stay): ask the user before you switch. The view changes nothing and asks no network.",
+            "description": "The reviewers and workers as a tree: per lab its native route and its fallback routes, what is switched off, and what the machine knows but the roster lacks (signed-in engines, models of a plan's list, plans whose recorded failures say no access) - the same output as `c3 roster`. `lab` shows one lab in full, with since when and why something is off. action `off` / `on` switches every entry of a plan or a label (writes the roster file; positions stay): ask the user before you switch. When the user says whom to use in THIS session, set it yourself with the `session_` actions (the roster file stays): `session_only` = only these, `session_also` = these too (an on-request one by `#n`), `session_role` = these take the role reviewer, advisor (framing, decision, stuck) or worker, `session_show`, `session_clear`. The view changes nothing and asks no network.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["view", "off", "on"], "description": "Default view." },
+                    "action": { "type": "string", "enum": ROSTER_ACTIONS, "description": "Default view." },
+                    "names": { "type": "array", "items": { "type": "string" }, "description": "session_only / session_also / session_role: `#<n>`, a label, or `<label> :: <model>`." },
+                    "role": { "type": "string", "enum": ["reviewer", "advisor", "worker"], "description": "session_role: which role the names take." },
                     "lab": { "type": "string", "description": "view: this lab in full." },
-                    "json": { "type": "boolean", "description": "view: a JSON object, nothing shortened (default false)." },
+                    "json": { "type": "boolean", "description": "view / session_show: a JSON object, nothing shortened (default false)." },
                     "item": { "type": "string", "description": "off / on: a plan slug or a provider label; `plan` or `label` instead when the name is both." },
                     "plan": { "type": "string", "description": "off / on: the plan slug." },
                     "label": { "type": "string", "description": "off / on: the provider label." },
@@ -2177,9 +2245,63 @@ mod tests {
             json!({ "action": "add", "item": "p" }),
             json!({ "plan": "p" }),
             json!({ "lab": "off" }),
+            json!({ "lab": "session" }),
+            json!({ "names": ["#1"] }),
+            json!({ "action": "session_only" }),
+            json!({ "action": "session_only", "names": [] }),
+            json!({ "action": "session_only", "names": ["#1"], "role": "worker" }),
+            json!({ "action": "session_role", "names": ["#1"] }),
+            json!({ "action": "session_role", "names": ["#1"], "role": "boss" }),
+            json!({ "action": "session_clear", "names": ["#1"] }),
         ] {
             assert!(argv(bad.clone()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn c3_roster_sets_and_shows_the_sessions_roster() {
+        let argv = |a: Value| build_argv("c3_roster", &a).map(|(v, _)| v.join(" "));
+        for (args, want) in [
+            (
+                json!({ "action": "session_only", "names": ["#1", "a :: b"] }),
+                "roster session only -- #1 a :: b",
+            ),
+            (
+                json!({ "action": "session_also", "names": ["--json"] }),
+                "roster session also -- --json",
+            ),
+            (
+                json!({ "action": "session_role", "role": "worker", "names": ["w"] }),
+                "roster session role worker -- w",
+            ),
+            (
+                json!({ "action": "session_show", "json": true }),
+                "roster session show --json",
+            ),
+            (json!({ "action": "session_clear" }), "roster session clear"),
+        ] {
+            assert_eq!(argv(args).unwrap(), want);
+        }
+        for action in [
+            "session_only",
+            "session_also",
+            "session_role",
+            "session_clear",
+        ] {
+            let args = json!({ "action": action, "names": ["#1"], "role": "worker" });
+            assert!(child_tool_argv("c3_roster", &args).is_err(), "{action}");
+            let why = call_tool_with_child("c3_roster", &args, Some(ChildContext::Marked));
+            assert_eq!(
+                why.unwrap_err(),
+                format!(
+                    "c3_roster with action {action} is refused inside a C3 child (C3_CHILD is set)"
+                )
+            );
+        }
+        assert_eq!(
+            child_tool_argv("c3_roster", &json!({ "action": "session_show" })).unwrap(),
+            ["roster", "session", "show"]
+        );
     }
 
     #[test]

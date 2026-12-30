@@ -372,7 +372,7 @@ fn lab_line(lab: &str, leaves: &[Leaf], machine: &dyn Fn(&str) -> OnMachine) -> 
 }
 
 /// As many of `names` as fit into [`NAMES_CHARS`], and how many more there are.
-fn capped(names: &[String]) -> String {
+pub(crate) fn capped(names: &[String]) -> String {
     let mut text = String::new();
     let mut left = names.len();
     for name in names {
