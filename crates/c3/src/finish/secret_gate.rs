@@ -73,16 +73,45 @@ fn diff_is_binary(diff: &str) -> bool {
         .any(|l| l.starts_with("Binary files ") || l == "GIT binary patch")
 }
 
+/// What the gate looks at: the index against HEAD, or one tree (or commit) against another.
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Staged,
+    Trees(&'a str, &'a str),
+}
+
+impl Change<'_> {
+    /// `git diff` for it, without the paths.
+    fn diff(self, repo_root: &Path) -> Command {
+        let mut c = Command::new("git");
+        c.arg("-C").arg(repo_root).arg("diff");
+        match self {
+            Change::Staged => c.arg("--cached"),
+            Change::Trees(from, to) => c.args([from, to]),
+        };
+        c
+    }
+}
+
+/// [`scan_staged`] for what `to` has and `from` has not.
+pub fn scan_change(repo_root: &Path, from: &str, to: &str, allow: &[String]) -> Vec<SecretHit> {
+    scan(repo_root, Change::Trees(from, to), allow)
+}
+
 /// Run the gate over every staged file in `repo_root`, skipping any path in `allow`.
 /// Returns the refused files (empty = clean). Scans only the ADDED lines of each
 /// added/copied/modified/renamed file (`git diff --cached -U0`); deletions carry no added
 /// content and are not scanned.
 pub fn scan_staged(repo_root: &Path, allow: &[String]) -> Vec<SecretHit> {
+    scan(repo_root, Change::Staged, allow)
+}
+
+fn scan(repo_root: &Path, change: Change, allow: &[String]) -> Vec<SecretHit> {
     let allow: std::collections::BTreeSet<String> =
         allow.iter().map(|a| a.replace('\\', "/")).collect();
     let mut hits = Vec::new();
     // Fail closed: what cannot be read cannot be shown clean (Astra, review-2026-10-30).
-    let Some(paths) = staged_text_paths(repo_root) else {
+    let Some(paths) = changed_paths(repo_root, change) else {
         hits.push(SecretHit {
             path: STAGED_LIST_PSEUDO_PATH.into(),
             kinds: UNREADABLE.into(),
@@ -102,7 +131,7 @@ pub fn scan_staged(repo_root: &Path, allow: &[String]) -> Vec<SecretHit> {
             // still carry private key material. `--allow-secret <path>` is the only way through (Muse,
             // review-2026-10-30).
             is_key_container(&path).then(|| KEY_CONTAINER.to_string()),
-            scan_staged_content(repo_root, &path),
+            scan_content(repo_root, change, &path),
         ]
         .into_iter()
         .flatten()
@@ -118,15 +147,15 @@ pub fn scan_staged(repo_root: &Path, allow: &[String]) -> Vec<SecretHit> {
 }
 
 /// The kinds the staged content of `path` holds, [`UNREADABLE`] when it cannot be read.
-fn scan_staged_content(repo_root: &Path, path: &str) -> Option<String> {
-    let Some(diff) = staged_diff(repo_root, path) else {
+fn scan_content(repo_root: &Path, change: Change, path: &str) -> Option<String> {
+    let Some(diff) = diff_of(repo_root, change, path) else {
         return Some(UNREADABLE.into());
     };
     // A binary (or NUL-bearing) staged change carries no added text lines, so scan the whole
     // staged blob (`git show :<path>`, lossy); a text change scans only its added lines. Either
     // read failing fails closed (Muse, review-2026-10-30).
     if diff_is_binary(&diff) {
-        match staged_blob(repo_root, path) {
+        match blob_of(repo_root, change, path) {
             Some(blob) => scan_staged_text(&blob),
             None => Some(UNREADABLE.into()),
         }
@@ -199,17 +228,10 @@ fn is_key_container(path: &str) -> bool {
 /// The staged, non-deleted paths (`git diff --cached --name-only --diff-filter=ACMRT -z`);
 /// `None` when git cannot list them. `T` (typechange, e.g. a file becoming a symlink or vice
 /// versa) is included so such an entry is scanned too (Muse, review-2026-10-30).
-fn staged_text_paths(repo_root: &Path) -> Option<Vec<String>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args([
-            "diff",
-            "--cached",
-            "--name-only",
-            "--diff-filter=ACMRT",
-            "-z",
-        ])
+fn changed_paths(repo_root: &Path, change: Change) -> Option<Vec<String>> {
+    let out = change
+        .diff(repo_root)
+        .args(["--name-only", "--diff-filter=ACMRT", "-z"])
         .output();
     match out {
         Ok(o) if o.status.success() => Some(
@@ -226,11 +248,10 @@ fn staged_text_paths(repo_root: &Path) -> Option<Vec<String>> {
 /// The staged, zero-context unified diff of `path` against HEAD
 /// (`git diff --cached -U0 -- <path>`), or `None` if it cannot be read. A binary file's diff
 /// carries no `+` lines ("Binary files ... differ"), so it contributes nothing to the scan.
-fn staged_diff(repo_root: &Path, path: &str) -> Option<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(["diff", "--cached", "-U0", "--"])
+fn diff_of(repo_root: &Path, change: Change, path: &str) -> Option<String> {
+    let out = change
+        .diff(repo_root)
+        .args(["-U0", "--"])
         .arg(path)
         .output()
         .ok()?;
@@ -243,12 +264,15 @@ fn staged_diff(repo_root: &Path, path: &str) -> Option<String> {
 
 /// The staged (index) blob of `path` (`git show :<path>`), raw bytes, or `None` if it cannot be
 /// read. Used to scan a binary staged change the unified diff cannot show as text lines.
-fn staged_blob(repo_root: &Path, path: &str) -> Option<Vec<u8>> {
+fn blob_of(repo_root: &Path, change: Change, path: &str) -> Option<Vec<u8>> {
     let out = Command::new("git")
         .arg("-C")
         .arg(repo_root)
         .arg("show")
-        .arg(format!(":{path}"))
+        .arg(match change {
+            Change::Staged => format!(":{path}"),
+            Change::Trees(_, to) => format!("{to}:{path}"),
+        })
         .output()
         .ok()?;
     if out.status.success() {

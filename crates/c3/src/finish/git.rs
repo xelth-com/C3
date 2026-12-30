@@ -22,6 +22,77 @@ fn git(repo_root: &Path, args: &[&str]) -> Result<(bool, Vec<u8>, String), Strin
     ))
 }
 
+/// The output of a git command that reads `input`; `Err` when it fails.
+pub(super) fn git_with_input(
+    repo_root: &Path,
+    args: &[&str],
+    input: &[u8],
+) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let failed = |e: String| format!("git {} failed: {e}", args[0]);
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| failed(e.to_string()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // a command that does not read it has ended by itself
+        let _ = stdin.write_all(input);
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| failed(e.to_string()))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(failed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ))
+    }
+}
+
+/// The one id a git command prints.
+fn id(repo_root: &Path, args: &[&str]) -> Result<String, String> {
+    let out = git_with_input(repo_root, args, b"")?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// The id of the tree a commit of the index as it is now would have.
+pub fn index_tree(repo_root: &Path) -> Result<String, String> {
+    id(repo_root, &["write-tree"])
+}
+
+/// The id of the tree without a file: what the first commit is compared with.
+pub fn empty_tree(repo_root: &Path) -> Result<String, String> {
+    id(repo_root, &["hash-object", "-t", "tree", "--stdin"])
+}
+
+/// The parents of a commit.
+pub fn parents(repo_root: &Path, commit: &str) -> Result<Vec<String>, String> {
+    let line = id(repo_root, &["rev-list", "--parents", "-n", "1", commit])?;
+    Ok(line.split(' ').skip(1).map(str::to_string).collect())
+}
+
+/// The message of a commit.
+pub fn message_of(repo_root: &Path, commit: &str) -> Result<String, String> {
+    id(repo_root, &["log", "-1", "--format=%B", commit])
+}
+
+/// Set HEAD's branch back from `commit` to `old` (`None`: there was no commit), index and files untouched.
+/// git does it only while HEAD still is `commit`.
+pub fn take_back(repo_root: &Path, commit: &str, old: Option<&str>) -> Result<(), String> {
+    let why = "c3 finish: commit taken back";
+    match old {
+        Some(old) => id(repo_root, &["update-ref", "-m", why, "HEAD", old, commit]),
+        None => id(repo_root, &["update-ref", "-m", why, "-d", "HEAD", commit]),
+    }
+    .map(|_| ())
+}
+
 /// `git status --porcelain=v1 -z` raw bytes.
 pub fn status_porcelain_z(repo_root: &Path) -> Result<Vec<u8>, String> {
     let (ok, stdout, err) = git(repo_root, &["status", "--porcelain=v1", "-z"])?;
@@ -130,9 +201,19 @@ pub fn unstage(repo_root: &Path, paths: &[String]) -> Result<(), String> {
 /// The staged changes as `(status_char, path)` from `git diff --cached --name-status -z`.
 /// For a rename/copy the NEW path is reported.
 pub fn staged_name_status(repo_root: &Path) -> Result<Vec<(char, String)>, String> {
-    let (ok, stdout, err) = git(repo_root, &["diff", "--cached", "--name-status", "-z"])?;
+    name_status(repo_root, &["--cached"])
+}
+
+/// What differs between two trees (or commits), as [`staged_name_status`] lists it.
+pub fn changes(repo_root: &Path, from: &str, to: &str) -> Result<Vec<(char, String)>, String> {
+    name_status(repo_root, &[from, to])
+}
+
+fn name_status(repo_root: &Path, of: &[&str]) -> Result<Vec<(char, String)>, String> {
+    let args = [&["diff", "--name-status", "-z"], of].concat();
+    let (ok, stdout, err) = git(repo_root, &args)?;
     if !ok {
-        return Err(format!("git diff --cached failed: {err}"));
+        return Err(format!("git diff failed: {err}"));
     }
     let s = String::from_utf8_lossy(&stdout);
     let mut it = s.split('\0').filter(|t| !t.is_empty());

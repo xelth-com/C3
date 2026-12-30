@@ -18,6 +18,7 @@
 
 pub mod checks;
 pub mod git;
+mod hidden;
 pub mod journal;
 pub mod manifest;
 pub mod never_commit;
@@ -72,6 +73,8 @@ pub struct LeftOut {
     pub untracked: Vec<String>,
     /// (`--staged-only`) Tracked files with changes that are not in the index.
     pub unstaged: Vec<String>,
+    /// Tracked files with changes git was told not to look at ([`hidden`]).
+    pub hidden: Vec<String>,
 }
 
 impl LeftOut {
@@ -87,6 +90,7 @@ impl LeftOut {
             } else {
                 Vec::new()
             },
+            hidden: hidden::changed(repo)?,
         })
     }
 
@@ -121,6 +125,13 @@ impl LeftOut {
                 self.unstaged.len()
             ),
             &self.unstaged,
+        );
+        section(
+            format!(
+                "NOT committed: {} tracked file(s) with changes, not taken: git was told to ignore changes of it (assume-unchanged, skip-worktree or core.fileMode=false; C3 leaves that setting alone):",
+                self.hidden.len()
+            ),
+            &self.hidden,
         );
         out
     }
@@ -213,6 +224,9 @@ pub struct FinishResult {
     pub checks: ChecksOutcome,
     /// (0.4.0) Files C3 itself made in this run and committed although nobody named them.
     pub generated: Vec<String>,
+    /// (0.4.0) What the commit has beside what C3 had checked and handed to git, as `A/M/D path`: the
+    /// repository's own commit hook did that. It passed the same gates.
+    pub hook_changed: Vec<String>,
 }
 
 /// The outcome of a successful [`run_fail`].
@@ -237,6 +251,9 @@ pub enum FinishError {
     MessageSecret(String),
     /// (0.2.5) A pre-finish check failed; nothing was written, staged or committed.
     CheckFailed(checks::CheckFailure),
+    /// The commit was made with something in it that is never committed (the lines), brought in by a commit
+    /// hook; what became of the commit.
+    Hook(Vec<String>, String),
     /// A git or I/O failure.
     Other(String),
 }
@@ -282,6 +299,16 @@ impl std::fmt::Display for FinishError {
                 "refusing to commit: the commit message carries a secret-shaped value ({kinds}); --allow-secret cannot exempt the message - rewrite the message and run finish again"
             ),
             FinishError::CheckFailed(c) => write!(f, "{c}"),
+            FinishError::Hook(lines, outcome) => {
+                writeln!(
+                    f,
+                    "refusing the commit: it is not what C3 had checked - a commit hook of the repository changed it, and this may not be committed:"
+                )?;
+                for l in lines {
+                    writeln!(f, "  {l}")?;
+                }
+                write!(f, "{outcome}")
+            }
             FinishError::Other(e) => write!(f, "{e}"),
         }
     }
@@ -354,6 +381,75 @@ fn hand_off_snapshot(
     }
 }
 
+/// Commit the index, whose tree C3 has checked as `tree`, and read back from the commit what it holds: the
+/// commit's id, its changes and what a hook added to `tree`. What a hook brought passes the gates too; when one
+/// refuses, the commit is taken back.
+#[allow(clippy::type_complexity)]
+fn commit_checked(
+    opts: &FinishOpts,
+    tree: &str,
+) -> Result<(String, Vec<(char, String)>, Vec<(char, String)>), FinishError> {
+    let repo = &opts.repo_root;
+    let old = git::head(repo);
+    git::commit(repo, &opts.message, opts.allow_empty).map_err(FinishError::Other)?;
+    let commit = git::head(repo)
+        .ok_or_else(|| FinishError::Other("the commit cannot be read back".to_string()))?;
+    let read = || -> Result<_, String> {
+        let before = old.clone().map_or_else(|| git::empty_tree(repo), Ok)?;
+        Ok((
+            git::changes(repo, &before, &commit)?,
+            git::changes(repo, tree, &commit)?,
+            secret_gate::scan_message(&git::message_of(repo, &commit)?),
+        ))
+    };
+    let mut refused = Vec::new();
+    match read() {
+        Ok((committed, by_hook, message)) => {
+            refused.extend(
+                by_hook
+                    .iter()
+                    .filter(|(c, p)| *c != 'D' && never_commit::is_never_commit(p))
+                    .map(|(_, p)| format!("{}: a machine-local run file", shown_path(p))),
+            );
+            if !by_hook.is_empty() {
+                let hits = secret_gate::scan_change(repo, tree, &commit, &opts.allow_secret);
+                refused.extend(hits.iter().map(SecretHit::line));
+            }
+            refused.extend(message.map(|kinds| format!("the commit message: {kinds}")));
+            if refused.is_empty() {
+                return Ok((commit, committed, by_hook));
+            }
+        }
+        Err(e) => refused.push(format!("the commit cannot be read back ({e})")),
+    }
+    // only the very commit this run made: right on top of what was HEAD, and still HEAD
+    let parents = git::parents(repo, &commit).unwrap_or_default();
+    let outcome = if parents.first() != old.as_ref() {
+        Err("another commit came in between".to_string())
+    } else {
+        git::take_back(repo, &commit, old.as_deref())
+    };
+    let outcome = match outcome {
+        Ok(()) => format!(
+            "The commit was taken back; its content is still staged{}. Correct the hook, or pass --allow-secret <path> for a file you have reviewed.",
+            if parents.len() > 1 {
+                ", but it was a merge, which has to be started again"
+            } else {
+                ""
+            }
+        ),
+        Err(why) => format!(
+            "The commit {} STANDS, it could not be taken back ({why}): do not push it before you have looked at it.",
+            commit.chars().take(7).collect::<String>()
+        ),
+    };
+    Err(FinishError::Hook(refused, outcome))
+}
+
+fn entry_lines(entries: &[(char, String)]) -> Vec<String> {
+    entries.iter().map(|(c, p)| format!("{c} {p}")).collect()
+}
+
 /// `c3 finish`: make sure the project folder is in place, write the report and journal, stage,
 /// unstage the never-commit set, gate on secrets, commit, and - when asked - write the hand-off
 /// snapshot.
@@ -389,6 +485,23 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         }
         Staging::All => {}
     }
+    // (0.4.0) `--staged-only` commits the index the caller made, not what a check makes of it
+    let asked = match opts.staging {
+        Staging::IndexOnly => Some(git::index_tree(repo).map_err(FinishError::Other)?),
+        _ => None,
+    };
+    let index_as_asked = || -> Result<(), FinishError> {
+        let Some(asked) = &asked else { return Ok(()) };
+        let now = git::index_tree(repo).map_err(FinishError::Other)?;
+        if now == *asked {
+            return Ok(());
+        }
+        let changed = git::changes(repo, asked, &now).map_err(FinishError::Other)?;
+        Err(FinishError::Other(format!(
+            "refusing to finish: --staged-only, and the index was changed after it was handed over (a pre-finish check, or another process): {}; nothing was committed - look at the index and run c3 finish again",
+            entry_lines(&changed).join(", ")
+        )))
+    };
 
     // 0a. (0.2.5) The repository's own pre-finish checks, before anything is written or staged: a
     //     failing one refuses with nothing changed. `--skip-checks` goes on and says so.
@@ -416,6 +529,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
             ..Default::default()
         }
     };
+    index_as_asked()?;
 
     // 0b. The project folder (an existing `.eck/` moved once, stubs, the `.gitignore` line - before
     //     the staging, so a `.gitignore` change is part of the commit).
@@ -455,7 +569,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         Staging::IndexOnly => {}
     }
 
-    // 4. Unstage the never-commit set (an index taken as it is holds none, see 0-1).
+    // 4. Unstage the never-commit set (an index taken as it is holds none, see 0-1 and `index_as_asked`).
     let to_unstage = if opts.staging == Staging::IndexOnly {
         Vec::new()
     } else {
@@ -465,7 +579,10 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     git::unstage(repo, &to_unstage).map_err(FinishError::Other)?;
     let left_out = LeftOut::read(repo, &opts.staging).map_err(FinishError::Other)?;
 
-    // 5. Secret gate over the STAGED content. On a hit, nothing is unstaged.
+    // 5. Secret gate over the STAGED content. On a hit, nothing is unstaged. What comes into the index after
+    //    this tree was read is no part of it, and looked at when the commit is there.
+    index_as_asked()?;
+    let tree = git::index_tree(repo).map_err(FinishError::Other)?;
     let hits = secret_gate::scan_staged(repo, &opts.allow_secret);
     if !hits.is_empty() {
         return Err(FinishError::Secrets(hits));
@@ -476,20 +593,19 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     if staged_entries.is_empty() && !opts.allow_empty {
         return Err(FinishError::NothingToCommit(left_out));
     }
-    let generated: Vec<String> = staged_entries
+
+    // 7. Commit (the message verbatim; the coordinator adds its trailers). What is reported is what the commit
+    //    holds.
+    let (commit, committed, by_hook) = commit_checked(opts, &tree)?;
+    let left_out = LeftOut::read(repo, &opts.staging).unwrap_or(left_out);
+    let generated: Vec<String> = committed
         .iter()
         .filter(|(c, p)| own_gitignore && *c == 'A' && p == ".gitignore")
         .map(|(_, p)| p.clone())
         .collect();
-    let staged: Vec<String> = staged_entries
-        .iter()
-        .map(|(c, p)| format!("{c} {p}"))
-        .collect();
-
-    // 7. Commit (the message verbatim; the coordinator adds its trailers).
-    git::commit(repo, &opts.message, opts.allow_empty).map_err(FinishError::Other)?;
-    let commit = git::head(repo).unwrap_or_default();
-    let committed_paths: Vec<String> = staged_entries.into_iter().map(|(_, p)| p).collect();
+    let staged = entry_lines(&committed);
+    let hook_changed = entry_lines(&by_hook);
+    let committed_paths: Vec<String> = committed.into_iter().map(|(_, p)| p).collect();
     crate::work::record::record_finish_survival(
         repo,
         &collab,
@@ -515,6 +631,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
         folder_notes: ensured.notes(),
         checks: check_outcome,
         generated,
+        hook_changed,
     })
 }
 
