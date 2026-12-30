@@ -84,7 +84,7 @@ pub struct RosterEntry {
     /// names none (the run then takes the purpose default). An explicit `--timeout-sec` still wins.
     pub timeout_sec: i64,
     /// (wave 26b, D12) the member's stall cut in seconds without an event (>= 0; `0` = off); `-1`
-    /// when the entry names none (the run then takes `--stall-sec`, else 900).
+    /// when the entry names none (the run then takes `--stall-sec`, else 900, or 1800 at effort max / xhigh).
     pub stall_sec: i64,
     /// (wave 26b, D16) the reviewer's context window in tokens (>= 32000); `0` when the entry
     /// names none (no context budgeting for this reviewer).

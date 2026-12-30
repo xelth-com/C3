@@ -56,7 +56,7 @@ pub struct ConsultArgs {
     #[arg(long, default_value_t = -1)]
     pub continue_sec: i64,
     /// The stall cut in seconds without an event (0 = off; -1 = the roster entry's stall_sec,
-    /// else 900). `allow_hyphen_values` so a negative value reaches the validator.
+    /// else 1800 when the turn runs at max or xhigh, 900 otherwise). `allow_hyphen_values` so a negative value reaches the validator.
     #[arg(long, allow_hyphen_values = true, default_value_t = -1)]
     pub stall_sec: i64,
     /// (wave 8 = plugin wave 30) The quota budget of a codex run in percent of its 5-hour window:

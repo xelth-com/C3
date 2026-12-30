@@ -35,7 +35,7 @@ pub struct Options {
     /// Whether `--continue-sec` was given explicitly (a negative value is then a refusal).
     pub continue_sec_given: bool,
     /// (wave 26b, D12) `--stall-sec`: the stall cut in seconds (`0` = off). The default sentinel
-    /// is `-1` (= the roster entry's `stall_sec`, else 900).
+    /// is `-1` (= the roster entry's `stall_sec`, else 900, or 1800 at effort max / xhigh).
     pub stall_sec: i64,
     /// Whether `--stall-sec` was given explicitly (a negative value other than the sentinel is a
     /// refusal; an explicit value wins over the roster's `stall_sec`).
