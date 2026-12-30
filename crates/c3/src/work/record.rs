@@ -447,14 +447,20 @@ pub fn write_record(dir: &Path, rec: &RunRecord) -> Result<(), String> {
     c3_core::store::write_text_atomic(&dir.join("run.json"), &bytes).map_err(|e| e.to_string())
 }
 
-/// [`write_own_record_in`] for the run directory `dir`.
+/// [`write_own_record_in`] for the run directory `dir`: the one this process holds, whatever has the name
+/// now, else the one that is there.
 pub(crate) fn write_own_record(
     dir: &Path,
     rec: &RunRecord,
     generation: &str,
 ) -> Result<(), String> {
-    let root =
-        crate::contain::Root::open(dir).map_err(|e| format!("{} {}", dir.display(), e.words()))?;
+    use crate::contain::Root;
+    let held =
+        Root::of_run(dir).map_err(|e| format!("{} cannot be opened ({e})", dir.display()))?;
+    let root = match held {
+        Some(root) => root,
+        None => Root::open(dir).map_err(|e| format!("{} {}", dir.display(), e.words()))?,
+    };
     write_own_record_in(root.dir(), dir, rec, generation)
 }
 
