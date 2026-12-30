@@ -1,6 +1,6 @@
 //! The never-commit set and the pure function that decides what `c3 finish` unstages.
 //!
-//! `c3 finish` runs `git add -A` (which already honours `.gitignore`), then unstages the
+//! `c3 finish` stages (tracked changes; everything not ignored with `--include-untracked`), then unstages the
 //! machine-local run artifacts that must never land in a commit: consult/work event
 //! streams, lock files and a work run's `.log`/`.stderr`. `Cargo.lock` and every other
 //! lock file outside `.collab` are NOT in the set, and `.consult.detached-*.log` stays

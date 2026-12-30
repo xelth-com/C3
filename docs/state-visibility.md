@@ -194,8 +194,8 @@ evidence silently** - the index removal is an explicit coordinator migration, an
 staged changes are preserved.
 
 **D3 - 'c3 finish' never commits the invisible layer.** (Amended - the consultation calls this
-essential.) Today 'finish::git::add_all' runs 'git add -A', which honours '.gitignore':
-'.c3/' is safe by accident, '.collab/' and a ledger root outside the conventional paths are not.
+essential.) When this was written 'finish' ran 'git add -A' (since 0.4.0 it stages tracked changes only, unless
+'--include-untracked' is given), which honours '.gitignore': '.c3/' is safe by accident, '.collab/' and a ledger root outside the conventional paths are not.
 'finish' must exclude '.c3', '.collab', the legacy state and **every declared in-repository
 ledger root** from the broad staging, inspect the **complete index immediately before the
 commit**, and refuse any remaining private entry - regardless of '--skip-checks'. A staged
