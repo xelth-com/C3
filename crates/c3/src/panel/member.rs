@@ -80,6 +80,10 @@ pub struct MemberSpec {
     pub model: String,
     #[serde(default)]
     pub engine: String,
+    /// (0.4.0) The reviewer the panel announced for this seat: an entry without a model takes the
+    /// one of the configuration, which may change while the seat waits.
+    #[serde(default)]
+    pub lineage: String,
     /// The panel's skipped-entries record (roster order), for the member's summary context.
     #[serde(default)]
     pub skipped: Value,
@@ -229,6 +233,7 @@ mod tests {
             provider: "gemini".into(),
             model: "gemini-3-pro".into(),
             engine: "agy".into(),
+            lineage: "gemini :: gemini-3-pro [agy]".into(),
             skipped: json!([{"provider": "mimo", "model": "mimo-1", "reason": "weighty"}]),
             listed_ids: vec!["f-001".into(), "f-002".into()],
             listed: Vec::new(),

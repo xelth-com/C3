@@ -822,14 +822,20 @@ fn a_live_reviewer_keeps_the_worktree_of_its_dead_run() {
     let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
     assert_eq!(code, Some(1), "{t}");
     assert!(t.contains("is not cancelled in full"), "{t}");
+    let status = || e.c3(&["consult", "--task", "t", "--status"]).1;
+    assert!(status().contains("not cancelled in full"), "{}", status());
     let (code, t) = e.c3(&start);
     assert_eq!(code, Some(1), "{t}");
     assert_eq!(worktrees(&e), 1, "{t}");
     assert_eq!(pending(&e.task("t")).len(), 1);
     end(engine.trim());
-    // the run counts as ended now, and still owns something
     let (_, t) = e.c3(&prune);
     assert!(t.contains("removed its throwaway worktree"), "{t}");
+    assert!(
+        status().contains("cancelled by the operator at 20"),
+        "{}",
+        status()
+    );
     assert_eq!(worktrees(&e), 0, "{t}");
     e.mode("m1", "");
     let (code, t) = e.c3(&start);
@@ -893,8 +899,8 @@ fn unlock(e: &Env) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-// A worktree that cannot be removed: a cancel says so and exits 1, a run that ended keeps a record of
-// it, and the next prune or start removes it.
+// A worktree that cannot be removed: a cancel says so and exits 1, and so again until it can; a run
+// that ended keeps a record of it, and the next start removes it.
 #[test]
 fn a_worktree_that_stays_is_not_forgotten() {
     let start = ["consult", "--task", "t", "--prompt", "x", "--rev", "HEAD"];
@@ -922,9 +928,24 @@ fn a_worktree_that_stays_is_not_forgotten() {
         let (code, t) = e.c3(&start);
         assert_eq!(code, Some(0), "{t}");
         assert_eq!((worktrees(&e), pending(&e.task("t")).len()), (1, 1), "{t}");
-        unlock(&e);
+        if !cancel {
+            unlock(&e);
+        }
         let (_, t) = if cancel {
-            e.c3(&["consult", "--task", "t", "--status", "--prune"])
+            let id = e.status("t")["id8"].as_str().unwrap().to_string();
+            let again = ["consult", "--task", "t", "--cancel", "--id", &id];
+            let (code, t) = e.c3(&again);
+            assert_eq!(code, Some(1), "{t}");
+            assert!(t.contains("is not cancelled in full"), "{t}");
+            unlock(&e);
+            let (code, t) = e.c3(&again);
+            assert_eq!(code, Some(0), "{t}");
+            let (_, s) = e.c3(&["consult", "--task", "t", "--status"]);
+            assert!(s.contains("cancelled by the operator at 20"), "{s}");
+            let (code, s) = e.c3(&again);
+            assert_eq!(code, Some(1), "{s}");
+            assert!(s.contains("has already ended"), "{s}");
+            (code, t)
         } else {
             e.c3(&start)
         };
@@ -969,7 +990,27 @@ fn a_member_that_is_not_released_is_not_reported_cancelled() {
     let (_, w) = e.c3(&["consult", "--task", "t", "--wait"]);
     assert_eq!(e.status("t")["members"][0]["state"], "cancelled", "{w}");
     assert!(record.exists(), "{w}");
+    // the panel is over: `--cancel` tries again until the rest is gone
+    let again = || {
+        e.c3(&[
+            "consult", "--task", "t", "--cancel", "--id", id, "--member", &nn,
+        ])
+    };
+    let (code, t) = again();
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains(&format!("{name}.odd")), "{t}");
     std::fs::remove_file(&odd).unwrap();
+    let (code, t) = again();
+    assert_eq!(code, Some(0), "{t}");
+    assert!(pending(&e.task("t")).is_empty(), "{t}");
+    let s = e.status("t");
+    assert_eq!(
+        s["members"][0]["outcome"]
+            .as_str()
+            .map(|o| o.contains("not released")),
+        Some(false),
+        "{s}"
+    );
     e.mode("m1", "");
     let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x"]);
     assert_eq!(code, Some(0), "{t}");
@@ -1090,6 +1131,128 @@ fn a_detached_run_runs_what_its_start_announced() {
     assert!(w.contains("the start announced P1 :: m1"), "{w}");
     assert!(!e.task("c").join("sessions.json").exists(), "{w}");
     assert!(pending(&e.task("c")).is_empty());
+}
+
+// A panel seat that waits: the reviewer the panel announced runs, or nothing does.
+#[test]
+fn a_waiting_seat_runs_what_the_panel_announced() {
+    let e = setup("seat-announced", 2, &[]);
+    std::fs::write(
+        e.work.join("roster.json"),
+        r#"{"roster_version":1,"reviewers":[{"provider":"P2","model":"m2","lab":"l2"},{"provider":"P1","lab":"l1"}]}"#,
+    )
+    .unwrap();
+    let config = e.work.join("home/config.toml");
+    e.mode(
+        "m2",
+        &format!(
+            "sed -i 's/^model = \"m1\"/model = \"m9\"/' '{}'",
+            config.display()
+        ),
+    );
+    let (_, t) = e.c3(&[
+        "consult",
+        "--task",
+        "t",
+        "--prompt",
+        "x",
+        "--panel",
+        "--panel-all",
+        "--panel-order",
+        "roster",
+        "--panel-concurrency",
+        "1",
+    ]);
+    assert!(t.contains("the seat of P1 :: m1 is not usable"), "{t}");
+    let ran = e.consults("t");
+    assert_eq!(ran.len(), 1, "{t}");
+    assert_eq!(ran[0]["reviewer"]["model"], "m2", "{t}");
+    assert!(pending(&e.task("t")).is_empty(), "{t}");
+}
+
+// What a dead run left goes before a panel reserves its seats, and a record that has to stay keeps its
+// name: the seats are numbered past it.
+#[test]
+fn a_panel_does_not_write_over_a_record_that_stays() {
+    let e = setup("panel-left", 1, &[]);
+    let dir = e.task("t");
+    // a kept record under the number it was moved to
+    let left = dir.join(".consult.pending-02.json");
+    let old = r#"{"state":"reserved","n":1,"nn":"01","reply":"handoffs/01-codex-reply.md","consult_id":"old","started":"2026-01-01T00:00:00Z","pid":1,"start_time":"2020-01-01T00:00:00Z","host":"","launcher":"","engine":"codex","child_pid":null,"child_start_time":"","survivors":[],"note":""}"#;
+    std::fs::write(&left, old).unwrap();
+    let odd = dir.join("handoffs/01-codex-reply.odd");
+    std::os::unix::fs::symlink("/dev/null", &odd).unwrap();
+    let run = panel("t", &["--panel-all"]);
+    let (code, t) = e.c3(&run);
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!(json(&left)["consult_id"], "old", "{t}");
+    let reply = e.consults("t")[0]["reply"].as_str().unwrap().to_string();
+    assert!(reply.contains("03-"), "{reply}");
+    std::fs::remove_file(&odd).unwrap();
+    let (code, t) = e.c3(&run);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(pending(&dir).is_empty(), "{t}");
+}
+
+/// An agy whose first turn is auto-denied a tool and says nothing; the retry on its thread hangs.
+const AGY: &str = r#"#!/bin/sh
+here="${0%/*}"
+[ "$1" = models ] && { printf 'g1\tG1\n'; exit 0; }
+case "$*" in *--conversation*) echo $$ >"$here/retry.pid"; exec sleep 120;; esac
+cat >/dev/null
+id=fbf9a015-d809-4634-ba88-3f215f34e1c1
+echo "{\"event\":\"init\",\"conversation_id\":\"$id\",\"init\":{\"model\":\"g1\",\"tools\":[\"run_command\"]}}"
+echo "{\"event\":\"result\",\"result\":{\"conversation_id\":\"$id\",\"status\":\"SUCCESS\",\"response\":\"\",\"num_turns\":1,\"denied_actions\":{\"action\":\"command\",\"display_name\":\"RunCommand\"}}}"
+echo 'jetski: no output produced - a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.' >&2
+"#;
+
+// The retry after a denied tool is a turn like the others: the run's record names its process, and
+// what its kill left keeps the record.
+#[test]
+fn a_denial_retry_is_recorded_like_every_turn() {
+    let e = setup("denial", 1, &[]);
+    let agy = e.work.join("fake-agy.sh");
+    std::fs::write(&agy, AGY).unwrap();
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        e.work.join("roster.json"),
+        r#"{"roster_version":1,"reviewers":[{"provider":"agy","model":"g1","lab":"l","engine":"agy"}]}"#,
+    )
+    .unwrap();
+    let mut left = Command::new("sleep").arg("120").spawn().unwrap();
+    let start = ["consult", "--task", "t", "--prompt", "x"];
+    let run = e
+        .cmd(&[&start[..], &["--timeout-sec", "5"]].concat())
+        .env("CODEX_CONSULT_AGY_EXE", &agy)
+        .env("CODEX_CONSULT_TEST_SURVIVORS", left.id().to_string())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = || std::fs::read_to_string(e.work.join("retry.pid")).unwrap_or_default();
+    let named = || {
+        let names = pending(&e.task("t"));
+        let r = names.first().map(|n| json(&e.task("t").join(n)));
+        r.is_some_and(|r| {
+            r["child_pid"]
+                .as_u64()
+                .is_some_and(|c| Ok(c) == pid().trim().parse())
+        })
+    };
+    wait_for("the retry's process in the record", named);
+    let t = text(&run.wait_with_output().unwrap());
+    let names = pending(&e.task("t"));
+    assert_eq!(names.len(), 1, "{t}");
+    let r = json(&e.task("t").join(&names[0]));
+    assert_eq!(r["survivors"][0]["pid"], left.id(), "{r}");
+    assert!(
+        t.contains(
+            "denial retry failed: timeout after 5 s (process tree killed; 1 processes survived"
+        ),
+        "{t}"
+    );
+    left.kill().unwrap();
+    left.wait().unwrap();
 }
 
 // Before its engine turn a member's record names what it does; `--status` says it.

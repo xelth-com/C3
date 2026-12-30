@@ -220,7 +220,8 @@ A panel acceptance runs 15–60 minutes. Add `--detach` and carry on.
 - `--cancel --id <id> [--member <NN>]` — end a detached run, or one member of its panel, in ANY state (waiting,
   preparing, running): processes stopped, reservation released, its throwaway worktree removed, state
   `cancelled`, no ledger entry and no partial. Exit 1: something had to stay (a live process, a file or worktree
-  that could not be cleaned or removed; named) - the next run of the task or `--status --prune` tries again. To keep what a running reviewer wrote, use `--kick`.
+  that could not be cleaned or removed; named), and `--status` says "not cancelled in full" - `--cancel` again, the next run
+  of the task or `--status --prune` tries once more. To keep what a running reviewer wrote, use `--kick`.
 
 Record the detach id, the brief path and the come-back command in the task's `state.md`. While
 a detached run is live: never start a second consultation on the task, never edit the brief or

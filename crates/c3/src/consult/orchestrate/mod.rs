@@ -75,9 +75,7 @@ pub(crate) use ledger::build_reviewer;
 pub(crate) use ledger::reply_kept_kind;
 use ledger::{build_entry, build_finding, BuildEntry};
 pub(crate) use member::build_member_panel;
-use member::{
-    continuation_on_running, member_accept, member_skips, run_member, CONTINUATION_KICK_WARNING,
-};
+use member::{member_accept, member_skips, run_member, turn_on_running, CONTINUATION_KICK_WARNING};
 use render::{render_handoff, RenderHandoff};
 pub(crate) use secondary::format_repair_prompt;
 use secondary::{
@@ -4988,11 +4986,16 @@ fn run_live(mut ctx: Context) -> i32 {
         pending = PendingRef::member(ctx.task.clone(), ctx.nn);
     }
 
+    let runs = c3_core::lineage::format_reviewer_lineage(
+        &ctx.identity.provider,
+        &ctx.identity.model,
+        &ctx.engine,
+    );
     let mut rec = if let Some(m) = ctx.panel_member.clone() {
         // A panel member never consumes the task's other records; it accepts the reserved record
         // the panel run wrote for it (matching its spec), rewrites it as its own, checks the
         // parent is alive, then records this run's reply/consult id/launcher/engine.
-        match member_accept(&store, &ctx, &pending, &m, &reply_rel) {
+        match member_accept(&store, &ctx, &pending, &m, &runs, &reply_rel) {
             Ok(r) => r,
             Err(msg) => return refuse(&msg),
         }
@@ -5065,11 +5068,6 @@ fn run_live(mut ctx: Context) -> i32 {
         }
 
         // (0.4.0) the background runs the reviewer its start announced, or nothing
-        let runs = c3_core::lineage::format_reviewer_lineage(
-            &ctx.identity.provider,
-            &ctx.identity.model,
-            &ctx.engine,
-        );
         if let Some(announced) = super::detach::own_lineage(1).filter(|a| *a != runs) {
             return refuse(&format!(
                 "the start announced {announced}, but {runs} would run now (the reviewer's configuration changed in between); nothing was started - start the run again."
@@ -5169,7 +5167,8 @@ fn run_live(mut ctx: Context) -> i32 {
     // so the panel re-seats an optional seat from its reserve exactly as for a preflight refusal.
     // (0.4.0) The record names the worktree BEFORE it is made, so whoever ends or recovers this run
     // can remove it, and the phase `--status` shows.
-    if !c3_core::spelling::plugin() && (ctx.diff.is_some() || ctx.isolation.is_some()) {
+    if ctx.diff.is_some() || ctx.isolation.is_some() {
+        let named = ctx.isolation.is_some();
         let phase = match ctx.isolation.as_mut() {
             Some(plan) => {
                 rec.extra
@@ -5183,9 +5182,22 @@ fn run_live(mut ctx: Context) -> i32 {
             }
             None => "patch",
         };
-        rec.extra.insert("phase".into(), phase.into());
-        let _ = store.write_pending(&pending, &rec);
-        super::detach::note_phase("", phase);
+        if !c3_core::spelling::plugin() {
+            rec.extra.insert("phase".into(), phase.into());
+            super::detach::note_phase("", phase);
+        }
+        if let Err(e) = store.write_pending(&pending, &rec) {
+            if named {
+                let left = if is_member {
+                    String::new() // the panel releases it at its end
+                } else {
+                    withdraw(&mut ctx, &store, &pending, &rec)
+                };
+                return refuse(&format!(
+                    "the reviewer's throwaway worktree could not be named in the recovery record ({e}); nothing was started.{left}"
+                ));
+            }
+        }
     }
     let prepared = prepare_review_inputs(&mut ctx);
     if prepared.is_err() && !release::is_ours(&rec) {
@@ -5558,9 +5570,8 @@ fn withdraw(
         rec.state = PendingState::Reserved;
         let _ = store.write_pending(pending, &rec);
     }
-    if let Some(mut tree) = ctx.review_tree.take() {
-        let _ = tree.remove(); // one that stays is named below
-    }
+    // the record names the worktree: it goes with it
+    drop(ctx.review_tree.take());
     let path = store_pending_path(store, pending);
     match release::release(
         &ctx.repo_root,
@@ -6873,6 +6884,7 @@ fn finish(args: Finish) -> i32 {
             thread_source: &mut thread_source,
             usable: &mut usable,
             forced_class: &mut engine_forced_class,
+            kicked: &mut run_kicked,
         });
         // (C3) Read insist: a reviewing-purpose primary turn that answered with zero tool calls is
         // re-asked on the same thread (grok/kimi) before the guard fails. The engine already
@@ -6891,12 +6903,6 @@ fn finish(args: Finish) -> i32 {
                 engine_pf: &mut engine_pf,
                 forced_class: &mut engine_forced_class,
                 wall_seconds: &mut wall_seconds,
-                on_running: continuation_on_running(
-                    &store,
-                    &pending,
-                    &base_record,
-                    "a read-insist re-ask is running",
-                ),
                 kicked: &mut run_kicked,
             });
         }
@@ -6928,17 +6934,6 @@ fn finish(args: Finish) -> i32 {
     }
 
     if main_timed_out {
-        // (wave 27c, D2) the continuation turn registers its own child in the pending record, so a
-        // concurrent `--kick` during it finds a live child of this run.
-        // (F11-11) ... and names the CONTINUATION's stream, not the killed main turn's
-        let mut cont_base = base_record.clone();
-        cont_base.events = ctx.hf("continue.events.jsonl");
-        let cont_on_running = continuation_on_running(
-            &store,
-            &pending,
-            &cont_base,
-            "the timeout continuation turn is running",
-        );
         // (wave 29) a claude killed turn's session is a candidate: the continuation resumes it; so is
         // a qwen turn's whose init event passed the guard
         let continue_candidate = if matches!(ctx.engine.as_str(), "claude" | "qwen") {
@@ -6963,7 +6958,6 @@ fn finish(args: Finish) -> i32 {
             usable: &mut usable,
             provider_failure: &mut provider_failure,
             stalled_secs: stall_record.as_ref().map(|s| s.seconds),
-            on_running: Some(cont_on_running),
         });
     }
     // (wave 27c, D2) a kick that cancelled the timeout continuation: warn, but keep the timeout

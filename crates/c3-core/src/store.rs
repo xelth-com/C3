@@ -901,8 +901,10 @@ impl EvidenceStore for FilesStore {
                 }
             }
         }
+        // the number a record is about, and the one its file is named by
         for rp in &pending {
-            if let Ok(nn) = rp.record.nn.parse::<u32>() {
+            let about = rp.record.nn.parse::<u32>().ok();
+            for nn in about.into_iter().chain(rp.nn) {
                 max_nn = max_nn.max(nn);
             }
         }

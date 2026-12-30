@@ -3,7 +3,7 @@
 //! for `--member`; it builds the member [`Options`] ([`member_options`]), takes the
 //! early-accept shortcut when the reservation is already this process's
 //! ([`member_early_accept`]), and otherwise dispatches a normal build/run. The acceptance
-//! side ([`member_accept`], [`continuation_on_running`]) rewrites a running reservation as
+//! side ([`member_accept`], [`turn_on_running`]) rewrites a running reservation as
 //! this seat's and decides the continuation-kick warning ([`CONTINUATION_KICK_WARNING`]),
 //! and [`build_member_panel`] / [`member_skips`] assemble the panel record for the ledger.
 
@@ -361,18 +361,27 @@ fn json_str(v: &serde_json::Value, key: &str) -> String {
 /// Phase B of the panel-member accept (`codex-consult.ps1:3516-3524`): the record was already
 /// rewritten as this process's own and its parent verified alive by [`member_early_accept`]
 /// (before the preflight); reopen it and stamp this run's reply/consult id/launcher/engine. A
-/// missing record here means it was withdrawn under this process; the base record is used as-is.
+/// missing record here means it was withdrawn under this process: nothing is started without one.
+/// (0.4.0) So is a reviewer other than the one the panel announced (`runs`: the one that would run):
+/// the refusal is one before the start, the seat goes to the reserve.
 /// (Wave 7d, F42-1 sweep) A record that cannot be read or parsed is no missing one: the member is
 /// refused before its launch (`Err`), the record kept.
 pub(super) fn member_accept(
     store: &FilesStore,
     ctx: &Context,
     pending: &PendingRef,
-    _m: &crate::panel::member::MemberSpec,
+    m: &crate::panel::member::MemberSpec,
+    runs: &str,
     reply_rel: &str,
 ) -> Result<PendingRecord, String> {
     let path = store_pending_path(store, pending);
     let started = "This panel member was not started.";
+    if !m.lineage.is_empty() && m.lineage != runs {
+        return Err(format!(
+            "the seat of {} is not usable: {runs} would run now (the reviewer's configuration changed after the panel's start). {started}",
+            m.lineage
+        ));
+    }
     let mut rec: PendingRecord = match run_fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
             format!(
@@ -380,7 +389,12 @@ pub(super) fn member_accept(
                 path.display()
             )
         })?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => PendingRecord::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "the recovery record '{}' was withdrawn. {started}",
+                path.display()
+            ))
+        }
         Err(e) => {
             return Err(format!(
                 "could not read the recovery record '{}' ({e}). {started}",
@@ -405,27 +419,28 @@ pub(super) fn member_accept(
 pub(super) const CONTINUATION_KICK_WARNING: &str =
     "kick: the operator stopped the timeout continuation (-Kick); the timeout outcome and its salvage stay";
 
-/// (wave 27c, D2) The `on_running` callback for the timeout continuation turn: it rewrites the
-/// pending record to `running` naming the CONTINUATION's child pid/start the moment it spawns, so a
-/// concurrent `--kick` (and the liveness check) find a live child of this run — the main turn's child
-/// was killed at the timeout. Built here so it is unit-testable in isolation.
-pub(super) fn continuation_on_running(
+/// (wave 27c, D2) The `on_running` callback of every further turn: it rewrites the pending record
+/// (`record`) to `running` naming THIS turn's child pid/start the moment it spawns, so a concurrent
+/// `--kick` (and the liveness check) find a live child of this run — the main turn's child is gone.
+/// Built here so it is unit-testable in isolation.
+pub(super) fn turn_on_running(
     store: &FilesStore,
     pending: &PendingRef,
-    base: &PendingRecord,
+    record: &std::sync::Arc<std::sync::Mutex<PendingRecord>>,
     note: &str,
 ) -> std::sync::Arc<crate::engines::subprocess::OnRunning> {
     let cb_store = store.clone();
     let cb_pending = pending.clone();
-    let cb_base = base.clone();
+    let cb_rec = std::sync::Arc::clone(record);
     let note = note.to_string();
     std::sync::Arc::new(move |child_pid: u32, child_start: String, _| {
-        let mut r = cb_base.clone();
-        r.state = PendingState::Running;
-        r.child_pid = Some(child_pid);
-        r.child_start_time = child_start;
-        r.note = note.clone();
-        let _ = cb_store.write_pending(&cb_pending, &r);
+        if let Ok(mut r) = cb_rec.lock() {
+            r.state = PendingState::Running;
+            r.child_pid = Some(child_pid);
+            r.child_start_time = child_start;
+            r.note = note.clone();
+            let _ = cb_store.write_pending(&cb_pending, &r);
+        }
     })
 }
 
@@ -508,10 +523,10 @@ mod continuation_kick_tests {
             child_start_time: "old".into(),
             ..Default::default()
         };
-        let cb = continuation_on_running(
+        let cb = turn_on_running(
             &store,
             &pending,
-            &base,
+            &std::sync::Arc::new(std::sync::Mutex::new(base)),
             "the timeout continuation turn is running",
         );
         let me = std::process::id();
@@ -592,6 +607,7 @@ mod member_tests {
             provider: "openai".into(),
             model: "gpt-6-astra".into(),
             engine: String::new(),
+            lineage: String::new(),
             skipped: json!([]),
             listed_ids: listed,
             listed: Vec::new(),

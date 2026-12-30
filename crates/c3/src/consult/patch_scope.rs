@@ -224,12 +224,22 @@ fn ignore_lines(file: &Path) -> IgnoreLines {
 
 impl<'a> OtherRules<'a> {
     fn new(repo: &'a Path) -> OtherRules<'a> {
-        let line = |args: &[&str]| -> Result<String, String> {
+        // `None`: git says there is no such value (exit 1); every other failure is told
+        let line = |args: &[&str]| -> Result<Option<String>, String> {
+            let what = format!("git {}", args.join(" "));
             let o = crate::engines::worktree::git_cmd(repo)
                 .args(args)
                 .output()
-                .map_err(|e| format!("git {}: {e}", args[0]))?;
-            Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .map_err(|e| format!("{what}: {e}"))?;
+            match o.status.code() {
+                Some(0) => Ok(Some(String::from_utf8_lossy(&o.stdout).trim().to_string())),
+                Some(1) => Ok(None),
+                _ => Err(format!(
+                    "{what} failed ({}): {}",
+                    o.status,
+                    c3_core::one_line(&String::from_utf8_lossy(&o.stderr))
+                )),
+            }
         };
         let global = line(&["config", "--type=path", "--get", "core.excludesFile"]).and_then(|p| {
             let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
@@ -243,18 +253,18 @@ impl<'a> OtherRules<'a> {
                     })
                     .map(|d| d.join("git/ignore"))
             };
-            let file = if p.is_empty() {
-                default()
-            } else {
-                Some(repo.join(p))
+            let file = match p {
+                None => default(),
+                // set to nothing: git reads no such file
+                Some(p) => (!p.is_empty()).then(|| repo.join(p)),
             };
             file.map_or(Ok(Vec::new()), |f| ignore_lines(&f))
         });
         let exclude = line(&["rev-parse", "--git-path", "info/exclude"]).and_then(|p| {
-            if p.is_empty() {
-                return Err("the repository's info/exclude was not found".into());
+            match p.filter(|p| !p.is_empty()) {
+                Some(p) => ignore_lines(&repo.join(p)),
+                None => Err("the repository's info/exclude was not found".into()),
             }
-            ignore_lines(&repo.join(p))
         });
         OtherRules {
             repo,
@@ -356,7 +366,8 @@ fn ledger_file(below: &str) -> bool {
         .is_some_and(|e| e.starts_with('.') || has(TASK_ENTRIES, e))
 }
 
-/// Whether an ignore rule names the whole directory `dir` (`.c3/`, `/.c3`, `**/.c3/**`, `x/.c3/*`).
+/// Whether an ignore rule names the whole directory `dir` (`.c3/`, `/.c3`, `**/.c3/**`, `x/.c3/*`),
+/// or a state directory of C3 it lies in (`.c3/` for the collab directory `.c3/collab`).
 fn names_whole_dir(rule: &str, above: &str, dir: &str) -> bool {
     let r = rule
         .trim_end_matches("/**")
@@ -364,7 +375,18 @@ fn names_whole_dir(rule: &str, above: &str, dir: &str) -> bool {
         .trim_end_matches('/');
     let r = r.strip_prefix("**/").unwrap_or(r);
     let r = r.strip_prefix('/').unwrap_or(r);
-    state_dir::names_equal(r, dir) || state_dir::names_equal(r, &format!("{above}{dir}"))
+    let full = format!("{above}{dir}");
+    let mut at = 0usize;
+    for part in full.split('/') {
+        let end = at + part.len();
+        if state_dir::is_state_component(part)
+            && (state_dir::names_equal(r, part) || state_dir::names_equal(r, &full[..end]))
+        {
+            return true;
+        }
+        at = end + 1;
+    }
+    state_dir::names_equal(r, dir) || state_dir::names_equal(r, &full)
 }
 
 /// The git ignore rule that decides each ignored path of `paths` (`git check-ignore -v`), tracked
