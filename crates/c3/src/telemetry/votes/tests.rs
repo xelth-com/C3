@@ -1291,8 +1291,10 @@ fn a_wait_for_the_lock_counts_against_the_bound() {
             if signer(body).1 {
                 return no_answer();
             }
-            // another c3 takes the lock while the hub answers
-            let lock: FileLock = lock_within(&path, Duration::ZERO).unwrap().unwrap();
+            // another c3 takes the lock while the hub answers (a process another test starts right now has
+            // a copy of the released handle until its exec: a moment's wait)
+            let wait = Duration::from_millis(300);
+            let lock: FileLock = lock_within(&path, wait).unwrap().unwrap();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(held));
                 drop(lock);
