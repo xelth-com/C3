@@ -899,36 +899,51 @@ const SUBMODULE: &str = "160000";
 
 /// The contents of git objects, one after the other, from one `git cat-file --batch`.
 struct Blobs {
-    git: Arc<Mutex<std::process::Child>>,
-    ask: std::process::ChildStdin,
-    out: BufReader<std::process::ChildStdout>,
-    /// Its end tells the clock of [`Blobs::open`] that nobody reads any more.
+    /// `None` once somebody ended it: its pid may be another process's then.
+    git: Arc<Mutex<Option<std::process::Child>>>,
+    /// Its input and its output, `None` when they are closed.
+    pipes: Option<(
+        std::process::ChildStdin,
+        BufReader<std::process::ChildStdout>,
+    )>,
+    until: Instant,
+    /// Its end tells the clock of [`Blobs::start`] that nobody reads any more.
     _reading: std::sync::mpsc::Sender<()>,
 }
 
 impl Blobs {
-    /// git is ended after `time`, also while it is being read: that read fails.
     fn open(root: &Path, time: Duration) -> Result<Blobs, String> {
-        let mut git = git(root, &["cat-file", "--batch"])
+        Self::start(git(root, &["cat-file", "--batch"]), time)
+    }
+
+    /// git is ended after `time`, also while it is being read: that read fails. With everything below it:
+    /// Git for Windows has a `git.exe` that starts the real one, which would hold the pipe.
+    fn start(mut git: Command, time: Duration) -> Result<Blobs, String> {
+        let spawned_at = chrono::Utc::now();
+        let mut git = git
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
         let pipes = git.stdin.take().zip(git.stdout.take());
-        let git = Arc::new(Mutex::new(git));
+        let git = Arc::new(Mutex::new(Some(git)));
         let (reading, ended) = std::sync::mpsc::channel();
         let clocked = git.clone();
         std::thread::spawn(move || {
             if ended.recv_timeout(time) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                end(&clocked);
+                let mut git = clocked.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(mut git) = git.take() {
+                    let _ = crate::bounded::stop_held_tree(git.id(), spawned_at);
+                    let _ = git.kill();
+                    let _ = git.wait();
+                }
             }
         });
-        let (ask, out) = pipes.ok_or("git has no input or output")?;
         Ok(Blobs {
             git,
-            ask,
-            out: BufReader::new(out),
+            pipes: pipes.map(|(ask, out)| (ask, BufReader::new(out))),
+            until: Instant::now() + time,
             _reading: reading,
         })
     }
@@ -936,10 +951,11 @@ impl Blobs {
     /// The first `max` bytes of `object`.
     fn read(&mut self, object: &str, max: u64) -> std::io::Result<Vec<u8>> {
         let broken = || std::io::Error::other("git cat-file gave no object");
-        writeln!(self.ask, "{object}")?;
-        self.ask.flush()?;
+        let (ask, out) = self.pipes.as_mut().ok_or_else(broken)?;
+        writeln!(ask, "{object}")?;
+        ask.flush()?;
         let mut head = String::new();
-        self.out.read_line(&mut head)?;
+        out.read_line(&mut head)?;
         let size: u64 = head
             .split_whitespace()
             .nth(2)
@@ -947,13 +963,22 @@ impl Blobs {
             .ok_or_else(broken)?;
         let mut bytes = Vec::new();
         let kept = size.min(max);
-        (&mut self.out).take(kept).read_to_end(&mut bytes)?;
-        // the rest and the line end after it
-        let rest = size - kept + 1;
-        if bytes.len() as u64 != kept
-            || std::io::copy(&mut (&mut self.out).take(rest), &mut std::io::sink())? != rest
-        {
+        out.take(kept).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != kept {
             return Err(broken());
+        }
+        // the rest and the line end after it, not past the time either
+        let mut rest = size - kept + 1;
+        while rest > 0 {
+            let part = out
+                .fill_buf()?
+                .len()
+                .min(usize::try_from(rest).unwrap_or(usize::MAX));
+            if part == 0 || Instant::now() >= self.until {
+                return Err(broken());
+            }
+            out.consume(part);
+            rest -= part as u64;
         }
         Ok(bytes)
     }
@@ -961,14 +986,14 @@ impl Blobs {
 
 impl Drop for Blobs {
     fn drop(&mut self) {
-        end(&self.git);
+        // without its pipes git ends by itself, also one that a wrapper started
+        self.pipes = None;
+        let mut git = self.git.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(mut git) = git.take() {
+            let _ = git.kill();
+            let _ = git.wait();
+        }
     }
-}
-
-fn end(git: &Mutex<std::process::Child>) {
-    let mut git = git.lock().unwrap_or_else(|p| p.into_inner());
-    let _ = git.kill();
-    let _ = git.wait();
 }
 
 /// The tracked files of `tree` that hold a value which is a key by its own form ([`redact::is_key_kind`]):
@@ -1589,6 +1614,23 @@ mod tests {
         let none = key_files(&d, Tree::Rev(&"0".repeat(40)), KEY_FILES_TIME);
         assert!(none.warning().unwrap().contains("not checked for keys"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // A `git` that only starts the real one: that one holds the pipe and is ended too.
+    #[cfg(unix)]
+    #[test]
+    fn a_wrapped_git_is_ended_with_what_it_started() {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", "sleep 30; :"]);
+        let started = Instant::now();
+        let mut b = Blobs::start(sh, Duration::from_millis(200)).unwrap();
+        assert!(b.read("x", 1).is_err());
+        drop(b);
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     // The time limit holds while git still sends a large file too.
