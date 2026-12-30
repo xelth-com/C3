@@ -209,6 +209,9 @@ pub struct FailOpts {
 #[derive(Debug, Clone)]
 pub struct FinishResult {
     pub commit: String,
+    /// (0.4.0) The commits a hook of the repository made on top of it, looked at like it; the lists below
+    /// name what all of them hold.
+    pub further: Vec<String>,
     /// Staged entries as `A/M/D path` lines.
     pub staged: Vec<String>,
     /// The never-commit paths that were unstaged.
@@ -381,47 +384,66 @@ fn hand_off_snapshot(
     }
 }
 
-/// Commit the index, whose tree C3 has checked as `tree`, and read back from the commit what it holds: the
-/// commit's id, its changes and what a hook added to `tree`. What a hook brought passes the gates too; when one
-/// refuses, the commit is taken back.
-#[allow(clippy::type_complexity)]
-fn commit_checked(
-    opts: &FinishOpts,
-    tree: &str,
-) -> Result<(String, Vec<(char, String)>, Vec<(char, String)>), FinishError> {
+/// What the commit of a finish holds.
+struct Committed {
+    commit: String,
+    /// The commits that stood on it when git was done: a hook's.
+    further: Vec<String>,
+    /// What all of them changed; a file that a later one took away again is there twice.
+    changes: Vec<(char, String)>,
+    /// What of it is not in the tree C3 had checked.
+    by_hook: Vec<(char, String)>,
+}
+
+/// Commit the index, whose tree C3 has checked as `tree`, and read back what was committed, a hook's further
+/// commits included. What a hook brought passes the gates too; when one refuses, the commit is taken back.
+fn commit_checked(opts: &FinishOpts, tree: &str) -> Result<Committed, FinishError> {
     let repo = &opts.repo_root;
     let old = git::head(repo);
     git::commit(repo, &opts.message, opts.allow_empty).map_err(FinishError::Other)?;
     let commit = git::head(repo)
         .ok_or_else(|| FinishError::Other("the commit cannot be read back".to_string()))?;
-    let read = || -> Result<_, String> {
-        let before = old.clone().map_or_else(|| git::empty_tree(repo), Ok)?;
-        Ok((
-            git::changes(repo, &before, &commit)?,
-            git::changes(repo, tree, &commit)?,
-            secret_gate::scan_message(&git::message_of(repo, &commit)?),
-        ))
-    };
     let mut refused = Vec::new();
-    match read() {
-        Ok((committed, by_hook, message)) => {
+    let mut read = || -> Result<Committed, String> {
+        let commits = git::commits_since(repo, old.as_deref(), &commit)?;
+        let mut before = old.clone().map_or_else(|| git::empty_tree(repo), Ok)?;
+        let (mut changes, mut by_hook) = (Vec::new(), Vec::new());
+        for (i, c) in commits.iter().enumerate() {
+            add_changes(&mut changes, git::changes(repo, &before, c)?);
+            // the first one is compared with what was checked, a further one is a hook's as a whole
+            let checked = if i == 0 { tree } else { before.as_str() };
+            let hooks = git::changes(repo, checked, c)?;
             refused.extend(
-                by_hook
+                hooks
                     .iter()
                     .filter(|(c, p)| *c != 'D' && never_commit::is_never_commit(p))
                     .map(|(_, p)| format!("{}: a machine-local run file", shown_path(p))),
             );
-            if !by_hook.is_empty() {
-                let hits = secret_gate::scan_change(repo, tree, &commit, &opts.allow_secret);
+            if !hooks.is_empty() {
+                let hits = secret_gate::scan_change(repo, checked, c, &opts.allow_secret);
                 refused.extend(hits.iter().map(SecretHit::line));
             }
+            let message = secret_gate::scan_message(&git::message_of(repo, c)?);
             refused.extend(message.map(|kinds| format!("the commit message: {kinds}")));
-            if refused.is_empty() {
-                return Ok((commit, committed, by_hook));
-            }
+            add_changes(&mut by_hook, hooks);
+            before = c.clone();
         }
-        Err(e) => refused.push(format!("the commit cannot be read back ({e})")),
-    }
+        Ok(Committed {
+            commit: commits[0].clone(),
+            further: commits[1..].to_vec(),
+            changes,
+            by_hook,
+        })
+    };
+    let done = read();
+    let further = match done {
+        Ok(done) if refused.is_empty() => return Ok(done),
+        Ok(done) => done.further.len(),
+        Err(e) => {
+            refused.push(format!("the commit cannot be read back ({e})"));
+            0
+        }
+    };
     // only the very commit this run made: right on top of what was HEAD, and still HEAD
     let parents = git::parents(repo, &commit).unwrap_or_default();
     let outcome = if parents.first() != old.as_ref() {
@@ -439,11 +461,24 @@ fn commit_checked(
             }
         ),
         Err(why) => format!(
-            "The commit {} STANDS, it could not be taken back ({why}): do not push it before you have looked at it.",
-            commit.chars().take(7).collect::<String>()
+            "The commit {}{} STANDS, it could not be taken back ({why}): do not push it before you have looked at it.",
+            commit.chars().take(7).collect::<String>(),
+            match further {
+                0 => String::new(),
+                n => format!(", the last of {} that a hook made of one,", n + 1),
+            }
         ),
     };
     Err(FinishError::Hook(refused, outcome))
+}
+
+/// Add the changes of one more commit: a file is named once, and again when it is gone.
+fn add_changes(all: &mut Vec<(char, String)>, more: Vec<(char, String)>) {
+    for (c, p) in more {
+        if !all.iter().any(|(d, q)| *q == p && (*d == c || c != 'D')) {
+            all.push((c, p));
+        }
+    }
 }
 
 fn entry_lines(entries: &[(char, String)]) -> Vec<String> {
@@ -596,7 +631,12 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
 
     // 7. Commit (the message verbatim; the coordinator adds its trailers). What is reported is what the commit
     //    holds.
-    let (commit, committed, by_hook) = commit_checked(opts, &tree)?;
+    let Committed {
+        commit,
+        further,
+        changes: committed,
+        by_hook,
+    } = commit_checked(opts, &tree)?;
     let left_out = LeftOut::read(repo, &opts.staging).unwrap_or(left_out);
     let generated: Vec<String> = committed
         .iter()
@@ -622,6 +662,7 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
 
     Ok(FinishResult {
         commit,
+        further,
         staged,
         unstaged: to_unstage,
         left_out,

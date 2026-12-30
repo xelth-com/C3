@@ -48,12 +48,46 @@ pub fn changed(repo_root: &Path) -> Result<Vec<String>, String> {
             }
         }
     }
-    // a disk that gives every file the same bit keeps none
-    if modes == [true; 2] {
+    // files of both kinds show that the disk keeps the bit; where all are alike it is asked
+    if !other_mode.is_empty() && (modes == [true; 2] || keeps_bits(repo_root)) {
         out.extend(other_mode);
     }
     out.sort();
     Ok(out)
+}
+
+/// Whether the disk keeps an executable bit, tried on a file of its own, as `git init` does. When it cannot be
+/// tried the answer is yes: a change named for nothing is better than one kept quiet.
+fn keeps_bits(repo_root: &Path) -> bool {
+    let git_dir = repo_root.join(".git");
+    let dir = match std::fs::symlink_metadata(&git_dir) {
+        Ok(m) if m.is_dir() => git_dir,
+        // a linked worktree: its git directory may lie on another disk
+        _ => repo_root.to_path_buf(),
+    };
+    let probe = dir.join(format!(".c3-mode-{}", uuid::Uuid::new_v4().simple()));
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe);
+    let Ok(file) = made else { return true };
+    let kept = [true, false].into_iter().all(|x| set_executable(&file, x));
+    drop(file);
+    let _ = std::fs::remove_file(&probe);
+    kept
+}
+
+/// Whether the file has the bit as asked after it was set so.
+#[cfg(unix)]
+fn set_executable(f: &std::fs::File, x: bool) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::Permissions::from_mode(if x { 0o700 } else { 0o600 });
+    f.set_permissions(mode).is_ok() && f.metadata().is_ok_and(|m| executable(&m) == Some(x))
+}
+
+#[cfg(not(unix))]
+fn set_executable(_: &std::fs::File, _: bool) -> bool {
+    false
 }
 
 const SUBMODULE: &str = "160000";

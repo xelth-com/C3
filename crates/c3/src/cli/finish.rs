@@ -146,6 +146,7 @@ pub fn run(args: FinishArgs) -> i32 {
                     });
                 let mut obj = serde_json::json!({
                     "commit": r.commit,
+                    "further_commits": r.further,
                     "staged": r.staged.len(),
                     "staged_files": r.staged,
                     "generated": r.generated,
@@ -174,6 +175,14 @@ pub fn run(args: FinishArgs) -> i32 {
                 }
                 let short = r.commit.chars().take(7).collect::<String>();
                 println!("Committed {short}");
+                if !r.further.is_empty() {
+                    let ids: Vec<&str> = r.further.iter().map(|c| &c[..c.len().min(7)]).collect();
+                    println!(
+                        "A commit hook of the repository made {} further commit(s) on top of it: {}. The list below names what all of them hold.",
+                        ids.len(),
+                        ids.join(", ")
+                    );
+                }
                 println!("Staged {} file(s):", r.staged.len());
                 for s in &r.staged {
                     println!("  {}", shown_path(s));

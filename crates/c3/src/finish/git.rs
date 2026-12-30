@@ -77,6 +77,24 @@ pub fn parents(repo_root: &Path, commit: &str) -> Result<Vec<String>, String> {
     Ok(line.split(' ').skip(1).map(str::to_string).collect())
 }
 
+/// The commits from `old` (`None`: there was none) to `new`, the first one first, each on top of the one
+/// before; what a merge brought in is part of the merge. `Err` when `new` does not stand on `old`.
+pub fn commits_since(
+    repo_root: &Path,
+    old: Option<&str>,
+    new: &str,
+) -> Result<Vec<String>, String> {
+    let mut args = vec!["rev-list", "--first-parent", "--reverse", new];
+    let not_old = old.map(|o| format!("^{o}"));
+    args.extend(not_old.as_deref());
+    let out = id(repo_root, &args)?;
+    let commits: Vec<String> = out.lines().map(str::to_string).collect();
+    match commits.first() {
+        Some(c) if parents(repo_root, c)?.first().map(String::as_str) == old => Ok(commits),
+        _ => Err("HEAD does not stand on the commit it stood on before".to_string()),
+    }
+}
+
 /// The message of a commit.
 pub fn message_of(repo_root: &Path, commit: &str) -> Result<String, String> {
     id(repo_root, &["log", "-1", "--format=%B", commit])

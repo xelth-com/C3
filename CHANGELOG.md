@@ -37,7 +37,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   kind, never the value,
   and exits 1 when there are any or when a place could not be checked; `--fix` takes them out in place, while no run of the
   task is alive or can start. In a JSON document (a reply, the ledger, the findings) only text values change, never a field name
-  or an id; what still matches there stays, and the file is named as not clean, also by the run that wrote it. A task, `handoffs/` or collab directory that is a link is named and not entered.
+  or an id; in a `.jsonl` that is no engine's event stream every line is such a document; what still matches there stays, and the file is named as not clean, also by the run that wrote it. A task, `handoffs/` or collab directory that is a link is named and not entered.
 - A piece of 16 or more characters of a key value C3 knows is taken out of a run's files too; a shorter piece stays.
 - The event stream and the stderr of a `c3 work` worker are written into its record without secret-shaped values, also
   after `--kick`. No worker starts in a process that does not know what to look for, and a death record leaves the log out then.
@@ -75,7 +75,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - **`c3 finish` no longer commits untracked files nobody named.** It commits the tracked changes and lists what it left out.
   The one exception is a `.gitignore` it made itself in that run, which it names (`--json`: `generated`).
 - `c3 finish` reports what the commit holds, not what was staged before it. What a commit hook of the repository added or
-  changed is named (`--json`: `hook_changed`) and passes the same gates; when one refuses, the commit is taken back.
+  changed is named (`--json`: `hook_changed`) and passes the same gates; when one refuses, the commit is taken back. Commits a
+  hook makes on top of it (`--json`: `further_commits`) are named and looked at too; those are not taken back.
 - `c3 finish` names changed tracked files that git was told not to look at (`assume-unchanged`, `skip-worktree`,
   `core.fileMode=false`; `--json`: `left_out_hidden`). It does not take them and does not change the setting.
 - A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
