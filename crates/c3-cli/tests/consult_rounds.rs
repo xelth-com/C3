@@ -1352,6 +1352,79 @@ fn a_denial_retry_is_recorded_like_every_turn() {
     assert_eq!(temp_files(&e), 0, "{}", text(&next.unwrap()));
 }
 
+// A cancel that looks in another temporary directory than the run wrote to does not call it done.
+#[test]
+fn a_cancel_with_another_temporary_directory_keeps_the_record() {
+    let e = setup("other-tmp", 1, &[]);
+    e.mode("m1", HANGS);
+    let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x", "--detach"]);
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the engine turn", || hangs(&e, "m1"));
+    let id = e.status("t")["id8"].as_str().unwrap().to_string();
+    let cancel = ["consult", "--task", "t", "--cancel", "--id", &id];
+    let o = e.cmd(&cancel).env("TMPDIR", &e.work).output().unwrap();
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{t}");
+    let hint = format!("TMPDIR={}", e.work.join("tmp").display());
+    assert!(t.contains(&hint), "{t}");
+    assert_eq!((pending(&e.task("t")).len(), temp_files(&e)), (1, 1), "{t}");
+    let (code, t) = e.c3(&cancel);
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!((pending(&e.task("t")).len(), temp_files(&e)), (0, 0), "{t}");
+}
+
+// A temporary file that cannot be removed at a good end: a warning names it, the exit stays, and the
+// record stays until the next start removes it.
+#[test]
+fn a_temporary_file_that_stays_is_named_and_recorded() {
+    let e = setup("tmp-stays", 1, &[]);
+    let tmp = e.work.join("tmp");
+    let mode = |m: u32| {
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(m)).unwrap();
+    };
+    e.mode("m1", "echo >\"$o\"; chmod 555 \"$here/tmp\"");
+    let start = ["consult", "--task", "t", "--prompt", "x"];
+    let (code, t) = e.c3(&start);
+    mode(0o755);
+    assert_eq!(code, Some(0), "{t}");
+    let said = line(&t, "could not be removed");
+    assert!(
+        said.contains("WARNING") && said.contains("codex-consult-"),
+        "{t}"
+    );
+    assert_eq!((pending(&e.task("t")).len(), temp_files(&e)), (1, 2), "{t}");
+    e.mode("m1", "");
+    let (code, t) = e.c3(&start);
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!((pending(&e.task("t")).len(), temp_files(&e)), (0, 0), "{t}");
+}
+
+// The reply of a continuation that cannot be published: the file it came from is kept and named.
+#[test]
+fn the_kept_original_is_the_file_the_reply_came_from() {
+    let e = setup("original", 1, &[]);
+    e.mode(
+        "m1",
+        r#"case "$*" in *resume*) mkdir "$here/repo/.collab/t/handoffs/01-codex-reply.reply.json";; *) sleep 120;; esac"#,
+    );
+    let (code, t) = e.c3(&[
+        "consult",
+        "--task",
+        "t",
+        "--prompt",
+        "x",
+        "--timeout-sec",
+        "3",
+    ]);
+    assert_ne!(code, Some(0), "{t}");
+    let said = line(&t, "original kept at ");
+    let at = said.split("original kept at ").nth(1).unwrap();
+    let at = at.split(".md").next().unwrap().to_string() + ".md";
+    assert!(at.contains("codex-consult-continue-last-"), "{t}");
+    assert_eq!(json(Path::new(&at))["verdict"], "ADVISE", "{t}");
+    assert_eq!(temp_files(&e), 1, "{t}");
+}
+
 // The ledger has the run and its reservation cannot be removed: said, and the reply's exit stays.
 #[test]
 fn a_reservation_that_stays_after_the_commit_is_named() {

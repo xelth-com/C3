@@ -81,22 +81,37 @@ pub fn keep_temp_file(rec: &mut PendingRecord, file: &Path) {
     }
 }
 
-/// Remove the temporary output files `rec` names: only regular files directly in the temporary
-/// directory, under a name C3 makes. `Err`: the lines, when one could not be removed.
-fn remove_temp_files(rec: &Value) -> Result<Vec<String>, Vec<String>> {
+/// The end of a run none of whose processes is left: its temporary output files go. `Err`: the lines, when
+/// one stays; the record has to stay with it.
+pub fn end_temp_files(rec: &PendingRecord) -> Result<Vec<String>, Vec<String>> {
+    remove_temp_files(rec.extra.get(TEMP_FILES))
+}
+
+/// Remove the temporary output files a record names: only regular files directly in the temporary
+/// directory, under a name C3 makes. `Err`: the lines, when one could not be removed or lies in the
+/// temporary directory of another environment.
+fn remove_temp_files(named: Option<&Value>) -> Result<Vec<String>, Vec<String>> {
     let (mut said, mut whole) = (Vec::new(), true);
-    let named = rec.get(TEMP_FILES).and_then(Value::as_array);
+    let named = named.and_then(Value::as_array);
     for f in named.into_iter().flatten().filter_map(Value::as_str) {
         let path = Path::new(f);
         let done = match std::fs::symlink_metadata(path) {
             Err(e) => Err(e),
             Ok(m) => {
-                let ours = m.file_type().is_file()
-                    && path.parent() == Some(std::env::temp_dir().as_path())
-                    && path
-                        .file_name()
-                        .is_some_and(|n| n.to_string_lossy().starts_with("codex-consult-"));
-                if !ours {
+                let named_so = path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("codex-consult-"));
+                let dir = path.parent().unwrap_or(Path::new(""));
+                if named_so && dir != std::env::temp_dir() {
+                    whole = false;
+                    said.push(format!(
+                        "its temporary file {f} is not in this process's temporary directory: try again with {}={}",
+                        if cfg!(windows) { "TMP" } else { "TMPDIR" },
+                        dir.display()
+                    ));
+                    continue;
+                }
+                if !(named_so && m.file_type().is_file()) {
                     said.push(format!(
                         "{f} was left alone: not a temporary file of C3 here"
                     ));
@@ -146,7 +161,11 @@ pub fn release(repo: &Path, task_dir: &Path, record: &Path, by: By) -> Release {
         remove_tree(repo, &tree, rec.get(OWN_PATH) == Some(&Value::Bool(true)))
     };
     let files = scrub::dead_run(task_dir, &scrub::recorded_reply(&rec));
-    let done = settle([files, remove_temp_files(&rec)], removed, &tree);
+    let done = settle(
+        [files, remove_temp_files(rec.get(TEMP_FILES))],
+        removed,
+        &tree,
+    );
     match done {
         Release::Released(mut lines) if by != By::Prune => match run_fs::remove_file(record) {
             Ok(()) => Release::Released(lines),
@@ -392,7 +411,7 @@ mod tests {
     }
 
     // Of the temporary files a record names only a regular one, directly in the temporary directory and
-    // under a name C3 makes, goes; the others are named and hold nothing back.
+    // under a name C3 makes, goes; the others are named. One in another directory holds the record.
     #[test]
     fn only_the_runs_own_temporary_files_are_removed() {
         let id = uuid::Uuid::new_v4();
@@ -409,11 +428,16 @@ mod tests {
         let mut rec = PendingRecord::default();
         name_temp_files(&mut rec, &[own.clone(), gone, foreign.clone()]);
         name_temp_files(&mut rec, &[own.clone(), dir.clone(), below.clone()]);
-        let rec = Value::Object(rec.extra.into_iter().collect());
-        assert_eq!(rec[TEMP_FILES].as_array().unwrap().len(), 5);
-        let said = remove_temp_files(&rec).unwrap();
+        assert_eq!(rec.extra[TEMP_FILES].as_array().unwrap().len(), 5);
+        let said = end_temp_files(&rec).unwrap_err();
         assert_eq!(said.len(), 3, "{said:?}");
+        assert!(
+            said[2].ends_with(&format!("={}", dir.display())),
+            "{said:?}"
+        );
         assert!(!own.exists() && foreign.exists() && below.exists());
+        std::fs::remove_file(&below).unwrap();
+        assert_eq!(end_temp_files(&rec).unwrap().len(), 2);
         std::fs::remove_file(&foreign).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
