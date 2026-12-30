@@ -1525,6 +1525,7 @@ const RUN_CODE: &[&str] = &[
     "hook/",
     "http_engine/",
     "liveness/",
+    "mcp/",
     "panel/",
     "work/",
 ];
@@ -1562,6 +1563,11 @@ const BY_PATH_IN_RUN_CODE: &[(&str, usize, &str)] = &[
         "the check lock in git's common directory",
     ),
     ("work/mod.rs", 2, "a private runtime directory in temp"),
+    (
+        "mcp/mod.rs",
+        1,
+        "a dry run's prompts, a new file of this user's in temp",
+    ),
 ];
 
 /// Files outside the run code that write by path: settings, caches, telemetry, packs a user asked
