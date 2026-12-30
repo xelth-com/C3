@@ -76,7 +76,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   The one exception is a `.gitignore` it made itself in that run, which it names (`--json`: `generated`).
 - `c3 finish` reports what the commit holds, not what was staged before it. What a commit hook of the repository added or
   changed is named (`--json`: `hook_changed`) and passes the same gates; when one refuses, the commit is taken back. Commits a
-  hook makes on top of it (`--json`: `further_commits`) are named and looked at too; those are not taken back.
+  hook makes on top of it (`--json`: `further_commits`; `passages` for a file that went and came between them) are named and looked at too; those are not taken back.
 - `c3 finish` names changed tracked files that git was told not to look at (`assume-unchanged`, `skip-worktree`,
   `core.fileMode=false`; `--json`: `left_out_hidden`). It does not take them and does not change the setting.
 - A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
@@ -116,7 +116,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - An event line that was half written when C3 looked is read whole at the next look.
 - On Linux every engine child carries `C3_TURN` in its environment. What still carries it after a stop is named with its pid and left running, and the stop is not reported as confirmed.
 - A stop checks the start time of the engine process it was given, and says apart that a process had ended, that its start time could not be read, and that its parent is unknown.
-- The output of a worker that could not be copied into the record is kept also when the ledger write that should note it failed, and when the private storage cannot be read. A `run.json` of another run is never written: `--reconcile` and `--discard` close the run in the ledger, leave that file as it is and say so. The same for one that cannot be read; one that arrives during a write is kept beside. A copy counts only after it was read back under its name, and `--discard` checks the worktree before it changes anything.
+- The output of a worker that could not be copied into the record is kept also when the ledger write that should note it failed, and when the private storage cannot be read. A `run.json` of another run is never written: `--reconcile` and `--discard` close the run in the ledger, leave that file as it is and say so. One that cannot be read is not written either, but both commands can then stop before the run is closed, and say why. One that arrives during a write is kept beside. A copy counts only after it was read back under its name, and `--discard` checks the worktree before it changes anything.
 - `--reconcile` completes an isolated run that had finished when C3 ended before `run.json` and the permission to `--apply` were written. Until now such a run could never be applied.
 - The ledger keeps the check's exit code and stop reason and the end time of a run, so a record rebuilt from it is judged like the lost one.
 - Files that only C3's own check before the worker made are not listed as the worker's and not applied; they are named once as `left by the check`.

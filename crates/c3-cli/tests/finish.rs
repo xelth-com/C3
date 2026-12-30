@@ -2059,6 +2059,32 @@ fn the_further_commits_of_a_hook_are_looked_at() {
         out.contains("  A generated.txt\n"),
         "the hook's part: {out}"
     );
+    // for a machine the entries stay `<letter> <path>`, the passage is a list of its own
+    for again in [true, false] {
+        std::fs::write(repo.join("README.md"), format!("json {again}\n")).unwrap();
+        if again {
+            std::fs::remove_file(repo.join("generated.txt")).unwrap();
+            put_hook(
+                &repo,
+                "post-commit",
+                "rm .git/hooks/post-commit\necho more > generated.txt\ngit add generated.txt\ngit commit -qm again",
+            );
+        }
+        let (code, out, err) = run_c3(&repo, &[&FINISH[..], &["--json"]].concat());
+        assert_eq!(code, 0, "{out}{err}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        if again {
+            let entries = serde_json::json!(["M README.md", "M generated.txt"]);
+            assert_eq!(v["staged_files"], entries, "{v}");
+            assert_eq!(v["hook_changed"], serde_json::json!(["A generated.txt"]));
+            let note =
+                serde_json::json!([{"path": "generated.txt", "note": "deleted, then there again"}]);
+            assert_eq!(v["passages"], note);
+        } else {
+            assert_eq!(v["staged_files"], serde_json::json!(["M README.md"]));
+            assert!(v.get("passages").is_none(), "{v}");
+        }
+    }
     let _ = std::fs::remove_dir_all(&repo);
 }
 
