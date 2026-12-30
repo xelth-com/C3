@@ -18,6 +18,15 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 maintain` learns the models of Vibe from the catalog Vibe keeps on the machine, without a request.
 - `c3 maintain` reads the newest Antigravity CLI version from the vendor's release manifest and names it. It does not
   install it: `agy update` takes no version, so a bad release could not be rolled back.
+- `c3 finish --add <path>` commits a named untracked file, `--include-untracked` all of them, `--staged-only` exactly the
+  index (`c3_finish_task`: `add`, `include_untracked`, `staged_only`).
+- `c3 consult --scan-secrets [--task T]` lists secret-shaped values in the handoffs by file, line and kind, never the value,
+  and exits 1 when there are any; `--fix` takes them out in place.
+- `.c3/secret-patterns`: the project's own patterns for the redactor, one regular expression per line. A bad line is named by
+  its number and refuses the command before anything starts.
+- Before a reviewer starts, tracked files that hold a key are named, and for a reviewer in the live checkout tracked links
+  that lead out of the repository. A warning, not a stop.
+- The reply file says for every engine which tree the reviewer saw.
 
 ### Changed
 
@@ -29,6 +38,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 doctor` names the old `.agents/skills/eck-*` skill copies, and `--fix` removes those still as shipped.
 - `c3 doctor` warns when Muse's skill lock is stale and when a task's `state.md` waits on the operator's word without a question; it no longer looks at `opencode.json`.
 - A consultation at effort `max` or `xhigh` is cut for silence after 1800 s instead of 900 s; a given limit wins.
+- **`c3 finish` no longer commits untracked files nobody named.** It commits the tracked changes and lists what it left out.
+- A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
+  uncommitted changes and cannot touch the checkout. A thread that ran in the live checkout is not continued: a new one starts.
 
 ### Fixed
 
@@ -92,6 +104,11 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - A run that ended in failure is reported as ended, not as a death.
 - `--kick` stops a re-ask of a reviewer that had read nothing, too.
 - The salvage of a stopped turn begins with what the reviewer said; its reasoning and tool calls follow.
+- Keys a reviewer read stayed in its event stream, partial reply and reply. They are taken out at the end of the run, for every
+  engine; a file that cannot be cleaned is named in the reply file; what a dead run left is cleaned by the next run of the task,
+  by `--cancel` and by `--status --prune`.
+- The redactor takes out the values of the key variables the roster and the Codex config name (16 or more characters), so keys
+  of vendors without a known form are found too; MiMo's plan keys (`tp-`, `ttp-`); and a private key block whole, not its first line.
 
 ## [0.3.0] - 2026-12-30
 

@@ -1423,8 +1423,7 @@ const ACCEPT: &str = r#"{"schema_version":"1","verdict":"ACCEPT","verdict_reason
 /// (B1, item 2) a claude-engine acceptance review reads a frozen throwaway worktree of HEAD: its
 /// cwd is a linked worktree of the HEAD commit, the untracked brief is staged there (the fake reads
 /// its reply FROM that file in its cwd - a structured reply proves the brief was visible), the
-/// prompt names the paths uncommitted at launch, and the worktree is gone after the run. A framing
-/// run still reads the live tree.
+/// prompt names the paths uncommitted at launch, and the worktree is gone after the run.
 #[test]
 fn an_acceptance_review_reads_a_frozen_worktree_of_head_with_the_staged_brief() {
     let e = setup("frozen");
@@ -1488,7 +1487,7 @@ fn an_acceptance_review_reads_a_frozen_worktree_of_head_with_the_staged_brief() 
         "{handoff}"
     );
 
-    // a framing run is not frozen: it reads the live checkout
+    // (0.3.1) every other purpose reads such a worktree too
     let y = e.consult(
         &[
             "--engine",
@@ -1502,16 +1501,9 @@ fn an_acceptance_review_reads_a_frozen_worktree_of_head_with_the_staged_brief() 
     );
     let ty = text(&y);
     assert_eq!(y.status.code(), Some(0), "{ty}");
-    let fr = e.turns();
-    // compared canonical: a CI runner's TEMP is an 8.3 short path (`RUNNER~1`), while the launcher
-    // reports its working directory in the long form
-    assert_eq!(
-        std::fs::canonicalize(Path::new(fr[0]["cwd"].as_str().unwrap_or(""))).ok(),
-        std::fs::canonicalize(&e.repo).ok(),
-        "{:?}",
-        fr[0]
-    );
-    assert!(e.last().get("worktree").is_none(), "{}", e.last());
+    let cwd = e.turns()[0]["cwd"].as_str().unwrap_or("").to_string();
+    assert!(cwd.contains("c3-kimi-wt"), "a throwaway worktree: {cwd}");
+    assert_eq!(e.last()["worktree"]["reason"], "engine", "{}", e.last());
 }
 
 /// (B1, item 3) `--diff <range>` writes the patch next to the brief, names it in the prompt and

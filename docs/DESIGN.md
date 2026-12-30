@@ -37,10 +37,10 @@ OpenRouter panel with an advisory judge, and the T-hub telemetry client.
    and written under its lock discipline (`.consult.lock`, `.consult.write.lock`, `.consult.pending*.json`). A repository
    with the plugin and C3 side by side reads one history.
 2. **Reviewers are read-only.** CLI engines run in their own sandboxes; the `http` engine never receives tools. C3 is the
-   only process that touches the file system, and it writes only under `.collab/` or an explicit output path. The `kimi`
-   engine is the exception that proves the rule: Moonshot's CLI has no tool-restriction flag in `-p` mode and will execute
-   writes, so c3 runs every kimi turn with its cwd set to a throwaway detached git worktree of HEAD (removed after the run;
-   the handoff's `Isolation:` line records it), and the strict tree check on the main tree stays as the second guard.
+   only process that touches the file system, and it writes only under `.collab/` or an explicit output path. Every CLI
+   engine but `codex`, `muse` and `grok` runs with its cwd set to a throwaway detached git worktree of HEAD (removed after
+   the run; the handoff's `Isolation:` line records it, a `Tree:` line the live checkout) - the first was `kimi`, whose CLI
+   has no tool-restriction flag in `-p` mode and will execute writes -, and the strict tree check on the main tree stays as the second guard.
    Engines that count tool calls (grok, kimi) must read the code on a reviewing purpose: a primary turn with zero tool calls
    cannot have checked anything, so the bridge resumes the same thread with a firm re-ask ("read the code, then answer again")
    up to `CODEX_CONSULT_READ_INSIST` times (default 2; `0` = fail at once). A re-ask that reads the code makes its reply the
