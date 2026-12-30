@@ -283,8 +283,8 @@ fn what_git_does_not_report_is_named() {
     );
     assert_eq!(
         since(&before, &["a.txt".into()]).len(),
-        1,
-        "one git reports is seen"
+        2,
+        "reported or not, it is hidden now"
     );
 
     // hidden before the worker already
@@ -310,11 +310,26 @@ fn what_git_does_not_report_is_named() {
     let (words, found) = hidden.changes(&root, &[]).unwrap();
     assert!(words.is_empty(), "{words:?}");
     std::fs::write(&a, "by the check").unwrap();
-    let next = hidden.after_check(&root, &found).unwrap();
-    assert!(since(&next, &[]).is_empty());
+    let (next, hid) = hidden.after_check(&root, &found).unwrap();
+    assert!(since(&next, &[]).is_empty() && hid.is_empty());
     let (_, found) = hidden.changes(&root, &[]).unwrap();
-    let next = hidden.after_check(&root, &found).unwrap();
+    let (next, _) = hidden.after_check(&root, &found).unwrap();
     assert_eq!(since(&next, &[]), changed);
+    // hidden by the check: named after that run, and for good, also when the mark is gone again
+    let (_, found) = before.changes(&root, &[]).unwrap();
+    git(&["update-index", "--no-assume-unchanged", "a.txt"]);
+    git(&["update-index", "--no-skip-worktree", "empty.txt"]);
+    let (_, clean) = before.changes(&root, &["a.txt".into()]).unwrap();
+    git(&["update-index", "--assume-unchanged", "a.txt"]);
+    let (next, hid) = before.after_check(&root, &clean).unwrap();
+    assert_eq!(hid, ["`a.txt`: assume-unchanged"]);
+    git(&["update-index", "--no-assume-unchanged", "a.txt"]);
+    let for_good = ["`a.txt`: was hidden from git for a while"];
+    assert_eq!(since(&next, &["a.txt".into()]), for_good);
+    assert_eq!(next.newly_hidden(&root).unwrap(), for_good);
+    assert_eq!(before.after_check(&root, &found).unwrap().1.len(), 2);
+    git(&["update-index", "--assume-unchanged", "a.txt"]);
+    git(&["update-index", "--skip-worktree", "empty.txt"]);
     // the flag alone was taken away: git reports the content now, or there is nothing to report
     std::fs::write(&a, &text).unwrap();
     git(&["update-index", "--no-assume-unchanged", "a.txt"]);
@@ -325,7 +340,7 @@ fn what_git_does_not_report_is_named() {
         use std::os::unix::fs::PermissionsExt;
         let mode = |m| std::fs::set_permissions(&a, std::fs::Permissions::from_mode(m)).unwrap();
         mode(0o755);
-        assert_eq!(since(&before, &["empty.txt".into()]).len(), 1);
+        assert_eq!(since(&before, &["empty.txt".into()]).len(), 2);
         let executable = state();
         mode(0o655);
         assert_eq!(since(&executable, &[]), ["`a.txt`: mode 0655 on disk"]);

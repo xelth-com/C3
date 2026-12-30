@@ -741,7 +741,7 @@ pub struct TrustedRunRecord {
     /// fingerprint: while a file still is that, it is not the worker's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_by_check: BTreeMap<String, String>,
-    /// (`--isolate --check`) The [`UnseenState`] of the worktree right before the worker. `None`: a run of an
+    /// (`--isolate`) The [`UnseenState`] of the worktree right before the worker. `None`: a run of an
     /// earlier version, of which nobody knows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen_before: Option<UnseenState>,
@@ -4212,6 +4212,41 @@ fn safely_cleanup_verified_worktree(
     }
 }
 
+/// Remove the worktree of a run that was applied or reverted, unless it holds a change nobody was told
+/// of ([`unseen::held_back`]): then it is kept, and the `Err` names what is in it.
+fn remove_carried_worktree(
+    repo_root: &Path,
+    trusted: &TrustedRunRecord,
+    worktree: VerifiedWorktree,
+) -> Result<(), String> {
+    let path = worktree.root.path().display().to_string();
+    let held = unseen::held_back(&worktree.root, trusted)
+        .map_err(|why| format!("its worktree {path} is kept, it could not be compared ({why})"))?;
+    if !held.is_empty() {
+        return Err(format!(
+            "its worktree {path} is kept: it holds changes that git does not report and that were not carried over ({}). Take over what you need, then `git worktree remove --force {path}`",
+            held.join("; ")
+        ));
+    }
+    remove_verified_worktree(repo_root, worktree)
+}
+
+/// [`remove_carried_worktree`] of the recorded worktree, when it still is there.
+fn remove_carried_worktree_if_there(
+    repo_root: &Path,
+    trusted: &TrustedRunRecord,
+) -> Result<(), String> {
+    let wt_path = Path::new(&trusted.worktree_path);
+    if trusted.worktree_path.is_empty() {
+        return Ok(());
+    }
+    if wt_path.symlink_metadata().is_err() {
+        return safely_cleanup_verified_worktree(repo_root, trusted, wt_path);
+    }
+    let worktree = validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
+    remove_carried_worktree(repo_root, trusted, worktree)
+}
+
 /// Build a `git` command pinned to the already-validated directory handle `root`:
 /// on Unix via `pre_exec` `fchdir(root_fd)` (no `-C path` re-resolution); on non-Unix by
 /// re-verifying `Root::open(root.path()).id() == root.id()` immediately before spawning (`F19-14`).
@@ -5430,15 +5465,7 @@ pub fn apply_run(
                 arena.apply_state = "applied".to_string();
             }
             write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
-            let worktree = if trusted.worktree_path.is_empty() {
-                Ok(())
-            } else {
-                safely_cleanup_verified_worktree(
-                    repo_root,
-                    &trusted,
-                    Path::new(&trusted.worktree_path),
-                )
-            };
+            let worktree = remove_carried_worktree_if_there(repo_root, &trusted);
             finish_applied_run(repo_root, collab_root, &trusted, worktree)?;
             return Ok(rec);
         }
@@ -5451,6 +5478,20 @@ pub fn apply_run(
     let wt_path = PathBuf::from(&trusted.worktree_path);
     let worktree = validate_worker_worktree_dir_for_run(repo_root, &trusted, &wt_path)?;
     let wt_root = &worktree.root;
+    if let Some(before) = trusted.unseen_before.as_ref() {
+        // (a run without a check claims nothing; what it hides is kept with its worktree)
+        let hidden = match trusted.check_cmd.trim() {
+            "" => Vec::new(),
+            _ => before.newly_hidden(wt_root)?,
+        };
+        if !hidden.is_empty() {
+            return Err(format!(
+                "--apply refused: the check of work run {} proves nothing, files are hidden from git in its worktree since the worker started ({}); nothing was applied",
+                rec.id,
+                hidden.join("; ")
+            ));
+        }
+    }
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
 
@@ -5919,7 +5960,7 @@ pub fn apply_run(
         repo_root,
         collab_root,
         &trusted,
-        remove_verified_worktree(repo_root, worktree),
+        remove_carried_worktree(repo_root, &trusted, worktree),
     )?;
     Ok(rec)
 }
@@ -6100,13 +6141,8 @@ pub fn revert_run(
             }
             write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
         }
-        if !trusted.worktree_path.is_empty() {
-            safely_cleanup_verified_worktree(
-                repo_root,
-                &trusted,
-                Path::new(&trusted.worktree_path),
-            )?;
-        }
+        remove_carried_worktree_if_there(repo_root, &trusted)
+            .map_err(|why| format!("work run {expected_run_id} IS reverted, but {why}"))?;
         if !trusted.cleanup_complete {
             mark_trusted_run_cleanup_complete(
                 repo_root,
@@ -6465,9 +6501,8 @@ pub fn revert_run(
     }
     write_own_record_in(rec_root.dir(), rec_root.path(), &rec, &trusted.generation)?;
 
-    if !trusted.worktree_path.is_empty() {
-        safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
-    }
+    remove_carried_worktree_if_there(repo_root, &trusted)
+        .map_err(|why| format!("work run {expected_run_id} IS reverted, but {why}"))?;
     mark_trusted_run_cleanup_complete(
         repo_root,
         collab_root,

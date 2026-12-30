@@ -1452,6 +1452,119 @@ fn an_edit_of_a_file_hidden_before_is_unproven() {
     assert!(o.status.success(), "{}", stderr_of(&o));
 }
 
+/// Grok on Astra 8: a run whose check looks for the worker's edit and THEN hides the file with `mark`.
+#[cfg(unix)]
+fn check_that_hides_after_it_looked(task: &str, mark: &str, sf: &str) {
+    let e = IsoEnv::new(task);
+    let first = "echo hidden >app.txt; [ -e other.new ] && touch fixed; touch other.new";
+    let exe = writes_second(&e, "codex-cha", first);
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let mut check = format!("grep -q hidden app.txt && git update-index {mark} app.txt");
+    if !sf.is_empty() {
+        // (a self-fix needs a check that passed before the worker)
+        check = format!(
+            "if grep -q hidden app.txt; then git update-index {mark} app.txt; [ -e fixed ]; fi"
+        );
+    }
+    let mut args = vec!["--check", check.as_str()];
+    if !sf.is_empty() {
+        args.extend(["--max-self-fix", sf]);
+    }
+    let o = r10_start(&e, task, &args, &env);
+    assert!(!o.status.success(), "{task}");
+    let rec = read_json(&r10_rec_dir(&e, task).join("run.json"));
+    assert_eq!(rec["status"], "check_failed", "{rec}");
+    assert_eq!(
+        rec["check"]["exit_code"], 0,
+        "the check itself passed: {rec}"
+    );
+    let turns = if sf.is_empty() { 0 } else { 1 };
+    assert_eq!(rec["check"]["self_fix_attempts"], turns, "{rec}");
+    let why = rec["check"]["stop_reason"].as_str().unwrap();
+    assert!(
+        why.starts_with("unproven:") && why.contains(&format!("`app.txt`: {}", &mark[2..])),
+        "{why}"
+    );
+    assert!(!e
+        .run_c3(&["work", "--task", task, "--apply"], &env)
+        .status
+        .success());
+    let wt = PathBuf::from(row_of(&e, task)["worktree_path"].as_str().unwrap());
+    assert_eq!(
+        std::fs::read_to_string(wt.join("app.txt")).unwrap(),
+        "hidden\n"
+    );
+}
+
+/// The edit would drop out of the work, so the check proves nothing.
+#[cfg(unix)]
+#[test]
+fn a_check_that_hides_a_file_after_it_looked_is_unproven() {
+    check_that_hides_after_it_looked("tha", "--assume-unchanged", "");
+}
+
+/// The same when a first check hides the file and fails, and a self-fix passes.
+#[cfg(unix)]
+#[test]
+fn a_check_that_hides_a_file_stays_unproven_after_a_self_fix() {
+    check_that_hides_after_it_looked("ths", "--skip-worktree", "1");
+}
+
+/// (Grok on Astra 8) `--apply` keeps a worktree that holds an edit git does not report, and names it; a file
+/// that is only marked holds nothing. `--revert` keeps it too.
+#[cfg(unix)]
+#[test]
+fn an_apply_keeps_a_worktree_with_a_hidden_edit() {
+    let e = IsoEnv::new("keep-hidden");
+    let hide = "git update-index --assume-unchanged app.txt other.txt; echo hidden >app.txt";
+    let exe = writes_second(&e, "codex-kh", hide);
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    assert!(r10_start(&e, "tkh", &[], &env).status.success());
+    let wt = PathBuf::from(row_of(&e, "tkh")["worktree_path"].as_str().unwrap());
+    for (mode, word) in [("--apply", "IS applied"), ("--revert", "IS reverted")] {
+        let out = e.run_c3(&["work", "--task", "tkh", mode], &env);
+        let said = stderr_of(&out);
+        assert!(
+            said.contains(word) && said.contains("`app.txt`: changed on disk"),
+            "{said}"
+        );
+        assert!(!said.contains("other.txt"), "{said}");
+        assert_eq!(e.repo.join("second.txt").exists(), mode == "--apply");
+        assert_eq!(
+            std::fs::read_to_string(wt.join("app.txt")).unwrap(),
+            "hidden\n"
+        );
+    }
+
+    let exe = writes_second(&e, "codex-ki", "git update-index --skip-worktree app.txt");
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    assert!(r10_start(&e, "tki", &[], &env).status.success());
+    let wt = PathBuf::from(row_of(&e, "tki")["worktree_path"].as_str().unwrap());
+    let out = e.run_c3(&["work", "--task", "tki", "--apply"], &env);
+    assert!(out.status.success() && !wt.exists(), "{}", stderr_of(&out));
+}
+
+/// The look right before the apply: a file hidden after the check was judged is named, nothing is applied.
+#[cfg(unix)]
+#[test]
+fn a_check_judged_before_a_file_was_hidden_is_not_applied() {
+    let e = IsoEnv::new("late-hidden");
+    let exe = writes_second(&e, "codex-lh", ":");
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    assert!(r10_start(&e, "tlh", &["--check", "true"], &env)
+        .status
+        .success());
+    let wt = PathBuf::from(row_of(&e, "tlh")["worktree_path"].as_str().unwrap());
+    git(&wt, &["update-index", "--assume-unchanged", "app.txt"]);
+    let out = e.run_c3(&["work", "--task", "tlh", "--apply"], &env);
+    let said = stderr_of(&out);
+    assert!(
+        !out.status.success() && said.contains("`app.txt`: assume-unchanged"),
+        "{said}"
+    );
+    assert!(wt.exists() && !e.repo.join("second.txt").exists());
+}
+
 /// A qwen worker whose CLI ran another model than the requested one failed, whatever it reported.
 #[cfg(unix)]
 #[test]

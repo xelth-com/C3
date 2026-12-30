@@ -1767,31 +1767,35 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     // compared after it
     let mut left_by_check = std::collections::BTreeMap::new();
     let mut unseen_before = None;
-    if let Some(wt) = worktree.as_ref().filter(|_| !o.check.trim().is_empty()) {
-        let noted = isolate::compute_isolated_changed(
-            &wt.root,
-            wt.root.path(),
-            &base_head,
-            &overlay_hashes,
-            &overlay_fps,
-            &left_by_check,
-            &pre.collab_root,
-            &pre.repo_root,
-        )
-        .and_then(|(_, _, left)| Ok((left, isolate::UnseenState::read(&wt.root, None)?)))
-        .and_then(|(left, unseen)| {
-            isolate::note_worktree_of_check(&run_key, &left, Some(unseen.clone()))?;
-            Ok((left, unseen))
-        });
+    if let Some(wt) = worktree.as_ref() {
+        let left = if o.check.trim().is_empty() {
+            Ok(Default::default())
+        } else {
+            isolate::compute_isolated_changed(
+                &wt.root,
+                wt.root.path(),
+                &base_head,
+                &overlay_hashes,
+                &overlay_fps,
+                &left_by_check,
+                &pre.collab_root,
+                &pre.repo_root,
+            )
+            .map(|(_, _, left)| left)
+        };
+        let noted = left
+            .and_then(|left| Ok((left, isolate::UnseenState::read(&wt.root, None)?)))
+            .and_then(|(left, unseen)| {
+                isolate::note_worktree_of_check(&run_key, &left, Some(unseen.clone()))?;
+                Ok((left, unseen))
+            });
         match noted {
             Ok((left, unseen)) => (left_by_check, unseen_before) = (left, Some(unseen)),
             Err(why) => {
                 drop((rt, staged_prompt));
                 return prelaunch.abort(
                     worktree,
-                    &format!(
-                        "the worktree could not be read after the check before the worker ({why})"
-                    ),
+                    &format!("the worktree could not be read before the worker ({why})"),
                 );
             }
         }
@@ -6214,28 +6218,37 @@ impl CheckCtx<'_> {
             return Ok((String::new(), None));
         };
         let (unseen, found) = before.changes(wt_root, reported)?;
-        let why = if unseen.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "unproven: git does not report {}, so the checkout the work is applied to would not have it",
-                unseen.join("; ")
-            )
-        };
-        Ok((why, Some(found)))
+        Ok((why_unproven(&unseen), Some(found)))
     }
 
-    /// After that run: what the check itself did where git does not look says nothing about the worker.
+    /// After that run, which had `unproven` before it: what the check itself wrote into files that were
+    /// hidden before the worker says nothing about the worker; a file it hid proves nothing for good.
     fn note_unseen(
         &self,
         before: &mut Option<isolate::UnseenState>,
         found: Option<&isolate::UnseenState>,
+        unproven: &mut String,
     ) -> Result<(), String> {
         if let (Some(wt_root), Some(state), Some(found)) = (self.wt_root, before.as_mut(), found) {
-            *state = state.after_check(wt_root, found)?;
+            let (next, hid) = state.after_check(wt_root, found)?;
+            *state = next;
+            if unproven.is_empty() {
+                *unproven = why_unproven(&hid);
+            }
         }
         Ok(())
     }
+}
+
+/// The stop reason of a check that passed on what git does not report (`""`: there is nothing).
+fn why_unproven(unseen: &[String]) -> String {
+    if unseen.is_empty() {
+        return String::new();
+    }
+    format!(
+        "unproven: git does not report {}, so the checkout the work is applied to would not have it",
+        unseen.join("; ")
+    )
 }
 
 /// Run the `--check` (and the self-fix turns it allows). `Ok(true)`: a change in the live checkout
@@ -6254,7 +6267,7 @@ fn run_check_and_self_fix(
     let (mut passed, mut exit_code, mut duration_ms, mut output) =
         run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
     ctx.note_left(&rec.files_changed, &mut left_by_check)?;
-    ctx.note_unseen(&mut unseen_before, found.as_ref())?;
+    ctx.note_unseen(&mut unseen_before, found.as_ref(), &mut unproven)?;
     // what the check command itself said the last time it ran (a tamper stop overrides `passed`)
     let mut last_check_passed = passed;
     write_contained_file(ctx.rec_root, &log_rel, output.as_bytes())?;
@@ -6615,7 +6628,7 @@ fn run_check_and_self_fix(
                 (unproven, found) = ctx.unproven(unseen_before.as_ref(), &rec.files_changed)?;
                 let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
                 ctx.note_left(&rec.files_changed, &mut left_by_check)?;
-                ctx.note_unseen(&mut unseen_before, found.as_ref())?;
+                ctx.note_unseen(&mut unseen_before, found.as_ref(), &mut unproven)?;
                 passed = p;
                 last_check_passed = p;
                 exit_code = ec;
