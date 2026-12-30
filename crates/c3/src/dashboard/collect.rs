@@ -5,7 +5,8 @@
 //! What it holds: names, numbers, times and C3's own state words. What it never holds: a credential or
 //! where one lies, an endpoint, a provider's message, a reply, a brief or any other file's text.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::SystemTime;
@@ -29,6 +30,8 @@ use crate::work::record::{ended_with_result, is_live, read_record, run_dirs, Run
 const RECENT: usize = 30;
 /// The two periods of the models view, in days.
 const PERIODS: [i64; 2] = [7, 30];
+/// A larger file is not read.
+pub(super) const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// A detached run that died is shown among the finished ones for this long.
 const DIED_DAYS: i64 = 7;
 /// A run recorded as running by another machine counts as running for this long.
@@ -55,7 +58,8 @@ pub struct State {
 
 #[derive(Debug, Serialize)]
 pub struct Problem {
-    /// `file` | `list` (of the projects) | `roster` | `maintain`.
+    /// `file` | `skipped` (not a regular file, or over [`MAX_FILE`]) | `list` (of the projects) |
+    /// `roster` | `health` (the machine-wide records) | `maintain`.
     pub what: &'static str,
     /// The path only: a parser's message may quote what stands in the file.
     pub path: String,
@@ -164,7 +168,10 @@ pub struct Health {
     pub maintain_on: bool,
     pub last_pass: String,
     pub next_due: String,
-    pub out: Vec<OutRow>,
+    /// `false`: the maintenance record is there and cannot be read.
+    pub maintain_known: bool,
+    /// `None`: not known, because the roster or the machine-wide records cannot be read.
+    pub out: Option<Vec<OutRow>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,6 +215,7 @@ enum Parsed {
     Detached(Option<Box<DetachedRecord>>),
     Work(Option<Box<RunRecord>>),
     Unreadable,
+    Skipped,
 }
 
 struct Kept {
@@ -235,6 +243,14 @@ struct Project {
     collabs: Vec<PathBuf>,
 }
 
+/// A detached status file or a work record, and where it was found.
+struct Found {
+    project: String,
+    root: PathBuf,
+    task: String,
+    parsed: Arc<Parsed>,
+}
+
 /// One finished run on its way to the views.
 struct Run {
     at: DateTime<Utc>,
@@ -260,17 +276,14 @@ impl Collector {
         let mut flow = Flow::default();
         let mut rows = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
-        let mut live_tasks: HashSet<(PathBuf, String)> = HashSet::new();
+        let mut found: Vec<Found> = Vec::new();
         for p in &projects {
             let mut tasks = 0;
             for collab in &p.collabs {
                 for (task, dir) in task_dirs(collab, &mut problems) {
                     tasks += 1;
                     self.consults(p, &task, &dir, &mut seen, &mut runs, &mut problems);
-                    if self.detached(p, &task, &dir, now, &mut flow, &mut runs, &mut problems) {
-                        live_tasks.insert((p.root.clone(), task.clone()));
-                    }
-                    self.work(p, &task, &dir, now, &mut flow, &mut runs, &mut problems);
+                    self.records(p, &task, &dir, &mut found, &mut problems);
                 }
             }
             rows.push(ProjectRow {
@@ -282,12 +295,21 @@ impl Collector {
         let pass = self.pass;
         self.files.retain(|_, k| k.pass == pass);
         self.ledgers.retain(|_, w| w.strong_count() > 0);
-        foreground(&live_tasks, &mut flow);
+        let live_tasks = detached_rows(&found, now, &mut flow, &mut runs);
+        work_rows(&found, now, &mut flow, &mut runs);
+        let records_known = health_records_known(&mut problems);
+        if records_known {
+            foreground(&live_tasks, &mut flow);
+        }
         flow.running.sort_by(|a, b| b.started.cmp(&a.started));
         flow.parked.sort_by(|a, b| a.resume_at.cmp(&b.resume_at));
 
         let (entries, plans, out) = match crate::providers::recorded_state(now) {
-            Ok(r) => (r.entries, plan_rows(r.plans, now), out_rows(r.out)),
+            Ok(r) => (
+                r.entries,
+                plan_rows(r.plans, now),
+                records_known.then(|| out_rows(r.out)),
+            ),
             Err(_) => {
                 problems.push(problem("roster", Path::new("")));
                 Default::default()
@@ -319,7 +341,7 @@ impl Collector {
     /// [`Collector::file`] for a ledger: the same bytes elsewhere are not parsed twice.
     fn ledger(&mut self, path: &Path) -> Option<Arc<Parsed>> {
         self.cached(path, |ledgers| {
-            let Ok(bytes) = std::fs::read(path) else {
+            let Ok(bytes) = read_bounded(path) else {
                 return Arc::new(Parsed::Unreadable);
             };
             let key: [u8; 32] = Sha256::digest(&bytes).into();
@@ -340,7 +362,15 @@ impl Collector {
         path: &Path,
         parse: impl FnOnce(&mut Ledgers) -> Arc<Parsed>,
     ) -> Option<Arc<Parsed>> {
-        let meta = std::fs::metadata(path).ok()?;
+        let meta = match std::fs::metadata(path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) => return Some(Arc::new(Parsed::Unreadable)),
+        };
+        // a pipe or a device could hold the reader for ever
+        if !meta.is_file() || meta.len() > MAX_FILE {
+            return Some(Arc::new(Parsed::Skipped));
+        }
         let (modified, len) = (
             meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
             meta.len(),
@@ -378,7 +408,7 @@ impl Collector {
             return;
         };
         let Parsed::Ledger(consults) = &*parsed else {
-            return problems.push(unreadable(&path));
+            return problems.push(not_read(&parsed, &path));
         };
         for c in consults {
             let Some(at) = c.at else { continue };
@@ -418,115 +448,48 @@ impl Collector {
         }
     }
 
-    /// The task's detached runs; whether one of them runs now.
-    #[allow(clippy::too_many_arguments)]
-    fn detached(
+    /// The task's detached status files and work records.
+    fn records(
         &mut self,
         p: &Project,
         task: &str,
         dir: &Path,
-        now: DateTime<Utc>,
-        flow: &mut Flow,
-        runs: &mut Vec<Run>,
-        problems: &mut Vec<Problem>,
-    ) -> bool {
-        let host = crate::consult::detach::machine_name();
-        let mut live = false;
-        let Ok(files) = std::fs::read_dir(dir) else {
-            return false;
-        };
-        for f in files.flatten() {
-            let name = f.file_name().to_string_lossy().to_string();
-            if !name.starts_with(".consult.detached-") || !name.ends_with(".status.json") {
-                continue;
-            }
-            let path = f.path();
-            let parsed = self.file(&path, || match read_detached_status(&path) {
-                Ok(r) => Parsed::Detached(r.map(Box::new)),
-                Err(_) => Parsed::Unreadable,
-            });
-            let record = match parsed.as_deref() {
-                Some(Parsed::Detached(Some(r))) if r.state != "done" => r,
-                Some(Parsed::Unreadable) => {
-                    problems.push(unreadable(&path));
-                    continue;
-                }
-                _ => continue,
-            };
-            let judged = judgement(Some(record), "", now, &host);
-            let started = record.started.as_deref().and_then(when);
-            let since = started.map(|s| now - s);
-            let reviewers: Vec<String> = record
-                .members
-                .iter()
-                .filter(|m| m.state != "skipped")
-                .map(|m| m.lineage.clone())
-                .filter(|l| !l.is_empty())
-                .collect();
-            match judged.state.as_str() {
-                "elsewhere" if since.is_none_or(|s| s > Duration::hours(ELSEWHERE_HOURS)) => {}
-                "running" | "starting" | "elsewhere" => {
-                    live = true;
-                    flow.running.push(LiveRow {
-                        project: p.name.clone(),
-                        task: task.to_string(),
-                        kind: "consult",
-                        purpose: record.purpose.clone(),
-                        reviewers,
-                        finished: judged.finished,
-                        of: judged.of,
-                        started: started.map(iso).unwrap_or_default(),
-                        resume_at: None,
-                    });
-                }
-                _ => {
-                    let (Some(at), Some(since)) = (started, since) else {
-                        continue;
-                    };
-                    if since > Duration::days(DIED_DAYS) {
-                        continue;
-                    }
-                    // no reviewer is named: its consultations, if any, are in the ledger
-                    runs.push(Run {
-                        at,
-                        provider: String::new(),
-                        model: String::new(),
-                        engine: String::new(),
-                        tokens: None,
-                        failed: true,
-                        row: DoneRow {
-                            project: p.name.clone(),
-                            task: task.to_string(),
-                            kind: "consult",
-                            purpose: record.purpose.clone(),
-                            reviewer: match reviewers.as_slice() {
-                                [one] => one.clone(),
-                                _ => String::new(),
-                            },
-                            verdict: String::new(),
-                            outcome: "died".into(),
-                            ok: false,
-                            at: iso(at),
-                            wall_seconds: 0.0,
-                        },
-                    });
-                }
-            }
-        }
-        live
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn work(
-        &mut self,
-        p: &Project,
-        task: &str,
-        dir: &Path,
-        now: DateTime<Utc>,
-        flow: &mut Flow,
-        runs: &mut Vec<Run>,
+        found: &mut Vec<Found>,
         problems: &mut Vec<Problem>,
     ) {
+        let mut keep =
+            |parsed: Option<Arc<Parsed>>, path: &Path, problems: &mut Vec<Problem>| match parsed
+                .as_deref()
+            {
+                Some(Parsed::Detached(Some(_)) | Parsed::Work(Some(_))) => found.push(Found {
+                    project: p.name.clone(),
+                    root: p.root.clone(),
+                    task: task.to_string(),
+                    parsed: parsed.unwrap(),
+                }),
+                Some(bad @ (Parsed::Unreadable | Parsed::Skipped)) => {
+                    problems.push(not_read(bad, path));
+                }
+                _ => {}
+            };
+        match std::fs::read_dir(dir) {
+            Ok(files) => {
+                for f in files.flatten() {
+                    let name = f.file_name().to_string_lossy().to_string();
+                    if !name.starts_with(".consult.detached-") || !name.ends_with(".status.json") {
+                        continue;
+                    }
+                    let path = f.path();
+                    let parsed = self.file(&path, || match read_detached_status(&path) {
+                        Ok(r) => Parsed::Detached(r.map(Box::new)),
+                        Err(_) => Parsed::Unreadable,
+                    });
+                    keep(parsed, &path, problems);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => problems.push(unreadable(dir)),
+        }
         let root = dir.join("work");
         let Ok(dirs) = run_dirs(&root) else {
             return problems.push(unreadable(&root));
@@ -537,77 +500,214 @@ impl Collector {
                 Ok(r) => Parsed::Work(r.map(Box::new)),
                 Err(_) => Parsed::Unreadable,
             });
-            let r = match parsed.as_deref() {
-                Some(Parsed::Work(Some(r))) => r,
-                Some(Parsed::Unreadable) => {
-                    problems.push(unreadable(&path));
+            keep(parsed, &path, problems);
+        }
+    }
+}
+
+/// One of every record that several worktrees carry a copy of: the one that knows most (the lowest
+/// `rank`), at equal rank the one found first.
+fn one_of_each<'a, R, K: std::hash::Hash + Eq, O: Ord>(
+    found: impl Iterator<Item = (&'a Found, R)>,
+    key: impl Fn(&Found, &R) -> K,
+    rank: impl Fn(&R) -> O,
+) -> Vec<(&'a Found, R)> {
+    let mut at: HashMap<K, usize> = HashMap::new();
+    let mut out: Vec<(&Found, R)> = Vec::new();
+    for (f, r) in found {
+        match at.entry(key(f, &r)) {
+            Entry::Vacant(e) => {
+                e.insert(out.len());
+                out.push((f, r));
+            }
+            Entry::Occupied(e) => {
+                let held = &mut out[*e.get()];
+                if rank(&r) < rank(&held.1) {
+                    *held = (f, r);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The detached runs; the tasks in which one runs now, in every checkout that has its record.
+fn detached_rows(
+    found: &[Found],
+    now: DateTime<Utc>,
+    flow: &mut Flow,
+    runs: &mut Vec<Run>,
+) -> HashSet<(PathBuf, String)> {
+    let host = crate::consult::detach::machine_name();
+    let records = || {
+        found.iter().filter_map(|f| match &*f.parsed {
+            Parsed::Detached(Some(r)) => Some((f, r.as_ref())),
+            _ => None,
+        })
+    };
+    let mut live: HashSet<&str> = HashSet::new();
+    let once = one_of_each(
+        records().map(|(f, r)| (f, (r, judgement(Some(r), "", now, &host)))),
+        |_, (r, _)| r.id.clone(),
+        |(_, j)| match j.state.as_str() {
+            "done" => 0,
+            "running" => 1,
+            "starting" | "elsewhere" => 2,
+            _ => 3,
+        },
+    );
+    for (p, (record, judged)) in once {
+        if record.state == "done" {
+            continue;
+        }
+        let task = &p.task;
+        let started = record.started.as_deref().and_then(when);
+        let since = started.map(|s| now - s);
+        let reviewers: Vec<String> = record
+            .members
+            .iter()
+            .filter(|m| m.state != "skipped")
+            .map(|m| m.lineage.clone())
+            .filter(|l| !l.is_empty())
+            .collect();
+        match judged.state.as_str() {
+            "elsewhere" if since.is_none_or(|s| s > Duration::hours(ELSEWHERE_HOURS)) => {}
+            "running" | "starting" | "elsewhere" => {
+                live.insert(&record.id);
+                flow.running.push(LiveRow {
+                    project: p.project.clone(),
+                    task: task.to_string(),
+                    kind: "consult",
+                    purpose: record.purpose.clone(),
+                    reviewers,
+                    finished: judged.finished,
+                    of: judged.of,
+                    started: started.map(iso).unwrap_or_default(),
+                    resume_at: None,
+                });
+            }
+            _ => {
+                let (Some(at), Some(since)) = (started, since) else {
+                    continue;
+                };
+                if since > Duration::days(DIED_DAYS) {
                     continue;
                 }
-                _ => continue,
-            };
-            let started = when(&r.started);
-            let reviewer = format_reviewer_lineage(&r.provider, &r.model, &r.engine);
-            let pending = crate::work::record::is_pending(&r.status);
-            if pending && is_live(r) {
-                let parked = r.status == "waiting_quota";
-                let row = LiveRow {
-                    project: p.name.clone(),
-                    task: task.to_string(),
-                    kind: "work",
-                    purpose: "work".into(),
-                    reviewers: vec![reviewer],
-                    finished: 0,
-                    of: 1,
-                    started: started.map(iso).unwrap_or_default(),
-                    resume_at: r
-                        .quota
-                        .as_ref()
-                        .filter(|_| parked)
-                        .and_then(|q| when(&q.resume_at))
-                        .map(iso),
-                };
-                if parked {
-                    flow.parked.push(row);
-                } else {
-                    flow.running.push(row);
-                }
-                continue;
+                // no reviewer is named: its consultations, if any, are in the ledger
+                runs.push(Run {
+                    at,
+                    provider: String::new(),
+                    model: String::new(),
+                    engine: String::new(),
+                    tokens: None,
+                    failed: true,
+                    row: DoneRow {
+                        project: p.project.clone(),
+                        task: task.to_string(),
+                        kind: "consult",
+                        purpose: record.purpose.clone(),
+                        reviewer: match reviewers.as_slice() {
+                            [one] => one.clone(),
+                            _ => String::new(),
+                        },
+                        verdict: String::new(),
+                        outcome: "died".into(),
+                        ok: false,
+                        at: iso(at),
+                        wall_seconds: 0.0,
+                    },
+                });
             }
-            let ended = r.ended.as_deref().and_then(when);
-            let Some(at) = ended.or(started).filter(|t| *t <= now + Duration::hours(1)) else {
-                continue;
-            };
-            let wall = if r.elapsed_wall_ms > 0 {
-                r.elapsed_wall_ms as f64 / 1000.0
-            } else {
-                match (started, ended) {
-                    (Some(s), Some(e)) => (e - s).num_seconds().max(0) as f64,
-                    _ => 0.0,
-                }
-            };
-            let outcome = if pending { "died" } else { r.status.as_str() };
-            let ok = ended_with_result(outcome);
-            runs.push(Run {
-                at,
-                provider: r.provider.clone(),
-                model: r.model.clone(),
-                engine: r.engine.clone(),
-                tokens: r.usage.as_ref().and_then(work_tokens),
-                failed: !ok,
-                row: DoneRow {
-                    project: p.name.clone(),
-                    task: task.to_string(),
-                    kind: "work",
-                    purpose: "work".into(),
-                    reviewer,
-                    verdict: String::new(),
-                    outcome: word(outcome),
-                    ok,
-                    at: iso(at),
-                    wall_seconds: wall,
-                },
-            });
         }
+    }
+    records()
+        .filter(|(_, r)| live.contains(r.id.as_str()))
+        .map(|(f, _)| (f.root.clone(), f.task.clone()))
+        .collect()
+}
+
+fn work_rows(found: &[Found], now: DateTime<Utc>, flow: &mut Flow, runs: &mut Vec<Run>) {
+    let records = found.iter().filter_map(|f| match &*f.parsed {
+        Parsed::Work(Some(r)) => Some((f, r.as_ref())),
+        _ => None,
+    });
+    // `<NN>-<provider>-<model>` is counted per task: with its start it names one run
+    let once = one_of_each(
+        records,
+        |f, r| (f.task.clone(), r.id.clone(), r.started.clone()),
+        |r| {
+            let state = match crate::work::record::is_pending(&r.status) {
+                false => 0,
+                true if is_live(r) => 1,
+                true => 2,
+            };
+            (std::cmp::Reverse(r.attempt), state)
+        },
+    );
+    for (p, r) in once {
+        let task = &p.task;
+        let started = when(&r.started);
+        let reviewer = format_reviewer_lineage(&r.provider, &r.model, &r.engine);
+        let pending = crate::work::record::is_pending(&r.status);
+        if pending && is_live(r) {
+            let parked = r.status == "waiting_quota";
+            let row = LiveRow {
+                project: p.project.clone(),
+                task: task.to_string(),
+                kind: "work",
+                purpose: "work".into(),
+                reviewers: vec![reviewer],
+                finished: 0,
+                of: 1,
+                started: started.map(iso).unwrap_or_default(),
+                resume_at: r
+                    .quota
+                    .as_ref()
+                    .filter(|_| parked)
+                    .and_then(|q| when(&q.resume_at))
+                    .map(iso),
+            };
+            if parked {
+                flow.parked.push(row);
+            } else {
+                flow.running.push(row);
+            }
+            continue;
+        }
+        let ended = r.ended.as_deref().and_then(when);
+        let Some(at) = ended.or(started).filter(|t| *t <= now + Duration::hours(1)) else {
+            continue;
+        };
+        let wall = if r.elapsed_wall_ms > 0 {
+            r.elapsed_wall_ms as f64 / 1000.0
+        } else {
+            match (started, ended) {
+                (Some(s), Some(e)) => (e - s).num_seconds().max(0) as f64,
+                _ => 0.0,
+            }
+        };
+        let outcome = if pending { "died" } else { r.status.as_str() };
+        let ok = ended_with_result(outcome);
+        runs.push(Run {
+            at,
+            provider: r.provider.clone(),
+            model: r.model.clone(),
+            engine: r.engine.clone(),
+            tokens: r.usage.as_ref().and_then(work_tokens),
+            failed: !ok,
+            row: DoneRow {
+                project: p.project.clone(),
+                task: task.to_string(),
+                kind: "work",
+                purpose: "work".into(),
+                reviewer,
+                verdict: String::new(),
+                outcome: word(outcome),
+                ok,
+                at: iso(at),
+                wall_seconds: wall,
+            },
+        });
     }
 }
 
@@ -632,6 +732,47 @@ fn unreadable(path: &Path) -> Problem {
     problem("file", path)
 }
 
+/// Why `path` is missing from the page.
+fn not_read(parsed: &Parsed, path: &Path) -> Problem {
+    match parsed {
+        Parsed::Skipped => problem("skipped", path),
+        _ => unreadable(path),
+    }
+}
+
+/// A file's bytes, of a regular file of at most [`MAX_FILE`] only.
+pub(super) fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    let refused = || std::io::Error::other("not a regular file, or too large");
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(refused());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err(refused());
+    }
+    Ok(bytes)
+}
+
+/// Whether the machine-wide health records can be used; no file is a machine without a failure. Their
+/// own reader takes a damaged file for an empty one, which here would say that everybody is available.
+fn health_records_known(problems: &mut Vec<Problem>) -> bool {
+    let home = crate::providers::get_codex_home();
+    let Some(path) = c3_core::health::machine_health_path(&home) else {
+        return true;
+    };
+    let known = match read_bounded(&path) {
+        Ok(b) => serde_json::from_slice::<Value>(&b).is_ok_and(|v| v.is_object()),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    if !known {
+        problems.push(problem("health", &path));
+    }
+    known
+}
+
 /// A state word of a record, held to what such a word looks like.
 fn word(s: &str) -> String {
     let ok = !s.is_empty()
@@ -639,6 +780,12 @@ fn word(s: &str) -> String {
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
     if ok { s } else { "failed" }.to_string()
+}
+
+/// Where a repository's consultations lie without a `--collab-dir`, and in C3's project folder
+/// (`.eck/` where it has not moved): the paths a consultation started with them would use.
+fn collab_places(root: &Path) -> [PathBuf; 2] {
+    ["", ".c3/collab"].map(|dir| crate::providers::resolve_collab_root(root, dir))
 }
 
 /// The list's projects whose folder is there, and `here`. A main checkout comes before the linked
@@ -654,7 +801,8 @@ fn known_projects(
         Vec::new()
     });
     if let Some(here) = here.map(|h| h.to_string_lossy().to_string()) {
-        if !list.iter().any(|p| p.root == here) && Path::new(&here).join(".collab").is_dir() {
+        let used = collab_places(Path::new(&here)).iter().any(|c| c.is_dir());
+        if used && !list.iter().any(|p| p.root == here) {
             list.push(projects::Project {
                 root: here,
                 ..Default::default()
@@ -673,8 +821,10 @@ fn known_projects(
             .collabs
             .iter()
             .map(PathBuf::from)
-            .chain([root.join(".collab")])
+            .chain(collab_places(&root))
         {
+            // one directory by two names is one
+            let c = std::fs::canonicalize(&c).map_or(c, crate::providers::dunce_simplify);
             if !collabs.contains(&c) {
                 collabs.push(c);
             }
@@ -834,31 +984,29 @@ fn foreground(listed: &HashSet<(PathBuf, String)>, flow: &mut Flow) {
     }
 }
 
+/// One row per budget group: two groups never share one, whatever their names.
 fn plan_rows(groups: Vec<crate::providers::PlanGroup>, now: DateTime<Utc>) -> Vec<PlanRow> {
     let mut out: Vec<PlanRow> = Vec::new();
     for g in groups {
         let name = plan_name(&g.key);
-        let at = out.iter().position(|p| p.name == name).unwrap_or_else(|| {
-            out.push(PlanRow {
-                name,
-                models: Vec::new(),
-                failure: word_or_empty(&g.failure),
-                windows: Vec::new(),
-            });
-            out.len() - 1
-        });
-        let plan = &mut out[at];
+        let taken = |n: &str| out.iter().any(|p| p.name == n);
+        let name = (2..)
+            .map(|n| format!("{name} ({n})"))
+            .find(|n| !taken(n))
+            .filter(|_| taken(&name))
+            .unwrap_or(name);
+        let mut models: Vec<String> = Vec::new();
         for m in g.models {
-            if !plan.models.contains(&m) {
-                plan.models.push(m);
+            if !models.contains(&m) {
+                models.push(m);
             }
         }
-        for w in &g.windows {
-            let row = window_row(w, now);
-            if !plan.windows.iter().any(|x| x.name == row.name) {
-                plan.windows.push(row);
-            }
-        }
+        out.push(PlanRow {
+            name,
+            models,
+            failure: word_or_empty(&g.failure),
+            windows: g.windows.iter().map(|w| window_row(w, now)).collect(),
+        });
     }
     // what needs a look first, what has no reading last
     out.sort_by_key(|p| {
@@ -882,16 +1030,31 @@ fn word_or_empty(s: &str) -> String {
     }
 }
 
-/// The name a person knows the plan by; else its slug from the roster.
+/// The name a person knows the plan by; else its slug from the roster. A group of one model family
+/// names it: `Claude: Fable`.
 fn plan_name(key: &str) -> String {
     match key {
-        "openai-account" => "ChatGPT".into(),
-        "agy-gemini" => "Antigravity: Gemini".into(),
-        "agy-claude-gpt" => "Antigravity: Claude, GPT".into(),
-        k if k.starts_with("claude@login") => "Claude".into(),
-        // a key without a plan names the variable its key is in: the source alone is enough
-        k => k.split('@').next().unwrap_or(k).to_string(),
+        "openai-account" => return "ChatGPT".into(),
+        "agy-gemini" => return "Antigravity: Gemini".into(),
+        "agy-claude-gpt" => return "Antigravity: Claude, GPT".into(),
+        _ => {}
     }
+    let (plan, family) = key.split_once(':').unwrap_or((key, ""));
+    let plan = match plan {
+        "claude@login" => "Claude",
+        // a key without a plan names the variable its key is in: the source alone is enough
+        p => p.split('@').next().unwrap_or(p),
+    };
+    let family = match family {
+        "" => return plan.to_string(),
+        "claude-gpt" => "Claude, GPT".to_string(),
+        f => {
+            let mut letters = f.chars();
+            let first = letters.next().map(|c| c.to_ascii_uppercase());
+            first.into_iter().chain(letters).collect()
+        }
+    };
+    format!("{plan}: {family}")
 }
 
 fn window_row(w: &BudgetWindow, now: DateTime<Utc>) -> WindowRow {
@@ -997,9 +1160,10 @@ fn out_rows(out: Vec<crate::providers::OutNow>) -> Vec<OutRow> {
         .collect()
 }
 
-fn health(out: Vec<OutRow>, problems: &mut Vec<Problem>) -> Health {
+fn health(out: Option<Vec<OutRow>>, problems: &mut Vec<Problem>) -> Health {
     let mut h = Health {
         maintain_on: crate::maintain::enabled(),
+        maintain_known: true,
         out,
         ..Default::default()
     };
@@ -1018,7 +1182,10 @@ fn health(out: Vec<OutRow>, problems: &mut Vec<Problem>) -> Health {
                 .collect();
         }
         Ok(None) => {}
-        Err(_) => problems.push(problem("maintain", Path::new(""))),
+        Err(_) => {
+            h.maintain_known = false;
+            problems.push(problem("maintain", Path::new("")));
+        }
     }
     h
 }
@@ -1038,5 +1205,52 @@ mod tests {
         assert_eq!(tokens(&entry(100, 40), "codex"), Some((60, 40, 7)));
         assert_eq!(tokens(&entry(100, 40), "grok"), Some((100, 40, 7)));
         assert_eq!(tokens(&entry(100, 900), "mcode"), Some((100, 900, 7)));
+    }
+
+    #[test]
+    fn every_budget_group_has_a_row_and_a_name_of_its_own() {
+        let now = DateTime::from_timestamp(1_798_000_000, 0).unwrap();
+        let group = |key: &str, model: &str, used: f64| crate::providers::PlanGroup {
+            key: key.into(),
+            grouped: true,
+            models: vec![model.into()],
+            windows: vec![BudgetWindow {
+                plan: key.into(),
+                name: "week".into(),
+                used_ratio: used,
+                elapsed_ratio: 0.5,
+                period_secs: 7.0 * 86400.0,
+                resets_at: now + Duration::hours(84),
+                source: "snapshot".into(),
+                observed_at: now,
+                stale: false,
+                fresh: true,
+                fetch_failure: String::new(),
+            }],
+            failure: String::new(),
+        };
+        let rows = plan_rows(
+            vec![
+                group("claude@login:opus", "opus", 0.1),
+                group("claude@login:fable", "fable", 1.0),
+                group("max:sonnet", "sonnet", 0.5),
+                group("kimi@FIRST_KEY", "k3", 0.5),
+                group("kimi@SECOND_KEY", "k3", 0.5),
+            ],
+            now,
+        );
+        let got: Vec<(&str, f64)> = (rows.iter())
+            .map(|p| (p.name.as_str(), p.windows[0].used))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Claude: Fable", 1.0), // used up: first
+                ("Claude: Opus", 0.1),
+                ("max: Sonnet", 0.5),
+                ("kimi", 0.5),
+                ("kimi (2)", 0.5),
+            ]
+        );
     }
 }

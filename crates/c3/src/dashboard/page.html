@@ -88,7 +88,7 @@ footer { color: var(--ink-2); font-size: 13px; margin: 30px 0; overflow-wrap: an
 "use strict";
 const TEXT = {
   en: {
-    other: "Русский", updated: "updated", loading: "loading ...", gone: "No connection: c3 dashboard has ended.",
+    other: "Русский", updated: "updated", loading: "loading ...", gone: "No answer from c3 dashboard.", old: "not refreshed since", notKnown: "Not known.",
     running: "running", parked: "waiting for a limit", short: "limits that will not last", spare: "limits with some to spare",
     plans: "Limits", passed: "time passed", noData: "No reading",
     resets: "resets", readAt: "read", used: "used",
@@ -114,11 +114,11 @@ const TEXT = {
       identity: "setup", unresolved: "setup", credentials: "sign-in", reserve: "kept in reserve" },
     engines: "Programs", name: "Name", version: "Version", pass: "Last check for updates", next: "next", maintainOff: "Updates are switched off.",
     projects: "Projects", missing: "folders gone: {0}", problems: "The page is incomplete.",
-    problem: { file: "could not be read", list: "the project list cannot be read (delete it to start a new one)", roster: "the list of models cannot be used, see c3 providers", maintain: "the update record cannot be read" }, more: "and {0} more",
+    problem: { file: "could not be read", skipped: "not read (not a file, or over 64 MB)", health: "the records of who is out cannot be read", list: "the project list cannot be read (delete it to start a new one)", roster: "the list of models cannot be used, see c3 providers", maintain: "the update record cannot be read" }, more: "and {0} more",
     h: "h", m: "min", s: "s"
   },
   ru: {
-    other: "English", updated: "обновлено", loading: "загрузка ...", gone: "Нет связи: c3 dashboard завершён.",
+    other: "English", updated: "обновлено", loading: "загрузка ...", gone: "c3 dashboard не отвечает.", old: "не обновлялось с", notKnown: "Неизвестно.",
     running: "идёт сейчас", parked: "ждут лимита", short: "лимитов не хватит", spare: "лимитов с остатком",
     plans: "Лимиты", passed: "прошло времени", noData: "Нет данных",
     resets: "сброс", readAt: "данные от", used: "израсходовано",
@@ -144,7 +144,7 @@ const TEXT = {
       identity: "настройка", unresolved: "настройка", credentials: "вход", reserve: "бережём запас" },
     engines: "Программы", name: "Название", version: "Версия", pass: "Последняя проверка обновлений", next: "следующая", maintainOff: "Обновления выключены.",
     projects: "Проекты", missing: "папок больше нет: {0}", problems: "Страница неполная.",
-    problem: { file: "не читается", list: "список проектов не читается (удалите файл, начнётся новый)", roster: "список моделей негоден, см. c3 providers", maintain: "запись об обновлениях не читается" }, more: "и ещё {0}",
+    problem: { file: "не читается", skipped: "не прочитан (не файл или больше 64 МБ)", health: "записи о недоступных не читаются", list: "список проектов не читается (удалите файл, начнётся новый)", roster: "список моделей негоден, см. c3 providers", maintain: "запись об обновлениях не читается" }, more: "и ещё {0}",
     h: "ч", m: "мин", s: "с"
   }
 };
@@ -153,6 +153,9 @@ let lang = keep("lang");
 if (lang !== "ru" && lang !== "en") lang = (navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en";
 let days = keep("days") === "30" ? 30 : 7;
 let state = null, shown = "", lost = false;
+// the key of this run: out of the address bar, history and bookmarks, into the header
+const key = new URLSearchParams(location.search).get("k") || "";
+history.replaceState(null, "", "/");
 
 const t = (k, ...a) => a.reduce((s, x, i) => s.replace("{" + i + "}", x), TEXT[lang][k]);
 const word = (map, k) => (Object.hasOwn(TEXT[lang][map], k) ? TEXT[lang][map][k] : k);
@@ -240,6 +243,7 @@ function planWindow(w) {
 function plans() {
   const read = state.plans.filter(p => p.windows.length), blind = state.plans.filter(p => !p.windows.length);
   return section("plans", t("plans"), null,
+    state.plans.length ? null : empty(t("notKnown")),
     read.length ? el("p", "dim small", el("span", "key fill"), t("used"), el("span", "key"), t("passed")) : null,
     read.length ? el("div", "cards", read.map(p => el("div", "card",
       el("h3", "", p.name), el("div", "dim small models", p.models.join(", ")), p.windows.map(planWindow)))) : null,
@@ -302,17 +306,17 @@ function health() {
   const h = state.health;
   return section("health", t("health"), null,
     el("h3", "", t("out")),
-    h.out.length ? table("t-out", [[t("model"), "stick"], [t("why"), ""], [t("until"), "num"]],
+    h.out === null ? empty(t("notKnown")) : h.out.length ? table("t-out", [[t("model"), "stick"], [t("why"), ""], [t("until"), "num"]],
       h.out.map(o => [el("div", "", o.model, el("div", "dim small", o.provider)), word("reason", o.why), o.until ? at(o.until) : t("open")])) : empty(t("all")),
     el("h3", "", t("engines")),
-    h.engines.length ? table("t-engines", [[t("name"), "stick"], [t("version"), ""]], h.engines.map(e => [e.name, e.version])) : empty(t("none")),
-    el("p", "dim small", h.maintain_on ? t("pass") + ": " + (at(h.last_pass) || t("never")) + (h.next_due ? ", " + t("next") + " " + at(h.next_due) : "") : t("maintainOff")));
+    !h.maintain_known ? empty(t("notKnown")) : h.engines.length ? table("t-engines", [[t("name"), "stick"], [t("version"), ""]], h.engines.map(e => [e.name, e.version])) : empty(t("none")),
+    !h.maintain_known ? null : el("p", "dim small", h.maintain_on ? t("pass") + ": " + (at(h.last_pass) || t("never")) + (h.next_due ? ", " + t("next") + " " + at(h.next_due) : "") : t("maintainOff")));
 }
 
 function draw(force) {
   document.documentElement.lang = lang;
   document.getElementById("lang").textContent = t("other");
-  document.getElementById("when").textContent = lost ? t("gone") : state ? t("updated") + " " + new Intl.DateTimeFormat(lang, { timeStyle: "medium" }).format(new Date(state.generated_at)) : t("loading");
+  document.getElementById("when").textContent = lost ? t("gone") : state ? t(Date.now() - new Date(state.generated_at) > 6e4 ? "old" : "updated") + " " + new Intl.DateTimeFormat(lang, { timeStyle: "medium" }).format(new Date(state.generated_at)) : t("loading");
   if (!state) return;
   // the same content is not drawn again: a selection, an open list and a scrolled table stay as they are
   const now = JSON.stringify({ ...state, generated_at: "", took_ms: 0, minute: Math.floor(Date.now() / 6e4) });
@@ -321,13 +325,15 @@ function draw(force) {
   const main = document.getElementById("main");
   const scrolled = [...main.querySelectorAll(".box[id]")].map(b => [b.id, b.scrollLeft]);
   const open = [...main.querySelectorAll("details[open]")].map(d => d.id);
-  const all = state.plans.flatMap(p => p.windows);
+  const all = state.plans.flatMap(p => p.windows), roster = !state.problems.some(p => p.what === "roster");
+  const windows = (...states) => roster ? all.filter(w => states.includes(w.state)).length : "?";
+  const live = state.problems.some(p => p.what === "health") ? "?" : state.flow.running.length;
   const some = state.problems.slice(0, 5), rest = state.problems.length - some.length;
   main.replaceChildren(
     el("div", "tiles",
-      tile(state.flow.running.length, t("running"), "flow"), tile(state.flow.parked.length, t("parked"), "flow"),
-      tile(all.filter(w => w.state === "spent" || w.state === "runs_out").length, t("short"), "plans"),
-      tile(all.filter(w => w.state === "left").length, t("spare"), "plans")),
+      tile(live, t("running"), "flow"), tile(state.flow.parked.length, t("parked"), "flow"),
+      tile(windows("spent", "runs_out"), t("short"), "plans"),
+      tile(windows("left"), t("spare"), "plans")),
     some.length ? el("div", "note small", el("b", "", t("problems")), some.map(p => el("div", "", word("problem", p.what) + (p.path ? ": " + p.path : ""))), rest > 0 ? el("div", "", t("more", rest)) : null) : "",
     plans(), models(), flow(), health(),
     el("footer", "", t("projects") + ": " + (state.projects.map(p => p.name).join(", ") || "0")
@@ -341,7 +347,7 @@ async function load() {
   if (busy || document.hidden) return;
   busy = true;
   try {
-    const r = await fetch("/api/state", { cache: "no-store" });
+    const r = await fetch("/api/state", { cache: "no-store", headers: { "X-C3-Key": key }, signal: AbortSignal.timeout(25000) });
     if (!r.ok) throw new Error(String(r.status));
     state = await r.json();
     lost = false;

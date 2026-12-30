@@ -502,7 +502,9 @@ pub(crate) struct OutNow {
 
 /// One budget group ([`crate::budget::budget_key`]) with its windows as they were last read.
 pub(crate) struct PlanGroup {
+    /// The group's key; the provider for entries without a group (`grouped` is false).
     pub key: String,
+    pub grouped: bool,
     pub models: Vec<String>,
     pub windows: Vec<crate::budget::BudgetWindow>,
     pub failure: String,
@@ -1927,11 +1929,16 @@ impl Ctx {
                 out.push(gone("reserve", Some(w.resets_at)));
             }
             // an entry without a budget group: its plan has no reading, or it names none
-            let key = if key.is_empty() { &e.provider } else { &key };
-            match plans.iter_mut().find(|p| p.key == *key) {
+            let grouped = !key.is_empty();
+            let key = if grouped { &key } else { &e.provider };
+            match plans
+                .iter_mut()
+                .find(|p| p.key == *key && p.grouped == grouped)
+            {
                 Some(p) => p.models.push(e.model.clone()),
                 None => plans.push(PlanGroup {
                     key: key.clone(),
+                    grouped,
                     models: vec![e.model.clone()],
                     windows,
                     failure,

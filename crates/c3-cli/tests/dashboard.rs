@@ -302,7 +302,140 @@ fn a_roster_that_cannot_be_used_is_said_and_the_rest_is_shown() {
     assert_eq!(s["problems"][0]["what"], "roster", "{text}");
     assert_eq!(s["flow"]["recent"].as_array().unwrap().len(), 1);
     assert_eq!(s["models"][0]["position"], Value::Null);
+    assert_eq!(s["health"]["out"], Value::Null, "nobody knows who is out");
     assert!(!text.contains("hidden"), "{text}");
+}
+
+#[test]
+fn records_that_cannot_be_read_are_unknown_not_fine() {
+    let m = Machine::new("unknown");
+    m.write("codex/codex-consult-roster.json", ROSTER);
+    let (s, text) = m.state();
+    assert_eq!(s["health"]["out"], json!([]), "{text}");
+    assert_eq!(s["health"]["maintain_known"], true);
+    m.write("codex/codex-consult-health.json", "{ hidden");
+    m.write("codex/c3/maintain/state.json", "{ hidden");
+    let (s, text) = m.state();
+    assert_eq!(s["health"]["out"], Value::Null, "{text}");
+    assert_eq!(s["health"]["maintain_known"], false);
+    let what: Vec<&str> = (s["problems"].as_array().unwrap().iter())
+        .map(|p| p["what"].as_str().unwrap())
+        .collect();
+    assert_eq!(what, ["health", "maintain"]);
+    assert!(!text.contains("hidden"), "{text}");
+}
+
+#[test]
+fn a_repository_with_its_ledger_in_the_project_folder_is_shown() {
+    let m = Machine::new("inside");
+    let book = ledger(&[consult("id-1", "2026-12-30T10:00:00Z", json!({}))]);
+    m.write("shop/.c3/collab/pay/sessions.json", &book);
+    let (s, text) = m.state();
+    assert_eq!(s["projects"][0]["name"], "shop", "{text}");
+    assert_eq!(s["flow"]["recent"][0]["task"], "pay");
+    // both places count, and a consultation in both counts once
+    let more = consult("id-2", "2026-12-30T11:00:00Z", json!({}));
+    let first = consult("id-1", "2026-12-30T10:00:00Z", json!({}));
+    m.write("shop/.collab/old/sessions.json", &ledger(&[first, more]));
+    let (s, text) = m.state();
+    assert_eq!(s["flow"]["recent"].as_array().unwrap().len(), 2, "{text}");
+}
+
+#[test]
+fn a_run_that_several_worktrees_carry_is_shown_once() {
+    let m = Machine::new("copies");
+    m.write("shop-tree/.git", "gitdir: ../shop/.git/worktrees/shop-tree");
+    let me = std::process::id();
+    let status = |id: &str, state: &str, pid: u32| {
+        json!({
+            "status_version": 1, "id": id, "id8": id, "task": "pay", "kind": "run", "state": state,
+            "started": "2026-12-30T11:59:00Z", "pid": pid, "purpose": "decision", "members": []
+        })
+        .to_string()
+    };
+    let work = |state: &str, pid: u32| {
+        json!({
+            "id": "01-a-b", "task": "pay", "seq": 1, "provider": "a", "model": "b", "engine": "claude",
+            "argv": [], "child_env_scrubbed": [], "started": "2026-12-30T11:00:00Z",
+            "ended": if state == "done" { json!("2026-12-30T11:30:00Z") } else { Value::Null },
+            "status": state, "pid": pid
+        })
+        .to_string()
+    };
+    let gone = 4_000_000_000;
+    for repo in ["shop", "shop-tree"] {
+        let at = |f: &str| format!("{repo}/.collab/pay/{f}");
+        m.write(
+            &at(".consult.detached-aaaaaaaa.status.json"),
+            &status("aaaaaaaa", "running", me),
+        );
+        // the main checkout has an old copy of a run that ended in the worktree
+        let (state, pid) = if repo == "shop" {
+            ("running", gone)
+        } else {
+            ("done", gone)
+        };
+        m.write(
+            &at(".consult.detached-bbbbbbbb.status.json"),
+            &status("bbbbbbbb", state, pid),
+        );
+        m.write(&at("work/01-a-b/run.json"), &work(state, pid));
+    }
+    let at = |name: &str| m.base.join(name).to_string_lossy().into_owned();
+    m.write(
+        "codex/c3/projects.json",
+        &json!({ "version": 1, "projects": [
+            { "root": at("shop-tree"), "collabs": [], "last_used": NOW },
+            { "root": at("shop"), "collabs": [], "last_used": NOW },
+        ] })
+        .to_string(),
+    );
+    let (s, text) = m.state();
+    let running = s["flow"]["running"].as_array().unwrap();
+    assert_eq!(running.len(), 1, "{text}");
+    assert_eq!(running[0]["project"], "shop");
+    let recent = s["flow"]["recent"].as_array().unwrap();
+    assert_eq!(recent.len(), 1, "{text}");
+    assert_eq!(
+        (&recent[0]["kind"], &recent[0]["outcome"]),
+        (&json!("work"), &json!("done"))
+    );
+}
+
+/// A pipe nobody writes to, and a file over the limit, are named and hold nothing up.
+#[cfg(unix)]
+#[test]
+fn a_file_that_would_hold_the_reader_is_not_read() {
+    let m = Machine::new("pipe");
+    let book = ledger(&[consult("id-1", "2026-12-30T10:00:00Z", json!({}))]);
+    m.write("shop/.collab/pay/sessions.json", &book);
+    std::fs::create_dir_all(m.base.join("shop/.collab/pipe/work/01-a-b")).unwrap();
+    for pipe in [
+        "sessions.json",
+        ".consult.detached-aaaaaaaa.status.json",
+        "work/01-a-b/run.json",
+    ] {
+        let path = m.base.join("shop/.collab/pipe").join(pipe);
+        assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+    }
+    m.write("shop/.collab/huge/sessions.json", "");
+    let huge = std::fs::File::options()
+        .write(true)
+        .open(m.base.join("shop/.collab/huge/sessions.json"))
+        .unwrap();
+    huge.set_len(64 * 1024 * 1024 + 1).unwrap();
+
+    let server = Server::start(&m);
+    let began = Instant::now();
+    let s = server.state();
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert_eq!(s["flow"]["recent"][0]["task"], "pay");
+    let problems = s["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    assert!(
+        problems.iter().all(|p| p["what"] == "skipped"),
+        "{problems:?}"
+    );
 }
 
 #[test]
@@ -380,7 +513,8 @@ fn a_run_a_commit_and_a_hand_keep_the_project_in_the_list() {
 
 // --------------------------------------------------------------------------- the server
 
-struct Server(Child, u16);
+/// The process, its port and the key of its address.
+struct Server(Child, u16, String);
 
 impl Drop for Server {
     fn drop(&mut self) {
@@ -400,13 +534,10 @@ impl Server {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        let port = line
-            .split("127.0.0.1:")
-            .nth(1)
-            .and_then(|r| r.split('/').next());
-        let port = port.and_then(|p| p.parse().ok());
-        let server = Server(child, port.unwrap_or(0));
-        assert!(server.1 > 0, "{line}");
+        let address = line.trim().split("127.0.0.1:").nth(1).unwrap_or("");
+        let (port, key) = address.split_once("/?k=").unwrap_or(("", ""));
+        let server = Server(child, port.parse().unwrap_or(0), key.to_string());
+        assert!(server.1 > 0 && server.2.len() >= 32, "{line}");
         server
     }
 
@@ -416,9 +547,22 @@ impl Server {
         s
     }
 
+    /// A request that shows the key as the page does.
     fn ask(&self, first: &str, host: &str) -> String {
+        self.send(&format!(
+            "{first} HTTP/1.1\r\nHost: {host}\r\nX-C3-Key: {}\r\n\r\n",
+            self.2
+        ))
+    }
+
+    fn state(&self) -> Value {
+        let answer = self.ask("GET /api/state", &format!("127.0.0.1:{}", self.1));
+        serde_json::from_str(answer.split("\r\n\r\n").nth(1).unwrap()).expect(&answer)
+    }
+
+    fn send(&self, request: &str) -> String {
         let mut s = self.connect();
-        write!(s, "{first} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        s.write_all(request.as_bytes()).unwrap();
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
@@ -439,13 +583,14 @@ fn the_server_answers_this_machine_and_refuses_the_rest() {
     half.write_all(b"GET / HTTP/1.1\r\nHost:").unwrap();
     let began = Instant::now();
 
-    let page = server.ask("GET /", &host);
+    let page = server.ask(&format!("GET /?k={}", server.2), &host);
     assert!(page.starts_with("HTTP/1.1 200 OK\r\n"), "{page}");
     let head = page.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
     assert!(head.contains("content-security-policy: default-src 'none'; script-src 'nonce-"));
     assert!(head.contains("x-content-type-options: nosniff"));
     assert!(!head.contains("access-control-"), "{head}");
     assert!(!page.contains("{{nonce}}"));
+    assert!(!page.contains(&server.2), "the key is in the page");
 
     let state = server.ask("GET /api/state", &format!("localhost:{}", server.1));
     let body = state.split("\r\n\r\n").nth(1).unwrap();
@@ -456,6 +601,13 @@ fn the_server_answers_this_machine_and_refuses_the_rest() {
         "{:?}",
         began.elapsed()
     );
+
+    // without the key: another account of this machine
+    for request in ["GET / ", "GET /?k=0 ", "GET /api/state "] {
+        let answer = server.send(&format!("{request}HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+        assert!(answer.starts_with("HTTP/1.1 403 "), "{request}: {answer}");
+        assert!(!answer.contains("pay") && !answer.contains(&server.2));
+    }
 
     let code = |first: &str, host: &str| server.ask(first, host)[9..12].to_string();
     assert_eq!(code("GET /api/state", "rebound.example"), "403");
