@@ -218,6 +218,17 @@ struct TurnWires {
     record: std::sync::Arc<std::sync::Mutex<PendingRecord>>,
 }
 
+impl Secondary {
+    /// (0.4.0) Temporary output files of a turn about to start: its record names them, and the end of the
+    /// run removes them, or - a process of the run may still write - whoever releases the run.
+    fn own_temp_files(&mut self, files: &[&PathBuf]) {
+        self.temp_files.extend(files.iter().copied().cloned());
+        if let Some(site) = self.kill_site.as_mut() {
+            super::super::release::name_temp_files(&mut site.on, &self.temp_files);
+        }
+    }
+}
+
 impl TurnWires {
     fn of(ctx: &Context, sec: &mut Secondary, kind: TurnKind, stream: Option<&str>) -> TurnWires {
         let (name, note) = match kind {
@@ -797,6 +808,7 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let continue_last = tmp.join(format!("codex-consult-continue-last-{id}.md"));
     let continue_stderr = tmp.join(format!("codex-consult-continue-stderr-{id}.txt"));
+    sec.own_temp_files(&[&continue_last, &continue_stderr]);
     // The schema flag rides a native (agy/muse) or output-schema (codex) transport; prompt-only
     // re-sends the schema in the prompt instead.
     let schema_arg = if !ctx.r.raw
@@ -1058,6 +1070,10 @@ pub(super) fn run_format_repair(args: FormatRepair) {
     };
     let repair_events_rel = ctx.hf("repair.events.jsonl");
     let repair_stderr = tmp.join(format!("codex-consult-repair-stderr-{id}.txt"));
+    sec.own_temp_files(&[&repair_last, &repair_stderr]);
+    if !is_engine {
+        sec.own_temp_files(&[&repair_events]);
+    }
     // An engine on a native transport passes the schema flag on the repair turn too (codex is
     // always prompt-only on a repair turn — no schema flag).
     let repair_schema = if is_engine && ctx.transport.transport == "native" {
@@ -1229,14 +1245,11 @@ pub(super) fn run_format_repair(args: FormatRepair) {
         drift_notes.len()
     );
 
-    // temp cleanup (an engine's kept repair events file is NOT removed). (wave 28c, D11) A codex
-    // repair turn's temp event stream is counted for compactions before it goes.
-    let _ = run_fs::remove_file(&repair_last);
+    // (wave 28c, D11) A codex repair turn's temp event stream is counted for compactions before the
+    // end of the run removes it with the other temporary files.
     if !is_engine {
         sec.repair_compactions = compaction_count(&[repair_events.as_path()]);
-        let _ = run_fs::remove_file(&repair_events);
     }
-    let _ = run_fs::remove_file(&repair_stderr);
 }
 
 /// The lowest effort of the endpoint's vocabulary for a repair turn (`Get-RepairEffort`).
@@ -1278,6 +1291,10 @@ fn run_engine_secondary(
     new_conversation: bool,
     sec: &mut Secondary,
 ) -> (AttemptOutcome, EngineDetail, f64, String, Option<String>) {
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let stderr_path =
+        std::env::temp_dir().join(format!("codex-consult-{}-stderr-{id}.txt", ctx.file_prefix));
+    sec.own_temp_files(&[&stderr_path]);
     let mut wires = TurnWires::of(ctx, sec, kind, Some(events_suffix));
     let (kick, on_running, on_kill) = (
         wires.kick.take(),
@@ -1285,9 +1302,6 @@ fn run_engine_secondary(
         wires.on_kill.take(),
     );
     let events_path = ctx.hpath(events_suffix);
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    let stderr_path =
-        std::env::temp_dir().join(format!("codex-consult-{}-stderr-{id}.txt", ctx.file_prefix));
     // (0.2.16, W2a-9) the turn's prompt file goes when the guard drops (every exit path)
     let prompt_guard = TempPromptFile::write_fresh(ctx.prompt_file.is_some(), &id, prompt_text);
     let mut request = make_live_request_engine(ctx, Mode::New);
@@ -1572,7 +1586,6 @@ fn run_engine_secondary(
     } else {
         String::new()
     };
-    let _ = run_fs::remove_file(&stderr_path);
     let stopped = wires.settle(ctx, sec, &outcome, timeout_sec);
     (outcome, detail, wall, events_rel, stopped)
 }
