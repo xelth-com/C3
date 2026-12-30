@@ -2115,6 +2115,7 @@ mod tests {
     /// the same record, never rebuilding it).
     #[test]
     fn a_dead_owner_run_gets_a_death_record() {
+        crate::pack::redact::install_for_this_test(&[], "");
         let work = scratch("death");
         let dir = work.join("01-zai-claude-glm-5.3");
         std::fs::create_dir_all(&dir).unwrap();

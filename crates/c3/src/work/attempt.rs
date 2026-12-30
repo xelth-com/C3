@@ -21,6 +21,7 @@ use std::io::Read;
 
 use crate::contain::{self, FileId, Kind, Root};
 use crate::pack::clean::clean;
+use crate::pack::redact;
 
 /// An attempt file that is kept until the run's result is durable, and how it is recognized then.
 pub(super) struct DeferredTemp {
@@ -71,11 +72,13 @@ pub(super) struct Captured {
 
 impl Capture {
     /// Make the files of `turn` in the private directory `root`. Also returns the handles the
-    /// worker writes to: its stdout and its stderr.
+    /// worker writes to: its stdout and its stderr. `Err` also when this process could not clean what the
+    /// worker prints: every worker's output comes through here, so none starts then.
     pub(super) fn open(
         root: Root,
         turn: &str,
     ) -> Result<(Capture, std::fs::File, std::fs::File), String> {
+        can_clean()?;
         let (events_name, stderr_name) = file_names(turn);
         let (events, stdout) = AttemptFile::create_fresh(&root, &events_name)?;
         let (stderr, stderr_out) = match AttemptFile::create_fresh(&root, &stderr_name) {
@@ -105,7 +108,7 @@ impl Capture {
     pub(super) fn finish(self) -> Result<Captured, String> {
         let (_, events_file) = self.events.finish(&self.root)?;
         let (stderr, stderr_file) = self.stderr.finish(&self.root)?;
-        let stream = without_secrets(&events_file.bytes);
+        let stream = without_secrets(&events_file.bytes)?;
         Ok(Captured {
             events: String::from_utf8_lossy(&stream).into_owned(),
             stderr: clean(&stderr).text,
@@ -129,14 +132,23 @@ fn discard<const N: usize>(root: &Root, files: [AttemptFile; N]) {
     }
 }
 
-/// `bytes` of a worker's output as a record may hold them; untouched when nothing is in them.
-pub(super) fn without_secrets(bytes: &[u8]) -> Vec<u8> {
+/// Whether this process knows what to take out of a worker's output.
+fn can_clean() -> Result<(), String> {
+    redact::ready().map_err(|why| {
+        format!("the worker's output cannot be cleaned of secrets here, so it goes into no record: {why}")
+    })
+}
+
+/// `bytes` of a worker's output as a record may hold them; untouched when nothing is in them. `Err`: this
+/// process cannot tell what to look for.
+pub(super) fn without_secrets(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    can_clean()?;
     let c = clean(&String::from_utf8_lossy(bytes));
-    if c.hits.is_empty() {
+    Ok(if c.hits.is_empty() {
         bytes.to_vec()
     } else {
         c.text.into_bytes()
-    }
+    })
 }
 
 /// Write `bytes` as the NEW file `name` of the public record directory, for a person to read. A name
@@ -334,6 +346,19 @@ mod tests {
     use std::path::PathBuf;
 
     const NAME: &str = ".events-resume-1.jsonl";
+
+    // A command that forgot to learn the keys starts no worker and copies no output of one.
+    #[test]
+    fn without_the_keys_no_worker_starts_and_nothing_is_copied() {
+        assert!(without_secrets(b"x").is_err());
+        let (tmp, root) = scratch("unready");
+        let why = Capture::open(root, "0").err().unwrap();
+        assert!(why.contains("cannot be cleaned of secrets"), "{why}");
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+        crate::pack::redact::install_for_this_test(&[], "");
+        assert_eq!(without_secrets(b"x").unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     fn scratch(tag: &str) -> (PathBuf, Root) {
         let tmp = std::env::temp_dir().join(format!(

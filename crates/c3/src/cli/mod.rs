@@ -100,6 +100,13 @@ pub fn know_secrets(tool: &str, more: &[&str]) -> Option<i32> {
     }
 }
 
+/// [`know_secrets`] for a form that only lists, waits or stops: a line of `.c3/secret-patterns` that cannot be
+/// used does not keep it back. What it would still have to clean it then leaves, and says so.
+pub fn know_secrets_if_usable() {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let _ = crate::pack::clean::install(&crate::providers::resolve_repo_root(&cwd), &[]);
+}
+
 impl ChildGate {
     /// Refuse a writing form inside a child ([`refuse_in_child`]): `Some(exit code)` after the
     /// refusal line; `None` lets the form run (a reading form always, a writing one outside a

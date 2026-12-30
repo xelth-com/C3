@@ -827,7 +827,19 @@ fn a_work_run_against_the_fake_launcher_lands_its_whole_record() {
 #[cfg(unix)]
 #[test]
 fn a_workers_record_holds_no_key_it_printed() {
-    let e = setup("keys");
+    a_run_that_prints_a_key("keys", "--resume");
+}
+
+/// `--kick` resumes a run nobody waits for in its own process.
+#[cfg(unix)]
+#[test]
+fn a_kicked_workers_record_holds_no_key_it_printed() {
+    a_run_that_prints_a_key("kick-keys", "--kick");
+}
+
+#[cfg(unix)]
+fn a_run_that_prints_a_key(name: &str, again: &str) {
+    let e = setup(name);
     let own = "wK7Zp2Kd9Xw4Lm8Rt5Vb1Nc6Hs3Jf0Gy";
     let gh = format!("ghp_{}", "a1B2c3D4".repeat(5));
     let fake = e.work.join("printing.sh");
@@ -876,10 +888,46 @@ exit 1
     let out = e.work("ZAI-claude", &[], &env);
     assert_eq!(out.status.code(), Some(3), "{}", text(&out));
     clean(4);
-    let out = e.c3(&["work", "--task", "t", "--resume", "01"], &env);
+    // a pattern that cannot be used is named, and no worker starts
+    let patterns = e.repo.join(".c3/secret-patterns");
+    std::fs::create_dir_all(patterns.parent().unwrap()).unwrap();
+    std::fs::write(&patterns, "xlt_(unclosed\n").unwrap();
+    let out = e.c3(&["work", "--task", "t", again, "--id", "01"], &env);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("line 1 of .c3/secret-patterns"),
+        "{}",
+        text(&out)
+    );
+    clean(4);
+    std::fs::remove_file(&patterns).unwrap();
+    let out = e.c3(&["work", "--task", "t", again, "--id", "01"], &env);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     clean(8);
     assert!(read(&rec.join("report.md")).contains("Read [REDACTED:github-token]."));
+}
+
+/// A listing that finds a run dead writes the end of its console log down, without the keys in it.
+#[test]
+fn a_death_a_listing_records_holds_no_key() {
+    let e = setup("deathkeys");
+    let own = "wK7Zp2Kd9Xw4Lm8Rt5Vb1Nc6Hs3Jf0Gy";
+    e.synthetic_run("01-ZAI-claude-glm-5.3", "running");
+    let dir = e.work_root().join("01-ZAI-claude-glm-5.3");
+    let run = dir.join("run.json");
+    let dead = read(&run).replace(&format!(",\"pid\":{}", std::process::id()), "");
+    std::fs::write(&run, dead).unwrap();
+    std::fs::write(dir.join(".log"), format!("cfg: {own}\n")).unwrap();
+    let out = e.c3(
+        &["work", "--task", "t", "--status"],
+        &[("MISTRAL_API_KEY", own)],
+    );
+    let after = read(&run);
+    assert!(after.contains("\"died\""), "{}{after}", text(&out));
+    assert!(
+        after.contains("cfg: <redacted:MISTRAL_API_KEY>") && !after.contains(own),
+        "{after}"
+    );
 }
 
 // ------------------------------------------------------------------ THE REFUSALS

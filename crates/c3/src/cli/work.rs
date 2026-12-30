@@ -223,7 +223,11 @@ pub fn run(args: WorkArgs) -> i32 {
     if let Some(code) = args.child_gate().refuse() {
         return code;
     }
-    if !(args.status || args.wait || args.kick || args.only_prints_records()) {
+    // (0.4.0) `--kick` resumes a run in this very process when no sleeper is left; a listing or a wait writes
+    // down a run it finds dead
+    if !args.kick && (args.status || args.wait) {
+        super::know_secrets_if_usable();
+    } else if args.kick || !args.only_prints_records() {
         if let Some(code) = super::know_secrets("c3 work", &[]) {
             return code;
         }
