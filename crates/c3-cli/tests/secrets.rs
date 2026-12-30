@@ -964,6 +964,38 @@ fn a_store_is_never_cleaned_out_of_its_shape() {
     assert_eq!(stores(), want);
 }
 
+// What a run adds to the stores and cannot clean entirely, the run itself says.
+#[test]
+fn a_run_says_that_its_records_are_not_clean() {
+    let e = setup("records");
+    let finding = serde_json::json!({"severity":"major","locations":[{"path":"app.txt","line":1}],
+        "claim":format!("c {}", github()),"trigger":"t",
+        "evidence":[{"kind":"read-code","reference":"app.txt:1","observation":"o"}],
+        "verification":"v","remedy":"r","supersedes":[]});
+    let mut r: Value = serde_json::from_str(&reply("m")).unwrap();
+    r["findings"] = serde_json::json!([finding]);
+    e.put("reply.json", &r.to_string());
+    e.put("repo/.c3/secret-patterns", "^(severity|consult_id)$\n");
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "{t}");
+    for f in ["sessions.json", "findings.json"] {
+        let said = format!("`{f}` could NOT be cleaned of secrets (project");
+        assert!(
+            t.lines()
+                .any(|l| l.starts_with("WARNING: ") && l.contains(&said)),
+            "{f}: {t}"
+        );
+        let store = std::fs::read_to_string(e.repo.join(".collab/t").join(f)).unwrap();
+        assert!(!store.contains(&github()), "{f}");
+        let (kept, noted) = match f {
+            "sessions.json" => ("\"consult_id\"", true),
+            _ => ("\"severity\"", false),
+        };
+        assert!(store.contains(kept), "{f}: {store}");
+        assert_eq!(store.contains(&said), noted, "{f}: {store}");
+    }
+}
+
 // A match only the JSON of the reply shows: the reply is kept whole, and the run says that it is not clean.
 #[test]
 fn a_reply_that_cannot_be_cleaned_is_kept_and_named() {
