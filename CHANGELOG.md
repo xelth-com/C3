@@ -76,7 +76,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   The one exception is a `.gitignore` it made itself in that run, which it names (`--json`: `generated`).
 - `c3 finish` reports what the commit holds, not what was staged before it. What a commit hook of the repository added or
   changed is named (`--json`: `hook_changed`) and passes the same gates; when one refuses, the commit is taken back. Commits a
-  hook makes on top of it (`--json`: `further_commits`) are named and looked at too; those are not taken back.
+  hook makes on top of it (`--json`: `further_commits`; `passages` for a file that went and came between them) are named and looked at too; those are not taken back.
 - `c3 finish` names changed tracked files that git was told not to look at (`assume-unchanged`, `skip-worktree`,
   `core.fileMode=false`; `--json`: `left_out_hidden`). It does not take them and does not change the setting.
 - A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
