@@ -3587,14 +3587,20 @@ pub fn repo_root_from_toplevel(cwd: &Path, toplevel: Option<&str>) -> PathBuf {
     }
 }
 
-// Strip the Windows verbatim prefix that canonicalize adds.
+/// The path without the Windows verbatim prefix that canonicalize adds.
 pub fn dunce_simplify(p: PathBuf) -> PathBuf {
-    let s = p.to_string_lossy();
-    if let Some(rest) = s.strip_prefix(r"\\?\") {
-        PathBuf::from(rest)
-    } else {
-        p
-    }
+    let plain = without_verbatim(&p.to_string_lossy());
+    plain.map_or(p, PathBuf::from)
+}
+
+/// `\\?\C:\x` as `C:\x`, and `\\?\UNC\server\share` as `\\server\share`: without its prefix alone a
+/// share's path would be a relative one. `None`: there is no such prefix.
+fn without_verbatim(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    Some(match rest.get(..4) {
+        Some(unc) if unc.eq_ignore_ascii_case(r"UNC\") => format!(r"\\{}", &rest[4..]),
+        _ => rest.to_string(),
+    })
 }
 
 /// The collab directory of `--collab-dir` (a relative path resolves against the repository root).
@@ -5547,6 +5553,24 @@ mod repo_root_tests {
 
     // (R2, F12-2) The root query runs with git's optional locks off, like every other git call of
     // the branch checks; the root is the first line, else the working directory.
+    #[test]
+    fn a_share_has_one_spelling_with_and_without_the_verbatim_prefix() {
+        for (path, plain) in [
+            (r"\\?\UNC\server\share\repo", r"\\server\share\repo"),
+            (r"\\?\unc\server\share", r"\\server\share"),
+            (r"\\server\share\repo", r"\\server\share\repo"),
+            (r"\\?\C:\Users\x", r"C:\Users\x"),
+            (r"\\?\UNCLE\x", r"UNCLE\x"),
+            ("/home/x", "/home/x"),
+        ] {
+            assert_eq!(
+                dunce_simplify(PathBuf::from(path)),
+                PathBuf::from(plain),
+                "{path}"
+            );
+        }
+    }
+
     #[test]
     fn the_repo_root_query_takes_no_optional_lock() {
         let cmd = repo_root_command(Path::new("."));

@@ -1028,6 +1028,11 @@ fn the_roles_of_a_session_part_review_advice_and_work() {
         code != 0 && err.contains("leaves nobody for the role worker"),
         "{err}"
     );
+    let show = f.ok(&["roster", "session", "show"]);
+    assert!(
+        show.contains("work: nobody - such a run is refused unless the command names the reviewer (--provider or --model)"),
+        "{show}"
+    );
     f.ok(&["roster", "session", "clear"]);
     f.ok(&["roster", "session", "role", "reviewer", "#3"]);
     f.ok(&["roster", "session", "only", "#1"]);
@@ -1094,9 +1099,116 @@ fn it_holds_for_its_own_session_and_a_call_without_an_id_is_told() {
     f.ok(&["roster", "session", "only", "#1"]);
     assert!(short("two").contains("only #1 nat-route (bound to this project"));
     assert!(short("one").contains("only #3 spare"));
-    // clear leaves nothing in force for the session that asked
-    f.of_session("one", &["roster", "session", "clear"]);
+    // clear ends the session's own; the project's holds on, for this one too, and is named
+    let clear = |id: &str, more: &[&str]| {
+        let mut args = vec!["roster", "session", "clear"];
+        args.extend(more);
+        let (code, out, err) = f.of_session(id, &args);
+        assert_eq!(code, 0, "{err}");
+        out
+    };
+    let said = clear("one", &[]);
+    assert!(
+        said.contains("still holds here: only #1 nat-route")
+            && said.contains("`c3 roster session clear --project`"),
+        "{said}"
+    );
+    assert!(short("one").contains("only #1 nat-route (bound to this project"));
+    assert!(short("two").contains("only #1 nat-route (bound to this project"));
+    // --project ends the shared one and leaves a session its own
+    let said = clear("two", &["--project"]);
+    assert!(said.contains("the whole roster is in force"), "{said}");
     assert!(!short("one").contains("only #"), "{}", short("one"));
+    f.of_session("one", &["roster", "session", "only", "#3"]);
+    f.ok(&["roster", "session", "only", "#1"]);
+    let said = clear("one", &["--project"]);
+    assert!(said.contains("own still holds: only #3 spare"), "{said}");
+    assert!(short("one").contains("only #3 spare"));
+    assert!(!short("two").contains("only #"), "{}", short("two"));
+}
+
+/// A label with one entry inside the session's roster and one outside.
+#[test]
+fn a_label_half_outside_the_session_is_refused_or_said() {
+    let text = SESSION
+        .replace(", \"ext\": {\"on_request\": true}", "")
+        .replace(
+            "\n  ]\n}",
+            "\n  ],\n  \"require\": {\"acceptance\": [\"nat-route\"]}\n}",
+        );
+    let f = Fixture::new("half", &text, 9);
+    f.ok(&["roster", "session", "only", "#1", "#3"]);
+    for more in [
+        &["--panel", "--require", "nat-route"][..],
+        &["--provider", "spare", "--require", "nat-route"],
+    ] {
+        let (code, out, err) = f.plan("checkpoint", more);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            err.contains("'nat-route' names #2, which is outside this session's roster"),
+            "{err}"
+        );
+    }
+    let (code, out, err) = f.plan("acceptance", &["--panel", "--panel-size", "1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("WARNING: the roster file requires 'nat-route' on acceptance, and this session's roster leaves #2 out"),
+        "{out}"
+    );
+    let row = out.lines().find(|l| l.starts_with("  #1 ")).unwrap();
+    assert!(
+        row.contains("member") && row.contains(", required"),
+        "{row}"
+    );
+}
+
+/// A project folder without a canonical name: nothing is kept under it, and a reader says so.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_resolved_keeps_no_session_roster() {
+    let f = Fixture::new("gone", SESSION, 9);
+    let gone = |args: &[&str]| {
+        let dir = f.base.join("gone");
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = f.cmd(args);
+        let mut cmd = Command::new("sh");
+        cmd.env_clear()
+            .envs(plain.get_envs().filter_map(|(k, v)| Some((k, v?))))
+            .current_dir(&dir)
+            .args(["-c", "rmdir \"$0\" && exec \"$@\""])
+            .arg(&dir)
+            .arg(plain.get_program())
+            .args(plain.get_args())
+            .stdin(Stdio::null());
+        texts(cmd.output().unwrap())
+    };
+    let (code, out, err) = gone(&["roster", "session", "only", "#3"]);
+    assert!(
+        code == 1 && err.contains("cannot be resolved"),
+        "{out}{err}"
+    );
+    assert!(f.overlay_files().is_empty());
+    let (_, out, err) = gone(&["providers", "--short"]);
+    assert_eq!(out.matches("cannot be resolved").count(), 1, "{out}{err}");
+}
+
+/// A use that cannot be noted is said by the run: its 12 hours do not start again.
+#[cfg(unix)]
+#[test]
+fn a_run_that_cannot_note_its_use_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new("stamp", SESSION, 9);
+    f.ok(&["roster", "session", "only", "#3"]);
+    let dir = f.overlay_files()[0].parent().unwrap().to_path_buf();
+    let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+    let recommend = ["work", "--recommend"];
+    assert!(!f.c3(&recommend).2.contains("could not be noted"));
+    mode(0o555);
+    let (code, out, err) = f.c3(&recommend);
+    mode(0o755);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("roster session: only #3"), "{out}");
+    assert_eq!(err.matches("could not be noted").count(), 1, "{err}");
 }
 
 #[test]

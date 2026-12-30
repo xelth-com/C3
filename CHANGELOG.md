@@ -14,6 +14,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 roster session only|also|role|show|clear` (and the `session_` actions of `c3_roster`): whom this session uses - only
   these, these too (an on-request one by `#n`), these as reviewer, advisor or worker. The roster file is not changed. It
   ends with the session, or 12 hours after the last run that used it. Each run, `c3 providers` and the session start say it.
+  `clear` ends the session's own; `clear --project` the one bound to the project, which other sessions may use.
 - `c3 dashboard`: a read-only page on this machine (port 7833; the printed address holds a key that is new with every start) with the plans' limits and a forecast at the
   present pace, tokens, time and failures per model, what runs now and last finished across projects, and who is out until
   when. English and Russian, light and dark, usable on a phone's width. It starts no vendor CLI and asks no network; it runs until
@@ -57,6 +58,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Fixed
 
+- Windows: a checkout on a network share (`\\server\share`) keeps its path; it was cut to the relative `UNC\server\share`.
 - A z.ai limit was held up to seven hours too long: the reset time in its message is UTC+8, not the machine's time.
 - A usage limit that Z Code reports in its event stream (`turn.failed`, code 1308) is recorded as quota with its reset.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
