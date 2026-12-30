@@ -227,8 +227,12 @@ pub fn build_death_record(i: DeathInputs) -> DeathRecord {
         let secs = (i.now - s.with_timezone(&Utc)).num_milliseconds() as f64 / 1000.0;
         (secs.max(0.0) * 10.0).round() / 10.0
     });
-    let (redacted, _) = crate::pack::redact::redact(i.log_text);
-    let mut lines: Vec<String> = redacted.lines().map(str::to_string).collect();
+    let text = match crate::pack::redact::ready() {
+        _ if i.log_text.is_empty() => String::new(),
+        Ok(()) => crate::pack::redact::redact(i.log_text).0,
+        Err(why) => format!("(left out, it could not be checked for secrets: {why})"),
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     if lines.len() > DEATH_LOG_TAIL_LINES {
         lines = lines.split_off(lines.len() - DEATH_LOG_TAIL_LINES);
     }
@@ -841,6 +845,7 @@ mod tests {
 
     #[test]
     fn death_builder_redacts_and_tails_the_log() {
+        crate::pack::redact::install_for_this_test(&[], "");
         let now = Utc::now();
         let started = (now - chrono::Duration::seconds(42)).to_rfc3339();
         // 25 lines, one carrying a secret: the tail keeps 20 and the secret is redacted.
@@ -878,6 +883,26 @@ mod tests {
         assert_eq!(d.last_event, "2026-10-22T11:00:57Z");
         assert!(!d.events_mtime.is_empty());
         assert!(d.partial_hint.contains("it may hold a usable reply"));
+    }
+
+    // A process that does not know what to look for writes nothing of the log down.
+    #[test]
+    fn a_death_record_holds_no_log_nobody_could_clean() {
+        let d = build_death_record(DeathInputs {
+            recorded_by: "reader",
+            now: Utc::now(),
+            started: None,
+            bridge_alive: false,
+            engine_alive: None,
+            child_exit: None,
+            log_text: "our wK7Zp2Kd9Xw4Lm8R\n",
+            events_file: "",
+            events_mtime: None,
+            last_event: "",
+            partial_hint: "",
+        });
+        assert_eq!(d.log_tail.len(), 1);
+        assert!(d.log_tail[0].starts_with("(left out"), "{:?}", d.log_tail);
     }
 
     #[test]

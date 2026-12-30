@@ -418,7 +418,7 @@ pub(super) fn copy_captures(
 ) -> Result<(), String> {
     use crate::work::attempt::{keep_public_copy, without_secrets};
     left.iter()
-        .try_for_each(|(name, bytes)| keep_public_copy(rec_root, name, &without_secrets(bytes)))
+        .try_for_each(|(name, bytes)| keep_public_copy(rec_root, name, &without_secrets(bytes)?))
 }
 
 /// Copy the worker output that still lies in the private storage into the run's record, for whoever

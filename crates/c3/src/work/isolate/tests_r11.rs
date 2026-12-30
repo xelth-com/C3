@@ -350,6 +350,7 @@ fn f27_11_a_linked_history_is_refused() {
 /// goes, the record gets a copy to read (`F27-10`).
 #[test]
 fn f27_10_the_output_of_an_interrupted_worker_is_kept_for_reading() {
+    crate::pack::redact::install_for_this_test(&[], "");
     for discard_at_once in [false, true] {
         let fx = Fx::new("captures");
         let mut row = fx.row("01-r");

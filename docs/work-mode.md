@@ -198,7 +198,8 @@ again."
   alive), so `--status` reads it as running (exit 2) and the one-live-run guard still holds.
 - **`--kick [--id <id>]`.** On a `waiting_quota` run it creates the kick file (the sleeper resumes
   at once). On a foreground `quota` run (no sleeper) it resumes directly — so `--kick` is a
-  one-word "try now" in both cases. On any other run it refuses with the state.
+  one-word "try now" in both cases. On any other run it refuses with the state. Like every form that
+  starts a worker it refuses on a bad line of `.c3/secret-patterns`.
 - **Foreground runs** on quota print the `resume_at` time and the exact `c3 work --task <t>
   --resume <id>` line, exit code 3. `--status`: `waiting_quota until <local time> (resume
   <n>/<max>)` plus the `quota` line; exit codes — `waiting_quota` counts as running (2), a `quota`

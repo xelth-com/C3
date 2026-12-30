@@ -185,6 +185,7 @@ fn live_run_with_output(fx: &Fx, run: &str) -> (TrustedRunRecord, PathBuf) {
 
 #[test]
 fn f30_8_output_that_cannot_be_copied_is_not_removed() {
+    crate::pack::redact::install_for_this_test(&[], "");
     let fx = Fx::new("owed");
     let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, false);
     let copied = |rec: &Path| std::fs::read_to_string(rec.join(".events-resume-0.jsonl")).unwrap();
@@ -266,6 +267,7 @@ fn f30_8_output_that_cannot_be_copied_is_not_removed() {
 /// the output of the worker removes nothing (`F30-8`).
 #[test]
 fn f29_1_a_refused_discard_copies_nothing() {
+    crate::pack::redact::install_for_this_test(&[], "");
     let fx = Fx::new("refused");
     let mut row = fx.row("01-r");
     row.outcome = "died".into();

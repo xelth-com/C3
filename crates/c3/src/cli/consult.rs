@@ -283,9 +283,7 @@ pub fn run(args: ConsultArgs) -> i32 {
     // (0.4.0) a listing, a wait or a stop starts nothing, so a bad pattern does not keep it back; the files
     // of a dead run are then not cleaned, and its record stays ([`crate::consult::scrub::dead_run`])
     if args.status || args.wait || args.cancel || args.kick {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-        let repo_root = crate::providers::resolve_repo_root(&cwd);
-        let _ = crate::pack::clean::install(&repo_root, &[]);
+        super::know_secrets_if_usable();
     } else if let Some(code) = super::know_secrets("codex-consult", &[&args.key_env]) {
         return code;
     }

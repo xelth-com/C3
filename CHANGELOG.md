@@ -38,15 +38,18 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   and exits 1 when there are any or when a place could not be checked; `--fix` takes them out in place, while no run of the
   task is alive or can start. A task, `handoffs/` or collab directory that is a link is named and not entered.
 - A piece of 16 or more characters of a key value C3 knows is taken out of a run's files too; a shorter piece stays.
-- The event stream and the stderr of a `c3 work` worker are written into its record without secret-shaped values.
+- The event stream and the stderr of a `c3 work` worker are written into its record without secret-shaped values, also
+  after `--kick`. No worker starts in a process that does not know what to look for, and a death record leaves the log out then.
 - `.c3/secret-patterns`: the project's own patterns for the redactor, one regular expression per line. A bad line is named by
   its number and refuses the command before anything starts. `--cancel` and `--status --prune` still work with it, but do not
   clean a dead run's files then: they say so and keep its record for the next run.
+- The recovery record of a dead run also stays while a file of it could not be read or cleaned, so a later run finds it.
+  A `--cancel` that left such a file says "not cancelled in full" and exits 1.
 - Before a reviewer starts, tracked files that hold a key are named, in the tree it will read (the revision for a throwaway
   worktree), and for a reviewer in the live checkout tracked links that lead out of the repository. Files over 1 MB and
   unreadable ones are named as not checked. A warning, not a stop.
-- `c3 finish` refuses a staged file whose name holds a secret-shaped value (`--allow-secret <path>` lets it through), and
-  prints every path redacted.
+- `c3 finish` refuses a staged file whose name holds a secret-shaped value (`--allow-secret <path>` lets it through),
+  names everything it found in a file's name and content in one line, and prints every path redacted.
 - The reply file says for every engine which tree the reviewer saw.
 - Reviews through the `qwen` engine, and through Alibaba's `qianwenaiapi.com` and `qwencloudapi.com` addresses, take part in
   the public arena. So do `k3.2-flash`, `k3.1-pro-highspeed` on an endpoint entry, and Alibaba's `glm-5.4` and

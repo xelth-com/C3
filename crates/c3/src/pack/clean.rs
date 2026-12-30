@@ -31,6 +31,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cap_std::fs::{Dir, Permissions};
@@ -713,31 +714,45 @@ const SUBMODULE: &str = "160000";
 
 /// The contents of git objects, one after the other, from one `git cat-file --batch`.
 struct Blobs {
-    git: std::process::Child,
+    git: Arc<Mutex<std::process::Child>>,
+    ask: std::process::ChildStdin,
     out: BufReader<std::process::ChildStdout>,
+    /// Its end tells the clock of [`Blobs::open`] that nobody reads any more.
+    _reading: std::sync::mpsc::Sender<()>,
 }
 
 impl Blobs {
-    fn open(root: &Path) -> Result<Blobs, String> {
+    /// git is ended after `time`, also while it is being read: that read fails.
+    fn open(root: &Path, time: Duration) -> Result<Blobs, String> {
         let mut git = git(root, &["cat-file", "--batch"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
-        let out = git.stdout.take().ok_or("git has no output")?;
+        let pipes = git.stdin.take().zip(git.stdout.take());
+        let git = Arc::new(Mutex::new(git));
+        let (reading, ended) = std::sync::mpsc::channel();
+        let clocked = git.clone();
+        std::thread::spawn(move || {
+            if ended.recv_timeout(time) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                end(&clocked);
+            }
+        });
+        let (ask, out) = pipes.ok_or("git has no input or output")?;
         Ok(Blobs {
             git,
+            ask,
             out: BufReader::new(out),
+            _reading: reading,
         })
     }
 
     /// The first `max` bytes of `object`.
     fn read(&mut self, object: &str, max: u64) -> std::io::Result<Vec<u8>> {
         let broken = || std::io::Error::other("git cat-file gave no object");
-        let stdin = self.git.stdin.as_mut().ok_or_else(broken)?;
-        writeln!(stdin, "{object}")?;
-        stdin.flush()?;
+        writeln!(self.ask, "{object}")?;
+        self.ask.flush()?;
         let mut head = String::new();
         self.out.read_line(&mut head)?;
         let size: u64 = head
@@ -761,9 +776,14 @@ impl Blobs {
 
 impl Drop for Blobs {
     fn drop(&mut self) {
-        let _ = self.git.kill();
-        let _ = self.git.wait();
+        end(&self.git);
     }
+}
+
+fn end(git: &Mutex<std::process::Child>) {
+    let mut git = git.lock().unwrap_or_else(|p| p.into_inner());
+    let _ = git.kill();
+    let _ = git.wait();
 }
 
 /// The tracked files of `tree` that hold a value which is a key by its own form ([`redact::is_key_kind`]):
@@ -780,7 +800,7 @@ pub fn key_files(root: &Path, tree: Tree<'_>, time: Duration) -> KeyFiles {
     };
     let mut blobs = match tree {
         Tree::Live => None,
-        Tree::Rev(_) => match Blobs::open(root) {
+        Tree::Rev(_) => match Blobs::open(root, time.saturating_sub(started.elapsed())) {
             Ok(b) => Some(b),
             Err(e) => return failed(e),
         },
@@ -811,6 +831,11 @@ pub fn key_files(root: &Path, tree: Tree<'_>, time: Duration) -> KeyFiles {
             Ok(r) => r,
             // deleted in the checkout, or something else took its place
             Err(e) if blobs.is_none() && e.kind() == std::io::ErrorKind::NotFound => continue,
+            // git was ended in the middle of it
+            Err(_) if blobs.is_some() && started.elapsed() >= time => {
+                out.unread = files.len() - i;
+                break;
+            }
             Err(_) => {
                 out.unreadable.push(f.path.clone());
                 continue;
@@ -1297,6 +1322,32 @@ mod tests {
         );
         let none = key_files(&d, Tree::Rev(&"0".repeat(40)), KEY_FILES_TIME);
         assert!(none.warning().unwrap().contains("not checked for keys"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // The time limit holds while git still sends a large file too.
+    #[test]
+    fn a_large_blob_does_not_outlast_the_time() {
+        redact::install_for_this_test(&[], "");
+        let d = std::env::temp_dir().join(format!("c3-blob-time-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        git(&d, &["init", "-q"]);
+        let big = std::fs::File::create(d.join("a.bin")).unwrap();
+        big.set_len(400 * 1024 * 1024).unwrap();
+        std::fs::write(d.join("b.txt"), "clean\n").unwrap();
+        git(&d, &["add", "-A"]);
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e",
+            "commit",
+            "-qm",
+            "x",
+        ];
+        git(&d, &commit);
+        let k = key_files(&d, Tree::Rev("HEAD"), Duration::from_millis(100));
+        assert_eq!((k.unread, k.unreadable), (2, vec![]));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -93,52 +93,46 @@ pub fn scan_staged(repo_root: &Path, allow: &[String]) -> Vec<SecretHit> {
         if allow.contains(&path) {
             continue;
         }
-        // (0.4.0) the name goes into the commit as the content does
-        if let Some(kinds) = scan_text_for_kinds(&path) {
+        // everything there is to say of the file, so that allowing it is one decision
+        let kinds: Vec<String> = [
+            // (0.4.0) the name goes into the commit as the content does
+            scan_text_for_kinds(&path).map(|kinds| format!("{kinds} ({IN_NAME})")),
+            // A staged key-container file is refused by its extension, regardless of content: these are
+            // usually binary (so the line scanner skips them) yet a `.key`/`.p8`/`.gpg` may be text and
+            // still carry private key material. `--allow-secret <path>` is the only way through (Muse,
+            // review-2026-10-30).
+            is_key_container(&path).then(|| KEY_CONTAINER.to_string()),
+            scan_staged_content(repo_root, &path),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !kinds.is_empty() {
             hits.push(SecretHit {
                 path,
-                kinds: format!("{kinds} ({IN_NAME})"),
+                kinds: kinds.join(", "),
             });
-            continue;
-        }
-        // A staged key-container file is refused by its extension, regardless of content: these are
-        // usually binary (so the line scanner skips them) yet a `.key`/`.p8`/`.gpg` may be text and
-        // still carry private key material. `--allow-secret <path>` is the only way through (Muse,
-        // review-2026-10-30).
-        if is_key_container(&path) {
-            hits.push(SecretHit {
-                path,
-                kinds: KEY_CONTAINER.into(),
-            });
-            continue;
-        }
-        let Some(diff) = staged_diff(repo_root, &path) else {
-            hits.push(SecretHit {
-                path,
-                kinds: UNREADABLE.into(),
-            });
-            continue;
-        };
-        // A binary (or NUL-bearing) staged change carries no added text lines, so scan the whole
-        // staged blob (`git show :<path>`, lossy); a text change scans only its added lines. Either
-        // read failing fails closed (Muse, review-2026-10-30).
-        let kinds = if diff_is_binary(&diff) {
-            let Some(blob) = staged_blob(repo_root, &path) else {
-                hits.push(SecretHit {
-                    path,
-                    kinds: UNREADABLE.into(),
-                });
-                continue;
-            };
-            scan_staged_text(&blob)
-        } else {
-            scan_staged_text(added_from_diff(&diff).as_bytes())
-        };
-        if let Some(kinds) = kinds {
-            hits.push(SecretHit { path, kinds });
         }
     }
     hits
+}
+
+/// The kinds the staged content of `path` holds, [`UNREADABLE`] when it cannot be read.
+fn scan_staged_content(repo_root: &Path, path: &str) -> Option<String> {
+    let Some(diff) = staged_diff(repo_root, path) else {
+        return Some(UNREADABLE.into());
+    };
+    // A binary (or NUL-bearing) staged change carries no added text lines, so scan the whole
+    // staged blob (`git show :<path>`, lossy); a text change scans only its added lines. Either
+    // read failing fails closed (Muse, review-2026-10-30).
+    if diff_is_binary(&diff) {
+        match staged_blob(repo_root, path) {
+            Some(blob) => scan_staged_text(&blob),
+            None => Some(UNREADABLE.into()),
+        }
+    } else {
+        scan_staged_text(added_from_diff(&diff).as_bytes())
+    }
 }
 
 /// Extract the added lines of a unified diff: the `+`-prefixed lines, with the `+` stripped,
