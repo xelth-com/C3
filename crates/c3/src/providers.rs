@@ -5150,21 +5150,12 @@ pub(crate) fn get_zcode_harness(launcher: &str) -> String {
 /// directory holds at least one entry.
 fn get_kimi_sign_in() -> CredentialResult {
     const SHOWN: &str = "~/.kimi-code/credentials";
-    let home = if cfg!(windows) {
-        std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty())
-    } else {
-        std::env::var("HOME").ok().filter(|s| !s.is_empty())
-    }
-    .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()));
-    let home = match home {
-        Some(h) => h,
-        None => {
-            return CredentialResult::unknown(
-                "sign-in not checkable: no home directory (USERPROFILE / HOME)".to_string(),
-            )
-        }
+    let Some(home) = crate::consult::effort::kimi_home() else {
+        return CredentialResult::unknown(
+            "sign-in not checkable: no home directory (USERPROFILE / HOME)".to_string(),
+        );
     };
-    let creds = Path::new(&home).join(".kimi-code").join("credentials");
+    let creds = home.join("credentials");
     let signed = creds.is_dir()
         && std::fs::read_dir(&creds)
             .map(|mut d| d.next().is_some())

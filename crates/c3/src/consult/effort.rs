@@ -150,7 +150,7 @@ fn grok_home() -> Option<PathBuf> {
 }
 
 /// Kimi's own folder: `KIMI_CODE_HOME`, else `.kimi-code` in the user's home.
-fn kimi_home() -> Option<PathBuf> {
+pub(crate) fn kimi_home() -> Option<PathBuf> {
     let set = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
     set("KIMI_CODE_HOME").map(PathBuf::from).or_else(|| {
         set(crate::engines::claude_auth::home_var(cfg!(windows)))

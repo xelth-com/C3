@@ -68,6 +68,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.
+- The sign-in check of the `kimi` engine looks in `KIMI_CODE_HOME` when that is set.
 - `kimi-for-coding-highspeed`, which has no effort levels, is sent none unless `--native-effort` asks for one.
 - Kimi's own CLI reviews at the highest effort its `config.toml` lists for the model (it ran at the CLI's default, `high`), and a
   `kimi` worker gets the `--effort` it is given. A model without levels is sent none; a `--native-effort` it does not list is left
