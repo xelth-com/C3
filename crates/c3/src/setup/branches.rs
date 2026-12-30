@@ -1182,22 +1182,27 @@ pub fn remove_stale_worktrees(repo_root: &Path) -> Vec<StaleRemoval> {
 /// (0.4.0) Remove the throwaway worktree at `path`, as the record of a run that ended names it, with
 /// `c3 doctor --fix`'s own rules; one that this process made itself goes too. `own_path`: the run made
 /// the name, so a worktree there is its own even when the run was stopped before it wrote its owner
-/// record. `Ok(false)`: it is gone already; `Err`: it stays (why).
+/// record. Removed is its directory and git's registration. `Ok(false)`: both are gone already; `Err`: it stays (why).
 pub(crate) fn remove_recorded_worktree(
     repo_root: &Path,
     path: &Path,
     own_path: bool,
 ) -> Result<bool, String> {
-    if ThrowawayPath::of(path) == ThrowawayPath::Gone {
-        return Ok(false);
-    }
+    let gone = ThrowawayPath::of(path) == ThrowawayPath::Gone;
     let listed = git_out(repo_root, &["worktree", "list", "--porcelain"])
         .ok_or("git cannot list the worktrees")?;
     // the name holds the run's uuid
-    let Some(found) = parse_worktrees(&listed)
+    let found = parse_worktrees(&listed)
         .into_iter()
-        .find(|w| Path::new(&w.path).file_name() == path.file_name())
-    else {
+        .find(|w| Path::new(&w.path).file_name() == path.file_name());
+    if gone {
+        // git may still have it registered
+        if found.is_some() {
+            crate::engines::worktree::remove_throwaway_worktree(repo_root, path)?;
+        }
+        return Ok(found.is_some());
+    }
+    let Some(found) = found else {
         // stopped before git knew of it: the directory made for it is empty
         // (a link there is not it: on Windows `remove_dir` takes a junction away)
         if own_path

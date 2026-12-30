@@ -651,6 +651,17 @@ fn worktrees(e: &Env) -> usize {
     text(&o).matches("c3-kimi-wt-").count()
 }
 
+/// What git itself does while it makes a worktree: a prune passes over a locked one.
+fn lock(e: &Env, tree: &str) {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["worktree", "lock", tree])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+}
+
 const HANGS: &str = "echo $$ >\"$here/hangs-$n.pid\"; sleep 120";
 
 fn hangs(e: &Env, model: &str) -> bool {
@@ -679,6 +690,7 @@ fn a_cancelled_run_leaves_nothing_behind() {
     assert_eq!(record.len(), 1, "{record:?}");
     let named = json(&e.task("t").join(&record[0]))["worktree"].clone();
     assert!(Path::new(named.as_str().unwrap()).is_dir(), "{named}");
+    lock(&e, named.as_str().unwrap());
 
     let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
     assert_eq!(code, Some(0), "{t}");
@@ -778,6 +790,13 @@ fn a_dead_runs_worktree_goes_with_its_record() {
         };
         wait_for("both ended", || gone(&bridge) && gone(engine.trim()));
         assert_eq!(worktrees(&e), 1);
+        if prune {
+            // its directory is gone, its locked registration is not
+            let record = e.task("t").join(&pending(&e.task("t"))[0]);
+            let tree = json(&record)["worktree"].as_str().unwrap().to_string();
+            lock(&e, &tree);
+            std::fs::remove_dir_all(&tree).unwrap();
+        }
         e.mode("m1", "");
         let args: &[&str] = if prune {
             &["consult", "--task", "t", "--status", "--prune"]
@@ -920,7 +939,12 @@ fn a_worktree_that_stays_is_not_forgotten() {
             e.mode("m1", LOCKS);
             let (code, t) = e.c3(&start);
             assert_eq!(code, Some(0), "{t}");
+            // the reply is good: its exit stays, a warning names what is left
             assert!(t.contains("recovery record kept: "), "{t}");
+            assert!(
+                line(&t, "was left in place: ").starts_with("WARNING: "),
+                "{t}"
+            );
         }
         assert_eq!((worktrees(&e), pending(&e.task("t")).len()), (1, 1));
         e.mode("m1", "");
