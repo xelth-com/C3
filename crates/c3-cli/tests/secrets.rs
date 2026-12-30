@@ -915,3 +915,39 @@ fn a_cancel_without_the_patterns_keeps_the_record() {
     assert_eq!(code, Some(0), "{t}");
     assert_eq!(e.leaks(), Vec::<String>::new(), "{t}");
 }
+
+// A pattern that fits the names of a store's own fields changes nothing in it: the store stays whole and is
+// said to be not clean.
+#[test]
+fn a_store_is_never_cleaned_out_of_its_shape() {
+    let e = setup("shape");
+    let finding = serde_json::json!({"severity":"major","locations":[{"path":"app.txt","line":1}],
+        "claim":"c","trigger":"t","evidence":[{"kind":"read-code","reference":"app.txt:1","observation":"o"}],
+        "verification":"v","remedy":"r","supersedes":[]});
+    let mut r: Value = serde_json::from_str(&reply("m")).unwrap();
+    r["findings"] = serde_json::json!([finding]);
+    e.put("reply.json", &r.to_string());
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "{t}");
+    let stores = || {
+        ["sessions.json", "findings.json"]
+            .map(|f| std::fs::read_to_string(e.repo.join(".collab/t").join(f)).unwrap())
+    };
+    let before = stores();
+    assert!(before[1].contains("F01-1"), "{}", before[1]);
+    e.put(
+        "repo/.c3/secret-patterns",
+        "^(findings|ratings|consults|codex)$\n",
+    );
+    let (code, t) = e.c3(&["consult", "--scan-secrets", "--task", "t", "--fix"]);
+    assert_eq!(code, Some(1), "{t}");
+    for f in ["sessions.json", "findings.json"] {
+        assert!(
+            t.contains(&format!(
+                ".collab/t/{f}: NOT cleaned or read: project stands in a field name"
+            )),
+            "{f}: {t}"
+        );
+    }
+    assert_eq!(stores(), before);
+}

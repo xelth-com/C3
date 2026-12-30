@@ -73,9 +73,7 @@ pub fn run_files(handoffs: &Path, stem: &str) -> Result<Vec<String>, Vec<String>
         match done {
             Ok(hits) if hits.is_empty() => {}
             Ok(hits) => taken.push(format!("`{name}`: {}", kinds(&hits))),
-            Err(why) => said.push(format!(
-                "`{name}` could NOT be cleaned of secrets ({why}): it may hold what the reviewer read; run c3 consult --scan-secrets --fix"
-            )),
+            Err(why) => said.push(not_cleaned(&name, &why)),
         }
     }
     let whole = said.is_empty();
@@ -124,12 +122,26 @@ pub fn recorded_reply(record: &serde_json::Value) -> String {
         .to_string()
 }
 
-/// `s` without its secrets, by the pass the run's files get.
+/// `s`, a text for people, without its secrets. JSON in it that cannot be cleaned as such is a text like any
+/// other.
 pub fn text(s: &mut String) {
-    let c = clean::clean(s);
+    let c = clean::clean_text_for_people(s);
     if !c.hits.is_empty() {
         *s = c.text;
     }
+}
+
+/// Clean a reviewer's reply before it is written to `file` (relative to the task). The line says that it
+/// could not be cleaned: it is then as it came.
+pub fn reply(s: &mut String, file: &str) -> Option<String> {
+    let c = clean::clean_other(s);
+    let said = c.not_clean().map(|why| not_cleaned(file, &why));
+    *s = c.text;
+    said
+}
+
+fn not_cleaned(name: &str, why: &str) -> String {
+    format!("`{name}` could NOT be cleaned of secrets ({why}): it may hold what the reviewer read; run c3 consult --scan-secrets --fix")
 }
 
 /// `v` without the secrets in its texts; it is left as it is when it has none.
@@ -259,7 +271,7 @@ fn admission(task_dir: &Path, task: &str) -> Result<TaskLock, String> {
 }
 
 /// The ledger or the findings of a task, looked at as a file and - with `fix`, under the store's write
-/// lock - cleaned string by string and written as the store writes it. `None`: nothing to say of it.
+/// lock - cleaned in place, so it keeps its fields, its lists and its ids. `None`: nothing to say of it.
 fn scan_store(collab_root: &Path, task: &str, file: &str, fix: bool) -> Option<FileHits> {
     let path = collab_root.join(task).join(file);
     let read = |p: &Path| match run_fs::read(p) {
@@ -267,7 +279,7 @@ fn scan_store(collab_root: &Path, task: &str, file: &str, fix: bool) -> Option<F
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     };
-    let look = |b: &[u8]| clean::clean(&String::from_utf8_lossy(b)).hits;
+    let look = |b: &[u8]| clean::clean_other(&String::from_utf8_lossy(b)).hits;
     let (hits, error) = match read(&path) {
         Ok(None) => return None,
         Err(e) => (Vec::new(), Some(e)),
@@ -279,10 +291,15 @@ fn scan_store(collab_root: &Path, task: &str, file: &str, fix: bool) -> Option<F
                 let _lock = store.take_write_lock(&slug).map_err(|e| e.to_string())?;
                 // as it is under the lock
                 let raw = read(&path)?.ok_or("it is gone")?;
-                let mut v: serde_json::Value =
-                    serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
-                clean::clean_json(&mut v);
-                let bytes = c3_core::ps_json::to_ps_json_bytes(&v).map_err(|e| e.to_string())?;
+                let raw = String::from_utf8(raw).map_err(|e| e.to_string())?;
+                if let Err(e) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    return Err(e.to_string());
+                }
+                let c = clean::clean_document(&raw);
+                if let Some(why) = c.not_clean() {
+                    return Err(why);
+                }
+                let bytes = c.text.into_bytes();
                 let still = match file {
                     "sessions.json" => c3_core::ledger::SessionsFile::read(&bytes).err(),
                     _ => c3_core::findings::FindingsFile::read(&bytes).err(),
