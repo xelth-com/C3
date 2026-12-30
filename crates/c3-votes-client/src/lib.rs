@@ -33,7 +33,10 @@ pub mod cases;
 
 /// The rules number of this build (ruling R19): the way units are counted and the build's lists of
 /// models together. A build that changes either raises it, and the hub's accepted list with it.
-pub const RULES: u64 = 1;
+///
+/// 2 (0.4.0): the engine `qwen`, two hosts and five models came into the lists; the counting is
+/// that of 1.
+pub const RULES: u64 = 2;
 
 pub use rows::{KeyRef, KeyView};
 pub use words::Key;

@@ -24,6 +24,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 maintain` learns the models of Vibe from the catalog Vibe keeps on the machine, without a request.
 - `c3 maintain` reads the newest Antigravity CLI version from the vendor's release manifest and names it. It does not
   install it: `agy update` takes no version, so a bad release could not be rolled back.
+- Reviews through the `qwen` engine, and through Alibaba's `qianwenaiapi.com` and `qwencloudapi.com` addresses, take part in
+  the public arena. So do `k3.2-flash`, `k3.1-pro-highspeed` on an endpoint entry, and Alibaba's `glm-5.4` and
+  `deepseek-v4.1-flash-1214`; telemetry names these models too instead of `other`. Votes carry counting rules 2; the
+  votes already sent keep counting, and a case whose records are read again is sent once more under the new number.
 
 ### Changed
 

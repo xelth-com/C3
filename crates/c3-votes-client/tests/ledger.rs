@@ -14,9 +14,11 @@ use c3_votes::{CaseId, CaseMessage, Payload, Token};
 use c3_votes_client::canon;
 use c3_votes_client::cases::{read_task, snapshot, CaseRead, NameSource, RecordsError, Snapshot};
 use c3_votes_client::words::Key;
-use c3_votes_client::RULES;
 use common::{corpus, s, seed, unhex};
 use serde_json::Value;
+
+/// The rules number of the two corpora: their messages carry it, whatever the build's is.
+const CORPUS_RULES: u64 = 1;
 
 fn ledger() -> Value {
     corpus(c3_votes::vectors::LEDGER)
@@ -58,7 +60,7 @@ fn read_vector(v: &Value, key: &Key) -> Result<Vec<CaseRead>, RecordsError> {
         &v["sessions_json"],
         &v["findings_json"],
         key,
-        RULES,
+        CORPUS_RULES,
         names_of(v).as_ref(),
         &common::identity::ByKey,
     )
@@ -90,7 +92,7 @@ fn outcome_parts(o: &c3_votes::Outcome) -> (u64, String) {
 fn all_fourteen_vectors() {
     let l = ledger();
     let key = Key::from_seed(seed(s(&l["key"], "seed")));
-    assert_eq!(l["rules"].as_u64(), Some(RULES));
+    assert_eq!(l["rules"].as_u64(), Some(CORPUS_RULES));
     let vectors = l["vectors"].as_array().unwrap();
     assert_eq!(vectors.len(), 14);
     let failures = check_all(vectors, &key);
@@ -102,7 +104,7 @@ fn all_fourteen_vectors() {
 fn ledger2_vectors() {
     let l = corpus(include_str!("../vectors/ledger2.json"));
     let key = Key::from_seed(seed(s(&l["key"], "seed")));
-    assert_eq!(l["rules"].as_u64(), Some(RULES));
+    assert_eq!(l["rules"].as_u64(), Some(CORPUS_RULES));
     let vectors = l["vectors"].as_array().unwrap();
     assert_eq!(vectors.len(), 73);
     let failures = check_all(vectors, &key);
