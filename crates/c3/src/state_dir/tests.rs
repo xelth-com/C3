@@ -1585,6 +1585,8 @@ const NOT_A_RUN: &[&str] = &[
     "cli/telemetry.rs",
     "contain.rs",
     "dashboard/",
+    // a probe of its own in `.git`, made new and removed again: does this disk keep an executable bit
+    "finish/hidden.rs",
     "maintain/",
     "pack/",
     // a session's choice of reviewers: a setting under the codex home, read before a run starts
