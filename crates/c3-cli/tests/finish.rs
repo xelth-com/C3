@@ -1995,6 +1995,44 @@ fn what_a_commit_hook_adds_is_named_and_looked_at() {
     let _ = std::fs::remove_dir_all(&repo);
 }
 
+// A hook that commits again hides nothing: every commit is named and looked at, also what the last one took away.
+#[cfg(unix)]
+#[test]
+fn the_further_commits_of_a_hook_are_looked_at() {
+    let repo = scratch_repo("hook-more");
+    let key = "sk-abcdefghijklmnopqrstuvwxyz0123456789";
+    for (n, content) in [("1", "made"), ("2", key)] {
+        std::fs::write(repo.join("README.md"), format!("{n}\n")).unwrap();
+        let add = format!("echo '{content}' > made{n}.txt\ngit add made{n}.txt");
+        put_hook(&repo, "pre-commit", &add);
+        put_hook(
+            &repo,
+            "post-commit",
+            &format!("rm .git/hooks/post-commit .git/hooks/pre-commit\ngit rm -qf made{n}.txt\ngit commit -qm cleanup"),
+        );
+        let (code, out, err) = run_c3(&repo, &FINISH);
+        assert_eq!(head_subject(&repo), "cleanup");
+        assert!(!err.contains(key) && !out.contains(key));
+        if n == "1" {
+            assert_eq!(code, 0, "{out}{err}");
+            assert!(out.contains("made 1 further commit(s)"), "{out}");
+            assert!(
+                out.contains("  M README.md\n  A made1.txt\n  D made1.txt\n"),
+                "{out}"
+            );
+        } else {
+            assert_eq!(code, 1, "{out}{err}");
+            assert!(
+                err.contains("made2.txt: openai-key")
+                    && err.contains("the last of 2")
+                    && err.contains("STANDS"),
+                "{err}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
 // The first commit of a repository is taken back too.
 #[cfg(unix)]
 #[test]
@@ -2106,6 +2144,22 @@ fn a_change_git_was_told_to_ignore_is_named() {
             out.contains("  assumed.txt\n  b.txt\n  skipped.txt\n"),
             "{out}"
         );
+        // the only executable file loses its bit: no file shows any more that the disk keeps it
+        git(&repo, &["update-index", "--chmod=+x", "b.txt"]);
+        git(&repo, &["commit", "-qm", "mode"]);
+        let mode = std::fs::Permissions::from_mode(0o644);
+        std::fs::set_permissions(repo.join("b.txt"), mode).unwrap();
+        std::fs::write(repo.join("README.md"), "three\n").unwrap();
+        let (code, out, err) = run_c3(&repo, &FINISH);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            out.contains("  assumed.txt\n  b.txt\n  skipped.txt\n"),
+            "{out}"
+        );
+        let probes = std::fs::read_dir(repo.join(".git")).unwrap().flatten();
+        assert!(!probes
+            .into_iter()
+            .any(|f| f.file_name().to_string_lossy().starts_with(".c3-mode")));
     }
     let _ = std::fs::remove_dir_all(&repo);
 }
