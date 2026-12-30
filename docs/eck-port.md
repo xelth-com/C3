@@ -19,7 +19,10 @@ runtime dependency (`.mcp.json`, `.codex/config.toml`, `opencode.json` point at
 2. Prepend a journal entry to `.eck/JOURNAL.md` (create it with `# JOURNAL` when missing):
    `## <YYYY-MM-DD HH:MM> - <first line of the message>\n\n<status>\n` right after the title, so
    the newest entry is first (eck's order).
-3. Stage: `git add -A` (it honours `.gitignore`), then UNSTAGE the never-commit set:
+3. Stage: `git add -u` plus the untracked files named with `--add <path>`; every other untracked
+   file is left out and named in the output (since 0.3.1 - a finish had published another session's
+   files). `--include-untracked` stages like `git add -A`, `--staged-only` takes the index as it is.
+   All honour `.gitignore`. Then UNSTAGE the never-commit set:
    `.collab/**/events.jsonl`, `.collab/**/*.events.jsonl`, `.collab/**/.admission.lock`,
    `.collab/**/.consult.lock`, `.collab/**/.consult.write.lock`, `.collab/**/.consult.pending*.json`,
    `.collab/**/work/**/.log`, `.collab/**/work/**/.stderr`. (`Cargo.lock` and every other lock
@@ -56,7 +59,7 @@ same or higher level - eck inserted right after the header, which reversed entry
 appending `\n<header>\n<content>\n` at the end of the file when the section is missing;
 `replace_file` writes the whole content. No git, no snapshot.
 
-MCP: `c3 mcp` gains `c3_finish_task {status, message}`, `c3_fail_task {status}`,
+MCP: `c3 mcp` gains `c3_finish_task {status, message, add?, include_untracked?, staged_only?}`, `c3_fail_task {status}`,
 `c3_manifest_edit {file, action, content, section_header?, target_text?}` - eck's argument names,
 so a rule that names the eck tools changes by name only. `c3_finish_task` is a supervisor-only
 tool, as eck's was: its description says so.

@@ -7,5 +7,5 @@ C3 (`c3` on PATH, MCP server `c3`) is the reviewer bridge and task toolkit. If C
 - Compaction: `/compact` only at a wave boundary, after the detach record is on disk. Kimi Code has no compact-source SessionStart event, so do not rely on compact-specific hook rehydration. Resume from the recorded detach id and status command.
 - Live-member rule: while an `agy` or `muse` reviewer runs, write nothing in the working tree or collab directory and run no git command.
 - Workers: use `c3 work` or the host's subagents. Brief once, precisely; verify the report yourself.
-- Finishing: a coordinator commits only through `c3 finish` (or the `c3_finish_task` tool); a blocked task is `c3 fail`. Never push unless the operator asks. A worker never commits or calls finish/fail.
+- Finishing: a coordinator commits only through `c3 finish` (or the `c3_finish_task` tool); name every new file with `--add <path>`, an untracked file nobody named is left out and listed; a blocked task is `c3 fail`. Never push unless the operator asks. A worker never commits or calls finish/fail.
 - Reviewer isolation: C3 launches `kimi -p` reviewers only in throwaway worktrees with `C3_CHILD=1` and session markers scrubbed. The reviewer prompt requires read-only work, and C3 fails a run whose worktree changes. Inside such a child, C3's MCP server exposes only read-only tools and refuses mutations.

@@ -965,6 +965,12 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
 - **No snapshot by default.** `c3 finish` / `c3 fail` write the report, the journal entry and (finish)
   the commit. `--snapshot` (MCP: `"snapshot": true`) adds the hand-off snapshot for a web reviewer
   that has no bridge; `c3 snapshot --state` writes one on its own.
+- **Untracked files are not taken along.** `c3 finish` commits the changes of tracked files and what is
+  already staged. Every other untracked file stays out and is named (20, then a count) with the way to
+  include it: `--add <path>` for one file or folder (repeatable; MCP: `"add": [paths]`),
+  `--include-untracked` for all of them (MCP: `"include_untracked": true`). `--staged-only` (MCP:
+  `"staged_only": true`) commits exactly the index. Ignored files and the run files C3 never commits
+  (event streams, locks) are not listed.
 - **Pre-finish checks.** A repository's own checks go in `.c3/config.json`, e.g.
   `{"finish_checks": ["cargo fmt --all -- --check"]}`: an array of command lines. `c3 finish` runs
   them BEFORE it writes or stages anything - in order, in the repository root, through the shell

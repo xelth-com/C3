@@ -999,6 +999,7 @@ fn gate_passes_an_old_fixture_line_but_catches_a_new_secret() {
         &repo,
         &[
             "finish",
+            "--include-untracked",
             "--message",
             "feat: other",
             "--status",

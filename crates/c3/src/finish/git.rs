@@ -42,6 +42,64 @@ pub fn add_all(repo_root: &Path) -> Result<(), String> {
     }
 }
 
+/// `git add -u`: the changes and deletions of the files git already knows, no untracked file.
+pub fn add_tracked(repo_root: &Path) -> Result<(), String> {
+    let (ok, _, err) = git(repo_root, &["add", "-u"])?;
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("git add -u failed: {err}"))
+    }
+}
+
+/// `git add -- <paths>`, each path (a file or a folder, relative to `repo_root`) taken as it is
+/// written: no glob, no pathspec magic. With `dry_run` nothing is staged - a path that does not
+/// exist or is ignored is an error either way.
+pub fn add_paths(repo_root: &Path, paths: &[String], dry_run: bool) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut args: Vec<&str> = vec!["--literal-pathspecs", "add"];
+    if dry_run {
+        args.push("--dry-run");
+    }
+    args.push("--");
+    args.extend(paths.iter().map(String::as_str));
+    let (ok, _, err) = git(repo_root, &args)?;
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("cannot add the named path(s): {err}"))
+    }
+}
+
+/// The NUL-separated paths a read-only git command prints.
+fn paths_z(repo_root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
+    let (ok, stdout, err) = git(repo_root, args)?;
+    if !ok {
+        return Err(format!("git {} failed: {err}", args[0]));
+    }
+    Ok(String::from_utf8_lossy(&stdout)
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(|p| p.replace('\\', "/"))
+        .collect())
+}
+
+/// The untracked files that no ignore rule covers, each by its own path (whatever
+/// `status.showUntrackedFiles` says; a nested repository is one entry, `dir/`).
+pub fn untracked(repo_root: &Path) -> Result<Vec<String>, String> {
+    paths_z(
+        repo_root,
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+    )
+}
+
+/// The tracked files whose working-tree state is not in the index.
+pub fn unstaged_changes(repo_root: &Path) -> Result<Vec<String>, String> {
+    paths_z(repo_root, &["diff", "--name-only", "-z"])
+}
+
 /// Unstage `paths` from the index. Uses `git reset -q -- <paths>`; on an unborn branch
 /// (no HEAD yet) it falls back to `git rm --cached`.
 pub fn unstage(repo_root: &Path, paths: &[String]) -> Result<(), String> {
