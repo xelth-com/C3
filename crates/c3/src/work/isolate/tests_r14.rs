@@ -71,6 +71,7 @@ fn the_closing_write_keeps_output_that_was_not_copied() {
 #[cfg(unix)]
 #[test]
 fn output_that_cannot_be_looked_at_stays_owed() {
+    crate::pack::redact::install_for_this_test(&[], "");
     use std::os::unix::fs::PermissionsExt;
     let fx = Fx::new("unreadable");
     let (row, original) = interrupted(&fx, "01-r");
@@ -96,6 +97,7 @@ fn output_that_cannot_be_looked_at_stays_owed() {
 /// same call that closes the run.
 #[test]
 fn reconcile_copies_into_its_own_record_and_settles_the_debt_at_once() {
+    crate::pack::redact::install_for_this_test(&[], "");
     let fx = Fx::new("foreignrec");
     let (row, original) = interrupted(&fx, "01-r");
     fx.edit("01-r", |r| r.captures_owed = true);
@@ -116,6 +118,7 @@ fn reconcile_copies_into_its_own_record_and_settles_the_debt_at_once() {
 /// (@909 e) The copy counts only when its name still leads to the file C3 wrote.
 #[test]
 fn a_copy_whose_name_was_taken_is_no_copy() {
+    crate::pack::redact::install_for_this_test(&[], "");
     let fx = Fx::new("copytaken");
     let (row, original) = interrupted(&fx, "01-r");
     let rec = public_record(&fx, &row, "running", Some(DEAD_PID));
