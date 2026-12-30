@@ -29,12 +29,20 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   install it: `agy update` takes no version, so a bad release could not be rolled back.
 - `c3 finish --add <path>` commits a named untracked file, `--include-untracked` all of them, `--staged-only` exactly the
   index (`c3_finish_task`: `add`, `include_untracked`, `staged_only`).
-- `c3 consult --scan-secrets [--task T]` lists secret-shaped values in the handoffs by file, line and kind, never the value,
-  and exits 1 when there are any; `--fix` takes them out in place.
+- `c3 consult --scan-secrets [--task T]` lists secret-shaped values in the handoffs, the ledger and the findings by file, line and
+  kind, never the value,
+  and exits 1 when there are any or when a place could not be checked; `--fix` takes them out in place, while no run of the
+  task is alive or can start. A task, `handoffs/` or collab directory that is a link is named and not entered.
+- A piece of 16 or more characters of a key value C3 knows is taken out of a run's files too; a shorter piece stays.
+- The event stream and the stderr of a `c3 work` worker are written into its record without secret-shaped values.
 - `.c3/secret-patterns`: the project's own patterns for the redactor, one regular expression per line. A bad line is named by
-  its number and refuses the command before anything starts.
-- Before a reviewer starts, tracked files that hold a key are named, and for a reviewer in the live checkout tracked links
-  that lead out of the repository. A warning, not a stop.
+  its number and refuses the command before anything starts. `--cancel` and `--status --prune` still work with it, but do not
+  clean a dead run's files then: they say so and keep its record for the next run.
+- Before a reviewer starts, tracked files that hold a key are named, in the tree it will read (the revision for a throwaway
+  worktree), and for a reviewer in the live checkout tracked links that lead out of the repository. Files over 1 MB and
+  unreadable ones are named as not checked. A warning, not a stop.
+- `c3 finish` refuses a staged file whose name holds a secret-shaped value (`--allow-secret <path>` lets it through), and
+  prints every path redacted.
 - The reply file says for every engine which tree the reviewer saw.
 - Reviews through the `qwen` engine, and through Alibaba's `qianwenaiapi.com` and `qwencloudapi.com` addresses, take part in
   the public arena. So do `k3.2-flash`, `k3.1-pro-highspeed` on an endpoint entry, and Alibaba's `glm-5.4` and
@@ -52,6 +60,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 doctor` warns when Muse's skill lock is stale and when a task's `state.md` waits on the operator's word without a question; it no longer looks at `opencode.json`.
 - A consultation at effort `max` or `xhigh` is cut for silence after 1800 s instead of 900 s; a given limit wins.
 - **`c3 finish` no longer commits untracked files nobody named.** It commits the tracked changes and lists what it left out.
+  The one exception is a `.gitignore` it made itself in that run, which it names (`--json`: `generated`).
 - A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
   uncommitted changes and cannot touch the checkout. A thread that ran in the live checkout is not continued: a new one starts.
 

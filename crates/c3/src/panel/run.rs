@@ -46,18 +46,24 @@ pub fn run(o: Options, r: Resolved, _home: Option<&str>, votes: bool) -> i32 {
     match build(&o, &r) {
         Ok(mut built) => {
             // (0.3.1) what a reviewer can read that it should not, said once for the panel
-            let (mut reads, mut live_tree) = (false, false);
+            let (mut live, mut rev) = (false, false);
             for e in built.runners.iter().map(|m| m.engine.as_str()) {
                 let isolated = !o.rev.trim().is_empty()
                     || c3_core::lineage::engine_spec(e).is_some_and(|s| s.worktree_isolated);
-                reads |= e != "http";
-                live_tree |= e != "http" && !isolated;
+                live |= e != "http" && !isolated;
+                rev |= e != "http" && isolated;
             }
-            if reads {
+            if live || rev {
+                let sha = match built.rev_sha.as_str() {
+                    "" => "HEAD".to_string(),
+                    sha => sha.to_string(),
+                };
                 let root = providers::resolve_repo_root(&built.caller_cwd);
-                built
-                    .warnings
-                    .extend(crate::consult::scrub::before_start(&root, live_tree));
+                built.warnings.extend(crate::consult::scrub::before_start(
+                    &root,
+                    live,
+                    rev.then_some(sha.as_str()),
+                ));
             }
             schedule(o, r, Built { votes, ..built })
         }
@@ -1343,7 +1349,8 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                     })
                     .unwrap_or(false)
             });
-            if !is_member_own {
+            let cleaned = crate::consult::scrub::dead_run(&store.task_dir(&b.task), &item.reply);
+            if !is_member_own && cleaned.is_ok() {
                 if let Err(e) = run_fs::remove_file(&item.path) {
                     println!(
                         "{TOOL}: could not remove the consumed recovery record {} ({e})",
@@ -1358,7 +1365,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             ) {
                 println!("{TOOL}: {line}");
             }
-            for line in crate::consult::scrub::dead_run(&store.task_dir(&b.task), &item.reply) {
+            for line in cleaned.unwrap_or_else(|why| vec![why]) {
                 println!("{TOOL}: {line}");
             }
         }

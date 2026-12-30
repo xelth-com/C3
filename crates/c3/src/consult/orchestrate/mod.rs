@@ -1635,7 +1635,8 @@ fn dispatch(built: Result<Context, (String, i32)>, votes: &Votes) -> i32 {
             // (0.3.1) said before the reviewer starts; a panel says it once for its members
             let refused = !ctx.o.dry_run && ctx.preflight_refusal.is_some();
             if ctx.engine != "http" && ctx.panel_member.is_none() && !refused {
-                for w in super::scrub::before_start(&ctx.repo_root, ctx.isolation.is_none()) {
+                let rev = ctx.isolation.as_ref().map(|i| i.checkout().to_string());
+                for w in super::scrub::before_start(&ctx.repo_root, rev.is_none(), rev.as_deref()) {
                     if !ctx.o.dry_run {
                         println!("WARNING: {}", super::flags::flags(&w));
                         ctx.said_warnings.push(w.clone());
@@ -4963,7 +4964,9 @@ fn run_live(mut ctx: Context) -> i32 {
                 }
                 // (0.3.1) a turn that never ended left its stream as it came
                 let task_dir = store.task_dir(&ctx.task);
-                for line in super::scrub::dead_run(&task_dir, &item.reply) {
+                let cleaned = super::scrub::dead_run(&task_dir, &item.reply);
+                let keep = cleaned.is_err();
+                for line in cleaned.unwrap_or_else(|why| vec![why]) {
                     println!("{TOOL}: {line}");
                     ctx.recovery_lines.push(line);
                 }
@@ -4972,7 +4975,7 @@ fn run_live(mut ctx: Context) -> i32 {
                     .file_name()
                     .map(|n| n.to_string_lossy().eq_ignore_ascii_case(&own))
                     .unwrap_or(false);
-                if !is_own {
+                if !is_own && !keep {
                     if let Err(e) = run_fs::remove_file(&item.path) {
                         println!(
                             "{TOOL}: could not remove the consumed recovery record {} ({e})",
@@ -7043,7 +7046,7 @@ fn finish(args: Finish) -> i32 {
             usable = false;
             validation_error = String::new();
             keep_last_msg = true;
-            if let Err(why) = crate::pack::clean::clean_file(&ctx.last_msg_path) {
+            if let Err(why) = crate::pack::clean::clean_file_outside(&ctx.last_msg_path) {
                 ctx.run_warnings.push(format!(
                     "{} could NOT be cleaned of secrets ({why})",
                     ctx.last_msg_path.display()

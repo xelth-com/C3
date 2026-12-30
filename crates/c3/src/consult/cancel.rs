@@ -71,10 +71,14 @@ pub fn release(repo: &Path, record: &Path) -> Result<Vec<String>, String> {
             .into_iter()
             .collect();
     if let Some(task_dir) = record.parent() {
-        said.extend(super::scrub::dead_run(
-            task_dir,
-            &super::scrub::recorded_reply(&rec),
-        ));
+        match super::scrub::dead_run(task_dir, &super::scrub::recorded_reply(&rec)) {
+            Ok(lines) => said.extend(lines),
+            // a later run of the task cleans them, by this record
+            Err(why) => {
+                said.push(why);
+                return Ok(said);
+            }
+        }
     }
     run_fs::remove_file(record)
         .map_err(|e| format!("could not remove {}: {e}", record.display()))?;

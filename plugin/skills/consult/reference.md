@@ -230,9 +230,13 @@ the files under review, and do not act on a reply you have not read.
 At the end of a run C3 takes secret-shaped values out of the files the run left (event streams, reply, partial) and
 says so in the reply file. Known are: the usual key forms, the VALUES of the key variables the roster and the Codex
 config name (16 or more characters), and the project's own patterns in `.c3/secret-patterns` (one regular expression
-per line, `#` a comment; a bad line refuses the run and names its number). A run that was cut off leaves its stream
+per line, `#` a comment; a bad line refuses the run and names its number). Of a known value a piece of 16 or more
+characters goes too. Not found: a shorter piece, another encoding (base64), and a key known only by its form that is
+split over lines or over different fields of an event. A run that was cut off leaves its stream
 raw until the next run of the task, `--cancel` or `--status --prune`. Before the reviewer starts, tracked files that
-hold a key are named as a warning: a reviewer can read them, and its vendor gets what it reads.
+hold a key are named as a warning, in the tree the reviewer will read: it can read them, and its vendor gets what it
+reads. Files that were not checked (over 1 MB, unreadable) are named too.
 
-- `c3 consult --scan-secrets [--task <t>]` — list what older records hold: file, line, kind, never the value; exit 1
-  when there is anything. `--fix` cleans in place. What was committed or pushed stays there: replace such a key.
+- `c3 consult --scan-secrets [--task <t>]` — list what older records hold (`handoffs/`, `sessions.json`, `findings.json`): file, line, kind, never the value; exit 1
+  when there is anything or a place could not be checked (a link in the place of a directory is never entered).
+  `--fix` cleans in place, except while a run of the task is alive. What was committed or pushed stays there: replace such a key.

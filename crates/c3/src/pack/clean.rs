@@ -13,21 +13,31 @@
 //! * a key that shows only once JSON escapes are decoded has no place of its own in the text: the line
 //!   that holds it goes whole.
 //!
-//! Not found: a key a tool printed in another encoding, or split over texts of different fields.
+//! * a piece of 16 or more characters of a value C3 knows exactly goes too, wherever it stands: the lines
+//!   of a plain text and the different fields of a stream are not joined.
+//!
+//! Not found: a key a tool printed in another encoding, one known by its form only that is split over lines
+//! or over texts of different fields, and a shorter piece of a known value.
+//!
+//! A file is read and replaced through the handle of its directory, which the caller holds
+//! ([`c3_core::run_fs`]): no link below a task's directory is ever followed.
 //!
 //! `c3 consult --scan-secrets` runs the same pass over records that lie there already
 //! ([`scan_handoffs`]). [`key_files`] looks, before a reviewer starts, for tracked files that hold a
 //! key; [`links_outside`] for tracked links that lead out of the repository.
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::ffi::{OsStr, OsString};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use cap_std::fs::{Dir, Permissions};
 use serde_json::Value;
 
 use super::redact;
+use crate::contain::{self, Kind};
 use crate::engines::qwen::each_text;
 use c3_core::run_fs;
 
@@ -119,7 +129,10 @@ pub fn clean(raw: &str) -> Cleaned {
         if let Ok(mut v) = serde_json::from_str::<Value>(raw) {
             let mut kinds = Vec::new();
             clean_value(&mut v, &mut kinds);
-            if kinds.is_empty() && redact::key_in(raw).is_none() {
+            if kinds.is_empty()
+                && redact::key_in(raw).is_none()
+                && redact::clean_pieces(raw).is_none()
+            {
                 return Cleaned {
                     text: raw.to_string(),
                     hits,
@@ -138,6 +151,13 @@ pub fn clean(raw: &str) -> Cleaned {
             let mut text = serde_json::to_string_pretty(&v).unwrap_or_default();
             if raw.ends_with('\n') {
                 text.push('\n');
+            }
+            if let Some((clean, places)) = redact::clean_pieces(&text) {
+                hits.extend(places.into_iter().map(|(line, kind)| Hit { line, kind }));
+                text = match serde_json::from_str::<Value>(&clean) {
+                    Ok(_) => clean,
+                    Err(_) => withheld_line(),
+                };
             }
             if let Some(kind) = redact::key_in(&text) {
                 hits.push(Hit { line: 1, kind });
@@ -199,6 +219,22 @@ pub fn clean(raw: &str) -> Cleaned {
         if let Some(kind) = redact::key_in(&out[*i]) {
             hits.push(Hit { line: i + 1, kind });
             out[*i] = withheld_line();
+        }
+    }
+    // the whole values first, over all records: a piece taken out before would hide the rest of it
+    let mut record = records.iter().map(|(i, _)| *i).peekable();
+    for (i, text) in out.iter_mut().enumerate() {
+        let is_record = record.next_if_eq(&i).is_some();
+        if let Some((clean, places)) = redact::clean_pieces(text) {
+            // a block of plain lines stands at its first one
+            hits.extend(places.into_iter().map(|(line, kind)| Hit {
+                line: i + line,
+                kind,
+            }));
+            *text = match serde_json::from_str::<Value>(&clean) {
+                Err(_) if is_record => withheld_line(),
+                _ => clean,
+            };
         }
     }
     finish(out.concat(), hits)
@@ -293,6 +329,12 @@ fn clean_text(text: &str, kinds: &mut Vec<String>) -> String {
 pub fn clean_json(v: &mut Value) -> bool {
     let mut kinds = Vec::new();
     clean_value(v, &mut kinds);
+    each_text(v, &mut |_, s| {
+        if let Some((clean, places)) = redact::clean_pieces(s) {
+            *s = clean;
+            kinds.extend(places.into_iter().map(|(_, kind)| kind));
+        }
+    });
     !kinds.is_empty()
 }
 
@@ -405,36 +447,85 @@ fn clean_joined(records: &mut [(usize, Value)]) -> Vec<(usize, Option<String>)> 
 
 /// Replace the file at `path` by its cleaned copy (the same directory, a new file renamed onto it, the
 /// same permissions). `Ok` says what was in it - nothing: the file stays untouched. `Err`: the file is
-/// as it was.
+/// as it was, or as somebody else left it meanwhile. The caller holds the file's directory, or one above
+/// it ([`run_fs::hold`]); without that nothing is read.
 pub fn clean_file(path: &Path) -> Result<Vec<Hit>, String> {
-    let e = |x: std::io::Error| format!("{x}");
-    let raw = run_fs::read(path).map_err(e)?;
+    clean_in(&held_dir(path.parent().unwrap_or(path))?, path)
+}
+
+/// [`clean_file`] for a file in a directory that is no run's (the temporary directory).
+pub fn clean_file_outside(path: &Path) -> Result<Vec<Hit>, String> {
+    let parent = path.parent().unwrap_or(path);
+    let dir = Dir::open_ambient_dir(parent, cap_std::ambient_authority())
+        .map_err(|e| format!("{} cannot be opened ({e})", parent.display()))?;
+    clean_in(&dir, path)
+}
+
+/// The handle of the directory `dir`, which this process holds or reaches from one it holds.
+fn held_dir(dir: &Path) -> Result<Dir, String> {
+    run_fs::dir_of(dir)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "{} is not held: it, or a directory above it, is a link or was not opened",
+                dir.display()
+            )
+        })
+}
+
+/// What tells that a file is the one that was read, and unchanged.
+type Version = (contain::FileId, u64, Option<std::time::SystemTime>);
+
+/// The content and the version of the regular file `name` of `dir`, its permissions with them.
+fn read_version(dir: &Dir, name: &OsStr) -> Result<(Vec<u8>, Version, Permissions), String> {
+    let mut f = contain::open_file_in(dir, name).map_err(|e| e.to_string())?;
+    let before = version(&f.metadata().map_err(|e| e.to_string())?);
+    let mut raw = Vec::new();
+    f.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    let m = f.metadata().map_err(|e| e.to_string())?;
+    if version(&m) != before || m.len() != raw.len() as u64 {
+        return Err(CHANGED.to_string());
+    }
+    Ok((raw, before, m.permissions()))
+}
+
+fn version(m: &cap_std::fs::Metadata) -> Version {
+    let at = m.modified().ok().map(|t| t.into_std());
+    (contain::identity(m), m.len(), at)
+}
+
+const CHANGED: &str = "it was changed meanwhile and is left as it is";
+
+fn clean_in(dir: &Dir, path: &Path) -> Result<Vec<Hit>, String> {
+    redact::ready()?;
+    let name = path.file_name().unwrap_or_default();
+    let (raw, read, permissions) = read_version(dir, name)?;
     let c = clean(&String::from_utf8_lossy(&raw));
     if c.hits.is_empty() {
         return Ok(c.hits);
     }
-    let mut name = std::ffi::OsString::from(".");
-    name.push(path.file_name().unwrap_or_default());
-    name.push(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
-    let tmp = path.with_file_name(name);
-    let write = || -> std::io::Result<()> {
-        let mut f = run_fs::open_with(
-            &tmp,
-            run_fs::Open {
-                write: true,
-                create_new: true,
-                ..Default::default()
-            },
-        )?;
-        f.set_permissions(run_fs::open(path)?.metadata()?.permissions())?;
-        f.write_all(c.text.as_bytes())?;
-        f.sync_all()?;
+    let mut tmp = OsString::from(".");
+    tmp.push(name);
+    tmp.push(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
+    let mut f = contain::create_new_file_nofollow_in(dir, &tmp).map_err(|e| e.to_string())?;
+    let write = || -> Result<(), String> {
+        let e = |x: std::io::Error| x.to_string();
+        f.set_permissions(permissions).map_err(e)?;
+        f.write_all(c.text.as_bytes()).map_err(e)?;
+        f.sync_all().map_err(e)?;
         drop(f);
-        run_fs::rename(&tmp, path)
+        contain::race_point("clean-before-rename");
+        let now = contain::open_file_in(dir, name)
+            .map_err(|_| CHANGED.to_string())?
+            .metadata()
+            .map_err(e)?;
+        if version(&now) != read {
+            return Err(CHANGED.to_string());
+        }
+        dir.rename(&tmp, dir, name).map_err(e)
     };
-    write().map_err(|x| {
-        let _ = run_fs::remove_file(&tmp);
-        e(x)
+    write().inspect_err(|_| {
+        let _ = contain::remove_file_in(dir, &tmp);
     })?;
     Ok(c.hits)
 }
@@ -452,35 +543,33 @@ pub struct FileHits {
     pub error: Option<String>,
 }
 
-/// The files directly in `dir` (a task's `handoffs/`) that hold a secret-shaped value or cannot be read, by
-/// name; with `fix` each is cleaned in place. A link is not followed, it is reported as unreadable.
-pub fn scan_handoffs(dir: &Path, fix: bool) -> std::io::Result<Vec<FileHits>> {
-    let mut paths: Vec<PathBuf> = Vec::new();
-    for e in std::fs::read_dir(dir)? {
-        let e = e?;
-        if !e.file_type()?.is_dir() {
-            paths.push(e.path());
-        }
-    }
-    paths.sort();
+/// The files directly in `dir` (a task's `handoffs/`, which the caller holds) that hold a secret-shaped
+/// value or cannot be read, by name; with `fix` each is cleaned in place. A link is not followed, it is
+/// reported as unreadable.
+pub fn scan_handoffs(dir: &Path, fix: bool) -> Result<Vec<FileHits>, String> {
+    redact::ready()?;
+    let handle = held_dir(dir)?;
     let mut out = Vec::new();
-    for path in paths {
-        let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
-        let (hits, error) = if !regular {
-            (Vec::new(), Some(NO_FILE.to_string()))
-        } else {
-            match run_fs::read(&path) {
+    for name in contain::list(&handle).map_err(|e| e.to_string())? {
+        let kind = contain::entry(&handle, &name);
+        if matches!(kind, Ok(Some(Kind::Dir) | None)) {
+            continue;
+        }
+        let path = dir.join(&name);
+        let (hits, error) = match kind {
+            Ok(Some(Kind::File)) if fix => match clean_in(&handle, &path) {
+                Ok(hits) => (hits, None),
+                Err(e) => match read_version(&handle, &name) {
+                    Ok((raw, ..)) => (clean(&String::from_utf8_lossy(&raw)).hits, Some(e)),
+                    Err(_) => (Vec::new(), Some(e)),
+                },
+            },
+            Ok(Some(Kind::File)) => match contain::read_file_in(&handle, &name) {
+                Ok(raw) => (clean(&String::from_utf8_lossy(&raw)).hits, None),
                 Err(e) => (Vec::new(), Some(e.to_string())),
-                Ok(raw) => {
-                    let hits = clean(&String::from_utf8_lossy(&raw)).hits;
-                    let error = if fix && !hits.is_empty() {
-                        clean_file(&path).err()
-                    } else {
-                        None
-                    };
-                    (hits, error)
-                }
-            }
+            },
+            Err(e) => (Vec::new(), Some(e.to_string())),
+            Ok(_) => (Vec::new(), Some(NO_FILE.to_string())),
         };
         if !hits.is_empty() || error.is_some() {
             out.push(FileHits { path, hits, error });
@@ -495,15 +584,25 @@ const KEY_FILES_MAX_BYTES: u64 = 1024 * 1024;
 /// How many paths a warning names before it counts the rest.
 const NAMED: usize = 10;
 
+/// Which files a reviewer will read: a revision's, or those that lie in the checkout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tree<'a> {
+    Live,
+    /// A commit, by its sha or `HEAD`.
+    Rev(&'a str),
+}
+
 /// What [`key_files`] saw.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyFiles {
     /// The tracked files that hold a key, repo-relative.
     pub files: Vec<String>,
-    /// Files it did not get to when its time was over.
+    /// How many files it did not get to when its time was over.
     pub unread: usize,
     /// Text files over the size limit.
-    pub large: usize,
+    pub large: Vec<String>,
+    /// Files that could not be read.
+    pub unreadable: Vec<String>,
     /// Why git could not list the files.
     pub error: Option<String>,
 }
@@ -529,8 +628,17 @@ impl KeyFiles {
                 self.unread
             ));
         }
-        if !self.files.is_empty() && self.large > 0 {
-            out.push(format!("{} file(s) over 1 MB were not read", self.large));
+        for (paths, why) in [
+            (&self.large, "over 1 MB"),
+            (&self.unreadable, "that could not be read"),
+        ] {
+            if !paths.is_empty() {
+                out.push(format!(
+                    "{} tracked file(s) {why} were not checked for keys: {}",
+                    paths.len(),
+                    named(paths)
+                ));
+            }
         }
         (!out.is_empty()).then(|| out.join("; "))
     }
@@ -550,84 +658,213 @@ fn named(paths: &[String]) -> String {
     s
 }
 
-/// The paths `git ls-files` gives for `args`, NUL-separated.
-fn ls_files(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
-    let out = Command::new("git")
-        .arg("-C")
+fn git(root: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new("git");
+    c.arg("-C")
         .arg(root)
-        .args(["ls-files", "-z"])
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .map_err(|e| e.to_string())?;
+        // a partial clone: what is not here is said, not fetched
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(Stdio::null());
+    c
+}
+
+/// An entry of a tree: its git mode, its object, its size (0 in a live checkout) and its path.
+struct Entry {
+    mode: String,
+    object: String,
+    size: u64,
+    path: String,
+}
+
+/// The tracked files of `tree`, as git lists them.
+fn entries(root: &Path, tree: Tree<'_>) -> Result<Vec<Entry>, String> {
+    let mut c = match tree {
+        Tree::Live => git(root, &["ls-files", "-z", "--stage"]),
+        Tree::Rev(rev) => git(root, &["ls-tree", "-r", "-z", "-l", "--full-tree", rev]),
+    };
+    let out = c.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err("git ls-files failed".to_string());
+        return Err(match tree {
+            Tree::Live => "git ls-files failed".to_string(),
+            Tree::Rev(_) => "git ls-tree failed for the revision the reviewer reads".to_string(),
+        });
     }
+    // `<mode> <object> <stage>\t<path>` or `<mode> <type> <object> <size>\t<path>`
     Ok(String::from_utf8_lossy(&out.stdout)
         .split('\0')
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
+        .filter_map(|e| {
+            let (meta, path) = e.split_once('\t')?;
+            let f: Vec<&str> = meta.split_whitespace().collect();
+            let live = tree == Tree::Live;
+            Some(Entry {
+                mode: f.first()?.to_string(),
+                object: f.get(if live { 1 } else { 2 })?.to_string(),
+                size: f.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+                path: path.to_string(),
+            })
+        })
         .collect())
 }
 
-/// The tracked files of `root` that hold a value which is a key by its own form ([`redact::is_key_kind`]):
-/// text files up to 1 MB, as they lie in the working tree, for at most `time`.
-pub fn key_files(root: &Path, time: Duration) -> KeyFiles {
-    let started = Instant::now();
-    let files = match ls_files(root, &[]) {
-        Ok(f) => f,
-        Err(e) => {
-            return KeyFiles {
-                error: Some(e),
-                ..Default::default()
-            }
+const LINK: &str = "120000";
+const SUBMODULE: &str = "160000";
+
+/// The contents of git objects, one after the other, from one `git cat-file --batch`.
+struct Blobs {
+    git: std::process::Child,
+    out: BufReader<std::process::ChildStdout>,
+}
+
+impl Blobs {
+    fn open(root: &Path) -> Result<Blobs, String> {
+        let mut git = git(root, &["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let out = git.stdout.take().ok_or("git has no output")?;
+        Ok(Blobs {
+            git,
+            out: BufReader::new(out),
+        })
+    }
+
+    /// The first `max` bytes of `object`.
+    fn read(&mut self, object: &str, max: u64) -> std::io::Result<Vec<u8>> {
+        let broken = || std::io::Error::other("git cat-file gave no object");
+        let stdin = self.git.stdin.as_mut().ok_or_else(broken)?;
+        writeln!(stdin, "{object}")?;
+        stdin.flush()?;
+        let mut head = String::new();
+        self.out.read_line(&mut head)?;
+        let size: u64 = head
+            .split_whitespace()
+            .nth(2)
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(broken)?;
+        let mut bytes = Vec::new();
+        let kept = size.min(max);
+        (&mut self.out).take(kept).read_to_end(&mut bytes)?;
+        // the rest and the line end after it
+        let rest = size - kept + 1;
+        if bytes.len() as u64 != kept
+            || std::io::copy(&mut (&mut self.out).take(rest), &mut std::io::sink())? != rest
+        {
+            return Err(broken());
         }
+        Ok(bytes)
+    }
+}
+
+impl Drop for Blobs {
+    fn drop(&mut self) {
+        let _ = self.git.kill();
+        let _ = self.git.wait();
+    }
+}
+
+/// The tracked files of `tree` that hold a value which is a key by its own form ([`redact::is_key_kind`]):
+/// text files up to 1 MB, for at most `time`.
+pub fn key_files(root: &Path, tree: Tree<'_>, time: Duration) -> KeyFiles {
+    let started = Instant::now();
+    let failed = |e| KeyFiles {
+        error: Some(e),
+        ..Default::default()
+    };
+    let files = match redact::ready().and_then(|()| entries(root, tree)) {
+        Ok(f) => f,
+        Err(e) => return failed(e),
+    };
+    let mut blobs = match tree {
+        Tree::Live => None,
+        Tree::Rev(_) => match Blobs::open(root) {
+            Ok(b) => Some(b),
+            Err(e) => return failed(e),
+        },
     };
     let mut out = KeyFiles::default();
-    for (i, rel) in files.iter().enumerate() {
+    for (i, f) in files.iter().enumerate() {
         if started.elapsed() >= time {
             out.unread = files.len() - i;
             break;
         }
-        let path = root.join(rel);
-        // a link is not followed, a submodule is a directory
-        let Ok(m) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !m.is_file() || super::discover::is_binary_file(&path) {
+        // a link is not followed
+        if f.mode == LINK || f.mode == SUBMODULE {
             continue;
         }
-        if m.len() > KEY_FILES_MAX_BYTES {
-            out.large += 1;
+        let read = match blobs.as_mut() {
+            Some(b) => {
+                // of a large one only as much as tells whether it is text
+                let max = if f.size > KEY_FILES_MAX_BYTES {
+                    BINARY_LOOK
+                } else {
+                    f.size
+                };
+                b.read(&f.object, max).map(|bytes| (bytes, f.size))
+            }
+            None => read_live(&root.join(&f.path)),
+        };
+        let (bytes, size) = match read {
+            Ok(r) => r,
+            // deleted in the checkout, or something else took its place
+            Err(e) if blobs.is_none() && e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                out.unreadable.push(f.path.clone());
+                continue;
+            }
+        };
+        if super::discover::is_binary(&bytes[..bytes.len().min(BINARY_LOOK as usize)]) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        if redact::spans(&String::from_utf8_lossy(&bytes))
+        if size > KEY_FILES_MAX_BYTES {
+            out.large.push(f.path.clone());
+        } else if redact::spans(&String::from_utf8_lossy(&bytes))
             .iter()
             .any(|s| redact::is_key_kind(&s.kind))
         {
-            out.files.push(rel.clone());
+            out.files.push(f.path.clone());
         }
     }
     out
 }
 
-/// The tracked links of `root` that lead out of it, as the repository spells them. An absolute target
-/// always does: in a reviewer's throwaway worktree it leads to wherever it points on this machine.
-pub fn links_outside(root: &Path) -> Vec<String> {
-    let Ok(entries) = ls_files(root, &["--stage"]) else {
-        return Vec::new();
+/// How much of a file tells whether it is text.
+const BINARY_LOOK: u64 = 8192;
+
+/// A file of the checkout with its size, of a large one only the beginning. `NotFound`: there is no
+/// regular file.
+fn read_live(path: &Path) -> std::io::Result<(Vec<u8>, u64)> {
+    let m = std::fs::symlink_metadata(path)?;
+    if !m.is_file() {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
+    let max = if m.len() > KEY_FILES_MAX_BYTES {
+        BINARY_LOOK
+    } else {
+        KEY_FILES_MAX_BYTES
     };
-    entries
-        .iter()
-        .filter_map(|e| e.strip_prefix("120000 ")?.split_once('\t').map(|(_, p)| p))
-        .filter(|rel| {
-            std::fs::read_link(root.join(rel))
-                .is_ok_and(|target| leads_out(Path::new(rel), &target))
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(max)
+        .read_to_end(&mut bytes)?;
+    Ok((bytes, m.len()))
+}
+
+/// The tracked links of the checkout that lead out of it, as the repository spells them. An absolute
+/// target always does.
+pub fn links_outside(root: &Path) -> Vec<String> {
+    entries(root, Tree::Live)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.mode == LINK)
+        .filter(|e| {
+            std::fs::read_link(root.join(&e.path))
+                .is_ok_and(|target| leads_out(Path::new(&e.path), &target))
         })
-        .map(str::to_string)
+        .map(|e| e.path)
         .collect()
 }
 
@@ -831,6 +1068,12 @@ mod tests {
             std::fs::set_permissions(&ev, std::fs::Permissions::from_mode(0o600)).unwrap();
             std::os::unix::fs::symlink(&ev, d.join("03-link.md")).unwrap();
         }
+        assert!(
+            scan_handoffs(&d, false).unwrap_err().contains("not held")
+                && clean_file(&ev).unwrap_err().contains("not held"),
+            "a directory nobody opened without following a link is not entered"
+        );
+        let _held = hold(&d);
         let found = scan_handoffs(&d, false).unwrap();
         assert_eq!(found[0].path, ev);
         assert_eq!(
@@ -864,6 +1107,98 @@ mod tests {
             "no temporary file stays"
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn hold(d: &Path) -> run_fs::Held {
+        run_fs::hold(
+            d,
+            Dir::open_ambient_dir(d, cap_std::ambient_authority()).unwrap(),
+        )
+    }
+
+    // Somebody writes to the file, or puts another in its place, between the read and the rename: it stays
+    // as he left it.
+    #[test]
+    fn a_file_that_changed_meanwhile_is_left() {
+        with_key();
+        for (step, want) in [
+            ("write_append", format!("a {KEY}\nmore\n")),
+            ("replace", "more\n".to_string()),
+            // the same length: the time tells
+            ("write", format!("b {KEY}\n")),
+        ] {
+            let d = tempdir("race");
+            let _held = hold(&d);
+            let f = d.join("01-x.md");
+            std::fs::write(&f, format!("a {KEY}\n")).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            let text = want.strip_prefix(&format!("a {KEY}\n")).unwrap_or(&want);
+            // a hook line ends at the line break
+            let text = text.trim_end();
+            let point = format!("clean-before-rename|{step}:{}|{text}", f.display());
+            {
+                let _hook = c3_core::test_hooks::set_thread_hook(contain::RACE_HOOK, &point);
+                assert_eq!(clean_file(&f).unwrap_err(), CHANGED, "{step}");
+            }
+            assert_eq!(
+                std::fs::read_to_string(&f).unwrap().trim_end(),
+                want.trim_end(),
+                "{step}"
+            );
+            assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "{step}");
+            // left alone it is cleaned
+            clean_file(&f).unwrap();
+            assert!(!std::fs::read_to_string(&f).unwrap().contains(KEY));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    // 16 characters of a known value are enough, in lines and in fields that are never joined.
+    #[test]
+    fn a_piece_of_a_known_value_goes_too() {
+        const LONG: &str = "q7Zp2Kd9Xw4Lm8Rt5Vb1Nc6Hs3Jf0Gyu";
+        redact::install_for_this_test(&[("MISTRAL_API_KEY", LONG)], "");
+        let (a, b) = LONG.split_at(16);
+        let marker = "<redacted:MISTRAL_API_KEY>";
+        let c = clean(&format!("one {a}\n{b} two\n"));
+        assert_eq!(c.text, format!("one {marker}\n{marker} two\n"));
+        assert_eq!(c.hits.iter().map(|h| h.line).collect::<Vec<_>>(), [1, 2]);
+
+        let event = serde_json::json!({"type":"item","item":{"command": format!("echo {a}"), "aggregated_output": format!("{b}\n")}});
+        for raw in [
+            format!("{event}\n"),
+            serde_json::to_string_pretty(&event).unwrap(),
+        ] {
+            let c = clean(&raw);
+            assert!(!c.text.contains(a) && !c.text.contains(b), "{}", c.text);
+            let v: Value = serde_json::from_str(&c.text).unwrap();
+            assert_eq!(v["item"]["command"], format!("echo {marker}"));
+            assert_eq!(clean(&c.text).hits, [], "nothing is left to find");
+        }
+        let mut v = event.clone();
+        assert!(clean_json(&mut v));
+        assert_eq!(v["item"]["aggregated_output"], format!("{marker}\n"));
+
+        // behind escapes; and a number that cannot hold a marker takes its record with it
+        let c = clean(&format!("x {}\nnext\n", escaped(a)));
+        assert_eq!(c.text, "[REDACTED:MISTRAL_API_KEY]\nnext\n");
+        redact::install_for_this_test(&[("NUM_KEY", "12345678901234567890123456789012")], "");
+        let c = clean("{\"n\":123456789012345678}\n{\"n\":1}\n");
+        assert_eq!(json_lines(&c.text)[0]["subtype"], "withheld");
+        assert_eq!(json_lines(&c.text)[1]["n"], 1);
+
+        // the documented limit: a shorter piece stays, and so does what only begins alike
+        redact::install_for_this_test(&[("MISTRAL_API_KEY", LONG)], "");
+        for short in [&LONG[..15], "q7Zp2Kd9Xw4Lm8Rq5Vb1Nc6H"] {
+            assert_eq!(clean(short).hits, []);
+        }
+        // the other half of a whole value over two records goes with it, however short
+        let parts = format!(
+            "{{\"t\":\"{}\"}}\n{{\"t\":\"{}\"}}\n",
+            &LONG[..5],
+            &LONG[5..]
+        );
+        assert!(!clean(&parts).text.contains(&LONG[..5]));
     }
 
     fn tempdir(tag: &str) -> PathBuf {
@@ -901,16 +1236,19 @@ mod tests {
         std::fs::write(d.join(format!("{key}.txt")), &key).unwrap();
         git(&d, &["add", "-A"]);
         std::fs::write(d.join("untracked.txt"), &key).unwrap();
-        let k = key_files(&d, KEY_FILES_TIME);
+        let k = key_files(&d, Tree::Live, KEY_FILES_TIME);
         assert_eq!(k.files, ["cfg.toml".to_string(), format!("{key}.txt")]);
-        assert_eq!((k.large, k.unread), (1, 0));
+        assert_eq!(
+            (k.large.as_slice(), k.unread),
+            (&["big.txt".to_string()][..], 0)
+        );
         let w = k.warning().unwrap();
         assert!(w.contains("cfg.toml") && !w.contains(&key), "{w}");
 
-        let cut = key_files(&d, Duration::ZERO);
+        let cut = key_files(&d, Tree::Live, Duration::ZERO);
         assert_eq!(cut.unread, 5);
         assert!(cut.warning().unwrap().contains("cut short"));
-        assert!(key_files(&d.join("nowhere"), KEY_FILES_TIME)
+        assert!(key_files(&d.join("nowhere"), Tree::Live, KEY_FILES_TIME)
             .warning()
             .is_some());
         let many = KeyFiles {
@@ -920,6 +1258,67 @@ mod tests {
         assert!(many.warning().unwrap().ends_with("f9 and 2 more"));
         assert_eq!(KeyFiles::default().warning(), None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // A reviewer in a throwaway worktree reads the revision: a key in the commit is named although the
+    // checkout lost it, and one the checkout alone has is none of its business.
+    #[test]
+    fn a_revision_is_looked_at_as_it_is_committed() {
+        with_key();
+        let d = tempdir("rev");
+        git(&d, &["init", "-q"]);
+        let key = openai();
+        std::fs::write(d.join("a.txt"), format!("k = {key}\n")).unwrap();
+        std::fs::write(d.join("b.txt"), "clean\n").unwrap();
+        std::fs::write(d.join("empty.txt"), "").unwrap();
+        std::fs::write(d.join("big.bin"), "\0".repeat(1024 * 1024 + 9)).unwrap();
+        std::fs::write(d.join("big.txt"), "x".repeat(1024 * 1024 + 9)).unwrap();
+        std::fs::write(d.join("z last.txt"), &key).unwrap();
+        git(&d, &["add", "-A"]);
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e",
+            "commit",
+            "-qm",
+            "x",
+        ];
+        git(&d, &commit);
+        std::fs::remove_file(d.join("a.txt")).unwrap();
+        std::fs::write(d.join("z last.txt"), "clean").unwrap();
+        std::fs::write(d.join("b.txt"), &key).unwrap();
+        assert_eq!(key_files(&d, Tree::Live, KEY_FILES_TIME).files, ["b.txt"]);
+        let k = key_files(&d, Tree::Rev("HEAD"), KEY_FILES_TIME);
+        assert_eq!(k.files, ["a.txt", "z last.txt"]);
+        assert_eq!(
+            (k.large, k.unreadable),
+            (vec!["big.txt".to_string()], vec![])
+        );
+        let none = key_files(&d, Tree::Rev(&"0".repeat(40)), KEY_FILES_TIME);
+        assert!(none.warning().unwrap().contains("not checked for keys"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // What was not looked at is said without a find beside it.
+    #[test]
+    fn files_not_looked_at_are_said_on_their_own() {
+        let large = KeyFiles {
+            large: vec!["dump.sql".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            large.warning().unwrap(),
+            "1 tracked file(s) over 1 MB were not checked for keys: dump.sql"
+        );
+        let unreadable = KeyFiles {
+            unreadable: vec!["locked.txt".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            unreadable.warning().unwrap(),
+            "1 tracked file(s) that could not be read were not checked for keys: locked.txt"
+        );
     }
 
     #[test]
