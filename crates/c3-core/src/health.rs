@@ -57,6 +57,19 @@ fn insufficient_balance(message: &str) -> bool {
     m.contains("insufficient") && m.contains("balance")
 }
 
+/// Words that say the account must be PAID before it answers again: a balance or credits that ran out,
+/// a subscription that ended or does not cover the CLI (Kimi: "Your current subscription does not have
+/// access to Kimi Code right now. Upgrade your plan"). A usage window that merely offers to sell more
+/// ("5-hour usage limit reached ... purchase extra usage or upgrade") is none of them.
+fn billing_refusal(message: &str) -> bool {
+    insufficient_balance(message)
+        || Regex::new(
+            r"(?i)\b(?:balance|credits?)\s+(?:(?:is|are|has been|have been)\s+)?(?:exhausted|depleted|used up)|credit balance is too low|\b(?:subscription|plan)\s+(?:(?:has|is)\s+)?expired|\bsubscription\s+(?:does not|doesn['’]t)\s+(?:have access|include|cover)|\bno active subscription\b",
+        )
+        .unwrap()
+        .is_match(message)
+}
+
 /// `Get-ProviderFailureClass`: permission | capability | auth | quota | transport | unknown.
 pub fn provider_failure_class(message: &str) -> String {
     // Ordered patterns; capability short-circuits on context overflow, auth on quota text.
@@ -86,7 +99,7 @@ pub fn provider_failure_class(message: &str) -> String {
         if *name == "capability" && is_context_overflow(message) {
             return "capability".into();
         }
-        if *name == "auth" && (quota_re().is_match(message) || insufficient_balance(message)) {
+        if *name == "auth" && (quota_re().is_match(message) || billing_refusal(message)) {
             return "quota".into();
         }
         if Regex::new(pat).unwrap().is_match(message) {
@@ -99,7 +112,8 @@ pub fn provider_failure_class(message: &str) -> String {
 // The retention / clearing / precedence policy lives in [`crate::retention`]; these constants are
 // re-exported from there so the `c3_core::health::` paths stay unchanged.
 pub use crate::retention::{
-    BURST_OUT_MINUTES, CAP_PAIR_RETENTION_MINUTES, INSTANT_429_SECS, QUOTA_OUT_MINUTES,
+    BALANCE_OUT_MINUTES, BURST_OUT_MINUTES, CAP_PAIR_RETENTION_MINUTES, INSTANT_429_SECS,
+    QUOTA_OUT_MINUTES,
 };
 
 fn burst_text_re() -> Regex {
@@ -112,10 +126,19 @@ fn quota_window_re() -> Regex {
 
 /// `Get-FailureKind` (wave 24c): `"burst"` for a quota failure whose text names a 429 /
 /// too-many-requests / concurrency condition but NO usage window, quota, balance, credits,
-/// billing, token plan or reset; `""` for every other failure (and every non-quota class).
+/// billing, token plan or reset; `"balance"` for one that says the account has to be paid (HTTP 402,
+/// a balance or credits that ran out, a subscription that ended); `""` for every other failure (and
+/// every non-quota class).
 pub fn failure_kind(class: &str, text: &str) -> String {
     if class != "quota" || text.is_empty() {
         return String::new();
+    }
+    if billing_refusal(text)
+        || Regex::new(r"(?i)\b402\b|payment[ _]required")
+            .unwrap()
+            .is_match(text)
+    {
+        return "balance".into();
     }
     if burst_text_re().is_match(text) && !quota_window_re().is_match(text) {
         return "burst".into();
@@ -881,8 +904,64 @@ pub fn retry_after_in(
     retry_after_with(message, reference, Some(zone))
 }
 
-/// `Get-RetryAfter`: the reset time a message names, in this order - 1. the Codex month-name
-/// wording, 2. an ISO timestamp, 2b. a yearless month-day UTC date (0.2.19), 1b. a time without a
+/// The vendors that print a reset as a wall-clock time of THEIR zone without saying so: the words that
+/// tell the vendor's message on every route (its own CLI, codex, claude), and the zone in hours east.
+/// Z.ai is measured: a 5-hour limit hit at 09:42 in UTC+1 "will reset at 2026-12-01 16:37:11", 08:37 UTC.
+const VENDOR_RESET_ZONES: [(&str, i32); 1] = [(r"(?i)\byour limit will reset at\b", 8)];
+
+/// Form 0, an ISO timestamp without an offset in the message of a vendor whose zone is known
+/// ([`VENDOR_RESET_ZONES`]). A timestamp that carries its offset is left to form 2.
+fn vendor_zone_reset(
+    text: &str,
+    reference: DateTime<FixedOffset>,
+    zone: Option<&dyn ResetZone>,
+) -> Option<DateTime<FixedOffset>> {
+    let (_, hours) = VENDOR_RESET_ZONES
+        .iter()
+        .find(|(words, _)| Regex::new(words).unwrap().is_match(text))?;
+    let re = fancy_regex::Regex::new(r"(?i)\breset at\s+(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})[T ](?P<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?!\s*(?:Z\b|UTC|GMT|[+-][0-9]))").unwrap();
+    let c = re.captures(text).ok().flatten()?;
+    let stamp = format!("{}T{}", &c["date"], &c["time"]);
+    let wall = NaiveDateTime::parse_from_str(&stamp, "%Y-%m-%dT%H:%M:%S").ok()?;
+    let at = FixedOffset::east_opt(hours * 3600)?
+        .from_local_datetime(&wall)
+        .single()?;
+    Some(to_zone_time(at, reference, zone))
+}
+
+/// Form 2c, Claude Code's wording "resets 3:30pm (Europe/Berlin)", "resets Dec 22, 9am (Europe/Berlin)":
+/// a wall-clock time of the zone in brackets. The CLI prints the zone of the machine it runs on, so the
+/// time is read as this machine's (the recorder's on the read path); `(UTC)` is taken as it stands.
+fn claude_reset(
+    text: &str,
+    reference: DateTime<FixedOffset>,
+    zone: Option<&dyn ResetZone>,
+) -> Option<DateTime<FixedOffset>> {
+    let re = Regex::new(r"(?i)\bresets\s+(?:at\s+)?(?:(?P<mon>[a-z]{3})[a-z]*\s+(?P<day>[0-9]{1,2}),?\s+(?:at\s+)?)?(?P<hour>[0-9]{1,2})(?::(?P<min>[0-9]{2}))?\s?(?P<ampm>[ap])m\s+\((?P<zone>UTC|[A-Za-z_]+/[A-Za-z_/+-]+)\)").unwrap();
+    let c = re.captures(text)?;
+    let min = c.name("min").map(|m| m.as_str()).unwrap_or("00");
+    let clock = format!("{}:{min} {}m", &c["hour"], &c["ampm"]);
+    let utc = FixedOffset::east_opt(0)?;
+    let named_utc = c["zone"].eq_ignore_ascii_case("utc");
+    let (from, rules) = if named_utc {
+        (reference.with_timezone(&utc), None)
+    } else {
+        (reference, zone)
+    };
+    let at = match (c.name("mon"), c.name("day")) {
+        (Some(mon), Some(day)) => {
+            let dated = format!("resets at {} {} {clock}", mon.as_str(), day.as_str());
+            dated_reset(&dated, from, rules)
+        }
+        _ => time_only_reset(&format!("resets at {clock}"), from, rules),
+    }?;
+    Some(to_zone_time(at, reference, zone))
+}
+
+/// `Get-RetryAfter`: the reset time a message names, in this order - 0. a vendor's own wording whose
+/// zone is known (z.ai), 1. the Codex month-name
+/// wording, 2. an ISO timestamp, 2b. a yearless month-day UTC date (0.2.19), 2c. Claude
+/// Code's time with the zone in brackets, 1b. a time without a
 /// date (0.6.1), 3. `Retry-After: N`, 4. "try
 /// again in <parts>", 5. a compact duration, 6. Google's "retry in", 7. gRPC `retryDelay`, 8. a
 /// rolling window (an upper bound). `zone` `None` is `-ReferenceOffset`.
@@ -897,6 +976,9 @@ fn retry_after_with(
     let text = message.replace(['\u{2018}', '\u{2019}'], "'");
     let shown = |at: DateTime<FixedOffset>| to_zone_time(at, reference, zone);
 
+    if let Some(at) = vendor_zone_reset(&text, reference, zone) {
+        return Some(at);
+    }
     if let Some(at) = dated_reset(&text, reference, zone) {
         return Some(at);
     }
@@ -904,6 +986,9 @@ fn retry_after_with(
         return Some(at);
     }
     if let Some(at) = month_day_utc_reset(&text, reference, zone) {
+        return Some(at);
+    }
+    if let Some(at) = claude_reset(&text, reference, zone) {
         return Some(at);
     }
     if let Some(at) = time_only_reset(&text, reference, zone) {
@@ -1191,7 +1276,9 @@ pub fn endpoint_health_set(
             if !pf.is_null() {
                 let mut class = pf["class"].as_str().unwrap_or("unknown").to_string();
                 let pmsg = pf["message"].as_str().unwrap_or("");
-                if class == "auth" && quota_re().is_match(pmsg) {
+                if (class == "auth" && quota_re().is_match(pmsg))
+                    || (matches!(class.as_str(), "auth" | "unknown") && billing_refusal(pmsg))
+                {
                     class = "quota".into();
                 } else if class == "auth" && is_context_overflow(pmsg) {
                     class = "capability".into();
@@ -1213,9 +1300,9 @@ pub fn endpoint_health_set(
                 rec.message = message;
             }
             // (wave 24c) the failure kind decides the reset-less out-window: a burst 429 is
-            // out for 10 minutes, a real usage window for 60.
+            // out for 10 minutes, a real usage window for 60, a spent balance for a day.
             rec.kind = failure_kind(&rec.class, &format!("{} {}", rec.code, rec.message));
-            let out_minutes = crate::retention::out_minutes(rec.kind == "burst");
+            let out_minutes = crate::retention::kind_out_minutes(&rec.kind);
             if rec.retry_after.is_none() {
                 rec.retry_after = retry_after_ref(&rec.message, reference);
             }
@@ -1753,7 +1840,7 @@ fn new_machine_health_record_base(
                 .as_deref()
                 .and_then(|s| DateTime::parse_from_rfc3339(s).ok());
             let until = ra.unwrap_or_else(|| {
-                m_when + Duration::minutes(crate::retention::out_minutes(m.kind == "burst"))
+                m_when + Duration::minutes(crate::retention::kind_out_minutes(&m.kind))
             });
             let msg: String = m.message.chars().take(200).collect();
             serde_json::json!({
@@ -1795,7 +1882,7 @@ fn new_machine_health_record_base(
         match ra {
             Some(r) => (Some(r), Some(r)),
             None => {
-                let mins = crate::retention::out_minutes(kind == "burst");
+                let mins = crate::retention::kind_out_minutes(&kind);
                 (Some(when + Duration::minutes(mins)), None)
             }
         }
@@ -4860,6 +4947,51 @@ mod retry_after_tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    // z.ai prints its own zone's wall clock and no offset: the same instant whatever the reader's zone
+    // (the ledger: hit 2026-12-01 09:42 in Berlin, "will reset at 16:37:11" = 09:37:11 there)
+    #[test]
+    fn a_zai_reset_is_read_in_the_vendors_zone() {
+        let zone = berlin();
+        let r = dto("2026-12-01T09:42:00+01:00");
+        let want = "2026-12-01T09:37:11+01:00";
+        for msg in [
+            "usage limit: API Error: Request rejected (429) \u{b7} [1308][Usage limit reached for 5 hour. Your limit will reset at 2026-12-01 16:37:11][20261201]",
+            "Usage limit reached for 5 hour. Your limit will reset at 2026-12-01 16:37:11",
+            "[1310][Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-01T16:37:11][x]",
+        ] {
+            let at = retry_after_in(msg, r, &zone).map(format_offset_iso);
+            assert_eq!(at.as_deref(), Some(want), "{msg}");
+            let at = retry_after_ref(msg, r).map(format_offset_iso);
+            assert_eq!(at.as_deref(), Some(want), "{msg}");
+        }
+        // a stated offset is believed, another vendor's bare time stays the machine's
+        let at = |msg: &str| retry_after_in(msg, r, &zone).map(format_offset_iso);
+        assert_eq!(
+            at("Your limit will reset at 2026-12-01 16:37:11Z").as_deref(),
+            Some("2026-12-01T17:37:11+01:00")
+        );
+        assert_eq!(
+            at("Quota used up, resets at 2026-12-01 16:37:11").as_deref(),
+            Some("2026-12-01T16:37:11+01:00")
+        );
+    }
+
+    #[test]
+    fn claude_codes_reset_with_the_zone_in_brackets_is_read() {
+        let zone = berlin();
+        let r = dto("2026-12-20T14:00:00+01:00");
+        let at = |msg: &str| retry_after_in(msg, r, &zone).map(format_offset_iso);
+        let day = "You've hit your Fable limit \u{b7} resets Dec 22, 9am (Europe/Berlin)";
+        assert_eq!(at(day).as_deref(), Some("2026-12-22T09:00:00+01:00"));
+        let clock = "You've hit your limit \u{b7} resets 3:30pm (Europe/Berlin)";
+        assert_eq!(at(clock).as_deref(), Some("2026-12-20T15:30:00+01:00"));
+        assert_eq!(
+            at("resets 3:30pm (UTC)").as_deref(),
+            Some("2026-12-20T16:30:00+01:00")
+        );
+        assert_eq!(at("resets 3pm"), None);
+    }
+
     /// The harness-roster TIMEONLY section's three recorded resets (parsed at the consult clock,
     /// in the machine's zone there - Berlin here): 21:00 -> today 21:43; 22:00 -> tomorrow 21:43
     /// (the day rollover); 21:43:30 -> today 21:43 (F06-3: passed, the hold ends at once).
@@ -5747,6 +5879,63 @@ mod retry_after_tests {
 #[cfg(test)]
 mod failure_class_tests {
     use super::*;
+
+    // Real refusals of vendors that want to be paid: class quota, kind balance, a day without a reset
+    #[test]
+    fn a_billing_refusal_is_quota_of_kind_balance() {
+        for m in [
+            r#"Internal error: { "message": "API error (status 402 Payment Required): Grok Build usage balance exhausted", "http_status": 402 }"#,
+            "Grok Build usage balance exhausted",
+            "failed to run prompt: provider.auth_error: Your current subscription does not have access to Kimi Code right now. Upgrade your plan",
+            "Credit balance is too low",
+            "[1113][Insufficient balance or no resource package. Please recharge.]",
+            "your subscription has expired",
+            "all credits are exhausted",
+        ] {
+            assert_eq!(provider_failure_class(m), "quota", "{m}");
+            assert_eq!(failure_kind("quota", m), "balance", "{m}");
+        }
+        // a used-up window that offers to sell more is a window
+        for m in [
+            "You've reached your 5-hour usage limit. It resets later; purchase extra usage or upgrade",
+            "You've hit your usage limit. Upgrade to Pro, purchase more credits or try again at 9:43 PM.",
+            "Token Plan usage limit reached, purchase Credits to go on",
+            "Individual quota reached. Contact your administrator",
+        ] {
+            assert_eq!(provider_failure_class(m), "quota", "{m}");
+            assert_eq!(failure_kind("quota", m), "", "{m}");
+        }
+        assert_eq!(failure_kind("quota", "429 too many requests"), "burst");
+        assert_ne!(
+            provider_failure_class("the subscription list was not found"),
+            "quota"
+        );
+    }
+
+    // the record of an earlier build, which kept Kimi's refusal as `unknown`, holds the seat too; a
+    // later usable reply ends it
+    #[test]
+    fn a_billing_refusal_holds_a_day_and_a_reply_ends_it() {
+        let run = |when: &str, outcome: &str, pf: Value| {
+            serde_json::json!({"n": 1, "when": when, "finished_at": when, "bridge_outcome": outcome,
+                "reviewer": {"provider_fingerprint": "fp"}, "provider_failure": pf})
+        };
+        let hit = "2026-12-29T10:00:00+00:00";
+        let refused = run(
+            hit,
+            "failed: provider error",
+            serde_json::json!({"class": "unknown", "code": "", "when": hit,
+                "message": "Your current subscription does not have access to Kimi Code right now."}),
+        );
+        let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
+        let quota = |runs: &[Value], now: &str| endpoint_health(runs, "fp", at(now)).quota;
+        let one = [refused.clone()];
+        let q = quota(&one, "2026-12-30T09:00:00+00:00").unwrap();
+        assert_eq!((q.class.as_str(), q.kind.as_str()), ("quota", "balance"));
+        assert!(quota(&one, "2026-12-30T10:01:00+00:00").is_none());
+        let ok = run("2026-12-29T12:00:00+00:00", "usable reply", Value::Null);
+        assert!(quota(&[refused, ok], "2026-12-29T13:00:00+00:00").is_none());
+    }
 
     // (0.2.17, Grok F03 "unproven scenarios") the mimo CLI's 402 wording without its status code
     // is still `quota`: "insufficient" and "balance" in one message, case ignored, any words between

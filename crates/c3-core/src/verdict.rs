@@ -160,6 +160,31 @@ pub fn verdict_with_credential(
             "unavailable ({}) - a real run is refused: {}",
             v.reason, v.refusal
         );
+    } else if let Some(q) = quota.filter(|q| q.kind == "balance") {
+        // a spent balance is no window: a payment ends it, or the plan's next period
+        let until_iso = format_offset_iso(q.until);
+        v.state = "unavailable".into();
+        v.kind = "quota-unknown-reset".into();
+        v.hit = Some(q.hit);
+        v.until = Some(q.until);
+        v.reason = format!(
+            "balance spent or plan refused {}, reset unknown; retry after {until_iso}",
+            q.hit_iso
+        );
+        v.preflight = format!("unavailable: {}", v.reason);
+        let tail = if roster_walk {
+            ""
+        } else {
+            " (pass -SkipPreflight to launch anyway)"
+        };
+        v.refusal = format!(
+            "provider {p} is not usable: its vendor refused it over the balance or the plan at {} ({}) and named no reset time - out until {until_iso} or until a reply succeeds; nothing was started{tail}",
+            q.hit_iso, q.message
+        );
+        v.label = format!(
+            "unavailable ({}) - a real run is refused: {}",
+            v.reason, v.refusal
+        );
     } else if let Some(q) = quota {
         let until_iso = format_offset_iso(q.until);
         // A reset-less burst 429 (`kind == "burst"`) is out for 10 minutes and names the 429

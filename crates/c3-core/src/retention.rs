@@ -48,6 +48,9 @@ use chrono::{DateTime, Duration, Utc};
 pub const BURST_OUT_MINUTES: i64 = 10;
 /// Minutes a reset-less usage-limit failure keeps the endpoint out (`$script:QuotaOutMinutes`).
 pub const QUOTA_OUT_MINUTES: i64 = 60;
+/// Minutes a spent balance or a refused subscription that named no reset keeps the endpoint out (24 h):
+/// nothing comes back within the hour, a payment or the plan's next period does.
+pub const BALANCE_OUT_MINUTES: i64 = 24 * 60;
 /// (wave 9, D4) A 429 that came back in less than this many seconds is an INSTANT 429 - the
 /// evidence the plan-cap detector counts.
 pub const INSTANT_429_SECS: f64 = 2.0;
@@ -92,6 +95,8 @@ pub enum MarkKind {
     QuotaResetless,
     /// A reset-less burst 429 (names no usage window).
     Burst,
+    /// A spent balance or a refused subscription (402) that named no reset.
+    Balance,
     /// A per-model "not supported on this login" failure.
     ModelUnsupported,
     /// An id-carrying instant-429 cap-pair hit (plan-cap evidence).
@@ -137,7 +142,7 @@ pub struct RetentionRule {
 }
 
 /// The whole policy, one row per mark kind.
-pub const RULES: [RetentionRule; 8] = [
+pub const RULES: [RetentionRule; 9] = [
     RetentionRule {
         kind: MarkKind::Auth,
         retention: Retention::Minutes(FAILURE_RETENTION_MINUTES),
@@ -165,6 +170,12 @@ pub const RULES: [RetentionRule; 8] = [
     RetentionRule {
         kind: MarkKind::Burst,
         retention: Retention::OutWindow(BURST_OUT_MINUTES),
+        cleared_by: ClearedBy::UsableReply,
+        precedence: 3,
+    },
+    RetentionRule {
+        kind: MarkKind::Balance,
+        retention: Retention::OutWindow(BALANCE_OUT_MINUTES),
         cleared_by: ClearedBy::UsableReply,
         precedence: 3,
     },
@@ -198,6 +209,16 @@ pub fn rule(kind: MarkKind) -> &'static RetentionRule {
 }
 
 // --------------------------------------------------------------------------- the pure predicates
+
+/// Minutes a reset-less quota failure of `kind` ([`crate::health::failure_kind`]) keeps the endpoint
+/// out: [`BALANCE_OUT_MINUTES`] for a spent balance, else as [`out_minutes`].
+pub fn kind_out_minutes(kind: &str) -> i64 {
+    if kind == "balance" {
+        BALANCE_OUT_MINUTES
+    } else {
+        out_minutes(kind == "burst")
+    }
+}
 
 /// Minutes a reset-less quota failure keeps the endpoint out: [`BURST_OUT_MINUTES`] for a burst 429,
 /// else [`QUOTA_OUT_MINUTES`].
@@ -319,6 +340,7 @@ mod tests {
             MarkKind::QuotaWindowBlock,
             MarkKind::QuotaResetless,
             MarkKind::Burst,
+            MarkKind::Balance,
             MarkKind::ModelUnsupported,
             MarkKind::CapEvidence,
             MarkKind::ClearingAnchor,
@@ -523,6 +545,9 @@ mod tests {
     fn out_minutes_and_instant_429_and_percent_helpers() {
         assert_eq!(out_minutes(true), BURST_OUT_MINUTES);
         assert_eq!(out_minutes(false), QUOTA_OUT_MINUTES);
+        assert_eq!(kind_out_minutes("burst"), BURST_OUT_MINUTES);
+        assert_eq!(kind_out_minutes("balance"), 24 * 60);
+        assert_eq!(kind_out_minutes(""), QUOTA_OUT_MINUTES);
 
         assert!(is_instant_429(1.99));
         assert!(!is_instant_429(INSTANT_429_SECS));
