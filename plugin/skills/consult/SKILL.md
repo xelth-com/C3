@@ -71,6 +71,8 @@ Write it yourself, in English, to `.collab/<task>/handoffs/<NN>-<coordinator>-<s
 the next free 2-digit prefix (`c3 consult` picks the next one for its reply), and `<coordinator>` defaults to `claude` (override with `--brief-prefix` or `CODEX_CONSULT_BRIEF_PREFIX`). Start from
 the plugin's `templates/` folder (`brief-framing.md` for framing/decision/stuck, or
 `brief-review.md` for checkpoint/core-contract/acceptance/diff-review). Keep it to **one page**.
+Most reviewers read a throwaway worktree of tracked files only: hand over any other file the brief
+names (`.collab/<task>/context/`, `.c3/`) with `--artifact <path>`.
 On a resume, write it as a **delta since the last review** plus pointers, but state the CURRENT
 invariants explicitly. Do not paste the brief body into `--prompt`: the reviewer reads the
 file; the prompt only points at it.
@@ -207,8 +209,10 @@ with `--same-as <canonical id>`; then judge the severity of the canonical findin
 c3 findings --task <task> --id F04-1 --severity blocker|major|minor|note --evidence "<what you ran>"
 ```
 
-Alone or together with `--status`. Only a judged blocker or major is a proven problem; settle it
-lower when the check says so. One problem has one verdict, at its canonical finding: linking a
+Alone or together with `--status`. Only a judged blocker or major is a proven problem. **When a chain
+of reviews ends:** before the next wave every open blocker or major claim is judged, with `--evidence`;
+an unjudged one counts as open; settle one lower only on a check. A new full wave needs an open proven
+problem. With only minor ones left: fix or note them, one short look at the fixes, done. One problem has one verdict, at its canonical finding: linking a
 judged finding moves its judgment there. A rejected blocker/major claim counts with `--evidence` on
 the rejection of the canonical finding. A rejection takes the judged severity off; to judge a
 rejected finding, reopen it first. `--severity none --note "<why>"` takes a judgment back.
@@ -238,7 +242,8 @@ Treat every reviewer in play — the coordinator and each reviewer — as a coun
 - **Check `c3 scoreboard` before picking a reviewer** for a hard question. **Chores go to cheap
   reviewers** (`--purpose chore`); pre-digest large inputs into the brief.
 - **A provider without a credential or tokens is not used.** **Acceptance authority stays with
-  the reviewer who raised the findings** — a stand-in's ACCEPT is recorded, the tag waits.
+  the reviewer who raised the findings** — a stand-in's ACCEPT is recorded; the tag waits while a
+  blocker or major of theirs is open or unjudged.
 
 A fresh-context verifier of the coordinator's own family (mechanics: build/lint/test wiring, does the
 code do what the summary claims) is an orthogonal division of labour from the reviewer
@@ -268,8 +273,5 @@ challenge the other.
 
 ## Telling C3's makers something
 
-"Tell C3", "write it down for C3", a fault of C3, a measurement others could use: write the text (English, no names of
-projects or people, no paths) and run `c3 suggest --kind idea|fault|complaint "<text>"`: it sends nothing and prints
-the exact payload with a code. Show the payload to the user; only after a clear yes run the same command with
-`--yes <code>`. Do not write it into a checkout of C3 unless this session works on C3,
-nor into this project's own notes.
+"Tell C3", a fault of C3, a measurement others could use: `c3 suggest --kind idea|fault|complaint "<text>"` shows the
+payload and sends nothing; the steps and the user's yes: the `coordinate` skill.

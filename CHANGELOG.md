@@ -55,6 +55,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Changed
 
+- The reviewers are told what makes a finding a blocker, a major or a minor one, and the `consult` skill says when a chain of
+  reviews ends: when no judged blocker or major is open, not when everybody has said ACCEPT.
 - A spent balance or a refused subscription (HTTP 402, "usage balance exhausted", "insufficient balance", Kimi's "your
   subscription does not have access") keeps the reviewer out until its weekly or monthly window resets when that window reads as
   used up, else for 6 hours instead of one. A usable reply ends it, and so does a new window or, for Grok, a later reading with room.
