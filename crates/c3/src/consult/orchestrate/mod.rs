@@ -5016,7 +5016,7 @@ fn run_live(mut ctx: Context) -> i32 {
                 let task_dir = store.task_dir(&ctx.task);
                 let cleaned = super::scrub::dead_run(&task_dir, &item.reply);
                 let keep = cleaned.is_err();
-                for line in cleaned.unwrap_or_else(|why| vec![why]) {
+                for line in cleaned.unwrap_or_else(|why| why) {
                     println!("{TOOL}: {line}");
                     ctx.recovery_lines.push(line);
                 }
@@ -5025,7 +5025,26 @@ fn run_live(mut ctx: Context) -> i32 {
                     .file_name()
                     .map(|n| n.to_string_lossy().eq_ignore_ascii_case(&own))
                     .unwrap_or(false);
-                if !is_own && !keep {
+                if is_own && keep {
+                    // this run writes its own record under that name: the kept one goes under its number
+                    let kept = item
+                        .path
+                        .with_file_name(format!(".consult.pending-{}.json", item.nn));
+                    let free = !item.nn.is_empty()
+                        && run_fs::metadata(&kept)
+                            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                    let moved = if free {
+                        run_fs::rename(&item.path, &kept).map_err(|e| e.to_string())
+                    } else {
+                        Err("its number is taken".to_string())
+                    };
+                    if let Err(why) = moved {
+                        return refuse(&format!(
+                            "the recovery record {} has to stay and cannot be moved aside ({why}); nothing was started.",
+                            item.path.display()
+                        ));
+                    }
+                } else if !is_own && !keep {
                     if let Err(e) = run_fs::remove_file(&item.path) {
                         println!(
                             "{TOOL}: could not remove the consumed recovery record {} ({e})",
@@ -7052,7 +7071,7 @@ fn finish(args: Finish) -> i32 {
     // of everything the records below are made of.
     let stem = format!("{:02}-{}-{}", ctx.nn, ctx.file_prefix, ctx.reply_name);
     ctx.run_warnings
-        .extend(super::scrub::run_files(&ctx.handoffs_dir, &stem));
+        .extend(super::scrub::run_files(&ctx.handoffs_dir, &stem).unwrap_or_else(|said| said));
     let main_events_text = crate::pack::clean::clean(&main_events_text).text;
     raw_text = crate::pack::clean::clean(&raw_text).text;
     if let Some(s) = structured.as_mut() {

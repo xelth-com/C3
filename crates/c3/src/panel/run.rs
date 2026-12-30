@@ -1365,7 +1365,7 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
             ) {
                 println!("{TOOL}: {line}");
             }
-            for line in cleaned.unwrap_or_else(|why| vec![why]) {
+            for line in cleaned.unwrap_or_else(|why| why) {
                 println!("{TOOL}: {line}");
             }
         }

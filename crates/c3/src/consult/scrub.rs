@@ -50,16 +50,16 @@ fn files_of(handoffs: &Path, stem: &str) -> std::io::Result<Vec<(PathBuf, bool)>
 }
 
 /// Clean the files of the run with this reply stem. The lines say what was taken out of which file, and
-/// which file could not be cleaned; no line: there was nothing.
-pub fn run_files(handoffs: &Path, stem: &str) -> Vec<String> {
+/// which file could not be cleaned; no line: there was nothing. `Err`: the lines, when not all of it is clean.
+pub fn run_files(handoffs: &Path, stem: &str) -> Result<Vec<String>, Vec<String>> {
     let files = match files_of(handoffs, stem) {
         Ok(f) => f,
         // nothing was written there
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => {
-            return vec![format!(
+            return Err(vec![format!(
                 "the files of `{stem}` were NOT checked for secrets ({e}): they may hold what the reviewer read"
-            )]
+            )])
         }
     };
     let (mut taken, mut said) = (Vec::new(), Vec::new());
@@ -78,6 +78,7 @@ pub fn run_files(handoffs: &Path, stem: &str) -> Vec<String> {
             )),
         }
     }
+    let whole = said.is_empty();
     if !taken.is_empty() {
         said.insert(
             0,
@@ -87,23 +88,31 @@ pub fn run_files(handoffs: &Path, stem: &str) -> Vec<String> {
             ),
         );
     }
-    said
+    if whole {
+        Ok(said)
+    } else {
+        Err(said)
+    }
 }
 
 /// The files a dead run left raw (the caller holds `task_dir`), `reply` being the reply its recovery record
-/// names (`handoffs/<file>.md`, `""`: none). Only for a run no process of which is alive. `Err`: this
-/// process cannot tell what to look for, nothing was cleaned - the record has to stay for a later one.
-pub fn dead_run(task_dir: &Path, reply: &str) -> Result<Vec<String>, String> {
+/// names (`handoffs/<file>.md`, `""`: none). Only for a run no process of which is alive. `Err`: the lines, when
+/// not all of it is clean or this process cannot tell what to look for - the record has to stay then, a
+/// later run finds the files by it.
+pub fn dead_run(task_dir: &Path, reply: &str) -> Result<Vec<String>, Vec<String>> {
     let name = reply.rsplit(['/', '\\']).next().unwrap_or_default();
     let Some(stem) = name.strip_suffix(".md").filter(|s| !s.is_empty()) else {
         return Ok(Vec::new());
     };
     crate::pack::redact::ready().map_err(|why| {
-        format!(
+        vec![format!(
             "the files of `{stem}` were NOT cleaned of secrets, its recovery record stays ({why})"
-        )
+        )]
     })?;
-    Ok(run_files(&task_dir.join("handoffs"), stem))
+    run_files(&task_dir.join("handoffs"), stem).map_err(|mut lines| {
+        lines.push(format!("the recovery record of `{stem}` stays"));
+        lines
+    })
 }
 
 /// The reply a recovery record names, `""` when it names none.
@@ -417,7 +426,9 @@ mod tests {
     #[test]
     fn without_the_keys_nothing_is_cleaned() {
         let d = std::env::temp_dir();
-        let why = dead_run(&d, "handoffs/01-codex-reply.md").unwrap_err();
+        let why = dead_run(&d, "handoffs/01-codex-reply.md")
+            .unwrap_err()
+            .join("; ");
         assert!(
             why.contains("NOT cleaned") && why.contains("its recovery record stays"),
             "{why}"

@@ -2230,7 +2230,7 @@ fn prune(runs: &[RunEntry], repo: &Path) {
                     .filter(|r| !crate::liveness::pending::test_pending_active(r, &path).active)
                 {
                     for line in super::scrub::dead_run(dir, &super::scrub::recorded_reply(r))
-                        .unwrap_or_else(|why| vec![why])
+                        .unwrap_or_else(|why| why)
                     {
                         println!("{TOOL}: detached {}: {line}", run.id8);
                     }

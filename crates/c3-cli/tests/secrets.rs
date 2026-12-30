@@ -361,6 +361,85 @@ fn the_next_run_cleans_what_a_dead_run_left() {
     );
 }
 
+// A file of a dead run that could not be cleaned keeps the record by which a later run finds it, though the
+// next run writes a record under the same name.
+#[test]
+fn a_dead_run_that_is_not_clean_keeps_its_record() {
+    let e = setup("deadkept");
+    write_events(&e, &[printed(&format!("RT={KEY}"))]);
+    e.put(
+        "turn.sh",
+        "cat \"$here/lines.jsonl\"\nkill -9 $PPID\nexit 1\n",
+    );
+    let _ = e.review(&[]);
+    std::fs::remove_file(e.work.join("turn.sh")).unwrap();
+    let link = e.handoffs().join("01-codex-reply.extra.md");
+    std::os::unix::fs::symlink(e.work.join("lines.jsonl"), &link).unwrap();
+    let kept = e.repo.join(".collab/t/.consult.pending-01.json");
+    for _ in 0..2 {
+        let (code, t) = e.review(&[]);
+        assert_eq!(code, Some(0), "{t}");
+        assert!(
+            t.contains("`01-codex-reply.extra.md` could NOT be cleaned of secrets")
+                && t.contains("the recovery record of `01-codex-reply` stays"),
+            "{t}"
+        );
+        assert!(kept.is_file(), "{t}");
+    }
+    std::fs::remove_file(&link).unwrap();
+    let (code, t) = e.review(&[]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(!kept.exists(), "{t}");
+}
+
+// So does a cancelled one, and the cancel does not end as a clean one.
+#[test]
+fn a_cancel_that_left_a_file_uncleaned_says_so() {
+    let e = setup("cancelkept");
+    write_events(&e, &[printed(&format!("RT={KEY}"))]);
+    let link = e.handoffs().join("01-codex-reply.extra.md");
+    e.put(
+        "turn.sh",
+        &format!(
+            "cat \"$here/lines.jsonl\"\nln -s \"$here/lines.jsonl\" '{}'\nsleep 60\n",
+            link.display()
+        ),
+    );
+    let (code, t) = e.review(&["--detach"]);
+    assert_eq!(code, Some(0), "{t}");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !link.is_symlink() {
+        assert!(std::time::Instant::now() < until, "the turn never ran");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let names = || -> Vec<String> {
+        std::fs::read_dir(e.repo.join(".collab/t"))
+            .unwrap()
+            .flatten()
+            .map(|f| f.file_name().to_string_lossy().to_string())
+            .collect()
+    };
+    let id = names()
+        .iter()
+        .find_map(|n| {
+            let n = n.strip_prefix(".consult.detached-")?;
+            Some(n.strip_suffix(".status.json")?.to_string())
+        })
+        .unwrap();
+    let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(
+        t.contains("`01-codex-reply.extra.md` could NOT be cleaned of secrets")
+            && t.contains("is not cancelled in full"),
+        "{t}"
+    );
+    assert!(
+        names().iter().any(|n| n.starts_with(".consult.pending")),
+        "{:?}",
+        names()
+    );
+}
+
 // A pattern that cannot be used stops every command that would write or send, before anything starts, and
 // is named by its line, never by its text.
 #[test]
@@ -686,6 +765,21 @@ fn a_key_in_a_file_name_stops_the_commit_and_is_never_printed() {
         );
         e.git(&["reset", "-q"]);
     }
+    // all there is to say of one file stands in one line: allowing it is one decision
+    let both = format!("cfg-{KEY}.key");
+    std::fs::write(e.repo.join(&both), format!("t = {}\n", github())).unwrap();
+    let (code, t) = finish(&["--add", &both]);
+    assert_eq!(code, Some(1), "{t}");
+    let line = t.lines().find(|l| l.contains("cfg-<redacted")).unwrap();
+    for want in [
+        "RT_FAKE_KEY (in the file's name), ",
+        "key-container",
+        ", github-token",
+    ] {
+        assert!(line.contains(want), "{want}: {t}");
+    }
+    e.git(&["reset", "-q"]);
+    std::fs::remove_file(e.repo.join(&both)).unwrap();
     // left out, it is named without the key, in both forms of the output
     let (code, t) = finish(&["--json"]);
     assert_eq!(code, Some(0), "{t}");
@@ -771,8 +865,8 @@ fn a_panel_refuses_on_a_bad_pattern_line() {
     assert_eq!(e.turns(), 0);
 }
 
-// Without the project's patterns a cancel still ends the run, but it cleans nothing, says why, and leaves the
-// record by which the next run cleans the files.
+// Without the project's patterns a cancel still ends the run, but it cleans nothing, says why, leaves the
+// record by which the next run cleans the files, and does not end as a clean one.
 #[test]
 fn a_cancel_without_the_patterns_keeps_the_record() {
     let e = setup("cancelbad");
@@ -802,9 +896,10 @@ fn a_cancel_without_the_patterns_keeps_the_record() {
         })
         .unwrap();
     let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
-    assert_eq!(code, Some(0), "{t}");
+    assert_eq!(code, Some(1), "{t}");
     assert!(
-        t.contains("NOT cleaned of secrets, its recovery record stays")
+        t.contains("is not cancelled in full")
+            && t.contains("NOT cleaned of secrets, its recovery record stays")
             && t.contains("line 1 of .c3/secret-patterns"),
         "{t}"
     );

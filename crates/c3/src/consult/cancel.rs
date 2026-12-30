@@ -47,7 +47,8 @@ pub fn request_path(task_dir: &Path, nn: u32) -> PathBuf {
 
 /// Release what a stopped run or member left: its throwaway worktree, then its reservation. `Err`
 /// (why) when a process of it still runs, its result was being written, or its record cannot be
-/// read - then nothing is touched.
+/// read - then nothing is touched - and when its files are not all clean of secrets: the worktree is
+/// gone then, and the record stays for the next run of the task.
 pub fn release(repo: &Path, record: &Path) -> Result<Vec<String>, String> {
     let rd = pending::read_pending_file(record);
     if let Some(why) = rd.error {
@@ -73,10 +74,9 @@ pub fn release(repo: &Path, record: &Path) -> Result<Vec<String>, String> {
     if let Some(task_dir) = record.parent() {
         match super::scrub::dead_run(task_dir, &super::scrub::recorded_reply(&rec)) {
             Ok(lines) => said.extend(lines),
-            // a later run of the task cleans them, by this record
             Err(why) => {
-                said.push(why);
-                return Ok(said);
+                said.extend(why);
+                return Err(said.join("; "));
             }
         }
     }
