@@ -9,6 +9,7 @@
 //! http at milestone 7.
 
 pub mod agy;
+pub mod awake;
 pub mod claude;
 pub mod claude_auth;
 pub mod codex;

@@ -1237,7 +1237,8 @@ fn repair_effort(ctx: &Context) -> Option<String> {
 /// `new_conversation` runs the turn as a fresh thread (`Mode::New`, no resume / no continuation) -
 /// the grok read-insist re-ask uses it so a stubborn zero-tool thread is abandoned, not resumed;
 /// every other caller (the denial retry, the kimi read-insist) resumes `thread`. `on_kill` is told
-/// around a kill of the turn.
+/// around a kill of the turn. (0.3.1) `kick` is the kick file the turn watches and `on_running` writes its
+/// child into the recovery record, so `--kick` finds a live turn.
 #[allow(clippy::too_many_arguments)]
 fn run_engine_secondary(
     ctx: &Context,
@@ -1248,6 +1249,8 @@ fn run_engine_secondary(
     timeout_sec: f64,
     new_conversation: bool,
     on_kill: Option<crate::engines::subprocess::KillHook>,
+    kick: Option<PathBuf>,
+    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
 ) -> (AttemptOutcome, EngineDetail, f64, String) {
     let events_path = ctx.hpath(events_suffix);
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -1286,7 +1289,15 @@ fn run_engine_secondary(
     let start = std::time::Instant::now();
     let (outcome, detail) = match ctx.engine.as_str() {
         "claude" => {
-            let eng = claude_engine(ctx, TurnFiles::default(), files, 0, None, None, on_kill);
+            let eng = claude_engine(
+                ctx,
+                TurnFiles::default(),
+                files,
+                0,
+                kick,
+                on_running,
+                on_kill,
+            );
             match eng.run_detailed(&turn) {
                 Ok(r) => (r.outcome.clone(), claude_detail(&r)),
                 Err(e) => (
@@ -1307,8 +1318,8 @@ fn run_engine_secondary(
                 no_network: false,
                 models_timeout_sec: 45,
                 stall_sec: 0,
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
             };
             match eng.run_detailed(&turn) {
@@ -1333,8 +1344,8 @@ fn run_engine_secondary(
                 // for completeness.
                 purpose: ctx.o.purpose.clone(),
                 raw: ctx.r.raw,
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
             };
             match eng.run_detailed(&turn) {
@@ -1358,8 +1369,8 @@ fn run_engine_secondary(
                 // A secondary turn is exempt from the review guard (primary-only); purpose carried
                 // for completeness.
                 purpose: ctx.o.purpose.clone(),
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
                 resume_note: ctx.resume_note(),
             };
@@ -1382,8 +1393,8 @@ fn run_engine_secondary(
                 secondary: files,
                 stall_sec: 0,
                 purpose: ctx.o.purpose.clone(),
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
             };
             match eng.run_detailed(&turn) {
@@ -1405,8 +1416,8 @@ fn run_engine_secondary(
                 secondary: files,
                 stall_sec: 0,
                 purpose: ctx.o.purpose.clone(),
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
             };
             match eng.run_detailed(&turn) {
@@ -1428,8 +1439,8 @@ fn run_engine_secondary(
                 secondary: files,
                 stall_sec: 0,
                 purpose: ctx.o.purpose.clone(),
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
             };
             match eng.run_detailed(&turn) {
@@ -1452,8 +1463,8 @@ fn run_engine_secondary(
                 secondary: files,
                 stall_sec: 0,
                 purpose: ctx.o.purpose.clone(),
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
                 resume_note: ctx.resume_note(),
                 endpoint: ctx.engine_endpoint.clone(),
@@ -1481,8 +1492,8 @@ fn run_engine_secondary(
                 secondary: files,
                 stall_sec: 0,
                 purpose: ctx.o.purpose.clone(),
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
                 resume_note: ctx.resume_note(),
                 endpoint: ctx.engine_endpoint.clone(),
@@ -1507,8 +1518,8 @@ fn run_engine_secondary(
                 primary: TurnFiles::default(),
                 secondary: files,
                 stall_sec: 0,
-                kick_path: None,
-                on_running: None,
+                kick_path: kick,
+                on_running,
                 on_kill,
             };
             match eng.run_detailed(&turn) {
@@ -1623,6 +1634,8 @@ pub(super) fn run_engine_denial_retry(args: DenialRetry) {
         timeout as f64,
         false,
         None,
+        None,
+        None,
     );
     sec.engine_turns += 1;
     sec.claude_turns.extend(det.claude.clone());
@@ -1710,6 +1723,9 @@ pub(super) struct ReadInsist<'a> {
     // (Item 4) the run's wall: the re-ask turns' time is added so a grok guard-failure run (whose
     // ProviderFailure primary carried no wall) reports the total, not 0.
     pub(super) wall_seconds: &'a mut f64,
+    // (0.3.1) registers a re-ask's child, and whether the operator kicked one
+    pub(super) on_running: std::sync::Arc<crate::engines::subprocess::OnRunning>,
+    pub(super) kicked: &'a mut bool,
 }
 
 pub(super) fn run_read_insist(args: ReadInsist) {
@@ -1725,6 +1741,8 @@ pub(super) fn run_read_insist(args: ReadInsist) {
         engine_pf,
         forced_class,
         wall_seconds,
+        on_running,
+        kicked,
     } = args;
     // Max attempts from the environment (default 2; 0 disables = the guard fails at once as today).
     let max = std::env::var("CODEX_CONSULT_READ_INSIST")
@@ -1783,6 +1801,8 @@ pub(super) fn run_read_insist(args: ReadInsist) {
             fresh,
             // its kill writes the record that names the tree BEFORE the kill, as the other turns'
             sec.kill_site.as_ref().map(|s| s.hook("read-insist")),
+            Some(ctx.kick_path.clone()),
+            Some(on_running.clone()),
         );
         insist_wall += wall;
         sec.engine_turns += 1;
@@ -1852,6 +1872,16 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                             sec,
                         );
                     }
+                }
+                if matches!(
+                    &other,
+                    AttemptOutcome::Stopped {
+                        kind: c3_core::engine::StopKind::Kick,
+                        ..
+                    }
+                ) {
+                    *kicked = true;
+                    let _ = run_fs::remove_file(&ctx.kick_path);
                 }
                 let (pf, class) = match &other {
                     AttemptOutcome::ProviderFailure { failure, .. } => {
@@ -1927,10 +1957,13 @@ pub(super) fn run_read_insist(args: ReadInsist) {
             "failed: {} (read-insist attempt {attempt} after a zero-tool primary; {} tool calls)",
             d.reason, d.tool_calls
         );
+        if *kicked {
+            *bridge_outcome = "failed: stopped by the operator (-Kick)".to_string();
+        }
         if let Some(pf) = d.pf {
             *engine_pf = Some(pf);
         }
-        if !d.class.is_empty() {
+        if !d.class.is_empty() && !*kicked {
             *forced_class = d.class;
         }
         // (F02-5/F04-5) The salvage is this dead attempt's text AFTER its last tool call only; when
@@ -2201,6 +2234,9 @@ pub(super) fn build_partial_reply(args: PartialReply) {
                 std::env::var("CODEX_CONSULT_FORK_MAX_KB").ok().as_deref(),
             )
         });
+        // (0.3.1) a thread stopped at the budget may be resumed whatever its size
+        let resume_guard =
+            resume_guard.filter(|_| budget_stop.is_none() || c3_core::spelling::plugin());
         let resume_new = resume_guard.as_ref().map(|g| g.over_limit).unwrap_or(false);
         let args = summary::build_resume_command(&summary::ResumeInputs {
             task: ctx.o.task.clone(),

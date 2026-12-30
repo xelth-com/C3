@@ -944,7 +944,8 @@ fn run_turn_inner(
         // drop closes stdin
     }
 
-    let start = Instant::now();
+    let mut start = Instant::now();
+    let mut awake = super::awake::Awake::new();
     let mut stop = TurnStop::Exited;
     let mut kick_late = false;
     let mut survivors = Vec::new();
@@ -1024,6 +1025,12 @@ fn run_turn_inner(
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(),
                 Ok(None) => {
+                    // (0.3.1) a sleep of the machine is neither a stall nor a part of the timeout
+                    if let Some(gap) = awake.look() {
+                        start += gap;
+                        last_activity = Instant::now();
+                        tool_open_since = tool_open_since.map(|t| t + gap);
+                    }
                     // (C3, qwen) the engine's stream guard: every new line, before anything else -
                     // before the timeout and the kick of this poll too (a refusal wins over them)
                     if let Some(g) = guard.as_mut() {

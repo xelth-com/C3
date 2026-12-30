@@ -1134,6 +1134,30 @@ pub fn remove_stale_worktrees(repo_root: &Path) -> Vec<StaleRemoval> {
         .collect()
 }
 
+/// (0.3.1) Remove the throwaway worktree at `path`, as the record of a run that ended names it, with
+/// `c3 doctor --fix`'s own rules. `Ok(false)`: it is gone already; `Err`: it stays (why).
+pub(crate) fn remove_recorded_worktree(repo_root: &Path, path: &Path) -> Result<bool, String> {
+    if ThrowawayPath::of(path) == ThrowawayPath::Gone {
+        return Ok(false);
+    }
+    let report = quick_scan(repo_root, false).ok_or("git cannot list the worktrees")?;
+    // the name holds the run's uuid
+    let found = report
+        .stale_worktrees
+        .iter()
+        .find(|s| Path::new(&s.path).file_name() == path.file_name())
+        .ok_or("it is not registered as a worktree of this repository, or a live run owns it")?;
+    if !found.removable {
+        return Err(found.why.clone());
+    }
+    if crate::engines::worktree::remove_throwaway_worktree(repo_root, path)
+        && ThrowawayPath::of(path) == ThrowawayPath::Gone
+    {
+        return Ok(true);
+    }
+    Err("it could not be removed; c3 doctor --fix tries again".to_string())
+}
+
 // ---------------------------------------------------------------------------------------------
 // Wording shared by the listing, doctor, the hook and finish
 // ---------------------------------------------------------------------------------------------

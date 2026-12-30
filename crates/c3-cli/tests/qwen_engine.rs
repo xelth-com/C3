@@ -1469,6 +1469,50 @@ fn qwen_a_killed_re_ask_records_its_kill() {
     }
 }
 
+/// (0.3.1) `--kick` finds the re-ask's child and stops it: the run ends as stopped by the operator.
+#[test]
+fn qwen_a_kick_stops_a_re_ask() {
+    if no_powershell() {
+        return;
+    }
+    let e = setup("insistkick");
+    let before = std::time::Instant::now();
+    let o = std::thread::scope(|s| {
+        let run = s.spawn(|| {
+            let env = [("FAKE_QWEN_RESUME_HANG", "1")];
+            e.consult("diff-review", &["--timeout-sec", "300"], &env)
+        });
+        // the first turn is over when the second one is the running child
+        let record = e.repo.join(".collab/t/.consult.pending.json");
+        while !run.is_finished()
+            && !std::fs::read_to_string(&record).is_ok_and(|r| r.contains("a read-insist re-ask"))
+        {
+            assert!(before.elapsed().as_secs() < 120, "no re-ask");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let nn = std::fs::read_to_string(&record)
+            .ok()
+            .and_then(|r| serde_json::from_str::<Value>(&r).ok())
+            .map(|r| r["nn"].as_str().unwrap_or("").to_string())
+            .unwrap_or_default();
+        let k = e.run(&["consult", "--task", "t", "--kick", "--member", &nn], &[]);
+        assert!(k.status.success(), "{}", text(&k));
+        run.join().unwrap()
+    });
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(before.elapsed().as_secs() < 200);
+    let c = e.last_consult();
+    assert_eq!(c["read_insist"]["attempts"], 1, "{c}");
+    assert_eq!(c["provider_failure"]["class"], "operator", "{c}");
+    assert!(
+        c["bridge_outcome"]
+            .as_str()
+            .unwrap()
+            .contains("stopped by the operator"),
+        "{c}"
+    );
+}
+
 /// `c3 providers` and a dry run name a CLI version the login mode does not run on.
 #[test]
 fn qwen_login_an_unmeasured_version_is_named_before_a_run() {

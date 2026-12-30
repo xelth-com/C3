@@ -15,6 +15,22 @@
 use super::effort::LEVELS;
 use super::prompt::presets;
 
+/// (0.3.1) The reviewer a bare detached run was given by its launcher. The background takes it and
+/// never draws again: a second draw a few seconds later may see other quota windows and marks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DrawnReviewer {
+    pub position: i64,
+    pub provider: String,
+    pub model: String,
+    pub engine: String,
+    /// The reviewers passed over (provider, model, engine, reason).
+    pub skipped: Vec<(String, String, String, String)>,
+    /// The lines the launcher printed about the draw; the background's log repeats them.
+    pub lines: Vec<String>,
+    /// The mode the draw left (`new` when the task's previous reviewer could not be continued).
+    pub mode: String,
+}
+
 /// The plain options a `c3 consult` invocation carries (filled from clap in `cli::consult`).
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -139,11 +155,17 @@ pub struct Options {
     pub prune: bool,
     /// (wave 26b, D10) `--kick`: stop one running member of the task by its handoff number.
     pub kick: bool,
+    /// (0.3.1) `--cancel`: end a detached run, or one of its members, in any state.
+    pub cancel: bool,
     /// (wave 26b, D10) `--member <NN>`: the handoff number `--kick` acts on.
     pub member: String,
     /// (wave 27, R13 D6) `--brief-prefix <slug>`: the coordinator's brief prefix
     /// (`handoffs/<NN>-<prefix>-<slug>.md`); empty = `CODEX_CONSULT_BRIEF_PREFIX`, else `claude`.
     pub brief_prefix: String,
+    /// (0.3.1) INTERNAL: a bare detached run's reviewer, as its launcher drew it.
+    pub drawn: Option<DrawnReviewer>,
+    /// (0.3.1) INTERNAL: a detached panel's seats, reserve and draw record, as its launcher drew them.
+    pub drawn_panel: Option<crate::panel::plan::PanelRoutingResult>,
 }
 
 /// The self-contained resolutions after validation succeeds.
@@ -541,7 +563,8 @@ pub fn validate(o: &Options, home_dir: Option<&str>) -> Result<Resolved, String>
 }
 
 /// (wave 8 = plugin wave 30) The run's quota budget: a panel member's from the panel run (its
-/// percent and source), else `--budget` / `CODEX_CONSULT_QUOTA_BUDGET` / the default 90.
+/// percent and source), else `--budget` / `CODEX_CONSULT_QUOTA_BUDGET`. (0.3.1) Without either nothing
+/// stops a run that has started: it goes on to the vendor's own limit (the plugin: 90 percent).
 pub fn resolve_run_budget(o: &Options) -> Result<c3_core::quota::Budget, String> {
     if !o.budget_source.is_empty() {
         if let Some(b) = o.budget.filter(|b| *b >= 0) {
@@ -552,7 +575,11 @@ pub fn resolve_run_budget(o: &Options) -> Result<c3_core::quota::Budget, String>
         }
     }
     let env = std::env::var("CODEX_CONSULT_QUOTA_BUDGET").ok();
-    c3_core::quota::resolve_budget(o.budget, env.as_deref())
+    let mut b = c3_core::quota::resolve_budget(o.budget, env.as_deref())?;
+    if b.source == "default" && !c3_core::spelling::plugin() {
+        b.percent = 0;
+    }
+    Ok(b)
 }
 
 /// The bridge's reply prefixes - every engine's handoff file prefix (`codex`, `agy`, `muse`,

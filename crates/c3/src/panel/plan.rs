@@ -144,7 +144,7 @@ pub fn lab_named_by(token: &str) -> String {
 }
 
 /// `roster` | `vendor` | `singleton`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LabSource {
     Roster,
     Vendor,
@@ -519,7 +519,7 @@ pub fn apply_coordinator_lab_rule(
                 && m.state == "skipped"
                 && matches!(
                     m.skip_kind.as_str(),
-                    "weighty" | "light" | "request" | "standin"
+                    "weighty" | "light" | "request" | "standin" | "unchecked"
                 ))
     });
     if !left {
@@ -532,6 +532,43 @@ pub fn apply_coordinator_lab_rule(
         m.skip_kind = COORDINATOR_LAB_SKIP.into();
     }
     Some(coordinator_lab_note(hit.len(), lab, flag))
+}
+
+/// (0.3.1) Seats left over when every checked reviewer has one go to entries whose availability
+/// check reached no answer (skip kind `unchecked`), in roster order and one per lab; `size` 0 seats
+/// them all. `keeps_out` leaves out the coordinator's lab as the draw does.
+pub fn admit_unchecked(
+    members: &mut [MemberInput],
+    size: i64,
+    required: &[i64],
+    keeps_out: &dyn Fn(&str, &str) -> bool,
+) {
+    let lab_of = |m: &MemberInput| {
+        let lineage = format_reviewer_lineage(&m.provider, &m.model, &m.engine);
+        member_lab(&m.entry, &m.model, &lineage).0
+    };
+    let mut labs: Vec<String> = Vec::new();
+    for m in members.iter() {
+        let named = required.contains(&(m.entry.position as i64));
+        let lab = lab_of(m);
+        if (m.state == "run" || named) && !labs.contains(&lab) {
+            labs.push(lab);
+        }
+    }
+    for m in members.iter_mut() {
+        let lab = lab_of(m);
+        if m.skip_kind != "unchecked"
+            || required.contains(&(m.entry.position as i64))
+            || keeps_out(&lab, &m.model)
+            || (size > 0 && (labs.len() as i64 >= size || labs.contains(&lab)))
+        {
+            continue;
+        }
+        m.state = "run".into();
+        m.skip_kind = String::new();
+        m.reason = format!("seated unchecked ({})", m.reason);
+        labs.push(lab);
+    }
 }
 
 // ------------------------------------------------------------------ endpoint groups + concurrency
@@ -848,7 +885,34 @@ pub fn resolve_required_reviewers(
             );
             return r;
         }
-        for p in active {
+        // (0.3.1) a bare label never seats an on-request entry: only `#<n>` or the full name does
+        let exact = m.trim().starts_with('#') || m.contains(" :: ");
+        let named: Vec<i64> = active
+            .iter()
+            .copied()
+            .filter(|p| {
+                exact
+                    || c3_core::spelling::plugin()
+                    || !roster
+                        .entries
+                        .iter()
+                        .any(|e| e.position as i64 == *p && e.on_request)
+            })
+            .collect();
+        if named.is_empty() {
+            r.error = format!(
+                "{}: '{}' names only entries that run on request; name the one you mean ({})",
+                r.source,
+                m.trim(),
+                active
+                    .iter()
+                    .map(|p| format!("#{p}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            return r;
+        }
+        for p in named {
             if !set.contains(&p) {
                 set.push(p);
             }
@@ -886,7 +950,7 @@ pub struct MemberInput {
 }
 
 /// A member after seating.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SeatedMember {
     pub position: i64,
     pub lineage: String,
@@ -905,7 +969,7 @@ pub struct SeatedMember {
 }
 
 /// The routing record (the ledger's `panel.routing`).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct RoutingRecord {
     pub mode: String,
     pub order: String,
@@ -928,7 +992,7 @@ pub struct RoutingRecord {
     pub ext: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EligibleRow {
     pub position: i64,
     pub lineage: String,
@@ -943,7 +1007,7 @@ pub struct EligibleRow {
     pub mult: f64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PickedRow {
     pub slot: i32,
     pub position: i64,
@@ -954,7 +1018,8 @@ pub struct PickedRow {
     pub mult: f64,
 }
 
-/// `Select-PanelRouting`'s result.
+/// `Select-PanelRouting`'s result. (0.3.1) A detached panel's launcher hands it to the background.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PanelRoutingResult {
     /// Every member in roster order (state updated: `not-picked` for eligible-but-unseated).
     pub members: Vec<SeatedMember>,
@@ -967,6 +1032,27 @@ pub struct PanelRoutingResult {
     pub size_asked: i64,
     pub routing: RoutingRecord,
     pub warnings: Vec<String>,
+}
+
+/// (0.3.1) Whether the seats a launcher drew still name the reviewers it announced.
+pub fn check_given_seats(
+    given: &PanelRoutingResult,
+    members: &[MemberInput],
+) -> Result<(), String> {
+    for s in given.picked.iter().chain(&given.reserve) {
+        let same = members.iter().any(|m| {
+            m.entry.position as i64 == s.position
+                && c3_core::lineage::format_reviewer_lineage(&m.provider, &m.model, &m.engine)
+                    == s.lineage
+        });
+        if !same {
+            return Err(format!(
+                "the roster changed after the start: its entry #{} is no longer the reviewer the start announced ({}); nothing was started - start the panel again.",
+                s.position, s.lineage
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// (0.2.5, wave C1) The not-picked reason of a member kept out because its lab holds a seat.
@@ -1071,12 +1157,14 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
         // gate, or (0.2.4) `request` - an on-request entry a -Require names runs. A held protected
         // entry (`reserve`) never reaches here: the required-outage check refuses the run first.
         // (0.2.19) `standin` too: a stand-in a -Require names runs whatever its primary's state.
+        // (0.3.1) and `unchecked`: a required reviewer whose check reached no answer is tried.
         if is_req
             && state == "skipped"
             && (m.skip_kind == "weighty"
                 || m.skip_kind == "light"
                 || m.skip_kind == "request"
-                || m.skip_kind == "standin")
+                || m.skip_kind == "standin"
+                || m.skip_kind == "unchecked")
         {
             state = "run".into();
             reason = String::new();

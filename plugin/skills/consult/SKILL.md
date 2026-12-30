@@ -54,14 +54,14 @@ its QUOTA column (`5h 96% until 18:32; wk 15% until Oct 20`); where it shows non
 `failed: quota` outcome. A spent balance (402) is out until its window's reset, else 24 h, or until a usable reply. A window at 98 % or more is
 `unavailable (5-hour window 99 % used, resets <iso>)` exactly like a usage limit, 80 % or more adds
 `low quota: ...` to an available verdict - plan around it like any other outage. A failed vendor read keeps
-the last reading (`seen 10m ago, refresh failed: auth`) and is named in the column (`fetch failed: timeout`). Every codex run
-stops its main turn at `--budget` (default 90 % of the 5-hour window, env `CODEX_CONSULT_QUOTA_BUDGET`,
-`0` = off) and keeps the partial; it turns the reviewer's sub-agents OFF (`-c features.multi_agent=false`
+the last reading (`seen 10m ago, refresh failed: auth`) and is named in the column (`fetch failed: timeout`). A codex run that has
+started goes on to the vendor's own limit; only `--budget <percent>` of the 5-hour window (env
+`CODEX_CONSULT_QUOTA_BUDGET`, `0` = off) stops its main turn before, the partial kept. Every codex run turns the reviewer's sub-agents OFF (`-c features.multi_agent=false`
 and, for codex-cli 0.169.0's multi-agent v2, `-c agents.enabled=false`), and a guard stops any run that
 spawns one anyway; `--codex-config features.multi_agent=true` (or `agents.enabled=true`) allows them
 instead; it also runs the reviewer without your Codex plugins and skill list (`-c features.plugins=false
 -c skills.include_instructions=false`); a `--mode fork` or
-`resume` whose parent rollout is over `CODEX_CONSULT_FORK_MAX_KB` (512) is refused - start a NEW
+`resume` whose parent rollout is over `CODEX_CONSULT_FORK_MAX_KB` (512) is refused (unless C3's own budget stopped that thread) - start a NEW
 thread (`--mode new`) and point the brief at the earlier reply instead of forking a large thread. The
 ledger's `quota` and `tokens` say what each run spent (`docs/port/wave8-quota.md`).
 
@@ -178,7 +178,8 @@ A panel (same brief to several roster reviewers, sized by purpose, seated by a d
 c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --reply-name <slug> [--detach]
 ```
 
-Add `--require`, `--role`/`--roles`, `--topic`, `--panel-size`, `--panel-all` as needed — see
+The end line `WARNING: panel incomplete` names every member that gave no usable reply. The exit is 0 when all
+required members answered (with none required: at least one), 5 when a required one is missing. Add `--require`, `--role`/`--roles`, `--topic`, `--panel-size`, `--panel-all` as needed — see
 `reference.md`. A long panel should be `--detach`ed; come back with `--status --id <id>`.
 
 ## 3. Read, verify, record

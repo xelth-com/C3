@@ -15,15 +15,18 @@
 //! adapter for the codex engine.
 
 pub mod args;
+pub mod cancel;
 pub mod detach;
 pub mod detached;
 pub mod dryrun;
 pub mod effort;
 pub mod explain;
+pub mod flags;
 pub mod http;
 pub mod ingest;
 pub mod kick;
 pub mod orchestrate;
+pub mod patch_scope;
 pub mod prompt;
 pub mod recovery;
 pub mod reviewed;

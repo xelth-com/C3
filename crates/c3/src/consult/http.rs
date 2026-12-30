@@ -1196,6 +1196,7 @@ mod tests {
                 brief_ref,
                 brief_path: Some(&brief),
                 engine: "http",
+                artifacts: &[],
             },
         )
         .unwrap_or_else(|e| panic!("{e:?}"));

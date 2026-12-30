@@ -594,7 +594,7 @@ fn require_on_a_single_run() {
         &[("CODEX_CONSULT_ROSTER", &r)],
     );
     assert_eq!(walk.status.code(), Some(1), "{}", text(&walk));
-    assert!(text(&walk).contains("codex-consult: -Require goes with -Panel, or with -Provider (a single run of a chosen reviewer); a roster walk takes whichever reviewer is available."));
+    assert!(text(&walk).contains("codex-consult: --require goes with --panel, or with --provider (a single run of a chosen reviewer); a roster walk takes whichever reviewer is available."));
     // the required #2 is out (its key is not set): exit 5, nothing started
     let out = e.consult(
         &["--provider", "openai", "--require", "#2", "--dry-run"],
@@ -603,11 +603,11 @@ fn require_on_a_single_run() {
     let to = text(&out);
     assert_eq!(out.status.code(), Some(5), "{to}");
     assert!(
-        to.contains("required reviewer not available (-Require, judged like the roster walk): #2 ZAI :: glm-5.3 ("),
+        to.contains("required reviewer not available (--require, judged like the roster walk): #2 ZAI :: glm-5.3 ("),
         "{to}"
     );
     assert!(
-        to.contains("; nothing was started - wait for it, or run without -Require (exit 5)."),
+        to.contains("; nothing was started - wait for it, or run without --require (exit 5)."),
         "{to}"
     );
     // available: the dry run says so
@@ -628,7 +628,7 @@ fn require_on_a_single_run() {
         &[("CODEX_CONSULT_ROSTER", &r)],
     );
     assert_eq!(none.status.code(), Some(1));
-    assert!(text(&none).contains("-Require none stands alone"));
+    assert!(text(&none).contains("--require none stands alone"));
 }
 
 // ------------------------------------------------------------------ wave 2e: F11-2, F11-3, F11-5
@@ -749,7 +749,7 @@ fn require_on_a_single_run_uses_the_engine_exe_launcher() {
     let ty = text(&y);
     assert_eq!(y.status.code(), Some(5), "{ty}");
     assert!(
-        ty.contains("required reviewer not available (-Require, judged like the roster walk): #2 gemini :: gemini-3.8-flash-high [agy] ("),
+        ty.contains("required reviewer not available (--require, judged like the roster walk): #2 gemini :: gemini-3.8-flash-high [agy] ("),
         "{ty}"
     );
 }
@@ -809,7 +809,7 @@ fn require_on_a_single_run_sees_a_plan_outage_on_a_sibling_route() {
     let t = text(&x);
     assert_eq!(x.status.code(), Some(5), "{t}");
     assert!(
-        t.contains("required reviewer not available (-Require, judged like the roster walk): #2 ZAI :: glm-5.3 (plan zai (usage limit on ZAIB until "),
+        t.contains("required reviewer not available (--require, judged like the roster walk): #2 ZAI :: glm-5.3 (plan zai (usage limit on ZAIB until "),
         "{t}"
     );
     assert!(t.contains("; back "), "{t}");
@@ -1149,12 +1149,12 @@ fn role_and_topic_are_slugs_lowercased_and_resolved() {
     };
     refused(
         &["--role", "../brief"],
-        "-Role: role '../brief' is not a slug",
+        "--role: role '../brief' is not a slug",
     );
-    refused(&["--role", "nope"], "-Role: unknown role 'nope'");
+    refused(&["--role", "nope"], "--role: unknown role 'nope'");
     refused(
         &["--panel", "--role", "docs", "--roles", "tests"],
-        "-Role and -Roles exclude each other",
+        "--role and --roles exclude each other",
     );
     refused(&["--topic", "a/b"], "-Topic 'a/b' is not a slug");
 }
