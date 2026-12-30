@@ -534,6 +534,16 @@ impl ReviewTree {
         self.wt.path()
     }
 
+    /// [`ThrowawayWorktree::remove`].
+    pub(crate) fn remove(&mut self) -> Result<(), String> {
+        self.wt.remove()
+    }
+
+    /// [`ThrowawayWorktree::retain`].
+    pub(crate) fn retain(&mut self) {
+        self.wt.retain();
+    }
+
     /// The full sha the worktree checks out.
     pub fn sha(&self) -> &str {
         self.wt.sha()

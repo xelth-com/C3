@@ -138,6 +138,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `c3 consult --cancel --id <id> [--member <NN>]` ends a detached run, or one member of its panel, in any state: the reservation is
   released and its throwaway worktree removed. `--status` names the phase before the reviewer's turn. The next run of the task
   and `--status --prune` remove the throwaway worktree of a run that died.
+- What a run owns (its files, its worktree, its reservation) goes only when every process recorded for it is gone. While a reviewer
+  outlives C3 or a stop, `--status --prune`, `--cancel`, `c3 doctor --fix` and the end of the run leave its worktree and the files it
+  may write to; what could not be removed is named, a `--cancel` (of a run or a member) exits 1 then, and the next start or prune
+  tries again.
 - Linux: an ended process that its parent has not collected is not taken for a reviewer that may still run, which held a task's
   next run back.
 - A sleep of the machine counts neither towards the stall limit nor towards the timeout; the silence before it still does. Where the

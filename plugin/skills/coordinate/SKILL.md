@@ -87,7 +87,7 @@ skill's `reference.md`.
 - `c3 consult --task <task> --kick --member <NN> [--id <id>]` — stop ONE hung member; its partial
   is salvaged and the panel goes on. Ask the operator before kicking a merely-slow member.
 - `c3 consult --task <task> --cancel --id <id> [--member <NN>]` — end a detached run, or one member, that is
-  still waiting or preparing too; nothing of it is kept.
+  still waiting or preparing too; nothing of it is kept (exit 1: what had to stay is named).
 
 Park a detached run in the task's `state.md` (the detach id, the brief path, the come-back
 command); a later session finds it there and in the SessionStart line.

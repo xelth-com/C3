@@ -14,7 +14,10 @@ use serde_json::Value;
 /// The fake codex. `modes/<model>.sh` beside it, when there, runs before the reply is written.
 const CODEX: &str = r#"#!/bin/sh
 case "$*" in
-*--version*) echo 'codex-cli 0.155.1-fake'; exit 0;;
+*--version*)
+  # once: what happens to the machine while a run is being started
+  if mv "${0%/*}/at-version.sh" "${0%/*}/at-version.now" 2>/dev/null; then . "${0%/*}/at-version.now" >&2; fi
+  echo 'codex-cli 0.155.1-fake'; exit 0;;
 "login status"*) echo 'Logged in using ChatGPT' >&2; exit 0;;
 esac
 here="${0%/*}"
@@ -133,7 +136,7 @@ impl Env {
             .stdin(Stdio::null());
         // the made-up endpoints declare no effort values of their own
         if args[0] == "consult"
-            && !["--status", "--wait", "--cancel"]
+            && !["--status", "--wait", "--cancel", "--prune"]
                 .iter()
                 .any(|q| args.contains(q))
         {
@@ -785,6 +788,308 @@ fn a_dead_runs_worktree_goes_with_its_record() {
         assert!(t.contains("removed its throwaway worktree"), "{t}");
         assert_eq!(worktrees(&e), 0, "{t}");
     }
+}
+
+fn end(pid: &str) {
+    let k = Command::new("kill").args(["-9", pid]).status().unwrap();
+    assert!(k.success());
+    let stat = format!("/proc/{pid}/stat");
+    wait_for("its end", || {
+        !std::fs::read_to_string(&stat)
+            .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").starts_with(" Z"))
+    });
+}
+
+// The background dies and its reviewer does not: the reviewer keeps its worktree and the run its
+// record - at a prune, at `doctor --fix`, at a cancel and at the next start - until it is gone.
+#[test]
+fn a_live_reviewer_keeps_the_worktree_of_its_dead_run() {
+    let e = setup("orphan", 1, &[]);
+    e.mode("m1", HANGS);
+    let start = ["consult", "--task", "t", "--prompt", "x", "--rev", "HEAD"];
+    let (code, t) = e.c3(&[&start[..], &["--detach"]].concat());
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the engine turn", || hangs(&e, "m1"));
+    let engine = std::fs::read_to_string(e.work.join("hangs-m1.pid")).unwrap();
+    end(&e.status("t")["pid"].to_string());
+    let prune = ["consult", "--task", "t", "--status", "--prune"];
+    let (_, t) = e.c3(&prune);
+    assert!(t.contains("is still running"), "{t}");
+    assert_eq!(worktrees(&e), 1, "{t}");
+    let (_, t) = e.c3(&["doctor", "--fix"]);
+    assert_eq!(worktrees(&e), 1, "{t}");
+    let id = e.status("t")["id8"].as_str().unwrap().to_string();
+    let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("is not cancelled in full"), "{t}");
+    let (code, t) = e.c3(&start);
+    assert_eq!(code, Some(1), "{t}");
+    assert_eq!(worktrees(&e), 1, "{t}");
+    assert_eq!(pending(&e.task("t")).len(), 1);
+    end(engine.trim());
+    // the run counts as ended now, and still owns something
+    let (_, t) = e.c3(&prune);
+    assert!(t.contains("removed its throwaway worktree"), "{t}");
+    assert_eq!(worktrees(&e), 0, "{t}");
+    e.mode("m1", "");
+    let (code, t) = e.c3(&start);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(pending(&e.task("t")).is_empty());
+}
+
+// A turn that was stopped and left a process: the reply is recorded, but the files that process may
+// write to and the worktree it runs in wait for the next run after its end.
+#[test]
+fn a_survivor_keeps_the_files_and_the_worktree() {
+    let e = setup("survivor", 1, &[]);
+    let secret = format!("ghp_{}", "a1B2c3D4".repeat(5));
+    e.mode(
+        "m1",
+        &format!("echo '{{\"type\":\"x\",\"t\":\"{secret}\"}}'; sleep 120"),
+    );
+    let mut left = Command::new("sleep").arg("120").spawn().unwrap();
+    let start = ["consult", "--task", "t", "--prompt", "x", "--rev", "HEAD"];
+    let o = e
+        .cmd(&[&start[..], &["--timeout-sec", "3"]].concat())
+        .env("CODEX_CONSULT_TEST_SURVIVORS", left.id().to_string())
+        .output()
+        .unwrap();
+    let t = text(&o);
+    assert_ne!(o.status.code(), Some(0), "{t}");
+    assert_eq!(e.consults("t").len(), 1, "{t}");
+    let handoffs = e.task("t").join("handoffs");
+    let raw = || {
+        std::fs::read_dir(&handoffs)
+            .unwrap()
+            .flatten()
+            .filter(|f| std::fs::read_to_string(f.path()).is_ok_and(|t| t.contains(&secret)))
+            .count()
+    };
+    assert_eq!(worktrees(&e), 1, "{t}");
+    assert_eq!(raw(), 1, "{t}");
+    let reply = e.consults("t")[0]["reply"].as_str().unwrap().to_string();
+    let md = std::fs::read_to_string(e.task("t").join(&reply)).unwrap();
+    assert!(md.contains("were not cleaned of secrets"), "{md}");
+    let (_, t) = e.c3(&["doctor", "--fix"]);
+    assert_eq!(worktrees(&e), 1, "{t}");
+    e.mode("m1", "");
+    let (code, t) = e.c3(&start);
+    assert_eq!(code, Some(1), "{t}");
+    assert_eq!((worktrees(&e), raw()), (1, 1), "{t}");
+    left.kill().unwrap();
+    left.wait().unwrap();
+    let (code, t) = e.c3(&start);
+    assert_eq!(code, Some(0), "{t}");
+    assert_eq!((worktrees(&e), raw()), (0, 0), "{t}");
+    assert!(pending(&e.task("t")).is_empty());
+}
+
+/// The reviewer makes a directory in its worktree that cannot be emptied.
+const LOCKS: &str = "mkdir locked; echo x >locked/f; chmod 555 locked; pwd >\"$here/tree\"; ";
+
+fn unlock(e: &Env) {
+    let tree = std::fs::read_to_string(e.work.join("tree")).unwrap();
+    let dir = Path::new(tree.trim()).join("locked");
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+// A worktree that cannot be removed: a cancel says so and exits 1, a run that ended keeps a record of
+// it, and the next prune or start removes it.
+#[test]
+fn a_worktree_that_stays_is_not_forgotten() {
+    let start = ["consult", "--task", "t", "--prompt", "x", "--rev", "HEAD"];
+    for cancel in [true, false] {
+        let e = setup("locked", 1, &[]);
+        if cancel {
+            e.mode("m1", &format!("{LOCKS}{HANGS}"));
+            let (code, t) = e.c3(&[&start[..], &["--detach"]].concat());
+            assert_eq!(code, Some(0), "{t}");
+            wait_for("the engine turn", || hangs(&e, "m1"));
+            let id = e.status("t")["id8"].as_str().unwrap().to_string();
+            let (code, t) = e.c3(&["consult", "--task", "t", "--cancel", "--id", &id]);
+            assert_eq!(code, Some(1), "{t}");
+            assert!(t.contains("was left in place: "), "{t}");
+            assert!(t.contains("is not cancelled in full"), "{t}");
+        } else {
+            e.mode("m1", LOCKS);
+            let (code, t) = e.c3(&start);
+            assert_eq!(code, Some(0), "{t}");
+            assert!(t.contains("recovery record kept: "), "{t}");
+        }
+        assert_eq!((worktrees(&e), pending(&e.task("t")).len()), (1, 1));
+        e.mode("m1", "");
+        // the next run starts all the same
+        let (code, t) = e.c3(&start);
+        assert_eq!(code, Some(0), "{t}");
+        assert_eq!((worktrees(&e), pending(&e.task("t")).len()), (1, 1), "{t}");
+        unlock(&e);
+        let (_, t) = if cancel {
+            e.c3(&["consult", "--task", "t", "--status", "--prune"])
+        } else {
+            e.c3(&start)
+        };
+        assert!(t.contains("removed its throwaway worktree"), "{t}");
+        assert_eq!(worktrees(&e), 0, "{t}");
+        let (code, t) = e.c3(&start);
+        assert_eq!(code, Some(0), "{t}");
+        assert!(pending(&e.task("t")).is_empty(), "{t}");
+    }
+}
+
+// A cancelled member one of whose files cannot be cleaned: `--cancel` says so and exits 1, and its
+// record outlives the panel.
+#[test]
+fn a_member_that_is_not_released_is_not_reported_cancelled() {
+    let e = setup("member-left", 2, &[]);
+    e.mode("m1", HANGS);
+    let panel = [
+        "--panel",
+        "--panel-all",
+        "--panel-order",
+        "roster",
+        "--detach",
+    ];
+    let (code, t) = e.c3(&[&["consult", "--task", "t", "--prompt", "x"][..], &panel].concat());
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the first member's turn", || hangs(&e, "m1"));
+    let s = e.status("t");
+    let nn = s["members"][0]["handoff"].as_str().unwrap().to_string();
+    let record = e.task("t").join(format!(".consult.pending-{nn}.json"));
+    let reply = json(&record)["reply"].as_str().unwrap().to_string();
+    let name = Path::new(&reply).file_stem().unwrap().to_str().unwrap();
+    let odd = e.task("t").join(format!("handoffs/{name}.odd"));
+    std::os::unix::fs::symlink("/dev/null", &odd).unwrap();
+    let id = s["id8"].as_str().unwrap();
+    let (code, t) = e.c3(&[
+        "consult", "--task", "t", "--cancel", "--id", id, "--member", &nn,
+    ]);
+    assert_eq!(code, Some(1), "{t}");
+    assert!(t.contains("not cancelled in full"), "{t}");
+    assert!(t.contains(&format!("{name}.odd")), "{t}");
+    let (_, w) = e.c3(&["consult", "--task", "t", "--wait"]);
+    assert_eq!(e.status("t")["members"][0]["state"], "cancelled", "{w}");
+    assert!(record.exists(), "{w}");
+    std::fs::remove_file(&odd).unwrap();
+    e.mode("m1", "");
+    let (code, t) = e.c3(&["consult", "--task", "t", "--prompt", "x"]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(pending(&e.task("t")).is_empty());
+}
+
+// A member that dies while its worktree is being made leaves no worktree behind the panel.
+#[test]
+fn a_member_that_dies_preparing_leaves_no_worktree() {
+    let e = setup("dies-preparing", 2, &[]);
+    let hooks = e.work.join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("post-checkout");
+    let pid = e.work.join("checkout.pid");
+    // the first checkout only
+    let sh = format!(
+        "#!/bin/sh\nset -C\necho $$ 2>/dev/null >'{}' || exit 0\nexec sleep 120\n",
+        pid.display()
+    );
+    std::fs::write(&hook, sh).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["config", "core.hooksPath", hooks.to_str().unwrap()])
+        .output();
+    assert!(o.unwrap().status.success());
+    let panel = [
+        "--panel",
+        "--panel-all",
+        "--panel-order",
+        "roster",
+        "--detach",
+    ];
+    let start = ["consult", "--task", "t", "--prompt", "x", "--rev", "HEAD"];
+    let (code, t) = e.c3(&[&start[..], &panel].concat());
+    assert_eq!(code, Some(0), "{t}");
+    wait_for("the checkout", || {
+        std::fs::read_to_string(&pid).is_ok_and(|t| t.ends_with('\n'))
+    });
+    let path = std::fs::read_link(format!(
+        "/proc/{}/cwd",
+        std::fs::read_to_string(&pid).unwrap().trim()
+    ))
+    .unwrap();
+    let record = pending(&e.task("t"))
+        .iter()
+        .map(|n| json(&e.task("t").join(n)))
+        .find(|r| r["worktree"].as_str() == path.to_str())
+        .expect("a record names the worktree");
+    assert_eq!(record["state"], "reserved");
+    let member = record["pid"].to_string();
+    let signal = |s: &str| {
+        let k = Command::new("kill").args([s, &member]).status();
+        assert!(k.unwrap().success());
+    };
+    signal("-STOP");
+    end(std::fs::read_to_string(&pid).unwrap().trim());
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    signal("-9");
+    let (_, w) = e.c3(&["consult", "--task", "t", "--wait"]);
+    assert_eq!(e.consults("t").len(), 1, "{w}");
+    assert_eq!(worktrees(&e), 0, "{w}");
+    assert!(pending(&e.task("t")).is_empty(), "{w}");
+}
+
+// The start of a detached run with a bare label, and what changes before its background looks: the
+// reviewer it announced runs, or nothing does.
+#[test]
+fn a_detached_run_runs_what_its_start_announced() {
+    let e = setup("announced", 1, &[]);
+    let two = r#"{"roster_version":1,"reviewers":[{"provider":"P1","model":"m1","lab":"l"},{"provider":"P1","model":"m2","lab":"l"}]}"#;
+    std::fs::write(e.work.join("roster.json"), two).unwrap();
+    let at_version = |sh: String| std::fs::write(e.work.join("at-version.sh"), sh).unwrap();
+    let run = |task: &str, who: &[&str]| {
+        let base = ["consult", "--task", task, "--prompt", "x", "--detach"];
+        let (code, t) = e.c3(&[&base[..], who].concat());
+        assert_eq!(code, Some(0), "{t}");
+        assert!(!e.work.join("at-version.sh").exists(), "nothing changed");
+        assert!(t.contains("a single run of P1 :: m1"), "{t}");
+        e.c3(&["consult", "--task", task, "--wait"])
+    };
+    at_version(format!(
+        "env -u C3_CHILD '{}' roster session only 'P1 :: m2' --project",
+        env!("CARGO_BIN_EXE_c3")
+    ));
+    let (code, w) = run("a", &["--provider", "P1"]);
+    assert_eq!(code, Some(0), "{w}");
+    assert_eq!(e.consults("a")[0]["reviewer"]["model"], "m1", "{w}");
+    let (code, t) = e.c3(&[
+        "consult",
+        "--task",
+        "b",
+        "--provider",
+        "P1",
+        "--prompt",
+        "x",
+        "--dry-run",
+    ]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(t.contains("P1 :: m2"), "the session was not changed: {t}");
+
+    // an entry without a model takes the one of the configuration
+    let (code, t) = e.c3(&["roster", "session", "clear", "--project"]);
+    assert_eq!(code, Some(0), "{t}");
+    std::fs::write(
+        e.work.join("roster.json"),
+        r#"{"roster_version":1,"reviewers":[{"provider":"P1","lab":"l"}]}"#,
+    )
+    .unwrap();
+    let config = e.work.join("home/config.toml");
+    at_version(format!(
+        "sed -i 's/^model = \"m1\"/model = \"m2\"/' '{}'",
+        config.display()
+    ));
+    let (code, w) = run("c", &[]);
+    assert_eq!(code, Some(1), "{w}");
+    assert!(w.contains("the start announced P1 :: m1"), "{w}");
+    assert!(!e.task("c").join("sessions.json").exists(), "{w}");
+    assert!(pending(&e.task("c")).is_empty());
 }
 
 // Before its engine turn a member's record names what it does; `--status` says it.

@@ -190,16 +190,20 @@ fn member_early_accept(mo: &Options, m: &crate::panel::member::MemberSpec) -> Re
     }
 
     if !crate::liveness::proc::pid_alive(m.parent_pid as u32, &m.parent_start_time) {
-        let withdrawn = run_fs::remove_file(&path).is_ok();
+        let task_dir = path.parent().unwrap_or(Path::new("."));
+        let left = match release::release(&repo_root, task_dir, &path, By::Recovery) {
+            Release::Kept(why) => {
+                format!(
+                    "could not be withdrawn (the next run consumes it): {}",
+                    why.join("; ")
+                )
+            }
+            _ => "was withdrawn.".to_string(),
+        };
         return Err(format!(
-            "the review panel run that launched this member (pid {}) is gone; this panel member was not started - nothing was started and its recovery record '{}' {}.",
+            "the review panel run that launched this member (pid {}) is gone; this panel member was not started - nothing was started and its recovery record '{}' {left}",
             m.parent_pid,
             path.display(),
-            if withdrawn {
-                "was withdrawn".to_string()
-            } else {
-                "could not be withdrawn (the next run consumes it)".to_string()
-            }
         ));
     }
     Ok(())
