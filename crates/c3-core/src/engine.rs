@@ -200,7 +200,8 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             prompt_delivery: PromptDelivery::PromptFile,
             // kimi -p has no schema flag, so the schema is described in the prompt only.
             schema_transport: vec![SchemaTransport::PromptOnly],
-            effort_vocabulary: "model-tier",
+            // the level travels in the environment (`KIMI_MODEL_THINKING_EFFORT`), not in argv
+            effort_vocabulary: "kimi",
             // kimi -p has NO tool-restriction flag (--yolo/--auto/--plan all refuse to combine with
             // --prompt), so read-only is REQUESTED in the prompt and ENFORCED by the bridge's tree
             // check: any working-tree/collab change during the run fails the run.
@@ -1536,8 +1537,8 @@ impl SubprocessEngine {
     /// completely first, then follow it; answer in the format it requires."`), which keeps a large
     /// review prompt off the Windows command line. Then `--output-format stream-json`, `-m <model>`,
     /// and `-S <thread>` for a continuation (the pointer then names the per-turn repair prompt file).
-    /// kimi -p has no schema flag (prompt-only schema), no effort flag (the model's own
-    /// `default_effort` applies) and no tool-restriction flag (read-only is enforced by the bridge's
+    /// kimi -p has no schema flag (prompt-only schema), no effort flag (the engine passes the level
+    /// in the child's environment, `KIMI_MODEL_THINKING_EFFORT`) and no tool-restriction flag (read-only is enforced by the bridge's
     /// worktree isolation and tree check). No fork.
     fn plan_kimi(&self, r: &Request) -> Result<Argv, EngineError> {
         if let Mode::Fork { .. } = r.mode {

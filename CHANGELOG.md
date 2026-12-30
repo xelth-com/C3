@@ -63,6 +63,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
   effort is sent, and a warning says so.
 - `kimi-for-coding-highspeed`, which has no effort levels, is sent none unless `--native-effort` asks for one.
+- Kimi's own CLI reviews at the highest effort its `config.toml` lists for the model (it ran at the CLI's default, `high`), and a
+  `kimi` worker gets the `--effort` it is given. A model without levels is sent none; a `--native-effort` it does not list is left
+  out with a warning. An effort variable of the coordinator no longer reaches the child.
 - Grok reviews at `xhigh` when `max` or `xhigh` is asked and its own model list names that level (it was `high`).
 - `c3 arena` with a closed pipe (`c3 arena | head`) still queues and sends the votes, and ends with 0.
 - The session-start line about a missing `settings.json` speaks beside any leftover of C3's write, and a very long file name no longer cuts off what to do.
