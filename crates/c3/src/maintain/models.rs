@@ -213,7 +213,9 @@ pub fn collect(env: &dyn Env, roster: &Roster) -> Vec<SourceList> {
                 .map(|l| parse_agy_models(&env.run(&l, &["models"], &[], None).combined()))
                 .unwrap_or_default(),
             "vibe" => crate::consult::effort::vibe_home()
-                .and_then(|h| std::fs::read_to_string(h.join("model_catalog_cache.json")).ok())
+                .and_then(|h| {
+                    c3_core::run_fs::read_bounded_text(h.join("model_catalog_cache.json")).ok()
+                })
                 .map(|text| {
                     let seated: Vec<&str> = roster
                         .entries
@@ -1190,7 +1192,7 @@ pub fn apply_swap(
         ));
     }
     // Abort if the roster changed since the pre-smoke snapshot the gate judged.
-    let current = std::fs::read_to_string(roster_path)
+    let current = c3_core::run_fs::read_bounded_text(roster_path)
         .map_err(|e| format!("could not read the roster ({e})"))?;
     if current != basis {
         return Err("roster changed during the smoke; the swap was not applied".to_string());

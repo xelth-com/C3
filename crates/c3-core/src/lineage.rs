@@ -1322,8 +1322,8 @@ pub fn cli_credential_mechanism(engine: &str) -> &'static str {
                     .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()));
                     h.map(|p| std::path::Path::new(&p).join(".vibe"))
                 });
-            let raw =
-                home.and_then(|h| std::fs::read_to_string(h.join("auth_mechanism.json")).ok());
+            let raw = home
+                .and_then(|h| crate::run_fs::read_bounded_text(h.join("auth_mechanism.json")).ok());
             vibe_credential_mechanism(env_set("MISTRAL_API_KEY"), raw.as_deref())
         }
         "mcode" if env_set("MINIMAX_API_KEY") => "apikey",

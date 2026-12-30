@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 
@@ -1180,6 +1180,40 @@ pub(crate) fn read_copying(mut r: impl Read, sink: Option<(OutputSink, bool)>) -
         }
     }
     all
+}
+
+/// One pipe of a command, read on a thread of its own.
+pub(crate) struct Drain {
+    /// `None` once the answer was given: what still comes is read and thrown away.
+    read: Arc<Mutex<Option<Vec<u8>>>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Drain {
+    pub(crate) fn of(mut pipe: impl Read + Send + 'static) -> Drain {
+        let read = Arc::new(Mutex::new(Some(Vec::new())));
+        let into = read.clone();
+        let thread = std::thread::spawn(move || {
+            let mut buf = [0u8; 16 * 1024];
+            while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                if let Some(all) = into.lock().ok().as_mut().and_then(|g| g.as_mut()) {
+                    all.extend_from_slice(&buf[..n]);
+                }
+            }
+        });
+        Drain { read, thread }
+    }
+
+    /// What was read until the pipe closed or `by` came, and whether the pipe is still open.
+    pub(crate) fn take(self, by: Instant) -> (String, bool) {
+        while !self.thread.is_finished() && Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let open = !self.thread.is_finished();
+        let bytes = self.read.lock().ok().and_then(|mut b| b.take());
+        let bytes = bytes.unwrap_or_default();
+        (String::from_utf8_lossy(&bytes).into_owned(), open)
+    }
 }
 
 /// [`run_registered`]; `pipes: false` (tests) gives the child no stdout / stderr at all - as a
@@ -2805,5 +2839,28 @@ mod tests {
             group,
         );
         assert!(got.is_empty(), "{got:?}");
+    }
+
+    #[test]
+    fn nothing_is_kept_of_a_pipe_after_the_answer() {
+        struct Endless(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+        impl std::io::Read for Endless {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                std::thread::sleep(Duration::from_millis(5));
+                let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(if n < 400 { buf.len() } else { 0 })
+            }
+        }
+        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = || reads.load(std::sync::atomic::Ordering::SeqCst);
+        let pipe = Drain::of(Endless(reads.clone()));
+        let kept = pipe.read.clone();
+        let (text, open) = pipe.take(Instant::now() + Duration::from_millis(100));
+        assert!(open && !text.is_empty());
+        let then = count();
+        while count() < then + 3 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(kept.lock().unwrap().is_none(), "still read, not kept");
     }
 }

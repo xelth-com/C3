@@ -23,7 +23,7 @@
 //! CRITICAL: stdout is JSON-RPC only. All logging goes to stderr and only when
 //! `C3_DEBUG=1`.
 
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -1506,40 +1506,6 @@ struct CliResult {
 /// How long the output of an ended command is still waited for.
 const PIPE_GRACE: Duration = Duration::from_secs(5);
 
-/// One pipe of a command, read on a thread of its own.
-struct Drain {
-    /// `None` once the answer was given: what still comes is read and thrown away.
-    read: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
-    thread: std::thread::JoinHandle<()>,
-}
-
-impl Drain {
-    fn of(mut pipe: impl Read + Send + 'static) -> Drain {
-        let read = std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new())));
-        let into = read.clone();
-        let thread = std::thread::spawn(move || {
-            let mut buf = [0u8; 16 * 1024];
-            while let Ok(n @ 1..) = pipe.read(&mut buf) {
-                if let Some(all) = into.lock().ok().as_mut().and_then(|g| g.as_mut()) {
-                    all.extend_from_slice(&buf[..n]);
-                }
-            }
-        });
-        Drain { read, thread }
-    }
-
-    /// What was read until the pipe closed or `by` came, and whether the pipe is still open.
-    fn take(self, by: Instant) -> (String, bool) {
-        while !self.thread.is_finished() && Instant::now() < by {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let open = !self.thread.is_finished();
-        let bytes = self.read.lock().ok().and_then(|mut b| b.take());
-        let bytes = bytes.unwrap_or_default();
-        (String::from_utf8_lossy(&bytes).into_owned(), open)
-    }
-}
-
 /// Re-invoke this executable with `argv`, capturing stdout/stderr and enforcing a
 /// timeout by polling `try_wait` (no extra dependency). The child inherits the
 /// environment and this process's working directory; its stdin is closed.
@@ -1556,8 +1522,8 @@ fn run_cli(argv: &[String], timeout: Duration) -> Result<CliResult, String> {
         .map_err(|e| format!("failed to spawn c3: {e}"))?;
 
     // Drain both pipes on threads so a full pipe never deadlocks the wait loop.
-    let out_pipe = Drain::of(child.stdout.take().expect("stdout piped"));
-    let err_pipe = Drain::of(child.stderr.take().expect("stderr piped"));
+    let out_pipe = crate::bounded::Drain::of(child.stdout.take().expect("stdout piped"));
+    let err_pipe = crate::bounded::Drain::of(child.stderr.take().expect("stderr piped"));
 
     let start = Instant::now();
     let mut timed_out = false;
@@ -2152,35 +2118,12 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let pipe = Drain::of(child.stdout.take().unwrap());
+        let pipe = crate::bounded::Drain::of(child.stdout.take().unwrap());
         child.wait().unwrap();
         let start = Instant::now();
         let (text, open) = pipe.take(start + Duration::from_secs(1));
         assert_eq!((text.as_str(), open), ("said\n", true));
         assert!(start.elapsed() < Duration::from_secs(10));
-    }
-
-    #[test]
-    fn nothing_is_kept_of_a_pipe_after_the_answer() {
-        struct Endless(std::sync::Arc<std::sync::atomic::AtomicUsize>);
-        impl Read for Endless {
-            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-                std::thread::sleep(Duration::from_millis(5));
-                let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                Ok(if n < 400 { buf.len() } else { 0 })
-            }
-        }
-        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count = || reads.load(std::sync::atomic::Ordering::SeqCst);
-        let pipe = Drain::of(Endless(reads.clone()));
-        let kept = pipe.read.clone();
-        let (text, open) = pipe.take(Instant::now() + Duration::from_millis(100));
-        assert!(open && !text.is_empty());
-        let then = count();
-        while count() < then + 3 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(kept.lock().unwrap().is_none(), "still read, not kept");
     }
 
     #[test]

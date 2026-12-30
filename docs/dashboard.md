@@ -31,7 +31,7 @@ unused longest goes first; never sent). The repository you start the command in 
 where they were started, in `.collab` and in `.c3/collab`. A folder that is gone is skipped, a repository in the temp
 directory is not kept. A run that several worktrees carry counts once.
 
-**What it cannot read** it names, and calls unknown what depends on it. Only regular files up to 64 MB are read. While a
+**What it cannot read** it names, and calls unknown what depends on it (a quota reading: who is out). Only regular files up to 64 MB are read. While a
 slow collection runs the page keeps the last state and says since when.
 
 **What it never shows.** Credentials or the names of their variables, endpoints, vendor messages, replies, briefs or other
