@@ -1044,22 +1044,6 @@ fn the_sender_cleans_up_before_it_sends() {
     assert!(posts.lock().unwrap().is_empty());
 }
 
-// The sender reads what it may send or remove: an acknowledged file with no queued one beside it is
-// taken by its name, so what it holds is never read (a folder gains one per decided case).
-#[test]
-fn a_lone_acknowledged_file_is_not_read() {
-    let d = Scratch::new("lone-ok");
-    d.put_key(KeyFileName::Active, 1, INTAKE);
-    let lone = format!("{}.ok", "3".repeat(64));
-    std::fs::create_dir_all(d.folder(1)).unwrap();
-    std::fs::write(d.folder(1).join(&lone), "not a message").unwrap();
-    let (t, posts) = tools(|_, _| panic!("nothing here is due"));
-    let run = Run::with(true, INTAKE, d.home(), t);
-    assert_eq!(run.sender().as_deref(), None);
-    assert!(d.folder(1).join(&lone).exists());
-    assert!(posts.lock().unwrap().is_empty());
-}
-
 // K6: what C2 removes when it writes - acknowledged snapshots of the same case the new one stands for.
 #[test]
 fn prune_removes_acknowledged_subsets_alone() {

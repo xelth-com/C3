@@ -8,7 +8,7 @@
 //! or a key file that is too long, is [`FileRead::Unreadable`], never "not there"; what a message
 //! file holds is read from its content ([`Slot`], R44).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use c3_votes::{CaseMessage, Name, VoterId};
 use c3_votes_client::rows::{
     self, decode_key_file, decode_message_file, encode_key_file, encode_message_file, key_view,
     message_file_name, with_due, DropOp, FileNow, FileRead, Folder, KeyFile, KeyFileName, KeyRef,
-    KeyView, Listed, Make, PruneEntry, RetireOp, Slot, LOCK_FILE, MESSAGE_DIR, OK_SUFFIX,
+    KeyView, Listed, Make, PruneEntry, RetireOp, Slot, LOCK_FILE, MESSAGE_DIR,
 };
 
 use crate::telemetry::spool::{lock_within, FileLock};
@@ -401,8 +401,8 @@ impl Home {
 
     // --------------------------------------------------------------------- the message files
 
-    /// The names of the files of `folder`, sorted. A folder that is not there is empty.
-    fn names_of(&self, folder: &Path) -> io::Result<Vec<String>> {
+    /// Every file of `folder` with what it holds, by name. A folder that is not there is empty.
+    fn files_of(&self, folder: &Path) -> io::Result<Vec<(String, FileRead)>> {
         let rd = match fs::read_dir(folder) {
             Ok(rd) => rd,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -410,22 +410,14 @@ impl Home {
         };
         let mut out = Vec::new();
         for e in rd {
-            out.push(e?.file_name().to_string_lossy().into_owned());
+            let e = e?;
+            out.push((
+                e.file_name().to_string_lossy().into_owned(),
+                read_file(&e.path()),
+            ));
         }
-        out.sort();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
-    }
-
-    /// Every file of `folder` with what it holds, by name. A folder that is not there is empty.
-    fn files_of(&self, folder: &Path) -> io::Result<Vec<(String, FileRead)>> {
-        Ok(self
-            .names_of(folder)?
-            .into_iter()
-            .map(|file| {
-                let read = read_file(&folder.join(&file));
-                (file, read)
-            })
-            .collect())
     }
 
     /// The folders under `arena-msg/`, as the rows take them.
@@ -442,28 +434,12 @@ impl Home {
                 continue;
             }
             let name = e.file_name().to_string_lossy().into_owned();
-            let dir = e.path();
-            let names = self.names_of(&dir)?;
-            let present: HashSet<&str> = names.iter().map(String::as_str).collect();
-            let files = names
-                .iter()
-                .map(|file| {
-                    // A `<name>.ok` with no queued `<name>` beside it is never sent and never decides
-                    // anything, and a folder gains one per decided case for good: it is taken by its
-                    // name alone and not read (C2 reads it itself when it writes that name).
-                    let lone = file
-                        .strip_suffix(OK_SUFFIX)
-                        .filter(|stem| !present.contains(stem))
-                        .and_then(Name::from_hex);
-                    let listed = match lone {
-                        Some(name) => Listed::Message {
-                            name,
-                            ok: true,
-                            due: 0,
-                        },
-                        None => Listed::of(file, &name, &read_file(&dir.join(file))),
-                    };
-                    (file.clone(), listed)
+            let files = self
+                .files_of(&e.path())?
+                .into_iter()
+                .map(|(file, read)| {
+                    let listed = Listed::of(&file, &name, &read);
+                    (file, listed)
                 })
                 .collect();
             out.push(Folder { name, files });
