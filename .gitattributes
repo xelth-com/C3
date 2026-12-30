@@ -6,3 +6,5 @@ crates/c3-core/schemas/*.json text eol=lf
 crates/c3-core/tests/fixtures/** -text
 crates/c3/tests/fixtures/** -text
 crates/c3-votes/vectors/** -text
+# xelth.com holds the same bytes and tests their SHA-256.
+docs/arena-names.json text eol=lf
