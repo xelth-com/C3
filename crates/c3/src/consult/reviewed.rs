@@ -2508,6 +2508,15 @@ mod tests {
         let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
         assert!(p.contains("+SHARED-TEXT"), "{p}");
         git_capture(&r, &["config", "--unset", "core.excludesFile"]).unwrap();
+        // a rule in another case names the file where git is told to ignore the case, only there
+        for (any_case, shown) in [("false", true), ("true", false)] {
+            git_capture(&r, &["config", "core.ignoreCase", any_case]).unwrap();
+            std::fs::write(r.join(".c3/.gitignore"), "SHARED.local.md\n").unwrap();
+            let p = String::from_utf8(render_patch(&r, &range, &ex).unwrap()).unwrap();
+            assert_eq!(p.contains("+SHARED-TEXT"), shown, "{any_case}: {p}");
+        }
+        git_capture(&r, &["config", "core.ignoreCase", "false"]).unwrap();
+        std::fs::remove_file(r.join(".c3/.gitignore")).unwrap();
 
         // the working tree: the tracked document's change is in, an untracked file beside it is not
         write(".c3/CONNECTOR_HOOK.md", "HOOK-CONTRACT-2\n");
