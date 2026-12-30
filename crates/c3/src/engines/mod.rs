@@ -21,6 +21,7 @@ pub mod qwen;
 pub(crate) mod stream;
 pub mod subprocess;
 pub mod tree_check;
+pub(crate) mod turn_mark;
 pub mod vibe;
 pub mod worktree;
 pub mod zcode;

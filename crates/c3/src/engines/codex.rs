@@ -349,13 +349,8 @@ fn is_uuid(s: &str) -> bool {
 /// `{"msg":{...}}`-wrapped shape.
 pub fn parse_thread_id(events_text: &str) -> String {
     for line in events_text.split(['\r', '\n']) {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('{') {
+        let Some(obj) = super::stream::record(line) else {
             continue;
-        }
-        let obj: serde_json::Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => continue,
         };
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
         if ty == "thread.started" {
@@ -486,13 +481,8 @@ pub fn find_thread_in_rollouts(
 pub fn parse_error(events_text: &str) -> String {
     let mut found = String::new();
     for line in events_text.split(['\r', '\n']) {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('{') {
+        let Some(obj) = super::stream::record(line) else {
             continue;
-        }
-        let obj: serde_json::Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => continue,
         };
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
         if ty == "error" {
@@ -523,13 +513,8 @@ pub fn parse_usage(events_text: &str) -> Option<Usage> {
         if !line.contains("turn.completed") {
             continue;
         }
-        let trimmed = line.trim();
-        if !trimmed.starts_with('{') {
+        let Some(obj) = super::stream::record(line) else {
             continue;
-        }
-        let obj: serde_json::Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => continue,
         };
         if obj.get("type").and_then(|v| v.as_str()) != Some("turn.completed") {
             continue;
@@ -587,13 +572,8 @@ fn strip_reply_fence(t: &str) -> String {
 pub fn salvage_partial(events_text: &str) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     for line in events_text.split(['\r', '\n']) {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('{') {
+        let Some(obj) = super::stream::record(line) else {
             continue;
-        }
-        let obj: serde_json::Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => continue,
         };
         if obj.get("type").and_then(|v| v.as_str()) != Some("item.completed") {
             continue;

@@ -569,13 +569,27 @@ pub struct VibeEvents {
     pub session: String,
     /// Any in-stream error text.
     pub error: String,
+    /// `error` is C3's own general text: an error record was seen that says nothing, so whatever the
+    /// export or stderr names is the better cause.
+    pub error_silent: bool,
+    /// Why the stream alone does not show a WORKER's turn finished, `''` when it does: the last thing
+    /// the main session did has to be a committed message, with no call in flight.
+    pub unfinished: String,
 }
 
 impl VibeEvents {
+    /// What an error record said, `''` when none did.
+    fn said(&self) -> &str {
+        if self.error_silent {
+            ""
+        } else {
+            &self.error
+        }
+    }
+
     /// The answer of the turn: the committed text after the last completed read, all of the text
-    /// when the turn made no call. Blank: the turn produced none. Vibe writes no end record, so
-    /// this is the one evidence of a finished turn - a reviewer's reply and a worker's verdict
-    /// both rest on it (F35-1 of release-0.2.24).
+    /// when the turn made no call. Blank: the turn produced none (F35-1 of release-0.2.24). A worker's
+    /// verdict has a rule of its own ([`vibe_worker_verdict`]).
     pub fn answer(&self) -> &str {
         if self.effects > 0 {
             &self.final_text
@@ -631,6 +645,9 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
     let mut open_anon: VecDeque<usize> = VecDeque::new();
     // an `error` record that said nothing was seen (F41-1)
     let mut silent_error = false;
+    // the record each entry of `items` last did something in: first seen, a message written, a call
+    // that came to its end (a later update of a closed call is none)
+    let mut acted: Vec<usize> = Vec::new();
     let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
 
@@ -693,6 +710,9 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
                             name: n,
                         } = &mut items[at]
                         {
+                            if !effect_closed(s) && effect_closed(&status) {
+                                acted[at] = i;
+                            }
                             *s = status;
                             if !kind.is_empty() {
                                 *k = kind;
@@ -706,6 +726,7 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
                     None => {
                         let open = !effect_closed(&status);
                         items.push(VibeItem::Effect { status, kind, name });
+                        acted.push(i);
                         let at = items.len() - 1;
                         if keys.is_empty() && open {
                             open_anon.push_back(at);
@@ -725,9 +746,13 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
                 let keep = message_kept(&obj);
                 let key = format!("message:{id}");
                 match by_key.get(&key).copied().filter(|_| !id.is_empty()) {
-                    Some(at) => items[at] = VibeItem::Message { text, keep },
+                    Some(at) => {
+                        items[at] = VibeItem::Message { text, keep };
+                        acted[at] = i;
+                    }
                     None => {
                         items.push(VibeItem::Message { text, keep });
+                        acted.push(i);
                         if !id.is_empty() {
                             by_key.insert(key, items.len() - 1);
                         }
@@ -751,17 +776,20 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
                 }
             }
             _ => {
-                if r.error.is_empty() {
-                    if let Some(e) = obj.get("error").and_then(|v| v.as_str()) {
-                        r.error = e.to_string();
-                    }
+                // a text that is not blank or a structured value that is not empty; a flag or a number
+                // is no error
+                let error = obj.get("error").filter(|e| e.is_string() || e.is_object());
+                if let Some(says) = error.and_then(error_text).filter(|_| r.error.is_empty()) {
+                    r.error = says;
                 }
             }
         }
     }
     if r.error.is_empty() && silent_error {
         r.error = "the vibe stream holds an error record".to_string();
+        r.error_silent = true;
     }
+    r.unfinished = unfinished(&items, &acted);
     // (0.2.16, F02-4) The answer is the committed text after the last COMPLETED READ: a denied,
     // failed, cancelled or skipped call, or Vibe's own bookkeeping (a todo, a tool discovery), after
     // the final message read nothing, so it does not void the answer. A call keeps the place it was
@@ -791,6 +819,100 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
         }
     }
     (r, items)
+}
+
+/// Why a stream does not end as a worker's finished turn does (`acted`: the record each of `items`
+/// last did something in), `''` when it does. A call that did nothing - failed, denied, cancelled,
+/// skipped - or only kept the todo list after the last message does not count against it.
+fn unfinished(items: &[VibeItem], acted: &[usize]) -> String {
+    let in_flight = items
+        .iter()
+        .any(|it| matches!(it, VibeItem::Effect { status, .. } if !effect_closed(status)));
+    let last_of = |want: &dyn Fn(&VibeItem) -> bool| {
+        let hits = items.iter().zip(acted).filter(|(it, _)| want(it));
+        hits.map(|(_, at)| *at).max()
+    };
+    let committed = last_of(
+        &|it| matches!(it, VibeItem::Message { text, keep: true } if !text.trim().is_empty()),
+    );
+    let other = last_of(&|it| match it {
+        VibeItem::Message { keep, .. } => !keep,
+        VibeItem::Effect { status, kind, name } => {
+            status == "completed" && kind != "todo" && name != "todo"
+        }
+    });
+    if in_flight {
+        "a tool call was still in flight at its end"
+    } else if committed.is_none() {
+        "it holds no committed message"
+    } else if other > committed {
+        "its last committed message is not the last thing the session did"
+    } else {
+        ""
+    }
+    .to_string()
+}
+
+/// What a worker's `export.json` was found to be: the export, or why it could not be read.
+pub type WorkerExport = Result<VibeExport, String>;
+
+/// Whether a Vibe WORKER's turn finished, and why not. An error in the stream or the export: no. With
+/// an export its `outcome` decides - only `finished` is done, whatever text the stream ends with (a turn
+/// stopped at `--max-turns` has one too); it is the engine's own end record, so a damaged line elsewhere
+/// does not undo it. Without one the stream has to be whole and to end as [`VibeEvents::unfinished`]
+/// asks. `Ok(false)`: nothing at all shows an end.
+pub fn vibe_worker_verdict(
+    events: &VibeEvents,
+    export: Option<&WorkerExport>,
+) -> Result<bool, String> {
+    if !events.said().is_empty() {
+        return Err(format!("vibe error - {}", one_line(events.said())));
+    }
+    let exported = match export {
+        Some(Err(why)) => return Err(why.clone()),
+        Some(Ok(e)) => Some(e),
+        None => None,
+    };
+    if let Some(e) = exported.filter(|e| !e.error.is_empty()) {
+        return Err(format!("vibe error - {}", one_line(&e.error)));
+    }
+    if events.error_silent {
+        return Err(events.error.clone());
+    }
+    if let Some(e) = exported {
+        if e.outcome == "finished" {
+            return Ok(true);
+        }
+        let named = |v: &str| {
+            if v.is_empty() {
+                "none".to_string()
+            } else {
+                format!("'{}'", one_line(v))
+            }
+        };
+        return Err(format!(
+            "vibe did not finish the turn (export.json: outcome {}, stop reason {})",
+            named(&e.outcome),
+            named(&e.stop_reason)
+        ));
+    }
+    if !events.malformed.is_empty() {
+        return Err(format!(
+            "the vibe event stream is damaged: {}",
+            events.malformed
+        ));
+    }
+    if events.records == 0 {
+        return Ok(false);
+    }
+    if events.unfinished.is_empty() {
+        Ok(true)
+    } else {
+        Err(format!(
+            "vibe wrote no export.json, and its event stream does not end as a finished turn: {}",
+            events.unfinished
+        ))
+    }
 }
 
 /// Parse one vibe streaming NDJSON output.
@@ -841,11 +963,12 @@ pub fn parse_vibe_export(raw: &str) -> Option<VibeExport> {
     });
     let err = match obj.get("error") {
         Some(Value::String(s)) => s.clone(),
-        Some(Value::Object(m)) => m
+        // its message, else all of it (an empty object says nothing)
+        Some(v @ Value::Object(m)) => m
             .get("message")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_string(),
+            .and_then(error_text)
+            .or_else(|| error_text(v))
+            .unwrap_or_default(),
         _ => String::new(),
     };
     Some(VibeExport {
@@ -950,6 +1073,20 @@ pub fn vibe_turn_outcome(
     o
 }
 
+/// The cause a failed turn names, on one line: what an error record of the stream said, else the
+/// export's error, else stderr's; an error record that said nothing only when none of them speaks.
+fn named_error(events: &VibeEvents, export: Option<&VibeExport>, stderr_text: &str) -> String {
+    [
+        one_line(events.said()),
+        one_line(export.map_or("", |e| e.error.as_str())),
+        vibe_stderr_error(stderr_text),
+        one_line(&events.error),
+    ]
+    .into_iter()
+    .find(|s| !s.is_empty())
+    .unwrap_or_default()
+}
+
 fn vibe_turn_verdict(
     events: &VibeEvents,
     export: Option<&VibeExport>,
@@ -989,17 +1126,11 @@ fn vibe_turn_verdict(
     }
 
     if exit_code != 0 {
-        let msg = if !events.error.is_empty() {
-            one_line(&events.error)
-        } else if export.is_some_and(|e| !e.error.is_empty()) {
-            one_line(&export.unwrap().error)
+        let named = named_error(events, export, stderr_text);
+        let msg = if named.is_empty() {
+            format!("vibe exit {exit_code}")
         } else {
-            let e = vibe_stderr_error(stderr_text);
-            if e.is_empty() {
-                format!("vibe exit {exit_code}")
-            } else {
-                e
-            }
+            named
         };
         fail(
             &mut o,
@@ -1014,11 +1145,16 @@ fn vibe_turn_verdict(
     }
 
     if !events.error.is_empty() {
+        let msg = if events.error_silent {
+            named_error(events, export, stderr_text)
+        } else {
+            events.error.clone()
+        };
         fail(
             &mut o,
-            &format!("vibe error - {}", one_line(&events.error)),
+            &format!("vibe error - {}", one_line(&msg)),
             "",
-            std::slice::from_ref(&events.error),
+            std::slice::from_ref(&msg),
         );
         if is_session {
             o.thread_candidate = session;
@@ -1705,6 +1841,94 @@ mod tests {
             "{\"type\":\"error\",\"message\":\"last\"}"
         );
         assert_eq!(read_vibe_events(three, false).error, "later");
+    }
+
+    /// (@1007) An error record that says nothing leaves the cause to the export, then to stderr - at
+    /// exit 0 and above -, and stays an error when neither names one.
+    #[test]
+    fn a_silent_error_record_does_not_hide_the_named_cause() {
+        let e = read_vibe_events("{\"type\":\"error\",\"message\":null}", false);
+        assert!(e.error_silent && !e.error.is_empty());
+        let ex = parse_vibe_export(r#"{"error":{"message":"monthly quota exhausted"}}"#).unwrap();
+        for code in [0, 1] {
+            let t = vibe_turn_outcome(&e, Some(&ex), code, "Error: other", "");
+            assert!(t.outcome.contains("monthly quota exhausted"), "{t:?}");
+            let t = vibe_turn_outcome(&e, None, code, "Error: rate limit reached", "");
+            assert!(t.outcome.contains("rate limit reached"), "{t:?}");
+            let t = vibe_turn_outcome(&e, None, code, "", "");
+            assert!(!t.ok && t.outcome.contains("error record"), "{t:?}");
+        }
+        // one that speaks stays before both
+        let e = read_vibe_events("{\"type\":\"error\",\"message\":\"said\"}", false);
+        let t = vibe_turn_outcome(&e, Some(&ex), 1, "Error: other", "");
+        assert!(!e.error_silent && t.outcome.contains("said"), "{t:?}");
+        // an export's structured error without a message is told as it is
+        let ex = parse_vibe_export(r#"{"error":{"code":529}}"#).unwrap();
+        assert!(ex.error.contains("529"));
+        assert!(parse_vibe_export(r#"{"error":{}}"#)
+            .unwrap()
+            .error
+            .is_empty());
+    }
+
+    /// (@1001) The `error` member of another record: a text that is not blank, or a structured value
+    /// that holds something.
+    #[test]
+    fn an_error_member_counts_when_it_says_something() {
+        let read = |v: &str| {
+            read_vibe_events(&format!("{{\"type\":\"status\",\"error\":{v}}}"), false).error
+        };
+        assert_eq!(read("\" gone \""), "gone");
+        assert!(read(r#"{"code":500}"#).contains("500"));
+        for nothing in ["null", "\"  \"", "{}", "false", "0", "[]"] {
+            assert_eq!(read(nothing), "", "{nothing}");
+        }
+    }
+
+    /// (@990, @1003) A worker's turn is finished by its export, and without one only by a stream whose
+    /// last deed is a committed message.
+    #[test]
+    fn a_workers_verdict_rests_on_the_export_or_on_the_last_deed() {
+        let verdict = |stream: &str, export: Option<&str>| {
+            let export = export.map(|e| parse_vibe_export(e).ok_or("unreadable".to_string()));
+            vibe_worker_verdict(&read_vibe_events(stream, false), export.as_ref())
+        };
+        let done = |id, status| effect(id, id, "file_edit", "file_system.edit", status);
+        let say = |id, text| msg(id, SID, text, "");
+        let spoken = [done("e1", "completed"), say("m1", "All done.")].join("\n");
+        assert_eq!(verdict(&spoken, None), Ok(true));
+        assert_eq!(verdict(&spoken, Some(EXPORT)), Ok(true));
+        let limit = r#"{"outcome":"turn_limit","stop_reason":"max_turns"}"#;
+        let why = verdict(&spoken, Some(limit)).unwrap_err();
+        assert!(
+            why.contains("'turn_limit'") && why.contains("'max_turns'"),
+            "{why}"
+        );
+        assert!(verdict(&spoken, Some("{}")).is_err());
+        assert!(verdict(&spoken, Some("not json")).is_err());
+        let failed = r#"{"outcome":"finished","error":"boom"}"#;
+        assert!(verdict(&spoken, Some(failed)).unwrap_err().contains("boom"));
+        // the export is the end record: no last message, a damaged line - finished all the same
+        let silent = format!("{}\n{{\"type\":\n", done("e1", "completed"));
+        assert_eq!(verdict(&silent, Some(EXPORT)), Ok(true));
+        assert!(verdict(&silent, None).unwrap_err().contains("line 2"));
+        // without one: a call in flight, a call done after the message, a message not settled
+        let announced = [say("m1", "I will edit it."), done("e1", "running")];
+        let why = verdict(&announced.join("\n"), None).unwrap_err();
+        assert!(why.contains("in flight"), "{why}");
+        let ended = [announced.join("\n"), done("e1", "completed")].join("\n");
+        assert!(verdict(&ended, None).unwrap_err().contains("last thing"));
+        let drafting = msg("m2", SID, "and", r#","generationStatus":"running""#);
+        let drafting = [spoken.clone(), drafting].join("\n");
+        assert!(verdict(&drafting, None).unwrap_err().contains("last thing"));
+        // a late update of a closed call and the todo list are no deed
+        let late = [
+            spoken,
+            done("e1", "completed"),
+            effect("e2", "e2", "todo", "todo", "completed"),
+        ];
+        assert_eq!(verdict(&late.join("\n"), None), Ok(true));
+        assert_eq!(verdict("", None), Ok(false));
     }
 
     #[test]

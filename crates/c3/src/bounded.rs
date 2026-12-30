@@ -845,8 +845,18 @@ impl ScanChildren {
 /// Where the process table gives no start time for it, or one from before the spawn (the clock was set
 /// back), it is stopped by its held pid.
 pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) -> Stopped {
+    stop_known_tree(pid, spawned_at, None)
+}
+
+/// [`stop_held_tree`] with the start time the caller read when it launched the child (`started`), for a
+/// process table that gives none now.
+pub(crate) fn stop_known_tree(
+    pid: u32,
+    spawned_at: DateTime<Utc>,
+    started: Option<DateTime<Utc>>,
+) -> Stopped {
     let first = live_table();
-    let root = HeldRoot::find(&first, pid, spawned_at);
+    let root = HeldRoot::find(&first, pid, spawned_at, started);
     let _held = match root.child.start {
         Some(at) if !root.foreign => crate::liveness::proc::terminate_started(pid, at),
         // (F03-4 of release-0.2.23) whatever its start time says: the caller holds the pid. What is
@@ -901,13 +911,16 @@ pub(crate) struct HeldRoot {
 
 impl HeldRoot {
     /// The child `pid`, spawned just after `spawned_at`: its start is the one `table` gives, or, for one
-    /// that has exited, what its handle says.
+    /// that has exited, the one read at its launch (`started`), or else what its handle says.
     pub(crate) fn find(
         table: &Result<Vec<ScanProc>, String>,
         pid: u32,
         spawned_at: DateTime<Utc>,
+        started: Option<DateTime<Utc>>,
     ) -> HeldRoot {
-        HeldRoot::find_with(table, pid, spawned_at, started_held)
+        HeldRoot::find_with(table, pid, spawned_at, |p| {
+            started.or_else(|| started_held(p))
+        })
     }
 
     fn find_with(
@@ -1834,10 +1847,14 @@ mod tests {
     fn a_root_older_than_its_spawn_is_not_the_child() {
         let table = Ok(vec![row(100, 1, 1000), row(101, 100, 1001)]);
         let at = |s: i64| DateTime::from_timestamp(s, 0).unwrap();
-        let find = |pid, spawned| HeldRoot::find(&table, pid, at(spawned));
+        let find = |pid, spawned| HeldRoot::find(&table, pid, at(spawned), None);
         let (ours, none) = (find(100, 1000), find(9_000_001, 1000));
         assert_eq!((ours.child.start, ours.foreign), (Some(at(1000)), false));
         assert_eq!((none.child.start, none.foreign), (None, false));
+        // (@935) one the table no longer gives a start for has the one read at its launch
+        let launched = |pid, start| HeldRoot::find(&table, pid, at(1000), Some(at(start)));
+        assert_eq!(launched(9_000_001, 1001).child.start, Some(at(1001)));
+        assert_eq!(launched(100, 1001).child.start, Some(at(1000)));
         let foreign = find(100, 1010);
         assert!(foreign.foreign);
         let got = stop_descendants(&foreign, table, &[], 1, |_| false);
@@ -2480,7 +2497,7 @@ mod tests {
         };
         let spawned = DateTime::from_timestamp(started.timestamp() - 5, 0).unwrap();
         let gone = [(pid, started)];
-        let root = HeldRoot::find(&table(), root, spawned);
+        let root = HeldRoot::find(&table(), root, spawned, None);
         let got = stop_descendants(&root, table(), &gone, 3, |_| false);
         assert!(got.terminated.is_empty() && got.unknown.is_empty() && got.finished);
         assert!(other.try_wait().unwrap().is_none(), "it still runs");

@@ -46,6 +46,54 @@ pub(crate) fn stream_line_in(raw: &str, plugin: bool) -> StreamLine {
     }
 }
 
+/// The record a line holds, `None` for a blank, foreign or damaged one: what a reader takes that only
+/// looks for records and leaves the count of the others to somebody else.
+pub(crate) fn record(raw: &str) -> Option<Value> {
+    match stream_line(raw) {
+        StreamLine::Record(v) => Some(v),
+        _ => None,
+    }
+}
+
+/// The numbers (1-based) of the damaged lines of a stream. `cut_allowed`: the last record line may be
+/// cut (an attempt that was stopped or failed) and is not counted.
+pub(crate) fn damaged_lines(text: &str, cut_allowed: bool) -> Vec<usize> {
+    let lines = stream_lines(text);
+    let last = last_record_line(&lines).filter(|_| cut_allowed);
+    (0..lines.len())
+        .filter(|i| Some(*i) != last)
+        .filter(|i| !lines[*i].trim().is_empty() && stream_line(lines[*i]) == StreamLine::Damaged)
+        .map(|i| i + 1)
+        .collect()
+}
+
+/// The time of a stream's last event (`ts`/`timestamp`/`time`/`created_at`/`at` of its last record),
+/// `""` when there is none. A log line or a cut record after it does not hide it; the plugin's
+/// spelling looks at the last line only.
+pub(crate) fn last_event_time(text: &str) -> String {
+    last_event_time_in(text, c3_core::spelling::plugin())
+}
+
+/// [`last_event_time`] with the plugin mode given.
+fn last_event_time_in(text: &str, plugin: bool) -> String {
+    let looked_at = if plugin { 1 } else { usize::MAX };
+    let last = stream_lines(text)
+        .into_iter()
+        .rev()
+        .filter(|l| !l.trim().is_empty())
+        .take(looked_at)
+        .find_map(|l| match stream_line_in(l, plugin) {
+            StreamLine::Record(v) => Some(v),
+            _ => None,
+        });
+    ["ts", "timestamp", "time", "created_at", "at"]
+        .iter()
+        .filter_map(|k| last.as_ref()?.get(k)?.as_str())
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// The line the live reader hands a tracker of tool calls: stripped as [`stream_line`] strips it
 /// before a record, so whatever the final reader reads, the stall timer sees too (F33-5 of
 /// release-0.2.24). The plugin's spelling strips nothing but whitespace, as its strict rule has it.
@@ -291,6 +339,34 @@ pub(crate) mod tests {
             Some(2)
         );
         assert_eq!(last_record_line(&[log, log]), None);
+    }
+
+    /// (@983) What follows the last record - a log line, a colour code in front, a cut record - does
+    /// not hide its time.
+    #[test]
+    fn the_time_of_the_last_event_is_the_last_records() {
+        let first = r#"{"type":"a","ts":"T1"}"#;
+        let last = r#"{"type":"b","timestamp":"T2"}"#;
+        for tail in ["", log_line(), "{\"type\":", "\x1b[39m"] {
+            let text = format!("{first}\n{last}\n{tail}\n");
+            assert_eq!(last_event_time_in(&text, false), "T2", "{tail:?}");
+        }
+        let prefixed = format!("{first}\n\x1b[39m{last}\n");
+        assert_eq!(last_event_time_in(&prefixed, false), "T2");
+        assert_eq!(last_event_time_in("", false), "");
+        assert_eq!(last_event_time_in("{\"type\":\"a\"}\n", false), "");
+        // the plugin's rule: the last line, as it is
+        assert_eq!(last_event_time_in(&format!("{last}\n"), true), "T2");
+        let noisy = format!("{last}\n{}\n", log_line());
+        assert_eq!(last_event_time_in(&noisy, true), "");
+    }
+
+    #[test]
+    fn the_damaged_lines_are_numbered_as_an_editor_does() {
+        let text = format!("{{\"a\":1}}\r\n{{\"b\":\r\n{}\n{{\"c\":\n", log_line());
+        assert_eq!(damaged_lines(&text, false), [2, 4]);
+        assert_eq!(damaged_lines(&text, true), [2]);
+        assert!(damaged_lines("", false).is_empty());
     }
 
     #[test]

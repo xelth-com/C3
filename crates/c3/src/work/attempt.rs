@@ -152,15 +152,29 @@ pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> R
     };
     let made = f.metadata().map(|m| contain::identity(&m));
     if let Err(e) = contain::write_hook(&mut f, bytes).and_then(|()| f.sync_all()) {
+        // the half that was written goes, by what it is and not by its name alone; a file that took the
+        // name meanwhile stays
         drop(f);
-        let now = contain::open_file_in(dir, &at)
-            .ok()
-            .and_then(|f| f.metadata().ok())
-            .map(|m| contain::identity(&m));
-        if now.is_some() && now == made.ok() {
-            let _ = contain::remove_file_in(dir, &at);
+        if let (Ok(made), Ok((half, mode, now))) = (made, contain::open_read_and_id_in(dir, &at)) {
+            if now == made && bytes.starts_with(&half) {
+                let _ = contain::remove_file_if_verified_with_slot_in(
+                    dir, &at, made, &half, mode, None,
+                );
+            }
         }
         return Err(refused(e.to_string()));
+    }
+    contain::race_point("work-copy-written");
+    // the copy releases the original: it counts only when the name leads to it, whole
+    let copied = match (&made, contain::open_read_and_id_in(dir, &at)) {
+        (Ok(made), Ok((now, _, id))) => id == *made && now == bytes,
+        _ => false,
+    };
+    if !copied {
+        return Err(refused(format!(
+            "`{}` is not the copy C3 wrote any more",
+            at.to_string_lossy()
+        )));
     }
     if at != name {
         eprintln!(

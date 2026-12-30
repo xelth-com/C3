@@ -219,7 +219,7 @@ fn f30_8_output_that_cannot_be_copied_is_not_removed() {
 
     // an attempt that ends in an error it cannot copy for: the storage outlives the run
     let (row, original) = live_run_with_output(&fx, "03-r");
-    keep_captures_of_failed_attempt(&key(&fx, &row), None);
+    let captures_owed = keep_captures_of_failed_attempt(&key(&fx, &row), None);
     let closed = update_trusted_run_verification(
         &fx.repo,
         &fx.collab,
@@ -235,6 +235,10 @@ fn f30_8_output_that_cannot_be_copied_is_not_removed() {
         Some(false),
         TamperSeen::default(),
         Vec::new(),
+        EndFacts {
+            captures_owed,
+            ..Default::default()
+        },
     );
     closed.unwrap();
     let ended = fx.load("03-r");

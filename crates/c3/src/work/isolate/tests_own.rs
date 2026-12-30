@@ -208,6 +208,7 @@ fn the_ledger_keeps_the_union_of_what_every_attempt_saw() {
                 check_stopped: stopped,
             },
             Vec::new(),
+            EndFacts::default(),
         )
         .unwrap()
     };

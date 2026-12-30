@@ -726,7 +726,7 @@ fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
         ));
     }
     race_point(&format!("{}-renamed", p.race));
-    verify_published_held(p, staged, staged_id, exp_mode, gone)
+    verify_published_held(p, Some(staged), staged_id, exp_mode, gone)
         .map_err(|e| failure(p, PublishError::Rename(e), None))
 }
 
@@ -738,7 +738,7 @@ fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
 /// staged one, and is as good.
 fn verify_published_held(
     p: &Publish<'_>,
-    staged: File,
+    staged: Option<File>,
     staged_id: FileId,
     expected_mode: Option<u32>,
     gone: Gone,
@@ -751,6 +751,7 @@ fn verify_published_held(
     drop(staged);
     match held {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            race_point(&format!("{}-second-look", p.race));
             verify_published_in(p, staged_id, expected_mode, gone)
         }
         seen => seen,
@@ -801,8 +802,26 @@ fn verify_published_in(
                 "its permission bits were changed during the write".to_string(),
             ))
         }
-        Ok(_) => Ok(()),
+        // the name once more: what was read may have lost it meanwhile
+        Ok(_) => {
+            race_point(&format!("{}-read-back", p.race));
+            match names_file(p.dir, p.leaf, staged_id) {
+                Ok(true) => Ok(()),
+                Err(Step::Missing) if gone == Gone::WasConsumed => Ok(()),
+                Err(Step::Missing) => Err(refused("it was removed right after".to_string())),
+                Ok(false) => Err(refused(
+                    "another file took its name right after".to_string(),
+                )),
+                Err(e) => Err(refused(format!("it {e}"))),
+            }
+        }
     }
+}
+
+/// Whether `name` in `dir` leads to the file `id` now.
+pub(crate) fn names_file(dir: &Dir, name: &OsStr, id: FileId) -> Result<bool, Step> {
+    let now = open_file_in(dir, name)?.metadata().map_err(Step::Io)?;
+    Ok(identity(&now) == id)
 }
 
 /// Extract Unix permission mode bits from optional `Permissions` (`F23-3`).
@@ -1295,22 +1314,29 @@ fn publish_exchange_with(
     };
     race_point(&format!("{}-verified", p.race));
     // `Ok(Err(failure))`: it was published, but what is there now is not the staged version
-    let publish_create_noreplace = || -> io::Result<Result<Exchanged, PublishFailure>> {
-        rename_noreplace_in(p.dir, p.tmp, p.dir, p.leaf)?;
-        race_point(&format!("{}-renamed", p.race));
-        Ok(
-            match verify_published_in(p, staged_id, staged_mode, Gone::IsAFailure) {
-                Ok(()) => Ok(Exchanged {
-                    how: Publication::Created,
-                    kept: None,
-                    cleanup: None,
-                }),
-                Err(e) => Err(failure(p, PublishError::Rename(e), None)),
-            },
-        )
-    };
+    let publish_create_noreplace =
+        |staged: &mut Option<File>| -> io::Result<Result<Exchanged, PublishFailure>> {
+            rename_noreplace_in(p.dir, p.tmp, p.dir, p.leaf)?;
+            race_point(&format!("{}-renamed", p.race));
+            Ok(
+                match verify_published_held(
+                    p,
+                    staged.take(),
+                    staged_id,
+                    staged_mode,
+                    Gone::IsAFailure,
+                ) {
+                    Ok(()) => Ok(Exchanged {
+                        how: Publication::Created,
+                        kept: None,
+                        cleanup: None,
+                    }),
+                    Err(e) => Err(failure(p, PublishError::Rename(e), None)),
+                },
+            )
+        };
     if expect == ExchangeExpect::MustNotExist {
-        return match publish_create_noreplace() {
+        return match publish_create_noreplace(&mut staged) {
             Ok(done) => done,
             Err(e) => {
                 drop(staged.take());
@@ -1368,7 +1394,13 @@ fn publish_exchange_with(
         match tried {
             Exchange::Swapped(at) => {
                 race_point(&format!("{}-renamed", p.race));
-                if let Err(e) = verify_published_in(p, staged_id, staged_mode, Gone::IsAFailure) {
+                if let Err(e) = verify_published_held(
+                    p,
+                    staged.take(),
+                    staged_id,
+                    staged_mode,
+                    Gone::IsAFailure,
+                ) {
                     // (`F25-4`, `F27-5`) not our version, or none at all: the one it displaced is
                     // KEPT under a lasting name, whatever it holds - it may be the only good copy
                     let kept = match place_displaced(p.dir, &at, &displaced_name(p.leaf), true) {
@@ -1405,7 +1437,7 @@ fn publish_exchange_with(
                         remove_temp_verified(p, staged_id),
                     ));
                 }
-                match publish_create_noreplace() {
+                match publish_create_noreplace(&mut staged) {
                     Ok(done) => return done,
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                     Err(e) => {
@@ -1887,7 +1919,11 @@ pub(crate) fn extend_in_place(
         .map_err(io)?;
     let whole = [basis.unwrap_or_default(), more].concat();
     match open_read_and_id_in(dir, name) {
-        Ok((bytes, _, now)) if now == id && bytes == whole => Ok(()),
+        Ok((bytes, _, now))
+            if now == id && bytes == whole && names_file(dir, name, id).unwrap_or(false) =>
+        {
+            Ok(())
+        }
         _ => Err(changed()),
     }
 }
@@ -4741,6 +4777,53 @@ pub(crate) mod tests {
                 &format!("held-renamed|{how}:{}|OURS", at.display()),
             );
             put().unwrap_err();
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// (@911) An exchange and a create without replacing get the same second look, and it is a real one:
+    /// what was written meanwhile is found. A name that leads elsewhere after the reading is no success.
+    #[test]
+    fn every_publication_looks_twice_and_at_the_name_again() {
+        let (base, root_p, _outside) = scratch("twice");
+        let root = Root::open(&root_p).unwrap();
+        let hook = c3_core::test_hooks::set_thread_hook;
+        let at = root_p.join("a.txt");
+        let spec = |leaf| staged_publish(&root, leaf, ".a.tmp", b"OURS", "twice");
+        let create = || {
+            let p = spec("a.txt");
+            publish_exchange_strict(&p, b"", None, ExchangeExpect::MustNotExist).map(|_| ())
+        };
+        let swap = || {
+            std::fs::write(&at, "OLD").unwrap();
+            let p = spec("a.txt");
+            publish_exchange_strict(&p, b"OLD", None, ExchangeExpect::MustExist).map(|_| ())
+        };
+        let plain = || publish(&spec("a.txt"));
+        let edit = format!("twice-second-look|write:{}|THEIRS", at.display());
+        let taken = format!("twice-read-back|replace:{}|OURS", at.display());
+        let exchanges = can_exchange(&root_p);
+        type Put<'a> = &'a dyn Fn() -> Result<(), PublishFailure>;
+        let ways: [(&str, Put<'_>); 3] = [("create", &create), ("swap", &swap), ("plain", &plain)];
+        for (way, put) in ways {
+            if way == "swap" && !exchanges {
+                continue;
+            }
+            let _ = std::fs::remove_file(&at);
+            {
+                let _h = hook(HELD_IS_HIDDEN_HOOK, "1");
+                put().unwrap_or_else(|e| panic!("{way}: {e:?}"));
+                assert_eq!(std::fs::read(&at).unwrap(), b"OURS");
+                let _ = std::fs::remove_file(&at);
+                let _g = hook(RACE_HOOK, &edit);
+                assert!(put().is_err(), "{way}: an edit was not seen");
+            }
+            if cfg!(windows) {
+                continue; // the open file keeps its name there
+            }
+            let _ = std::fs::remove_file(&at);
+            let _g = hook(RACE_HOOK, &taken);
+            assert!(put().is_err(), "{way}: another file has the name");
         }
         let _ = std::fs::remove_dir_all(&base);
     }

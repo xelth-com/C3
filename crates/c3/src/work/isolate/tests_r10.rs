@@ -900,9 +900,10 @@ fn f25_19_git_applies_the_patch_to_exactly_the_changed_files() {
     }
     let root = Root::open(&fx.repo).unwrap();
     let none = BTreeMap::new();
-    let (changed, _, fps) =
-        compute_isolated_changed(&root, &fx.repo, &base, &none, &none, &fx.collab, &fx.repo)
-            .unwrap();
+    let (changed, _, fps) = compute_isolated_changed(
+        &root, &fx.repo, &base, &none, &none, &none, &fx.collab, &fx.repo,
+    )
+    .unwrap();
     let mut expected = vec!["a.txt", "empty.txt", "new-empty.txt"];
     if cfg!(unix) {
         expected.push("run.sh");

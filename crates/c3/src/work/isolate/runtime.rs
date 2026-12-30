@@ -302,8 +302,14 @@ pub(crate) fn with_existing_capture_root(
 /// [`keep_leftover_captures`] of the run, before an attempt whose result could not be recorded is
 /// closed as `artifact_error`: that removes the storage of a run in the live checkout. When the
 /// output cannot be copied - `rec_root` is `None` when the record is not this run's - that storage
-/// is kept, and the ledger says why ([`TrustedRunRecord::captures_owed`], `F30-8`).
-pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root: Option<&Root>) {
+/// is kept, and the ledger says why ([`TrustedRunRecord::captures_owed`], `F30-8`). Returns whether a
+/// copy is owed: the ledger write that closes the attempt has to carry it ([`EndFacts`]), because the
+/// one here may have failed too.
+#[must_use]
+pub(crate) fn keep_captures_of_failed_attempt(
+    run: &events::RunKey<'_>,
+    rec_root: Option<&Root>,
+) -> bool {
     let kept = (|| -> Result<(), String> {
         let _repo_lock = repo_mutation_lock(run.repo_root)?;
         let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
@@ -331,19 +337,20 @@ pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root
         }
         copied
     })();
-    if let Err(why) = kept {
+    if let Err(why) = &kept {
         eprintln!(
             "{}: the output of the worker of {} was not copied into its record, it stays in the run's private storage: {why}",
             crate::work::TOOL,
             run.run_id
         );
     }
+    kept.is_err()
 }
 
 /// The worker output that still lies in the private storage of the run - of an attempt that was
 /// interrupted, or whose result could not be recorded: names and bytes. Only regular files are
-/// that. A storage that is not the recorded one any more has nothing of this run; it is said, and
-/// nothing is taken from it (nor is it ever removed).
+/// that. A storage that is gone, or is not the recorded one any more, has nothing of this run; it is
+/// said, and nothing is taken from it (nor is it ever removed). One that cannot be read may have: `Err`.
 pub(super) fn leftover_captures(
     ledger_path: &Path,
     row: &TrustedRunRecord,
@@ -351,6 +358,7 @@ pub(super) fn leftover_captures(
     let captures = match existing_runtime_root(ledger_path, row, CAPTURE_SUB) {
         Ok(Some(root)) => root,
         Ok(None) => return Ok(Vec::new()),
+        Err(why) if captures_unreadable(ledger_path, row) => return Err(why),
         Err(why) => {
             eprintln!(
                 "{}: no output of the worker of {} is copied: {why}",
@@ -376,6 +384,29 @@ pub(super) fn leftover_captures(
         left.push((name, bytes));
     }
     Ok(left)
+}
+
+/// Whether the directory of the worker's output could not be looked at, as opposed to: it, or one above
+/// it, is not there or is another one than the recorded.
+fn captures_unreadable(ledger_path: &Path, row: &TrustedRunRecord) -> bool {
+    let Ok((rt_parent, gen_name)) = runtime_location(ledger_path, &row.generation) else {
+        return false;
+    };
+    if let Err(e) = std::fs::read_dir(&rt_parent) {
+        return e.kind() != std::io::ErrorKind::NotFound;
+    }
+    let unreadable = |e: contain::StepError| matches!(e.why, contain::Step::Io(_));
+    let Ok(parent) = Root::open(&rt_parent) else {
+        return true;
+    };
+    let gen_root = match parent.open_child_root(Path::new(&gen_name), false) {
+        Ok(root) => root,
+        Err(e) => return unreadable(e),
+    };
+    match gen_root.open_child_root(Path::new(CAPTURE_SUB), false) {
+        Ok(root) => TrustedDirId::of(root.dir()).is_err(),
+        Err(e) => unreadable(e),
+    }
 }
 
 /// Copy `left` ([`leftover_captures`]) into the run's public record directory. The copies are for

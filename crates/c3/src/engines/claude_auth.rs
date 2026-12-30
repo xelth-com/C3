@@ -221,7 +221,7 @@ pub fn probe(launcher: &str, args: &[&str], timeout_sec: u64, env: &ChildEnv) ->
                 if start.elapsed() >= Duration::from_secs(timeout_sec) {
                     // (0.2.6) who was still there, before the kill: the next hang names itself
                     let tree = hung_tree(child.id());
-                    let left = super::subprocess::kill_tree_by_pid(child.id(), spawned_at);
+                    let left = super::subprocess::kill_tree_by_pid(child.id(), spawned_at, None);
                     let _ = child.kill();
                     let gone = super::subprocess::root_exited_within(&mut child, 10_000);
                     p.timed_out = true;

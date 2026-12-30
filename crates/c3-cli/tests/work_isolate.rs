@@ -1294,6 +1294,137 @@ exit 1
     assert_eq!(started(), before, "a CLI was started");
 }
 
+/// (@1300) An `endpoint` entry gives a mimo worker a key: refused before anything starts, on a resume too.
+#[cfg(unix)]
+#[test]
+fn a_mimo_worker_with_an_endpoint_is_refused() {
+    const KEY: &str = "dummy-mimo-endpoint-value";
+    let e = IsoEnv::new("mimo-endpoint");
+    let (script, ran) = r10_mimo_quota_then_ran(&e);
+    let flag = e.work.join("s1").to_string_lossy().into_owned();
+    let ran_s = ran.to_string_lossy().into_owned();
+    let bs = e.brief.to_string_lossy().to_string();
+    let mut env = r10_env(&script, &flag);
+    env.extend([
+        ("CODEX_CONSULT_MIMO_EXE", script.as_str()),
+        ("TEST_R10_RAN", ran_s.as_str()),
+        ("MIMO_TEST_KEY_VAR", KEY),
+    ]);
+    let start = |task: &str| {
+        let args = [
+            "work",
+            "--task",
+            task,
+            "--brief",
+            &bs,
+            "--provider",
+            "xiaomi",
+            "--isolate",
+        ];
+        e.run_c3(&args, &env)
+    };
+    let parked = start("tr");
+    assert_eq!(parked.status.code(), Some(3), "{}", stderr_of(&parked));
+    let with_endpoint = ROSTER.replace(
+        r#""model":"mimo-v2.6-pro""#,
+        r#""model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://token-plan-sgp.xiaomimimo.com/v1","env_key":"MIMO_TEST_KEY_VAR"}"#,
+    );
+    assert_ne!(with_endpoint, ROSTER);
+    std::fs::write(e.work.join("roster.json"), with_endpoint).unwrap();
+    for o in [
+        start("te"),
+        e.run_c3(&["work", "--task", "tr", "--resume"], &env),
+    ] {
+        let said = String::from_utf8_lossy(&[&o.stdout[..], &o.stderr[..]].concat()).into_owned();
+        assert!(!o.status.success(), "{said}");
+        assert!(
+            said.contains("gives the mimo worker an endpoint key") && !said.contains(KEY),
+            "{said}"
+        );
+    }
+    assert!(!e.repo.join(".collab/te").exists());
+    assert!(!ran.exists(), "a CLI was started");
+}
+
+/// (@552) A discarded run is not continued: named, it says so; without an id it is not picked.
+#[test]
+fn a_discarded_run_is_neither_kicked_nor_resumed() {
+    let e = IsoEnv::new("put-away");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1").to_string_lossy().into_owned();
+    let env = r10_env(&exe, &flag);
+    let parked = r10_start(&e, "tp", &[], &env);
+    assert_eq!(parked.status.code(), Some(3), "{}", stderr_of(&parked));
+    let id = row_of(&e, "tp")["run_id"].as_str().unwrap().to_string();
+    let work = |more: &[&str]| e.run_c3(&[&["work", "--task", "tp"], more].concat(), &env);
+    let gone = work(&["--discard", "--id", &id, "--discard-reason", "operator"]);
+    assert!(gone.status.success(), "{}", stderr_of(&gone));
+    for how in ["--kick", "--resume"] {
+        let named = work(&[how, "--id", &id]);
+        assert!(!named.status.success());
+        assert!(
+            stderr_of(&named).contains("discarded"),
+            "{}",
+            stderr_of(&named)
+        );
+        assert!(!work(&[how]).status.success());
+    }
+    assert!(!r10_rec_dir(&e, "tp").join(".kick").exists());
+}
+
+/// A codex worker that writes `second.txt`, after `first` ran.
+#[cfg(unix)]
+fn writes_second(e: &IsoEnv, name: &str, first: &str) -> String {
+    let body = format!(
+        "#!/bin/sh\ncat >/dev/null\n{first}\necho second >second.txt\necho '{{\"type\":\"thread.started\",\"thread_id\":\"aaaaaa10-1111-4111-8111-111111111111\"}}'\necho '{{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":2,\"output_tokens\":1}}}}'\nexit 0\n"
+    );
+    write_codex_script(&e.work, name, &body)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// (@928) What the check before the worker leaves in the worktree, and writes again after it, is named
+/// once as the check's and is neither listed as changed nor applied.
+#[cfg(unix)]
+#[test]
+fn what_the_check_leaves_is_not_the_workers() {
+    let e = IsoEnv::new("check-leaves");
+    let exe = writes_second(&e, "codex-cl", ":");
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let o = r10_start(&e, "tl", &["--check", "echo run >>cache.bin"], &env);
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(o.status.success(), "{said}{}", stderr_of(&o));
+    let line = "left by the check, not the worker's: cache.bin";
+    assert_eq!(said.matches(line).count(), 1, "{said}");
+    let rec = read_json(&r10_rec_dir(&e, "tl").join("run.json"));
+    assert_eq!(rec["files_changed"], serde_json::json!(["second.txt"]));
+    assert_eq!(rec["left_by_check"], serde_json::json!(["cache.bin"]));
+    let applied = e.run_c3(&["work", "--task", "tl", "--apply"], &env);
+    assert!(applied.status.success(), "{}", stderr_of(&applied));
+    assert!(e.repo.join("second.txt").exists() && !e.repo.join("cache.bin").exists());
+}
+
+/// (@927) A check that passed on a change git does not report proves nothing.
+#[cfg(unix)]
+#[test]
+fn a_check_on_a_hidden_change_is_unproven() {
+    let e = IsoEnv::new("check-unproven");
+    let hide = "git update-index --skip-worktree app.txt; echo hidden >app.txt";
+    let exe = writes_second(&e, "codex-cu", hide);
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let o = r10_start(&e, "tu", &["--check", "grep -q . app.txt"], &env);
+    assert!(!o.status.success());
+    let rec = read_json(&r10_rec_dir(&e, "tu").join("run.json"));
+    assert_eq!(rec["status"], "check_failed", "{rec}");
+    let why = rec["check"]["stop_reason"].as_str().unwrap();
+    assert!(
+        why.starts_with("unproven:") && why.contains("`app.txt`: skip-worktree"),
+        "{why}"
+    );
+    let applied = e.run_c3(&["work", "--task", "tu", "--apply"], &env);
+    assert!(!applied.status.success());
+}
+
 /// A qwen worker whose CLI ran another model than the requested one failed, whatever it reported.
 #[cfg(unix)]
 #[test]

@@ -728,6 +728,21 @@ pub struct TrustedRunRecord {
     /// could not be copied into the run's record: the storage stays until `--reconcile` copied it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub captures_owed: bool,
+    /// The `--check` of the last attempt, for a record that is rebuilt from this row: its exit code and
+    /// why it stopped say whether the worker failed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<super::record::CheckRecord>,
+    /// When the last attempt ended (RFC3339).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ended: String,
+    /// (`--isolate --check`) What C3's own check before the worker made or changed in the worktree, by
+    /// fingerprint: while a file still is that, it is not the worker's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_by_check: BTreeMap<String, String>,
+    /// (`--isolate --check`) [`unseen_state`] of the worktree right before the worker. `None`: a run of an
+    /// earlier version, of which nobody knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen_before: Option<BTreeMap<String, String>>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -1619,6 +1634,16 @@ pub struct TamperSeen<'a> {
     pub check_stopped: bool,
 }
 
+/// What else the ledger keeps of an attempt's end.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EndFacts<'a> {
+    /// The `--check` as `run.json` gets it.
+    pub check: Option<&'a super::record::CheckRecord>,
+    /// The worker's output could not be copied into the record: the write that closes the run keeps the
+    /// originals ([`TrustedRunRecord::captures_owed`]).
+    pub captures_owed: bool,
+}
+
 /// Record an attempt's end in the trusted ledger. Returns the ledger's list of what changed in the
 /// live checkout while the run worked (the union over its attempts), for `run.json` to mirror.
 #[allow(clippy::too_many_arguments)]
@@ -1637,6 +1662,7 @@ pub fn update_trusted_run_verification(
     check_passed: Option<bool>,
     tamper: TamperSeen<'_>,
     scope_violations: Vec<String>,
+    facts: EndFacts<'_>,
 ) -> Result<Vec<String>, String> {
     let _repo_lock = repo_mutation_lock(repo_root)?;
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
@@ -1657,6 +1683,8 @@ pub fn update_trusted_run_verification(
         })?;
     row.outcome = outcome.to_string();
     row.pending_claim = None;
+    row.ended = super::iso_now();
+    row.captures_owed |= facts.captures_owed && !row.isolated;
     if outcome != "running" {
         row.active_child_pid = None;
         row.active_child_start.clear();
@@ -1678,6 +1706,7 @@ pub fn update_trusted_run_verification(
         row.verified_files = verified_files;
         row.verified_fingerprints = verified_fingerprints;
         row.check_passed = check_passed;
+        row.check = facts.check.cloned();
         row.check_stopped_by_tamper = tamper.check_stopped && outcome == "check_failed";
         row.scope_violations = scope_violations;
         row.apply_eligible = row.isolated
@@ -4623,13 +4652,16 @@ pub(crate) type IsolatedChanges = (
 /// Compute changed files, git blob hashes, AND raw-byte+mode fingerprints inside `wt_root`
 /// using descriptor-bound git commands (`F10-11`, `F19-14`).
 /// Verifies `HEAD == expected_base_head` (when supplied) before and after scanning,
-/// and inspects BOTH `git status --porcelain=v1 -z -uall` AND every overlaid key.
+/// and inspects BOTH `git status --porcelain=v1 -z -uall` AND every overlaid key. A file that still is
+/// what C3's own check left before the worker (`left_by_check`) is not a change of the worker's.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compute_isolated_changed(
     wt_root: &Root,
     _wt_path: &Path,
     expected_base_head: &str,
     overlay_hashes: &BTreeMap<String, String>,
     overlay_fps: &BTreeMap<String, String>,
+    left_by_check: &BTreeMap<String, String>,
     collab_root: &Path,
     repo_root: &Path,
 ) -> Result<IsolatedChanges, String> {
@@ -4678,7 +4710,9 @@ pub(crate) fn compute_isolated_changed(
                 (format_raw_fingerprint(&b, m), h)
             }
         };
-        let differs = if let Some(pre_fp) = overlay_fps.get(&rel) {
+        let differs = if left_by_check.get(&rel) == Some(&fp) {
+            false
+        } else if let Some(pre_fp) = overlay_fps.get(&rel) {
             pre_fp != &fp
         } else if let Some(pre_h) = overlay_hashes.get(&rel) {
             pre_h != &now_hash
@@ -4700,6 +4734,100 @@ pub(crate) fn compute_isolated_changed(
         }
     }
     Ok((changed, end_hashes, end_fps))
+}
+
+/// What of the tracked files in `wt_root` git would not report as a change, where it is not as usual: an
+/// entry marked `skip-worktree` or `assume-unchanged`, and an executable bit on disk that is not the
+/// index's (with `core.fileMode=false` git does not look). A worktree C3 has just made has none, a
+/// sparse one aside.
+pub(crate) fn unseen_state(wt_root: &Root) -> Result<BTreeMap<String, String>, String> {
+    let o = run_git_in_root(wt_root, &["ls-files", "-v", "-s", "-z"])?;
+    if !o.status.success() {
+        return Err(format!(
+            "git ls-files failed ({}): {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    let mut unseen = BTreeMap::new();
+    // `<tag> <mode> <object> <stage>\t<path>`
+    for entry in o.stdout.split(|b| *b == 0) {
+        let entry = String::from_utf8_lossy(entry);
+        let Some((head, path)) = entry.split_once('\t') else {
+            continue;
+        };
+        let mut head = head.split(' ');
+        let (tag, mode) = (head.next().unwrap_or(""), head.next().unwrap_or(""));
+        let mut said = Vec::new();
+        if tag.eq_ignore_ascii_case("s") {
+            said.push("skip-worktree".to_string());
+        }
+        if tag.starts_with(|c: char| c.is_ascii_lowercase()) {
+            said.push("assume-unchanged".to_string());
+        }
+        let executable = read_unix_mode(&wt_root.path().join(path)).map(|m| m & 0o111 != 0);
+        if let (Some(x), "100644" | "100755") = (executable, mode) {
+            if x != (mode == "100755") {
+                let word = if x { "executable" } else { "not executable" };
+                said.push(format!("{word} on disk, {mode} in git"));
+            }
+        }
+        if !said.is_empty() {
+            unseen.insert(path.to_string(), said.join(", "));
+        }
+    }
+    Ok(unseen)
+}
+
+/// What is different in the worktree since `before` ([`unseen_state`]) and in no list of `reported`
+/// changes: a check there sees it, a checkout the work is applied to does not have it. Empty for a run
+/// of which nobody knows the state before.
+pub(crate) fn unseen_changes(
+    wt_root: &Root,
+    before: Option<&BTreeMap<String, String>>,
+    reported: &[String],
+) -> Result<Vec<String>, String> {
+    let Some(before) = before else {
+        return Ok(Vec::new());
+    };
+    let now = unseen_state(wt_root)?;
+    let paths: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    Ok(paths
+        .into_iter()
+        .filter(|p| before.get(*p) != now.get(*p) && !reported.contains(p))
+        .map(|p| {
+            let is = now.get(p).map_or("as git has it again", String::as_str);
+            format!("`{p}`: {is}")
+        })
+        .collect())
+}
+
+/// Note in the trusted ledger what the worktree is like right before the worker: what C3's own check
+/// left there, and [`unseen_state`]. `unseen`: `None` leaves that as it was noted.
+pub(crate) fn note_worktree_of_check(
+    run: &events::RunKey<'_>,
+    left_by_check: &BTreeMap<String, String>,
+    unseen: Option<BTreeMap<String, String>>,
+) -> Result<(), String> {
+    let _repo_lock = repo_mutation_lock(run.repo_root)?;
+    let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(run.repo_root, run.collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
+        .ok_or_else(|| format!("trusted run record missing for {}/{}", run.task, run.run_id))?;
+    row.left_by_check = left_by_check.clone();
+    if unseen.is_some() {
+        row.unseen_before = unseen;
+    }
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+/// The fingerprint of `rel` in the worktree now (`<absent>` when it is gone).
+pub(crate) fn fingerprint_in(wt_root: &Root, rel: &str) -> Result<String, String> {
+    raw_file_fingerprint(wt_root, wt_root.path(), rel)
 }
 
 fn expected_pre_live_identity(
@@ -5398,6 +5526,7 @@ pub fn apply_run(
         &trusted.base_head,
         &trusted.overlay_hashes,
         &trusted.overlay_fingerprints,
+        &trusted.left_by_check,
         collab_root,
         repo_root,
     )?;
@@ -6471,7 +6600,14 @@ fn discard_trusted_only(
         synth.provider = trusted.provider.clone();
         synth.model = trusted.model.clone();
     }
+    // the end the ledger knows: a run that ended long ago does not become a new one
+    if !trusted.ended.is_empty() {
+        synth.ended.get_or_insert_with(|| trusted.ended.clone());
+    }
     synth.ended.get_or_insert_with(super::iso_now);
+    if synth.check.is_none() {
+        synth.check = trusted.check.clone();
+    }
     synth.pid = None;
     synth.isolated = true;
     synth.generation = trusted.generation.clone();
@@ -6508,6 +6644,7 @@ fn discard_trusted_only(
 /// operator discarded for a reason of their own still counted against the worker.
 fn mark_arena_discarded(rec: &mut RunRecord, reason: &str) {
     let isolated = rec.isolated;
+    let task_kind = rec.task_kind.clone();
     let arena = rec
         .arena
         .get_or_insert_with(|| super::record::WorkArenaRecord {
@@ -6515,6 +6652,9 @@ fn mark_arena_discarded(rec: &mut RunRecord, reason: &str) {
             schema_version: 1,
             ..Default::default()
         });
+    if arena.task_kind.is_empty() {
+        arena.task_kind = task_kind;
+    }
     arena.apply_state = "discarded".to_string();
     arena.discard_reason = reason.to_string();
 }
@@ -6534,6 +6674,19 @@ fn keep_output_before_discard(
 ) -> Result<(), String> {
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     runtime::keep_leftover_captures(&ledger_path, trusted, rec_root)
+        .map_err(|why| format!("work run {} is not discarded: {why}", trusted.run_id))
+}
+
+/// Everything that can refuse the discard of `trusted` later and can be asked without changing anything:
+/// its worktree is the run's own, and the worker's output can be read.
+fn discard_would_succeed(repo_root: &Path, trusted: &TrustedRunRecord) -> Result<(), String> {
+    let wt_path = Path::new(&trusted.worktree_path);
+    if !trusted.worktree_path.is_empty() && wt_path.symlink_metadata().is_ok() {
+        validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
+    }
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    runtime::leftover_captures(&ledger_path, trusted)
+        .map(|_| ())
         .map_err(|why| format!("work run {} is not discarded: {why}", trusted.run_id))
 }
 
@@ -6599,6 +6752,7 @@ pub fn discard_run(
         && trusted.tx_plan.is_none()
         && read_journal_under_root(&rec_root)?.is_none();
     if never_published && (retired_unfinished || active_unpublished) {
+        discard_would_succeed(repo_root, &trusted)?;
         keep_output_before_discard(repo_root, &trusted, &rec_root)?;
         return discard_trusted_only(repo_root, collab_root, &rec_root, &trusted, rec_opt, reason);
     }
@@ -6631,6 +6785,7 @@ pub fn discard_run(
                 ));
             }
         }
+        discard_would_succeed(repo_root, &trusted)?;
         keep_output_before_discard(repo_root, &trusted, &rec_root)?;
         if !trusted.worktree_path.is_empty() {
             safely_cleanup_verified_worktree(
@@ -6690,6 +6845,8 @@ pub fn discard_run(
         ));
     }
     let mut journal_opt = read_journal_under_root(&rec_root)?;
+    // before an apply plan is cancelled or anything is copied
+    discard_would_succeed(repo_root, &trusted)?;
     if let Some(plan) = trusted.tx_plan.as_ref() {
         let can_cancel_unstarted = (plan.phase == "preparing" && journal_opt.is_none())
             || (matches!(plan.phase.as_str(), "prepared" | "cancelling")
@@ -6771,6 +6928,8 @@ mod tests_r11;
 mod tests_r12;
 #[cfg(test)]
 mod tests_r13;
+#[cfg(test)]
+mod tests_r14;
 
 #[cfg(test)]
 mod tests {

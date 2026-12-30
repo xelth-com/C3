@@ -48,13 +48,8 @@ pub fn read_codex_salvage(events_text: &str) -> Salvage {
     let mut k: u64 = 0;
 
     for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
+        let Some(obj) = crate::engines::stream::record(line) else {
             continue;
-        }
-        let obj: serde_json::Value = match serde_json::from_str(t) {
-            Ok(v) => v,
-            Err(_) => continue,
         };
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
         if ty != "item.started" && ty != "item.completed" {
