@@ -3799,8 +3799,7 @@ fn build_context(
             }
         }
         for od in outside {
-            let raw = od.to_string_lossy().to_string();
-            let raw = raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string();
+            let raw = providers::dunce_simplify(od).to_string_lossy().to_string();
             let full = raw.trim_end_matches(['\\', '/']).to_string();
             if full.is_empty() {
                 continue;
