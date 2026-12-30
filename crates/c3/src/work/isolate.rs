@@ -6662,16 +6662,29 @@ fn keep_output_before_discard(
 }
 
 /// Everything that can refuse the discard of `trusted` later and can be asked without changing anything:
-/// its worktree is the run's own, and the worker's output can be read.
+/// its worktree is the run's own, and the worker's output can be read. What goes with the worktree although
+/// nobody was told of it is named.
 fn discard_would_succeed(repo_root: &Path, trusted: &TrustedRunRecord) -> Result<(), String> {
     let wt_path = Path::new(&trusted.worktree_path);
+    let mut held = Vec::new();
     if !trusted.worktree_path.is_empty() && wt_path.symlink_metadata().is_ok() {
-        validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
+        let worktree = validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
+        held = unseen::held_back(&worktree.root, trusted)
+            .unwrap_or_else(|why| vec![format!("it could not be compared: {why}")]);
     }
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     runtime::leftover_captures(&ledger_path, trusted)
         .map(|_| ())
-        .map_err(|why| format!("work run {} is not discarded: {why}", trusted.run_id))
+        .map_err(|why| format!("work run {} is not discarded: {why}", trusted.run_id))?;
+    if !held.is_empty() {
+        eprintln!(
+            "{}: the discard of work run {} also throws away what git does not report in its worktree ({})",
+            super::TOOL,
+            trusted.run_id,
+            held.join("; ")
+        );
+    }
+    Ok(())
 }
 
 /// Discard an unapplied isolated work run, remove its verified retained worktree, and record reason.

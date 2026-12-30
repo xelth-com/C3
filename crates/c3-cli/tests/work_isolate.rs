@@ -1544,6 +1544,35 @@ fn an_apply_keeps_a_worktree_with_a_hidden_edit() {
     assert!(out.status.success() && !wt.exists(), "{}", stderr_of(&out));
 }
 
+/// (Astra) The same for an execute bit with `core.fileMode=false`, without a check: `--apply` and `--revert`
+/// keep the worktree and name the file, `--discard` names it.
+#[cfg(unix)]
+#[test]
+fn an_apply_keeps_a_worktree_with_a_mode_only_edit() {
+    let e = IsoEnv::new("keep-mode");
+    git(&e.repo, &["config", "core.fileMode", "false"]);
+    let exe = writes_second(&e, "codex-km", "chmod 755 app.txt; chmod 600 other.txt");
+    let env = [("CODEX_CONSULT_EXE", exe.as_str())];
+    let named = "`app.txt`: mode 0755 on disk";
+    assert!(r10_start(&e, "tkm", &[], &env).status.success());
+    let wt = PathBuf::from(row_of(&e, "tkm")["worktree_path"].as_str().unwrap());
+    for mode in ["--apply", "--revert"] {
+        let said = stderr_of(&e.run_c3(&["work", "--task", "tkm", mode], &env));
+        assert!(
+            said.contains(named) && !said.contains("other.txt"),
+            "{said}"
+        );
+        assert!(wt.join("app.txt").exists(), "{mode}");
+    }
+    assert!(r10_start(&e, "tkn", &[], &env).status.success());
+    let out = r11_discard(&e, "tkn", "01");
+    assert!(
+        out.status.success() && stderr_of(&out).contains(named),
+        "{}",
+        stderr_of(&out)
+    );
+}
+
 /// The look right before the apply: a file hidden after the check was judged is named, nothing is applied.
 #[cfg(unix)]
 #[test]
