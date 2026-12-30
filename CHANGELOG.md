@@ -9,6 +9,15 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `--diff` patch no longer loses a project's own documents under `.c3/`, `.eck/` or `.collab/`.** Only the files C3 writes there
+  (manifests, snapshots, the task ledger) and untracked files are left out; a tracked document is in the patch even when `.gitignore`
+  names the folder. When every changed file is left out, the run refuses before it starts and names them, instead of handing the
+  reviewers an empty patch.
+- An `--artifact` the reviewed revision does not hold (untracked, or in an ignored directory) is copied into the reviewer's throwaway
+  worktree, and the prompt says so. One outside the repository gets a warning.
+
 ## [0.3.0] - 2026-12-30
 
 The release that closes the list planned for 0.3.0: a native engine for Qwen Code, a run's records bound to the

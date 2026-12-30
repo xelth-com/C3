@@ -1435,7 +1435,8 @@ fn the_live_run_guard_fails_closed() {
     let _ = std::fs::remove_dir_all(&r);
 }
 
-// (F36-8) A `.c3/` or `.eck/` directory at any depth is kept out of a `--diff` patch.
+// (F36-8) C3's own files in a `.c3/` or `.eck/` directory at any depth are kept out of a `--diff`
+// patch.
 #[test]
 fn nested_state_folders_are_kept_out_of_a_diff_patch() {
     let r = scratch("diff");
@@ -1456,10 +1457,10 @@ fn nested_state_folders_are_kept_out_of_a_diff_patch() {
     run_git(&["add", "-A"]);
     run_git(&["commit", "-qm", "base"]);
     let files = [
-        ("pkg/.eck/x.txt", "NESTED-ECK"),
-        ("pkg/.c3/y.txt", "NESTED-C3"),
-        ("deep/er/.c3/z.txt", "DEEP-C3"),
-        (".c3/top.txt", "TOP-C3"),
+        ("pkg/.eck/CONTEXT.md", "NESTED-ECK"),
+        ("pkg/.c3/snapshots/y.txt", "NESTED-C3"),
+        ("deep/er/.c3/JOURNAL.md", "DEEP-C3"),
+        (".c3/ROADMAP.md", "TOP-C3"),
         ("pkg/keep.txt", "KEPT"),
     ];
     for (p, body) in files {
@@ -1469,7 +1470,7 @@ fn nested_state_folders_are_kept_out_of_a_diff_patch() {
     }
     if cfg!(any(windows, target_os = "macos")) {
         std::fs::create_dir_all(r.join("lib").join(".ECK")).unwrap();
-        std::fs::write(r.join("lib/.ECK/w.txt"), "UPPER-ECK\n").unwrap();
+        std::fs::write(r.join("lib/.ECK/CONTEXT.md"), "UPPER-ECK\n").unwrap();
     }
     run_git(&["add", "-A", "-f"]);
     run_git(&["commit", "-qm", "state folders"]);

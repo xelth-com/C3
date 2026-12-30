@@ -24,6 +24,7 @@ pub mod http;
 pub mod ingest;
 pub mod kick;
 pub mod orchestrate;
+pub mod patch_scope;
 pub mod prompt;
 pub mod recovery;
 pub mod reviewed;

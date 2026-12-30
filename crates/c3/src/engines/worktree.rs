@@ -2366,6 +2366,7 @@ mod tests {
                 brief_ref: "brief.md",
                 brief_path: Some(&repo.join("brief.md")),
                 engine: "kimi",
+                artifacts: &[],
             },
         );
         match got {
@@ -2462,6 +2463,7 @@ mod tests {
                 brief_ref: "docs/brief.md",
                 brief_path: Some(&repo.join("docs").join("brief.md")),
                 engine: "kimi",
+                artifacts: &[],
             },
         )
         .unwrap_or_else(|e| panic!("the outside link was not removed at checkout: {e:?}"));
@@ -2805,6 +2807,7 @@ mod tests {
                 brief_ref: "docs/brief.md",
                 brief_path: Some(&missing),
                 engine: "codex",
+                artifacts: &[],
             },
         )
         .unwrap_or_else(|e| panic!("{e:?}"));

@@ -882,7 +882,16 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         crate::consult::reviewed::resolve_rev(&repo_root, &o.rev).map_err(|m| (m, 1))?
     };
     if !o.diff.is_empty() {
-        crate::consult::reviewed::check_diff_spec(&repo_root, &o.diff).map_err(|m| (m, 1))?;
+        let spec =
+            crate::consult::reviewed::check_diff_spec(&repo_root, &o.diff).map_err(|m| (m, 1))?;
+        crate::consult::reviewed::check_patch_not_empty(
+            &repo_root,
+            &collab_root,
+            &spec,
+            &o.diff,
+            o.diff_untracked,
+        )
+        .map_err(|m| (m, 1))?;
     }
 
     Ok(Built {

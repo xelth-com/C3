@@ -1210,6 +1210,8 @@ pub(crate) struct Context {
     pub(crate) pending_ref: Option<PendingRef>,
     /// (B1) The `--diff` patch: planned here, written (and its sha256 taken) by `run_live`.
     pub(crate) diff: Option<super::reviewed::DiffPlan>,
+    /// The `--artifact` files as repo-relative paths, for a run in a throwaway worktree.
+    pub(crate) artifact_rels: Vec<String>,
     /// (R5, F18-1 / F19-6) `Some(n)` when the run reviews another revision than the live HEAD
     /// (`--rev`): the task's `n` open findings are not offered for re-checking, the reply's prior
     /// findings are ignored for the store and the prior-blocker semantics do not apply.
@@ -3152,7 +3154,15 @@ fn build_context(
     let diff_plan = if o.diff.is_empty() {
         None
     } else {
-        super::reviewed::check_diff_spec(&repo_root, &o.diff).map_err(|m| (m, 1))?;
+        let spec = super::reviewed::check_diff_spec(&repo_root, &o.diff).map_err(|m| (m, 1))?;
+        super::reviewed::check_patch_not_empty(
+            &repo_root,
+            &collab_root,
+            &spec,
+            &o.diff,
+            o.diff_untracked,
+        )
+        .map_err(|m| (m, 1))?;
         // (R5, F19-3) a panel member names a patch without a conventional brief after the panel's
         // first number, so members that render the same bytes share one file
         let stem_nn = member
@@ -3209,6 +3219,26 @@ fn build_context(
         Ok(a) => a,
         Err(msg) => return Err((msg, 1)),
     };
+    // A reviewer in a throwaway worktree sees the artifacts the revision holds; the others are
+    // copied in when it is made, and one outside the repository cannot be.
+    let mut artifact_rels: Vec<String> = Vec::new();
+    if isolation.is_some() {
+        for a in &artifacts {
+            match super::reviewed::artifact_rel(&a.path, &cwd, &repo_root) {
+                Some(rel) => artifact_rels.push(rel),
+                None => {
+                    let w = format!(
+                        "artifact '{}' lies outside the repository: the reviewer works in a throwaway worktree and may not be able to read it",
+                        a.path
+                    );
+                    if !o.dry_run {
+                        println!("WARNING: {w}");
+                    }
+                    run_warnings.push(w);
+                }
+            }
+        }
+    }
 
     // The reply schema path (shipped with the tool; in prompt-only its text is inlined).
     let schema_path = if r.raw { None } else { schema_file(&repo_root) };
@@ -3841,6 +3871,7 @@ fn build_context(
         review_tree: None,
         pending_ref: None,
         diff: diff_plan,
+        artifact_rels,
         priors_withheld,
         shown_priors,
         rev_live_head,
@@ -5035,6 +5066,7 @@ fn prepare_review_inputs(ctx: &mut Context) -> Result<(), super::reviewed::Setup
             brief_ref: &ctx.brief_ref,
             brief_path: ctx.brief_path.as_deref(),
             engine: &ctx.engine,
+            artifacts: &ctx.artifact_rels,
         };
         let tree = super::reviewed::setup_review_tree(plan, &inputs)?;
         // (0.2.5 R8, F51-2) the handoff and the ledger name the brief bytes the reviewer reads:
@@ -5077,7 +5109,14 @@ fn finalize_prompt(ctx: &mut Context) {
         } else {
             ctx.prompt_plan.isolation_line.clone()
         };
-        let links = crate::engines::worktree::outside_links_sentence(t.outside_links());
+        let mut links = crate::engines::worktree::outside_links_sentence(t.outside_links());
+        let copied = super::reviewed::staged_artifacts_sentence(t.staged_artifacts());
+        if !copied.is_empty() {
+            if !links.is_empty() {
+                links.push(' ');
+            }
+            links.push_str(&copied);
+        }
         if !links.is_empty() {
             if line.is_empty() {
                 line = format!(
