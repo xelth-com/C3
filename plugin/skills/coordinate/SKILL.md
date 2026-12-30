@@ -122,7 +122,7 @@ sleeps, which reads as running). A foreground run prints the `resume_at` time an
 for that time instead of blocking (in Qwen Code use a `loop_wakeup` or a one-shot cron; in Kimi Code use a one-shot reminder, never a recurring cache-warming timer; in Z Code, which has no timer, note the printed command and `resume_at` in the task's state file and run it when you are next called or the operator returns), then run the printed `c3 work --resume ...` command when it fires. Prefer a detached run for new work because a detached run resumes itself when the window reopens (it sleeps until `resume_at`); `c3 work --kick [--id <id>]` forces it now (or resumes a foreground quota run directly). Resumes are capped by `--max-resumes` (default 3); past the cap the run is `quota` with `exhausted: true` and needs a human.
 
 **Quota windows (wave 8).** Before a wave of reviews on a subscription plan, read the QUOTA column of
-`c3 providers` (`5h 96% until 18:32; wk 15% until Oct 20`): a quota window at 98 % or more (a live vendor-read one too: z.ai, MiniMax, Kimi, muse, agy, Grok) makes
+`c3 providers` (`5h 96% until 18:32; wk 15% until Oct 20`): a quota window at 98 % or more (a live vendor-read one too: z.ai, MiniMax, Kimi, muse, agy, Grok, the Anthropic sign-in) makes
 the reviewer out until its reset, like a usage limit - ask the operator whether to wait or to go on
 without that reviewer. Keep review threads small: prefer `--mode new` with a brief that names the
 earlier reply over forking a large thread (a parent rollout over `CODEX_CONSULT_FORK_MAX_KB` is refused,

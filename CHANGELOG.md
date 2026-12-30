@@ -9,6 +9,33 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- Grok's weekly window is read from the CLI itself (`grok agent stdio`, its billing method; no model runs), so QUOTA is
+  filled without a TUI session. Kept for 5 minutes; the TUI's log counts when it is the newer reading.
+- The windows a `claude` run on the Anthropic sign-in is told are kept: QUOTA, the draw and the verdict use them. A model's
+  own weekly window (`wk (fable)`) holds that model alone.
+- `c3 maintain` learns the models of Vibe from the catalog Vibe keeps on the machine, without a request.
+- `c3 maintain` reads the newest Antigravity CLI version from the vendor's release manifest and names it. It does not
+  install it: `agy update` takes no version, so a bad release could not be rolled back.
+
+### Changed
+
+- A spent balance or a refused subscription (HTTP 402, "usage balance exhausted", "insufficient balance", Kimi's "your
+  subscription does not have access") keeps the reviewer out until its weekly or monthly window resets when that is known,
+  else for 24 hours instead of one. A usable reply ends it, and so does a new window or, for Grok, a later reading with room.
+- When the reset a refusal named and the plan's window disagree by more than ten minutes, the earlier one counts and the
+  verdict names both; a new window ends the hold.
+
+### Fixed
+
+- A z.ai limit was held up to seven hours too long: the reset time in its message is UTC+8, not the machine's time.
+- A usage limit that Z Code reports in its event stream (`turn.failed`, code 1308) is recorded as quota with its reset.
+- `You've hit your Fable limit` is read as a usage limit, and `resets Dec 22, 9am (Europe/Berlin)` as its reset.
+- `--native-effort` with an Antigravity model whose id carries its level (`gemini-4-neon-xhigh`) no longer ends the run: no
+  effort is sent, and a warning says so.
+- `kimi-for-coding-highspeed`, which has no effort levels, is sent none.
+
 ## [0.3.0] - 2026-12-30
 
 The release that closes the list planned for 0.3.0: a native engine for Qwen Code, a run's records bound to the
