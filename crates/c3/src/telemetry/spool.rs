@@ -75,7 +75,9 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 
 use crate::telemetry::classes;
-use crate::telemetry::complaint::{finish_cleanup, held_words, read_record, Disk, RealDisk};
+use crate::telemetry::complaint::{
+    finish_cleanup, held_words, held_words_nameless, read_record, Disk, RealDisk,
+};
 use crate::telemetry::deletion::{Record, RecordSlot};
 use crate::telemetry::event::Event;
 use crate::telemetry::notspooled::{self, LocalPaths};
@@ -440,9 +442,16 @@ impl Spool {
 
     /// The number of items currently queued (a read without the lock: a count, not a decision).
     pub fn pending(&self) -> usize {
-        fs::read_to_string(self.path())
-            .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count())
-            .unwrap_or(0)
+        self.pending_checked().unwrap_or(0)
+    }
+
+    /// [`Spool::pending`]; `None`: the spool is there and cannot be read, which is not zero.
+    pub fn pending_checked(&self) -> Option<usize> {
+        match fs::read_to_string(self.path()) {
+            Ok(t) => Some(t.lines().filter(|l| !l.trim().is_empty()).count()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0),
+            Err(_) => None,
+        }
     }
 
     /// Append one consultation event.
@@ -495,7 +504,7 @@ impl Spool {
             }
         };
         // a deletion record in ANY phase (or an unreadable one) refuses (F09-3)
-        if let Some(held) = held_words(&self.dir, &read_record(&self.dir)) {
+        if let Some(held) = held_words_nameless(&self.dir, &read_record(&self.dir)) {
             return Err(Error::new(format!(
                 "{held}: nothing is spooled while that record is there"
             )));
@@ -1034,11 +1043,31 @@ impl Spool {
         let lock = lock_within(&self.dir.join(SPOOL_LOCK), Duration::from_secs(1))
             .ok()
             .flatten();
-        let before = notspooled::read_last(&p.last);
+        let (before, broken) = match notspooled::last_record(&p.last) {
+            notspooled::LastRecord::Absent => (None, None),
+            notspooled::LastRecord::Read(v) => (Some(v), None),
+            notspooled::LastRecord::Broken(why) => (None, Some(why)),
+            // the record that is there cannot be read now: writing over it would lose its notes, its
+            // baseline and the folded names, so it stays and nothing is folded
+            notspooled::LastRecord::Unreadable(why) => {
+                let warning = format!(
+                    "{} cannot be read ({why}) - it is left as it is and nothing was folded, the next flush tries again",
+                    p.last.display()
+                );
+                return match r {
+                    Ok(mut rep) => {
+                        rep.last_warning = warning;
+                        Ok(rep)
+                    }
+                    Err(e) => Err(Error::new(format!("{e}; warning: {warning}"))),
+                };
+            }
+        };
         let mut notes: Vec<String> = notspooled::notes_of(before.as_ref())
             .into_iter()
             .filter(|n| !is_stuck_note(n))
             .collect();
+        notes.extend(broken.as_deref().map(notspooled::broken_note));
         let folded_before = notspooled::folded_map(before.as_ref());
         let mut fold = None;
         // beside a deletion record a flush folds and removes nothing of its own (T7): asked here, where
@@ -1075,7 +1104,7 @@ impl Spool {
             // events the intake refused too, each named in `rejected` (wave 5)
             Ok(rep) => (
                 serde_json::json!(rep.sent),
-                serde_json::json!(self.pending()),
+                serde_json::json!(self.pending_checked()),
                 serde_json::json!(rep.dropped()),
                 serde_json::json!(rep.rejected),
                 serde_json::json!(rep.http),
@@ -1168,12 +1197,24 @@ impl Spool {
         else {
             return;
         };
-        let before = notspooled::read_last(&p.last);
+        // read again under the lock: a `forget-me` that ended since the look without it removed the
+        // record, and a report written now would name the instance it deleted
+        if matches!(self.deletion(), Recorded::Nothing) {
+            return;
+        }
+        let (before, broken) = match notspooled::last_record(&p.last) {
+            notspooled::LastRecord::Absent => (None, None),
+            notspooled::LastRecord::Read(v) => (Some(v), None),
+            notspooled::LastRecord::Broken(why) => (None, Some(why)),
+            notspooled::LastRecord::Unreadable(_) => return,
+        };
+        let mut notes = notspooled::notes_of(before.as_ref());
+        notes.extend(broken.as_deref().map(notspooled::broken_note));
         let field = |k: &str, d: serde_json::Value| {
             before.as_ref().and_then(|b| b.get(k)).cloned().unwrap_or(d)
         };
         let kept = match r {
-            Ok(_) => serde_json::json!(self.pending()),
+            Ok(_) => serde_json::json!(self.pending_checked()),
             Err(_) => serde_json::Value::Null,
         };
         let last = serde_json::json!({
@@ -1186,7 +1227,7 @@ impl Spool {
             "http": serde_json::Value::Null,
             "not_spooled_seen": field("not_spooled_seen", serde_json::json!(0)),
             "not_spooled_folded": field("not_spooled_folded", serde_json::json!([])),
-            "notes": notspooled::notes_of(before.as_ref()),
+            "notes": notspooled::last_notes(notes),
         });
         let _ = notspooled::write_last(&p.last, &last);
     }
@@ -1606,5 +1647,67 @@ mod tests {
         );
         assert_eq!(secs_text(Duration::from_secs(60)), "60");
         assert_eq!(secs_text(Duration::from_millis(1600)), "1.6");
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("c3-spool-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const PENDING: &str = "{\"instance_id\":\"inst-42\",\"public_ref\":\"T-1\",\"since\":\"s\",\"attempts\":0,\"last_error\":\"\",\"phase\":\"pending\"}";
+
+    /// A skipped flush looks at the deletion record again under the lock: one that is gone means a
+    /// forget ended meanwhile, and no report that names its instance is written.
+    #[test]
+    fn a_skip_after_the_deletion_ended_writes_nothing() {
+        let dir = scratch("skip");
+        let spool = Spool::new(&dir, "http://127.0.0.1:1".to_string());
+        let report = FlushReport {
+            skipped: "a deletion of instance inst-42 is recorded".into(),
+            ..FlushReport::default()
+        };
+        spool.record_skip(&Ok(report));
+        assert!(!spool.paths.last.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refused_producer_does_not_name_the_instance() {
+        let dir = scratch("nameless");
+        fs::write(dir.join("forget-pending.json"), PENDING).unwrap();
+        let spool = Spool::new(&dir, "http://127.0.0.1:1".to_string());
+        let why = spool.enqueue_line(&1).unwrap_err().to_string();
+        assert!(
+            why.contains("this instance") && !why.contains("inst-42"),
+            "{why}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_record_or_spool_is_not_taken_for_empty() {
+        let dir = scratch("unreadable");
+        let spool = Spool::new(&dir, "http://127.0.0.1:1".to_string());
+        // a record that cannot be read stays, and the flush says so
+        fs::create_dir_all(&spool.paths.last).unwrap();
+        let rep = spool.record_flush(Ok(FlushReport::default())).unwrap();
+        assert!(
+            rep.last_warning.contains("cannot be read"),
+            "{}",
+            rep.last_warning
+        );
+        assert!(spool.paths.last.is_dir());
+        // one that is no record is replaced, and the loss is said
+        fs::remove_dir(&spool.paths.last).unwrap();
+        fs::write(&spool.paths.last, "{cut").unwrap();
+        spool.record_flush(Ok(FlushReport::default())).unwrap();
+        let text = fs::read_to_string(&spool.paths.last).unwrap();
+        assert!(text.contains("was not a record"), "{text}");
+        assert_eq!(spool.pending_checked(), Some(0));
+        fs::create_dir_all(spool.path()).unwrap();
+        assert_eq!(spool.pending_checked(), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

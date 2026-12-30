@@ -6,7 +6,7 @@
 //! it read to these functions and does what they answer: a key-state read is ONE step ((E1)), and
 //! a row acts on one such read. The result names are those of `crates/c3-votes-client/vectors/`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use c3_votes::answer::wire_int;
@@ -757,10 +757,10 @@ pub fn c0(
                 let at = |file: &str| (folder.name.clone(), file.to_string());
                 // the `.ok` of a name, as listed: one that is a message acknowledges, one that
                 // cannot be read withholds (R44)
-                let ok_of = |file: &str| {
-                    let ok = format!("{file}{OK_SUFFIX}");
-                    folder.files.iter().find(|(f, _)| *f == ok).map(|(_, l)| l)
-                };
+                let by_name: BTreeMap<&str, &Listed> =
+                    folder.files.iter().map(|(f, l)| (f.as_str(), l)).collect();
+                let ok_of =
+                    |file: &str| by_name.get(format!("{file}{OK_SUFFIX}").as_str()).copied();
                 for (file, l) in &folder.files {
                     let pair = if file.ends_with(OK_SUFFIX) {
                         None

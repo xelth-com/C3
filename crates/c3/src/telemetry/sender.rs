@@ -166,11 +166,15 @@ pub fn start_sender() -> Result<(), String> {
 /// None for an intake that is refused here: the refused value may not reach the sender's environment, and
 /// without it the sender would take the default intake (F41-10).
 fn start_sender_to(hub: &super::Hub) -> Result<(), String> {
+    start_sender_named(hub, super::machine_name())
+}
+
+fn start_sender_named(hub: &super::Hub, name: std::io::Result<String>) -> Result<(), String> {
     if hub.base.is_empty() {
         return Err(hub.error.clone());
     }
     // its environment carries text only: without the name it would name another instance (T9)
-    super::machine_name().map_err(|e| format!("the machine's name cannot be read ({e})"))?;
+    name.map_err(|e| format!("the machine's name cannot be read ({e})"))?;
     let exe = std::env::current_exe().map_err(|e| format!("the c3 executable is unknown ({e})"))?;
     let env = sender_environment();
     spawn(&exe, &env, &std::env::temp_dir())
@@ -272,6 +276,17 @@ mod tests {
             error: "the intake URL is not text".into(),
         };
         assert_eq!(start_sender_to(&refused), Err(refused.error.clone()));
+    }
+
+    #[test]
+    fn no_sender_starts_without_the_machines_name() {
+        let hub = super::super::Hub {
+            base: "http://127.0.0.1:1".into(),
+            source: "test".into(),
+            error: String::new(),
+        };
+        let why = start_sender_named(&hub, Err(std::io::Error::other("no name"))).unwrap_err();
+        assert_eq!(why, "the machine's name cannot be read (no name)");
     }
 
     #[test]

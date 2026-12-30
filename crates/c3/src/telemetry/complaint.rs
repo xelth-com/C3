@@ -128,7 +128,7 @@ pub fn complain_to(
     // read the payload for minutes, and a forget may have run meanwhile
     let Some(_sender) = lock_within(&dir.join(FLUSH_LOCK), Duration::from_secs(10))? else {
         return Err(Error::new(format!(
-            "the sender lock {} stayed busy for 10 s (a flush or a forget runs); nothing was sent - run c3 complain again",
+            "the sender lock {} stayed busy for 10 s (a flush, a forget or another complaint runs); nothing was sent - run c3 complain again",
             dir.join(FLUSH_LOCK).display()
         )));
     };
@@ -237,6 +237,16 @@ fn refuse_during_deletion(dir: &Path, waited: bool) -> Result<()> {
 /// What the deletion record says, and the command for it - the one wording for a producer, a flush, a
 /// complaint and the status (T11): what was read, not what the intake got. `None`: no record.
 pub fn held_words(dir: &Path, slot: &RecordSlot) -> Option<String> {
+    held_words_of(dir, slot, lines::whose)
+}
+
+/// [`held_words`] without the instance: for a text that outlives the record (a not-spooled line), which
+/// must not name an instance a `forget-me` deleted since.
+pub(crate) fn held_words_nameless(dir: &Path, slot: &RecordSlot) -> Option<String> {
+    held_words_of(dir, slot, |_| "this instance".to_string())
+}
+
+fn held_words_of(dir: &Path, slot: &RecordSlot, whose_of: fn(&str) -> String) -> Option<String> {
     let path = dir.join(FORGET_PENDING);
     let path = path.display();
     Some(match slot {
@@ -249,7 +259,7 @@ pub fn held_words(dir: &Path, slot: &RecordSlot) -> Option<String> {
             format!("the deletion record {path} cannot be read ({e})")
         }
         RecordSlot::Is(r) => {
-            let whose = lines::whose(&r.instance_id);
+            let whose = whose_of(&r.instance_id);
             let what = if r.cleanup_due() {
                 format!("the local deletion of {whose} is recorded as not finished")
             } else {
@@ -387,11 +397,19 @@ fn gone(disk: &dyn Disk, path: &Path) -> std::result::Result<bool, Stop> {
     }
 }
 
-/// The queued files, in every folder one can lie in: the spool, the copies a rewrite left, the not-spooled
-/// files (wave 3b, E2), the last flush's record (C3's places, and the plugin's under the test hook), the
-/// copies a write of the last two left when it was cut (T6, T8; both locks are held: none is in use).
+/// The queued files, in every folder one can lie in: the spool, the not-spooled files (wave 3b, E2), the
+/// last flush's record (C3's places, and the plugin's under the test hook), and the `.<file>.*.tmp`
+/// copies a cut write of the spool, of the deletion record or of the last flush's record left (T6, T8;
+/// both locks are held: none is in use).
 fn queued_files(dir: &Path, disk: &dyn Disk) -> std::result::Result<Vec<PathBuf>, Stop> {
-    let paths = notspooled::local_paths(dir);
+    queued_files_at(dir, &notspooled::local_paths(dir), disk)
+}
+
+fn queued_files_at(
+    dir: &Path,
+    paths: &notspooled::LocalPaths,
+    disk: &dyn Disk,
+) -> std::result::Result<Vec<PathBuf>, Stop> {
     let last = paths.last.parent().unwrap_or(dir);
     let mut folders = vec![dir];
     for folder in [paths.ns_dir.as_path(), last] {
@@ -857,5 +875,25 @@ mod tests {
             .chars()
             .any(|c| c != '\n' && crate::unicode::garbles_a_line(c)));
         assert_eq!(serde_json::from_str::<Value>(&shown).unwrap(), body);
+    }
+
+    #[test]
+    fn a_copy_of_the_plugins_last_record_is_queued() {
+        let d = std::env::temp_dir().join(format!("c3-queued-{}", std::process::id()));
+        let (dir, home) = (d.join("own"), d.join("home"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(home.join("telemetry-spool")).unwrap();
+        let paths = notspooled::LocalPaths::plugin_home(&home, &dir);
+        let copy = home.join("telemetry-spool").join("..last.0123.tmp");
+        std::fs::write(&paths.last, "{}").unwrap();
+        std::fs::write(&copy, "{").unwrap();
+        let Ok(queued) = queued_files_at(&dir, &paths, &RealDisk) else {
+            panic!("the folders list")
+        };
+        assert!(
+            queued.contains(&paths.last) && queued.contains(&copy),
+            "{queued:?}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
