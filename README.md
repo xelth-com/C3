@@ -137,7 +137,7 @@ keep the tree still during a review is the skill `coordinate`.
 | `vibe` | Mistral Vibe CLI | Vibe plan | needs `--isolate` |
 | `mcode` | MiniMax Code | MiniMax plan | needs `--isolate` |
 | `zcode` | Z Code: GLM | GLM Coding Plan | needs `--isolate` |
-| `mimo` | Xiaomi MiMo Code CLI | MiMo Token Plan | needs `--isolate` |
+| `mimo` | Xiaomi MiMo Code CLI | MiMo Token Plan | needs `--isolate`; the CLI's own sign-in only |
 | `qwen` | Alibaba Qwen Code CLI: Qwen, and the other models its plan offers | Alibaba Token Plan or Coding Plan | needs `--isolate`, and the CLI's own sign-in |
 | `http` | OpenRouter or any OpenAI-compatible endpoint | a key variable | no (it gets a pack, no tools) |
 
@@ -1204,7 +1204,9 @@ Telemetry.
 - **A helper whose parent has gone:** a stop follows parents and start times. A helper whose own parent had
   ended by itself before C3 looked is not found, and on Linux neither is one whose parent started it and
   ended, by itself or stopped by C3, between two of C3's looks; the stop then reads as confirmed although
-  that helper still runs.
+  that helper still runs. Linux has a second trace: every engine child carries `C3_TURN=<uuid>` in its
+  environment, and what still carries it after a stop is named with its pid, left running, and keeps the stop
+  from reading as confirmed. A helper that cleared its environment, and any on Windows and macOS, is not found so.
 
 ### License
 

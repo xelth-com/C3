@@ -9,6 +9,25 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+- A damaged line in a worker's event stream is named with its line number, in `run.json` (`stream_damage`), the summary and `--status`. It no longer fails a run that has its engine's own end; a run without one says that its stream is damaged.
+- A `vibe` worker is `done` only when Vibe's own export says `finished`, or, without an export, when a message was the last thing it did and no tool call was open. A structured `error` in its stream counts as an error.
+- A `grok` worker is `done` only on the stop reason `end_turn`; another reason is `died` and is named.
+- A `mimo` worker with an `endpoint` entry is refused before anything starts, as a `qwen` one is. The reviewer keeps that mode.
+- A `mimo` turn waits at most 60 seconds for C3's own mimo home when another turn holds it, as `qwen` does; before, up to its whole time limit.
+- `--kick` and `--resume` no longer pick a discarded run, and say so when it is named.
+- `c3 work --status` says of a worktree that it is being prepared or was removed.
+- An event line that was half written when C3 looked is read whole at the next look.
+- On Linux every engine child carries `C3_TURN` in its environment. What still carries it after a stop is named with its pid and left running, and the stop is not reported as confirmed.
+- A stop checks the start time of the engine process it was given, and says apart that a process had ended, that its start time could not be read, and that its parent is unknown.
+- The output of a worker that could not be copied into the record is kept also when the ledger write that should note it failed, and when the private storage cannot be read. `--reconcile` never copies into another run's record, a copy counts only after it was read back under its name, and `--discard` checks the worktree before it changes anything.
+- `--reconcile` completes an isolated run that had finished when C3 ended before `run.json` and the permission to `--apply` were written. Until now such a run could never be applied.
+- The ledger keeps the check's exit code and stop reason and the end time of a run, so a record rebuilt from it is judged like the lost one.
+- Files that only C3's own check before the worker made are not listed as the worker's and not applied; they are named once as `left by the check`.
+- A check that passed on something git does not report (`skip-worktree`, `assume-unchanged`, a hidden executable bit) is `unproven`, and the run is `check_failed`.
+- An `agy` worker whose model id carries its level (`gemini-4-neon-xhigh`) is started without `--effort`, which agy refuses beside such an id.
+- `mcode` with an API key accepts a plan's model that is not MiniMax's own, such as `DeepSeek-Flash`.
+- Every way C3 publishes a file looks at its name once more after reading it back, and an exchange works on a Windows drive mounted into WSL as a plain write does.
+
 ## [0.3.0] - 2026-12-30
 
 The release that closes the list planned for 0.3.0: a native engine for Qwen Code, a run's records bound to the
