@@ -123,7 +123,7 @@ fn sent_level_in(
 }
 
 /// Vibe's own folder: `VIBE_HOME`, else `.vibe` in the user's home.
-fn vibe_home() -> Option<PathBuf> {
+pub(crate) fn vibe_home() -> Option<PathBuf> {
     let set = |n: &str| std::env::var(n).ok().filter(|v| !v.trim().is_empty());
     set("VIBE_HOME").map(PathBuf::from).or_else(|| {
         set(crate::engines::claude_auth::home_var(cfg!(windows)))

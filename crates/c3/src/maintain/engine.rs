@@ -13,8 +13,10 @@
 //! * **kimi** — no self-update subcommand; the vendor installer. Latest: GET
 //!   `https://code.kimi.ai/kimi-code/latest`. Update: download `install.ps1` (Windows) / `install.sh`
 //!   (POSIX) over https to the state dir and run it; `KIMI_VERSION=<v>` pins, which is the rollback.
-//! * **agy** — `agy update` self-updates, but `agy update --help` exposes no check and no version
-//!   pin, so there is no way to learn the latest beforehand and no rollback: report-only.
+//! * **agy** — `agy update` self-updates, but `agy update --help` (1.6.5) exposes no check and no
+//!   version pin. Latest: GET the public release manifest the vendor's own updater reads
+//!   ([`agy_manifest_url`]). Without a pin there is no rollback, so C3 names a newer version and does
+//!   not install it.
 //! * **muse / claude** — both update themselves (claude is also the coordinator host): the version is
 //!   recorded, never updated.
 
@@ -30,9 +32,10 @@ use super::version::{parse_cli_version, CliVersion};
 pub struct Caps {
     /// The engine can be updated at all (false for muse/claude: record-only).
     pub updatable: bool,
-    /// The latest version can be learned before installing (false for agy: no check command).
+    /// The latest version can be learned before installing.
     pub has_check: bool,
-    /// A specific previous version can be reinstalled (false for agy).
+    /// A specific previous version can be reinstalled (false for agy, whose newer version is then only
+    /// named, never installed).
     pub has_rollback: bool,
 }
 
@@ -67,7 +70,7 @@ pub fn caps(name: &str) -> Caps {
         },
         "agy" => Caps {
             updatable: true,
-            has_check: false,
+            has_check: true,
             has_rollback: false,
         },
         // muse and claude update themselves; C3 records the version and never updates. (C3) mimo
@@ -140,6 +143,7 @@ pub fn check_latest(env: &dyn Env, name: &str, launcher: &str) -> Latest {
         "codex" => check_codex(env, launcher),
         "grok" => check_grok(env, launcher),
         "kimi" => check_kimi(env),
+        "agy" => check_agy(env),
         _ => Latest {
             note: "no check command".to_string(),
             ..Default::default()
@@ -270,6 +274,58 @@ fn check_kimi(env: &dyn Env) -> Latest {
             note: format!("the kimi latest marker could not be read ({e})"),
             ..Default::default()
         },
+    }
+}
+
+/// The release manifest of this platform's Antigravity CLI (`{"version", "url", "sha512"}`), or `None`
+/// on a platform the vendor ships nothing for.
+pub fn agy_manifest_url() -> Option<String> {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        os @ ("linux" | "windows") => os,
+        _ => return None,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    Some(format!(
+        "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{os}_{arch}.json"
+    ))
+}
+
+fn check_agy(env: &dyn Env) -> Latest {
+    let failed = |note: String| Latest {
+        note,
+        ..Default::default()
+    };
+    let Some(url) = agy_manifest_url() else {
+        return failed("no agy release manifest for this platform".to_string());
+    };
+    match env.http_get(
+        &url,
+        &[],
+        GetPolicy {
+            timeout: std::time::Duration::from_secs(5),
+            redirects: Redirects::Never,
+            cap: HTTP_BODY_CAP,
+        },
+    ) {
+        Ok((status, body)) if (200..300).contains(&status) => {
+            let version = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v["version"].as_str().and_then(parse_cli_version));
+            match version {
+                Some(v) => Latest {
+                    version: Some(v),
+                    ..Default::default()
+                },
+                None => failed("the agy release manifest names no version".to_string()),
+            }
+        }
+        Ok((status, _)) => failed(format!("the agy release manifest returned {status}")),
+        Err(e) => failed(format!("the agy release manifest could not be read ({e})")),
     }
 }
 
@@ -535,12 +591,51 @@ mod tests {
         assert!(q.ran.borrow().is_empty(), "{:?}", q.ran.borrow());
     }
 
+    /// Answers every GET with one body.
+    struct OneBody(u16, &'static str, std::cell::RefCell<Vec<String>>);
+    impl Env for OneBody {
+        fn run(&self, _: &str, _: &[&str], _: &[(&str, &str)], _: Option<&Path>) -> RunResult {
+            panic!("the agy check starts nothing");
+        }
+        fn http_get(
+            &self,
+            url: &str,
+            headers: &[(&str, &str)],
+            _p: GetPolicy,
+        ) -> Result<(u16, String), String> {
+            assert!(headers.is_empty());
+            self.2.borrow_mut().push(url.to_string());
+            Ok((self.0, self.1.to_string()))
+        }
+    }
+
+    #[test]
+    fn the_latest_agy_is_read_from_the_vendors_manifest() {
+        let check = |status: u16, body: &'static str| {
+            let env = OneBody(status, body, Default::default());
+            let latest = check_latest(&env, "agy", "agy");
+            (latest, env.2.into_inner())
+        };
+        let Some(url) = agy_manifest_url() else {
+            return;
+        };
+        let (l, asked) = check(
+            200,
+            r#"{"version":"1.6.5","url":"https://x/agy","sha512":"0"}"#,
+        );
+        assert_eq!(l.version.unwrap().text(), "1.6.5");
+        assert_eq!(asked, [url]);
+        assert!(check(200, "{}").0.version.is_none());
+        let (l, _) = check(503, "");
+        assert!(l.version.is_none() && l.note.contains("503"), "{}", l.note);
+    }
+
     #[test]
     fn caps_per_engine() {
         assert!(caps("codex").has_rollback);
         assert!(caps("grok").has_rollback);
         assert!(caps("kimi").has_rollback);
-        assert!(caps("agy").updatable && !caps("agy").has_check && !caps("agy").has_rollback);
+        assert!(caps("agy").updatable && caps("agy").has_check && !caps("agy").has_rollback);
         assert!(!caps("muse").updatable);
         assert!(!caps("claude").updatable);
     }

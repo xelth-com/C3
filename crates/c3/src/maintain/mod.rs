@@ -932,6 +932,15 @@ fn maintain_one_engine(
     }
     let new_text = latest_v.text().to_string();
 
+    // Without a way back a bad release would stay: the newer version is named, the person installs it.
+    if !caps.has_rollback {
+        let msg = format!(
+            "{new_text} is out, not installed: {name} takes no version pin, so C3 could not roll it back (update it with `{name} update`)"
+        );
+        println!("c3 maintain: {name} {installed_text} - {msg}");
+        return (format!("{installed_text}: {msg}"), msg);
+    }
+
     // supply-chain cool-down: a version younger than the floor is held (--force ignores it).
     if let Some(released) = latest.released {
         let age = (now - released).num_days();
