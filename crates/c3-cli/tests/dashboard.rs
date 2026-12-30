@@ -658,6 +658,7 @@ impl Server {
         ))
     }
 
+    #[cfg(unix)]
     fn state(&self) -> Value {
         let answer = self.ask("GET /api/state", &format!("127.0.0.1:{}", self.1));
         serde_json::from_str(answer.split("\r\n\r\n").nth(1).unwrap()).expect(&answer)
