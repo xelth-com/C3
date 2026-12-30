@@ -898,6 +898,7 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
                 *bridge_outcome = "usable reply".to_string();
                 *usable = true;
                 *raw_text = reply.raw_text.clone();
+                sec.reply_file = Some(continue_last.clone());
                 *thread = continue_thread.clone();
                 *thread_source = "events".to_string();
             }
@@ -1124,6 +1125,7 @@ pub(super) fn run_format_repair(args: FormatRepair) {
                     Some(s) => {
                         // .reply.json holds the repaired object, byte for byte.
                         *raw_text = reply.raw_text.clone();
+                        sec.reply_file = Some(repair_last.clone());
                         repaired = Some(s);
                     }
                     None => {

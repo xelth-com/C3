@@ -462,6 +462,8 @@ struct Secondary {
     kill_site: Option<KillSite>,
     /// (0.4.0) The temporary output files of the further turns, removed at the end of the run.
     temp_files: Vec<PathBuf>,
+    /// (0.4.0) The last-message file of the further turn the reply came from (`None`: the main turn's).
+    reply_file: Option<PathBuf>,
     /// (wave 3c, F23-3) What the main turn's kill kept (its unknown tree's why stays in a secondary
     /// kill's record).
     main_kept: Option<KeptKill>,
@@ -7156,7 +7158,7 @@ fn finish(args: Finish) -> i32 {
         &base_record,
         alive.as_deref(),
     );
-    let left_over = matches!(done, Release::Kept(_)) && alive.is_none();
+    let mut left_over = matches!(done, Release::Kept(_)) && alive.is_none();
     if let Release::Released(lines) | Release::Kept(lines) = done {
         ctx.run_warnings.extend(lines);
     }
@@ -7189,14 +7191,20 @@ fn finish(args: Finish) -> i32 {
     } else {
         String::new()
     };
-    let mut keep_last_msg = false;
+    let mut kept_reply: Option<PathBuf> = None;
     if !reply_json_rel.is_empty() {
         if let Err(e) = c3_core::store::write_text_atomic(&ctx.reply_json_path, raw_text.as_bytes())
         {
+            // the last message of the turn that gave the reply
+            let original = sec
+                .reply_file
+                .as_ref()
+                .unwrap_or(&ctx.last_msg_path)
+                .clone();
             let note = format!(
                 "could not preserve the raw reply ({}); original kept at {}",
                 e,
-                ctx.last_msg_path.display()
+                original.display()
             );
             if bridge_outcome == "usable reply" {
                 bridge_outcome = format!("failed: {note}");
@@ -7205,15 +7213,30 @@ fn finish(args: Finish) -> i32 {
             structured = None;
             usable = false;
             validation_error = String::new();
-            keep_last_msg = true;
-            release::keep_temp_file(&mut base_record, &ctx.last_msg_path);
-            if let Err(why) = crate::pack::clean::clean_file_outside(&ctx.last_msg_path) {
+            release::keep_temp_file(&mut base_record, &original);
+            if let Err(why) = crate::pack::clean::clean_file_outside(&original) {
                 ctx.run_warnings.push(format!(
                     "{} could NOT be cleaned of secrets ({why})",
-                    ctx.last_msg_path.display()
+                    original.display()
                 ));
             }
+            kept_reply = Some(original);
         }
+    }
+
+    // The temporary output files of the turns go now, before it is decided what becomes of the record.
+    // (0.4.0) A process of the run that may still write to them: the kept record names them.
+    if c3_core::spelling::plugin() {
+        let own = [&ctx.last_msg_path, &ctx.stderr_path];
+        for f in sec.temp_files.iter().chain(own) {
+            if kept_reply.as_ref() != Some(f) {
+                let _ = run_fs::remove_file(f);
+            }
+        }
+    } else if alive.is_none() {
+        let removed = release::end_temp_files(&base_record);
+        left_over |= removed.is_err();
+        ctx.run_warnings.extend(removed.unwrap_or_else(|why| why));
     }
 
     // Count the secondary engine turns that ran (the base primary + a denial retry counted in
@@ -8307,17 +8330,6 @@ fn finish(args: Finish) -> i32 {
             m.wall_seconds = Some(wall);
             m.reply = reply_rel_final;
         });
-    }
-    // temp file cleanup (F04-11: keep the raw last message when a failed `.reply.json` copy names
-    // it as the kept original).
-    // (0.4.0) A process of the run that may still write to them: the kept record names them.
-    if alive.is_none() || c3_core::spelling::plugin() {
-        if !keep_last_msg {
-            let _ = run_fs::remove_file(&ctx.last_msg_path);
-        }
-        for f in sec.temp_files.iter().chain([&ctx.stderr_path]) {
-            let _ = run_fs::remove_file(f);
-        }
     }
 
     if usable {
