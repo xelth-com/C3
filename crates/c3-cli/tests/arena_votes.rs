@@ -458,6 +458,29 @@ const BACKUPS: &str = "hint: the nightly backups there keep what was deleted for
 /// What a confirmed deletion of the votes says.
 const DELETED: &str = "; this run removed the key and its messages here";
 
+// `c3 arena | head`: the reader of the table has gone before the first line. The votes' stage behind the
+// output still runs - what is due goes out - and the command ends with 0.
+#[test]
+fn a_reader_that_has_gone_does_not_stop_the_votes() {
+    let hub = Hub::start();
+    let e = Env::seeded("gone", &hub.url);
+    ok(&e.c3("on", &["arena"]));
+    ok(&e.decide("on", "F02-1"));
+    e.make_due();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let o = e
+        .command("on", &["arena"], &[])
+        .stdout(writer)
+        .output()
+        .expect("run c3");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{err}");
+    assert!(err.is_empty(), "{err}");
+    assert!(e.messages().keys().all(|k| k.ends_with(".ok")));
+    assert_eq!(hub.asked(), 1);
+}
+
 // K1, K9, K10, K12, K14, K15, K16, K20, K21, K22: a decision queues the snapshot and sends nothing yet;
 // neither the flush, the status nor `--sent` sends; the next `c3 arena` sends it once, the file becomes
 // `.ok` and the hub holds the pure crate's snapshot of the two files; `--forget` deletes it there.
