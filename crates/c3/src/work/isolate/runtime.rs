@@ -434,7 +434,7 @@ pub(super) fn keep_leftover_captures(
     if left.is_empty() {
         return Ok(());
     }
-    if let Some(foreign) = foreign_record_in(rec_root, &row.task, &row.run_id, &row.generation) {
+    if let Some(foreign) = foreign_record_in(rec_root, &row.task, &row.run_id, &row.generation)? {
         return Err(foreign);
     }
     copy_captures(&left, rec_root)

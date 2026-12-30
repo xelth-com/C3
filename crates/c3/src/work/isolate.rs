@@ -6747,7 +6747,7 @@ pub fn discard_run(
         expected_task,
         expected_run_id,
         &trusted.generation,
-    );
+    )?;
     let rec_opt = rec_opt.filter(|_| foreign.is_none());
     let never_published = rec_opt
         .as_ref()
