@@ -149,6 +149,8 @@ struct Prepared {
     /// The plans whose long window resets within a day mostly unused
     /// ([`crate::budget::unspent_plans`]); empty with `--provider` and without a roster.
     unspent: Vec<String>,
+    /// The line of this session's roster ([`crate::roster_session`]); `None` without one.
+    session_line: Option<String>,
     /// (roster balance) The concentration warning line when one reviewer carried more than half of
     /// this repository's recent consultations; `None` otherwise.
     concentration: Option<String>,
@@ -190,7 +192,7 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     let clock = get_consult_clock_peek()?;
     let utc_now = clock.with_timezone(&Utc);
 
-    let roster = read_reviewer_roster()?;
+    let (roster, session_line) = crate::roster_session::for_display(read_reviewer_roster()?);
 
     let mut engine_launchers: HashMap<String, String> = HashMap::new();
     if !opts.engine_exe.is_empty() {
@@ -361,6 +363,7 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
         availability_records,
         availability_line,
         unspent,
+        session_line,
         concentration,
         reply_outcomes,
     })
@@ -405,9 +408,13 @@ fn run_inner(opts: &Options) -> Result<i32, String> {
                 &p.ctx.roster,
                 &p.reply_outcomes,
                 &p.unspent,
+                p.session_line.as_deref(),
             );
         } else {
             println!("{}", p.availability_line);
+            if let Some(l) = &p.session_line {
+                println!("{l}");
+            }
             if let Some(l) = unspent_line(&p.unspent) {
                 println!("{l}");
             }
@@ -430,6 +437,9 @@ fn run_inner(opts: &Options) -> Result<i32, String> {
             &p.walk,
             &p.availability_line,
         );
+        if let Some(l) = &p.session_line {
+            println!("{l}");
+        }
         if let Some(l) = unspent_line(&p.unspent) {
             println!("{l}");
         }
@@ -780,10 +790,11 @@ impl Ctx {
             );
         }
         let error = format!(
-            "no reviewer of the roster '{}' is available; nothing was started: {} (run {} for the full picture)",
+            "no reviewer of the roster '{}' is available; nothing was started: {} (run {} for the full picture){}",
             self.roster.path,
             listing.join("; "),
-            c3_core::spelling::providers_cmd()
+            c3_core::spelling::providers_cmd(),
+            self.roster.session_note()
         );
         (
             RosterWalk {
@@ -853,6 +864,11 @@ impl Ctx {
     ) -> WalkGate {
         // (0.2.4, reviewer-protection) an on-request entry is never seated by the walk (the bare
         // default or a -Model walk); it runs only when named exactly (--provider --model / -Require).
+        // (`c3 roster session`) nor is one this session's roster leaves out
+        let role = c3_core::roster::SessionRole::of_purpose(g.purpose);
+        if let Some(why) = self.roster.session_out(e, role) {
+            return WalkGate::Skip(why);
+        }
         if e.on_request {
             return WalkGate::Skip("on request only".to_string());
         }
@@ -918,11 +934,66 @@ impl Ctx {
         }
         // (0.2.19) a stand-in runs only while its primary is out
         if let Some(p) = e.stands_in_for {
-            if self.primary_outage(p, g.skip_preflight).is_none() {
+            if self.session_out_at(p, role).is_none()
+                && self.primary_outage(p, g.skip_preflight).is_none()
+            {
                 return WalkGate::Skip(stand_in_skip_reason(p, false));
             }
         }
         WalkGate::Pass
+    }
+
+    /// Why this session's roster leaves the entry at `position` out of `role`: nothing would seat it,
+    /// so its stand-in may run.
+    pub(crate) fn session_out_at(
+        &self,
+        position: usize,
+        role: c3_core::roster::SessionRole,
+    ) -> Option<String> {
+        let e = self
+            .roster
+            .entries
+            .iter()
+            .find(|e| e.position == position)?;
+        self.roster.session_out(e, role)
+    }
+
+    /// (`c3 roster session`) `--model` is the operator's word of the moment: when only entries this
+    /// session's roster leaves out resolve to `model`, they take part in this run after all. The
+    /// warning to say, `None` when nothing was let in.
+    pub(crate) fn let_named_model_in(
+        &mut self,
+        model: &str,
+        engine: &str,
+        purpose: &str,
+    ) -> Option<String> {
+        if model.is_empty() || self.roster.session.is_none() {
+            return None;
+        }
+        let role = c3_core::roster::SessionRole::of_purpose(purpose);
+        let named: Vec<usize> = self
+            .roster
+            .active_entries()
+            .filter(|e| {
+                engine.is_empty()
+                    || e.engine == engine
+                    || (e.engine.is_empty() && engine == "codex")
+            })
+            .filter(|e| self.identity_of(e).model == model)
+            .map(|e| e.position)
+            .collect();
+        let entries = &mut self.roster.entries;
+        let mut hit: Vec<&mut RosterEntry> = entries
+            .iter_mut()
+            .filter(|e| named.contains(&e.position))
+            .collect();
+        if hit.is_empty() || hit.iter().any(|e| !e.session_out[role as usize]) {
+            return None;
+        }
+        for e in hit.iter_mut() {
+            e.session_out[role as usize] = false;
+        }
+        Some(crate::roster_session::named_outside(&self.roster, model))
     }
 
     /// (0.2.19) Whether the primary at roster position `position` is OUT - the "refused or
@@ -1078,6 +1149,7 @@ pub(crate) struct PanelMemberRow {
     pub state: String,
     pub reason: String,
     /// `""` | `refused` | `unavailable` | `weighty` | `context` | `light` | `request` | `reserve` |
+    /// `session` (this session's roster leaves it out) |
     /// (0.2.19) `standin` (a stand-in whose primary is not out; a `-Require` naming it re-admits it).
     pub skip_kind: String,
     /// The verdict's `until` (an unavailable entry's way back), `None` otherwise.
@@ -1184,6 +1256,7 @@ impl Ctx {
         } = query;
         let purpose_label = if purpose.is_empty() { "none" } else { purpose };
         let weighty_purpose = WEIGHTY_PURPOSES.contains(&purpose);
+        let role = c3_core::roster::SessionRole::of_purpose(purpose);
         let mut members: Vec<PanelMemberRow> = Vec::new();
         // (ext.c3.inactive) an inactive entry never joins a panel (any purpose / -PanelAll).
         for e in self.roster.active_entries() {
@@ -1220,7 +1293,13 @@ impl Ctx {
                 None
             };
             let block = self.entry_launch_block(entry_engine, e);
-            if !block.is_empty() {
+            // (`c3 roster session`) before every other check: nothing re-admits what this session's
+            // roster leaves out, and it is not probed
+            if let Some(why) = self.roster.session_out(e, role) {
+                state = "skipped".into();
+                reason = why;
+                skip_kind = "session".into();
+            } else if !block.is_empty() {
                 state = "skipped".into();
                 reason = format!("refused: {block}");
                 skip_kind = "refused".into();
@@ -1335,7 +1414,8 @@ impl Ctx {
         // a stand-in held back here never counts as a running sibling of its label.
         if positions.is_none() {
             apply_stand_in_rule(&mut members, all, weighty_purpose, purpose_label, &|p| {
-                self.primary_outage(p, skip_preflight)
+                self.session_out_at(p, role)
+                    .or_else(|| self.primary_outage(p, skip_preflight))
             });
         }
         stand_in_light_members(&mut members);
@@ -1386,10 +1466,11 @@ impl Ctx {
             }
         } else if !members.iter().any(|m| m.state == "run") {
             error = format!(
-                "no reviewer of the roster '{}' is available; nothing was started: {} (run {} for the full picture)",
+                "no reviewer of the roster '{}' is available; nothing was started: {} (run {} for the full picture){}",
                 self.roster.path,
                 listing.join("; "),
-                c3_core::spelling::providers_cmd()
+                c3_core::spelling::providers_cmd(),
+                self.roster.session_note()
             );
         }
         PanelSelection { members, error }
@@ -1399,7 +1480,7 @@ impl Ctx {
 /// (0.2.19) The stand-in rule over judged panel rows (`ext.c3.stands_in_for`): a row whose entry
 /// stands in for a primary and that would run (or that only the light gate holds, or that this rule
 /// held before) is held back - skip kind `standin`, [`stand_in_skip_reason`] - unless its primary is
-/// OUT: the primary's row was skipped as `refused` or `unavailable`, or, when the primary has no row
+/// OUT: the primary's row was skipped as `refused` or `unavailable` (or left out by this session's roster), or, when the primary has no row
 /// (another engine / model, inactive), `outside(position)` says so. A released row keeps its own
 /// judgement: a running one says `stands in for #<p> (<the primary's reason>)`, a light-held one is
 /// left to the light stand-in. A row skipped for its own reason (unavailable, the reserve, on request,
@@ -1423,7 +1504,7 @@ pub(crate) fn apply_stand_in_rule(
         let out = match members.iter().find(|m| m.entry.position == p) {
             Some(pm) => matches!(
                 pm.skip_kind.as_str(),
-                "refused" | "unavailable" | "unchecked"
+                "refused" | "unavailable" | "unchecked" | "session"
             )
             .then(|| pm.reason.clone()),
             None => outside(p),
@@ -2161,6 +2242,26 @@ impl Ctx {
             };
             let entry_launcher = self.engine_launcher(entry_engine);
             let id = self.entry_identity(e, entry_engine, &entry_launcher);
+            let role = c3_core::roster::SessionRole::Reviewer;
+            if let Some(why) = self.roster.session_out(e, role) {
+                skipped.push((
+                    e.provider.clone(),
+                    id.model.clone(),
+                    entry_engine.to_string(),
+                    why,
+                ));
+                continue;
+            }
+            // as in the walk of a run: such an entry is taken only by name
+            if e.on_request {
+                skipped.push((
+                    e.provider.clone(),
+                    id.model.clone(),
+                    entry_engine.to_string(),
+                    "on request only".to_string(),
+                ));
+                continue;
+            }
             let block = self.entry_launch_block(entry_engine, e);
             if !block.is_empty() {
                 skipped.push((
@@ -2206,7 +2307,9 @@ impl Ctx {
             // (0.2.19) a stand-in is selected only while its primary is out, as the walk does
             if verdict.state == "available" {
                 if let Some(p) = e.stands_in_for {
-                    if self.primary_outage(p, false).is_none() {
+                    if self.session_out_at(p, role).is_none()
+                        && self.primary_outage(p, false).is_none()
+                    {
                         skipped.push((
                             e.provider.clone(),
                             id.model.clone(),
@@ -3285,6 +3388,7 @@ fn print_short_json(
     roster: &Roster,
     outcomes: &[ReplyOutcomes],
     unspent: &[String],
+    session_line: Option<&str>,
 ) {
     let entries: Vec<Value> = records
         .iter()
@@ -3321,6 +3425,7 @@ fn print_short_json(
         "not_checked": records.iter().filter(|r| r.state == "not checked").count(),
         "roster": if roster.exists { Value::String(roster.path.clone()) } else { Value::Null },
         "warnings": roster.warnings.clone(),
+        "roster_session": session_line,
         "unspent": unspent,
         "entries": entries,
     });
@@ -6450,6 +6555,10 @@ wire_api = \"responses\"
         assert_eq!(sel.members[1].skip_kind, "request");
         assert_eq!(sel.members[0].skip_kind, "standin");
         assert!(ctx.walk_full("", "", false).entry.is_none());
+        // "would select" passes over it as the walk does
+        let shown = ctx.select_roster_reviewer();
+        let why = |r: &str| shown.skipped.iter().any(|s| s.3 == r);
+        assert!(why("on request only"), "{:?}", shown.skipped);
         // the reserve and every other policy kind: the rule over judged rows keeps it out
         let ctx = standin_ctx(false, |_, _| {});
         let mut sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);

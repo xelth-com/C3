@@ -1146,6 +1146,8 @@ pub(crate) struct Context {
     pub(crate) parent_note: String,
     /// The `Roster: ...` console/handoff line (empty when no roster file).
     pub(crate) roster_line: String,
+    /// `Roster session: ...` when this session's roster was in force (`""` without one).
+    pub(crate) session_line: String,
     /// The `roster{}` ledger record (`None` for a run with no roster file).
     pub(crate) roster_record: Option<c3_core::ledger::RosterRef>,
     /// The `extra_config_source` (`""`, `-CodexConfig` or `roster`).
@@ -1566,8 +1568,14 @@ fn detach_foreground(mut o: Options, home: Option<&str>, votes: bool) -> i32 {
         outcome: String::new(),
     }];
     let plan = format!(
-        "a single run of {lineage} (purpose {}, timeout {} s)",
-        ctx.r.purpose_label, ctx.r.timeout_sec
+        "a single run of {lineage} (purpose {}, timeout {} s{})",
+        ctx.r.purpose_label,
+        ctx.r.timeout_sec,
+        if ctx.session_line.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", ctx.session_line)
+        }
     );
     let brief_full = ctx
         .brief_path
@@ -1766,7 +1774,18 @@ fn build_context(
 
     // The reviewer roster (`Read-ReviewerRoster`). A missing `CODEX_CONSULT_ROSTER` file or an
     // unusable roster refuses before anything is planned (a dry run too — FILE).
-    let roster = providers::read_reviewer_roster().map_err(|m| (m, 1))?;
+    // This session's roster (`c3 roster session`) lies over it; a panel member takes what its panel
+    // chose, whatever has been set since.
+    let (roster, session_notes) = match member {
+        Some(_) => providers::read_reviewer_roster().map(|r| (r, Vec::new())),
+        None => crate::roster_session::routing_roster(!o.dry_run),
+    }
+    .map_err(|m| (m, 1))?;
+    let session = match member {
+        Some(m) => m.session.clone(),
+        None => roster.session.clone().map(|s| (s.text, s.record)),
+    };
+    let session_role = c3_core::roster::SessionRole::of_purpose(&o.purpose);
 
     // (wave 27) The coordinator that started this run and the host markers scrubbed from every
     // reviewer child, both from THIS process's environment. An unparseable CODEX_CONSULT_COORDINATOR
@@ -1846,7 +1865,7 @@ fn build_context(
     // (wave 26b, D12) the effective stall cut: the --stall-sec baseline, overridden by the
     // matched roster entry's stall_sec below (unless --stall-sec was given).
     let mut stall_sec = r.stall_sec;
-    let mut run_warnings: Vec<String> = Vec::new();
+    let mut run_warnings: Vec<String> = session_notes;
     // the warnings printed here: the run's end does not repeat them, and the start of a detached run
     // prints them itself
     let mut said_warnings: Vec<String> = Vec::new();
@@ -1940,6 +1959,17 @@ fn build_context(
         } else if !o.provider.is_empty() {
             roster_rule = "provider".into();
             roster_entry = providers::find_roster_entry(&roster, &o.provider, &o.model).cloned();
+            // a bare label means the entry of it this session's roster keeps, when there is one
+            if o.model.is_empty()
+                && roster_entry
+                    .as_ref()
+                    .is_some_and(|e| roster.session_out(e, session_role).is_some())
+            {
+                let kept = roster.active_entries().find(|e| {
+                    e.provider == o.provider && roster.session_out(e, session_role).is_none()
+                });
+                roster_entry = kept.cloned().or(roster_entry);
+            }
             // (ext.c3.inactive) a direct request for an inactive reviewer fails clearly instead of
             // running it or reporting "matches no roster entry".
             if roster_entry.as_ref().is_some_and(|e| e.inactive) {
@@ -1984,8 +2014,13 @@ fn build_context(
                     } else {
                         format!("{} (config model)", e.provider)
                     };
+                    let which = if roster.session.is_some() {
+                        "the first this session's roster keeps, else the first"
+                    } else {
+                        "the first"
+                    };
                     run_warnings.push(format!(
-                        "roster: label {} names {same} entries; the first ({shown}) is used - pass -Model for another",
+                        "roster: label {} names {same} entries; {which} ({shown}) is used - pass -Model for another",
                         o.provider
                     ));
                 }
@@ -2041,7 +2076,7 @@ fn build_context(
             let mut lines: Vec<String> = Vec::new();
             // (0.2.16) neither the routed bare default nor the standing partner seats a reviewer of
             // the coordinator's lab on its own (a --model walk names its reviewer: the rule is off).
-            let walk_ctx = providers::Ctx::for_consult(
+            let mut walk_ctx = providers::Ctx::for_consult(
                 config.clone(),
                 providers::read_all_task_consults_health(&collab_root),
                 roster.clone(),
@@ -2059,6 +2094,12 @@ fn build_context(
             ));
             if !engine_exe_engine.is_empty() {
                 walk_ctx.seed_engine_launcher(&engine_exe_engine, &engine_exe_launcher);
+            }
+            if given.is_none() {
+                run_warnings.extend(walk_ctx.let_named_model_in(&o.model, &o.engine, &o.purpose));
+                if let Some(why) = walk_ctx.roster.session_nobody(session_role, &|_| true) {
+                    return Err((why, 1));
+                }
             }
             // (0.2.4, D) On a non-standing purpose the bare default is ONE reviewer picked by the
             // SAME seeded routed draw a panel uses (weight = the effective budget multiplier; the
@@ -2224,6 +2265,27 @@ fn build_context(
         };
         if let Some(why) = off {
             return Err((why, 1));
+        }
+        // The command names a reviewer this session's roster leaves out: it runs, and says so.
+        let limited = roster
+            .session
+            .as_ref()
+            .is_some_and(|s| s.limits[session_role as usize]);
+        if limited && matches!(roster_rule.as_str(), "provider" | "thread") {
+            let inside = roster_entry.as_ref().is_some_and(|e| {
+                roster.session_out(e, session_role).is_none()
+                    && (e.model.is_empty()
+                        || identity_model.is_empty()
+                        || e.model == identity_model)
+            });
+            if !inside {
+                let who = if identity_model.is_empty() {
+                    identity_provider.clone()
+                } else {
+                    format!("{identity_provider} :: {identity_model}")
+                };
+                run_warnings.push(crate::roster_session::named_outside(&roster, &who));
+            }
         }
         // codex_config from the entry when -CodexConfig is empty.
         if let Some(e) = &roster_entry {
@@ -3976,9 +4038,15 @@ fn build_context(
                 .iter()
                 .map(|a| serde_json::Value::String(a.clone()))
                 .collect(),
-            ..Default::default()
+            extra: session
+                .iter()
+                .map(|(_, record)| ("session".to_string(), record.clone()))
+                .collect(),
         });
     }
+    let session_line = session
+        .map(|(text, _)| format!("Roster session: {text}"))
+        .unwrap_or_default();
 
     let kick_path = collab_root
         .join(task.as_str())
@@ -4033,6 +4101,7 @@ fn build_context(
         parent_thread,
         parent_note,
         roster_line,
+        session_line,
         roster_record,
         extra_config_source,
         preflight,
@@ -4772,6 +4841,9 @@ fn run_live(mut ctx: Context) -> i32 {
     // The roster decision line prints before the lock on a real run (`codex-consult.ps1:2968`).
     if !ctx.roster_line.is_empty() {
         println!("{}", ctx.roster_line);
+    }
+    if !ctx.session_line.is_empty() && ctx.panel_member.is_none() {
+        println!("{}", ctx.session_line);
     }
     // (wave 27c, D11) a coordinator that parses but matches no roster entry is SAID on the console
     // of a real run (`codex-consult.ps1:2274`), not refused; the ledger already carries

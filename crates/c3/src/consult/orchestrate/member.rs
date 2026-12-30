@@ -603,6 +603,7 @@ mod member_tests {
             routing: Some(json!({"mode": "roster", "size": 3})),
             role: role.into(),
             roles_note: String::new(),
+            session: None,
             panel_warnings: vec!["a framing panel seated below 2".into()],
             args: json!({
                 "collab_dir": collab,

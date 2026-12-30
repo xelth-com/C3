@@ -108,6 +108,9 @@ pub struct RunRecord {
     /// applies only to claude; codex is `workspace-write`; muse is `--disable-sandbox`).
     #[serde(default)]
     pub permission: String,
+    /// This session's roster in force when the run started (`c3 roster session`); `""` without one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub roster_session: String,
     /// (0.2.4, F89-3/F89-8) The terminal error text when the run ended `died`/`artifact_error`
     /// (the artifact write failure, or `no terminal event`); `""` otherwise.
     #[serde(default)]

@@ -813,6 +813,8 @@ pub struct RequiredReviewers {
     /// `""` | `-Require` | `-Require none` | `roster require.<purpose>`.
     pub source: String,
     pub error: String,
+    /// What the roster file requires and this session's roster leaves out: said, not required.
+    pub dropped: Vec<String>,
 }
 
 /// `Resolve-RequiredReviewers` (D7): `-Require`'s matchers (`explicit`; `none` alone drops the
@@ -885,6 +887,29 @@ pub fn resolve_required_reviewers(
             );
             return r;
         }
+        // (`c3 roster session`) what the command requires is refused when this session's roster
+        // leaves it out; what the roster file requires gives way to the session's word, and is said
+        let role = c3_core::roster::SessionRole::of_purpose(purpose);
+        let (left_out, active): (Vec<i64>, Vec<i64>) = active.into_iter().partition(|p| {
+            roster
+                .entries
+                .iter()
+                .any(|e| e.position as i64 == *p && roster.session_out(e, role).is_some())
+        });
+        if active.is_empty() && !left_out.is_empty() {
+            if explicit {
+                r.error = format!(
+                    "{}: '{}' is outside this session's roster for the role {}{}",
+                    r.source,
+                    m.trim(),
+                    role.as_str(),
+                    roster.session_note()
+                );
+                return r;
+            }
+            r.dropped.push(m.trim().to_string());
+            continue;
+        }
         // (0.3.1) a bare label never seats an on-request entry: only `#<n>` or the full name does
         let exact = m.trim().starts_with('#') || m.contains(" :: ");
         let named: Vec<i64> = active
@@ -920,6 +945,7 @@ pub fn resolve_required_reviewers(
     }
     set.sort_unstable();
     r.positions = set;
+    matchers.retain(|m| !r.dropped.iter().any(|d| d == m.trim()));
     r.matchers = matchers;
     r
 }

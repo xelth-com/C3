@@ -760,3 +760,524 @@ fn the_doctor_warns_of_a_route_under_the_bare_name_of_another_lab() {
     );
     assert_eq!(f.text(), text, "C3 renames nothing");
 }
+
+// ------------------------------------------------------------------ the roster of one session
+
+/// #1 and #2 under one label (#2 on request), #3, and #4 with a reserve; #3 and #4 may work.
+const SESSION: &str = r#"{
+  "roster_version": 1,
+  "reviewers": [
+    {"provider": "nat-route", "model": "gpt-6", "plan": "nat", "lab": "lab-a", "auth": "none"},
+    {"provider": "nat-route", "model": "gpt-6-big", "lab": "lab-b", "auth": "none", "ext": {"on_request": true}},
+    {"provider": "spare", "model": "gpt-6", "lab": "lab-c", "auth": "none", "roles": ["worker"]},
+    {"provider": "third", "model": "gpt-6", "plan": "third-plan", "lab": "lab-d", "auth": "none", "roles": ["worker"], "ext": {"reserve_percent": 15}}
+  ]
+}
+"#;
+
+impl Fixture {
+    /// `c3 <args>` as the session `id` of a Claude Code host.
+    fn of_session(&self, id: &str, args: &[&str]) -> (i32, String, String) {
+        texts(
+            self.cmd(args)
+                .env("CLAUDECODE", "1")
+                .env("CLAUDE_CODE_SESSION_ID", id)
+                .env("C3_HOST_MODEL", "off")
+                .output()
+                .unwrap(),
+        )
+    }
+
+    /// The dry run of a consultation on `purpose`: (exit code, stdout, stderr).
+    fn plan(&self, purpose: &str, more: &[&str]) -> (i32, String, String) {
+        let mut args = vec!["consult", "--task", "t", "--prompt", "x"];
+        args.extend(["--purpose", purpose, "--native-effort", "high", "--dry-run"]);
+        args.extend(more);
+        self.c3(&args)
+    }
+
+    /// The reviewer a dry run would take.
+    fn seat(&self, purpose: &str, more: &[&str]) -> String {
+        let (code, out, err) = self.plan(purpose, more);
+        assert_eq!(code, 0, "{out}{err}");
+        out.lines()
+            .find(|l| l.starts_with("reviewer "))
+            .unwrap_or_else(|| panic!("{out}"))
+            .to_string()
+    }
+
+    fn overlay_files(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let Ok(projects) = std::fs::read_dir(self.home.join("c3").join("roster-sessions")) else {
+            return out;
+        };
+        for p in projects.flatten() {
+            for f in std::fs::read_dir(p.path()).unwrap().flatten() {
+                if f.path().extension().is_some_and(|e| e == "json") {
+                    out.push(f.path());
+                }
+            }
+        }
+        out
+    }
+}
+
+#[test]
+fn only_these_holds_on_every_path_and_leaves_the_roster_file_alone() {
+    let f = Fixture::new("only", SESSION, 9);
+    let said = f.ok(&["roster", "session", "only", "#3", "third"]);
+    let line =
+        "roster session: only #3 spare, #4 third (bound to this project, no session id was known)";
+    assert!(said.starts_with(line), "{said}");
+    assert_eq!(f.text(), SESSION);
+    let git = Command::new("git")
+        .arg("-C")
+        .arg(&f.repo)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(git.stdout.is_empty(), "nothing lies in the repository");
+
+    // the bare default, drawn (checkpoint) and walked (acceptance)
+    for seed in ["a", "b", "c", "d", "e", "f"] {
+        let seat = f.seat("checkpoint", &["--panel-seed", seed]);
+        assert!(!seat.contains("nat-route"), "{seat}");
+    }
+    assert!(f.seat("acceptance", &[]).contains("spare :: gpt-6"));
+    // the panel, --panel-all included
+    // (a checkpoint's plain panel is one seat)
+    for (all, seats) in [("--panel", 1), ("--panel-all", 2)] {
+        let (code, out, err) = f.plan("checkpoint", &[all]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("Roster session: only #3"), "{out}");
+        for n in [1, 2] {
+            let head = format!("  #{n} ");
+            let row = out.lines().find(|l| l.starts_with(&head)).unwrap();
+            assert!(
+                row.contains("skipped: outside this session's roster"),
+                "{row}"
+            );
+        }
+        assert_eq!(out.matches(" - member, ").count(), seats, "{out}");
+    }
+    // --require, on a panel and on a single run
+    for more in [
+        &["--panel", "--require", "#1"][..],
+        &["--provider", "spare", "--require", "#1"],
+    ] {
+        let (code, out, err) = f.plan("checkpoint", more);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            err.contains("'#1' is outside this session's roster")
+                && err.contains("only #3 spare, #4 third"),
+            "{err}"
+        );
+        assert_eq!(err.trim().lines().count(), 1, "{err}");
+    }
+    // the explicit word runs, and says so
+    for more in [
+        &["--provider", "nat-route"][..],
+        &["--provider", "nat-route", "--model", "gpt-6"],
+    ] {
+        let (code, out, err) = f.plan("checkpoint", more);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains("nat-route :: gpt-6 is outside this session's roster"),
+            "{out}"
+        );
+        assert!(out.contains("Roster session: only #3"), "{out}");
+    }
+    let (_, out, _) = f.plan("checkpoint", &["--provider", "spare"]);
+    assert!(!out.contains("is outside this session's roster"), "{out}");
+    // seen everywhere
+    for args in [&["providers"][..], &["providers", "--short"]] {
+        let out = f.ok(args);
+        assert!(out.lines().any(|l| l == line), "{out}");
+    }
+    let short: serde_json::Value =
+        serde_json::from_str(&f.ok(&["providers", "--short", "--json"])).unwrap();
+    assert_eq!(short["roster_session"], line);
+    assert!(f.ok(&["hook"]).contains(line));
+    let explain = f.ok(&["router", "explain", "--purpose", "checkpoint"]);
+    assert_eq!(
+        explain.matches("[outside this session]").count(),
+        2,
+        "{explain}"
+    );
+
+    assert!(f.ok(&["roster", "session", "clear"]).contains("cleared"));
+    assert!(f.overlay_files().is_empty());
+    assert!(f.seat("acceptance", &[]).contains("nat-route :: gpt-6"));
+    assert!(!f.ok(&["providers", "--short"]).contains("roster session"));
+}
+
+#[test]
+fn a_named_model_outside_the_session_runs_with_a_warning() {
+    let text = SESSION.replace(
+        "\"nat-route\", \"model\": \"gpt-6\"",
+        "\"nat-route\", \"model\": \"gpt-6-old\"",
+    );
+    let f = Fixture::new("model", &text, 9);
+    f.ok(&["roster", "session", "only", "spare"]);
+    let (code, out, err) = f.plan("checkpoint", &["--model", "gpt-6-old"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("nat-route :: gpt-6-old"), "{out}");
+    assert!(
+        out.contains("gpt-6-old is outside this session's roster"),
+        "{out}"
+    );
+    // a model an entry of the session has stays inside it
+    let seat = f.seat("checkpoint", &["--model", "gpt-6", "--panel-seed", "z"]);
+    assert!(seat.contains("spare :: gpt-6"), "{seat}");
+}
+
+#[test]
+fn also_lets_an_on_request_entry_sit_and_lifts_nothing_else() {
+    let f = Fixture::new("also", SESSION, 9);
+    // a label takes what does not run on request, and says what it left out
+    let said = f.ok(&["roster", "session", "only", "nat-route"]);
+    assert!(said.contains("only #1 nat-route ("), "{said}");
+    assert!(said.contains("left out, they run on request: #2"), "{said}");
+    let said = f.ok(&["roster", "session", "also", "#2"]);
+    assert!(
+        said.contains("only #1 nat-route and also #2 nat-route"),
+        "{said}"
+    );
+    assert!(f.panel_row(2).unwrap().contains(" - member, "));
+    f.ok(&["roster", "session", "clear"]);
+    assert!(f.panel_row(2).unwrap().contains("on request only"));
+    // without `only` it widens the whole roster
+    f.ok(&["roster", "session", "also", "nat-route :: gpt-6-big"]);
+    let (_, out, _) = f.plan("checkpoint", &["--panel-all"]);
+    assert_eq!(out.matches(" - member, ").count(), 4, "{out}");
+    f.ok(&["roster", "session", "clear"]);
+    let (code, _, err) = f.c3(&["roster", "session", "also", "spare"]);
+    assert!(code == 1 && err.contains("nothing to add"), "{err}");
+    assert!(f.overlay_files().is_empty());
+
+    // a protected entry keeps its reserve, and an empty result names the session's roster
+    let resets = (chrono::Utc::now() + chrono::Duration::days(3))
+        .format("%Y-%m-%dT%H:%MZ")
+        .to_string();
+    f.ok(&[
+        "budget",
+        "set",
+        "third-plan",
+        "--window",
+        "week",
+        "--used",
+        "90%",
+        "--resets",
+        &resets,
+    ]);
+    f.ok(&["roster", "session", "only", "#4"]);
+    f.ok(&["roster", "session", "also", "#4"]);
+    for more in [&[][..], &["--panel"]] {
+        let (code, out, err) = f.plan("checkpoint", more);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            err.contains("kept for acceptance") && err.contains("only #4 third"),
+            "{err}"
+        );
+    }
+    // nor is what is switched off switched on
+    f.ok(&["roster", "off", "--label", "spare", "--why", "w"]);
+    let (code, _, err) = f.c3(&["roster", "session", "also", "#3"]);
+    assert!(code == 1 && err.contains("switched off"), "{err}");
+}
+
+#[test]
+fn the_roles_of_a_session_part_review_advice_and_work() {
+    let f = Fixture::new("roles", SESSION, 9);
+    f.ok(&["roster", "session", "role", "reviewer", "#3"]);
+    f.ok(&["roster", "session", "role", "advisor", "#1"]);
+    let said = f.ok(&["roster", "session", "role", "worker", "third"]);
+    assert!(
+        said.contains("reviewer #3 spare; advisor #1 nat-route; worker #4 third"),
+        "{said}"
+    );
+    for purpose in ["checkpoint", "diff-review", "acceptance"] {
+        assert!(f.seat(purpose, &[]).contains("spare :: gpt-6"), "{purpose}");
+    }
+    for purpose in ["framing", "decision", "stuck"] {
+        let seat = f.seat(purpose, &[]);
+        assert!(seat.contains("nat-route :: gpt-6"), "{purpose} {seat}");
+    }
+    let rec: serde_json::Value =
+        serde_json::from_str(&f.ok(&["work", "--recommend", "--json"])).unwrap();
+    assert_eq!(rec["chosen"]["provider"], "third", "{rec}");
+    assert_eq!(rec["candidates"].as_array().unwrap().len(), 1, "{rec}");
+    assert!(rec["roster_session"]
+        .as_str()
+        .unwrap()
+        .contains("worker #4"));
+    let left: serde_json::Value =
+        serde_json::from_str(&f.ok(&["roster", "session", "show", "--json"])).unwrap();
+    assert_eq!(
+        left["left"],
+        serde_json::json!({"reviewer": [3], "advisor": [1], "worker": [4]})
+    );
+
+    // no worker: refused when it is set; a role nobody is left for: refused before the start
+    let (code, _, err) = f.c3(&["roster", "session", "role", "worker", "#1"]);
+    assert!(code == 1 && err.contains("is no worker"), "{err}");
+    f.ok(&["roster", "session", "clear"]);
+    f.ok(&["roster", "session", "only", "#1"]);
+    let (code, _, err) = f.c3(&["work", "--recommend"]);
+    assert!(
+        code != 0 && err.contains("leaves nobody for the role worker"),
+        "{err}"
+    );
+    f.ok(&["roster", "session", "clear"]);
+    f.ok(&["roster", "session", "role", "reviewer", "#3"]);
+    f.ok(&["roster", "session", "only", "#1"]);
+    for more in [&[][..], &["--panel"]] {
+        let (code, _, err) = f.plan("checkpoint", more);
+        assert_eq!(code, 1);
+        assert!(err.contains("leaves nobody for the role reviewer"), "{err}");
+    }
+    assert!(f.seat("framing", &[]).contains("nat-route :: gpt-6"));
+    let (code, _, err) = f.c3(&["roster", "session", "role", "advisor", "#3"]);
+    assert!(
+        code == 1 && err.contains("outside this session's `only`"),
+        "{err}"
+    );
+}
+
+/// The stand-in of a primary this session leaves out runs; one the session leaves out does not.
+#[test]
+fn a_stand_in_runs_when_the_session_leaves_its_primary_out() {
+    let f = Fixture::new("session-standin", &roster(""), 9);
+    f.ok(&["roster", "session", "only", "spare"]);
+    assert!(f.walk().contains("spare :: gpt-6"), "{}", f.walk());
+    let row = f.panel_row(2).unwrap();
+    assert!(row.contains(" - member, "), "{row}");
+    f.ok(&["roster", "off", "nat", "--why", "w"]);
+    f.ok(&["roster", "session", "only", "third"]);
+    assert!(f.walk().contains("third :: gpt-6"), "{}", f.walk());
+}
+
+#[test]
+fn what_the_roster_file_requires_gives_way_to_the_session_and_is_said() {
+    let text = SESSION.replace(
+        "\n  ]\n}",
+        "\n  ],\n  \"require\": {\"acceptance\": [\"#1\"]}\n}",
+    );
+    let f = Fixture::new("require", &text, 9);
+    let (_, out, _) = f.plan("acceptance", &["--panel", "--panel-size", "1"]);
+    assert!(out.contains(", required"), "{out}");
+    f.ok(&["roster", "session", "only", "#3"]);
+    let (code, out, err) = f.plan("acceptance", &["--panel", "--panel-size", "1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains(", required"), "{out}");
+    assert!(
+        out.contains("WARNING: the roster file requires '#1' on acceptance"),
+        "{out}"
+    );
+}
+
+#[test]
+fn it_holds_for_its_own_session_and_a_call_without_an_id_is_told() {
+    let f = Fixture::new("session-id", SESSION, 9);
+    let (code, said, err) = f.of_session("one", &["roster", "session", "only", "#3"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(said.contains("(this claude-code session)"), "{said}");
+    let short = |id: &str| f.of_session(id, &["providers", "--short"]).1;
+    assert!(short("one").contains("roster session: only #3 spare"));
+    assert!(!short("two").contains("roster session"), "{}", short("two"));
+    let none = f.ok(&["providers", "--short"]);
+    assert!(
+        none.contains("1 session(s) of this project have a roster of their own"),
+        "{none}"
+    );
+    // the one bound to the project holds for a session without one of its own
+    f.ok(&["roster", "session", "only", "#1"]);
+    assert!(short("two").contains("only #1 nat-route (bound to this project"));
+    assert!(short("one").contains("only #3 spare"));
+    // clear leaves nothing in force for the session that asked
+    f.of_session("one", &["roster", "session", "clear"]);
+    assert!(!short("one").contains("only #"), "{}", short("one"));
+}
+
+#[test]
+fn it_ends_after_twelve_hours_without_a_run_and_says_so_once() {
+    let f = Fixture::new("expiry", SESSION, 9);
+    let t0 = chrono::DateTime::parse_from_rfc3339("2026-12-30T08:00:00+00:00").unwrap();
+    let at = |hours: i64, args: &[&str]| {
+        let t = (t0 + chrono::Duration::hours(hours)).format("%Y-%m-%dT%H:%M:%SZ");
+        texts(
+            f.cmd(args)
+                .env("CODEX_CONSULT_NOW", t.to_string())
+                .env("CODEX_CONSULT_TEST_MODE", "1")
+                .output()
+                .unwrap(),
+        )
+    };
+    let recommend = ["work", "--recommend"];
+    at(0, &["roster", "session", "only", "#3"]);
+    assert!(at(11, &recommend).1.contains("roster session: only #3"));
+    // a look is no use of it, a run is: 11 + 12 hours
+    assert!(at(22, &["providers", "--short"]).1.contains("only #3"));
+    let (_, out, err) = at(24, &["roster", "session", "show"]);
+    assert!(out.contains("ended after 12 hours"), "{out}{err}");
+    assert_eq!(f.overlay_files().len(), 1, "a look removes nothing");
+    let (_, out, err) = at(24, &recommend);
+    assert!(!out.contains("roster session"), "{out}");
+    assert!(
+        err.contains("ended after 12 hours") && err.contains("only #3 spare"),
+        "{err}"
+    );
+    assert!(f.overlay_files().is_empty());
+    assert!(!at(24, &recommend).2.contains("ended"));
+}
+
+#[test]
+fn an_unreadable_session_roster_refuses_and_a_child_changes_none() {
+    let f = Fixture::new("unreadable", SESSION, 9);
+    f.ok(&["roster", "session", "only", "#3"]);
+    let child = |args: &[&str]| texts(f.cmd(args).env("C3_CHILD", "1").output().unwrap());
+    for args in [
+        &["roster", "session", "only", "#1"][..],
+        &["roster", "session", "also", "#2"],
+        &["roster", "session", "role", "worker", "#3"],
+        &["roster", "session", "clear"],
+    ] {
+        let (code, _, err) = child(args);
+        assert!(code == 1 && err.contains("c3 roster session"), "{err}");
+    }
+    assert!(child(&["roster", "session", "show"]).1.contains("only #3"));
+
+    let file = f.overlay_files().remove(0);
+    let good = std::fs::read_to_string(&file).unwrap();
+    for bad in [
+        "{".to_string(),
+        good.replace("\"version\": 1", "\"version\": 2"),
+        good.replace("\"also\"", "\"except\""),
+        good.replace("\"project\": \"", "\"project\": \"other"),
+    ] {
+        std::fs::write(&file, bad).unwrap();
+        let at = file.display().to_string();
+        for (code, out, err) in [
+            f.plan("checkpoint", &[]),
+            f.plan("checkpoint", &["--panel"]),
+            f.c3(&["work", "--recommend"]),
+            f.c3(&["roster", "session", "show"]),
+            f.c3(&["roster", "session", "also", "#2"]),
+        ] {
+            assert_ne!(code, 0, "{out}");
+            assert!(err.contains(&at) && err.contains("cannot be read"), "{err}");
+        }
+        let shown = f.ok(&["providers", "--short"]);
+        assert!(shown.contains("cannot be read"), "{shown}");
+    }
+    f.ok(&["roster", "session", "clear"]);
+    assert_eq!(f.plan("checkpoint", &[]).0, 0);
+}
+
+/// An entry that changed since is not the one that was named: it stays outside.
+#[test]
+fn a_name_follows_its_entry_through_an_edit_of_the_roster() {
+    let f = Fixture::new("edited", SESSION, 9);
+    f.ok(&["roster", "session", "only", "#3"]);
+    // #1 is gone: `spare` moved to #2
+    let mut v: serde_json::Value = serde_json::from_str(SESSION).unwrap();
+    v["reviewers"].as_array_mut().unwrap().remove(0);
+    std::fs::write(&f.roster, v.to_string()).unwrap();
+    assert!(f.ok(&["providers", "--short"]).contains("only #2 spare"));
+    assert!(f.seat("acceptance", &[]).contains("spare :: gpt-6"));
+    v["reviewers"][1]["model"] = "gpt-7".into();
+    std::fs::write(&f.roster, v.to_string()).unwrap();
+    let (code, _, err) = f.plan("acceptance", &[]);
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("only nobody; 1 name(s) no longer in the roster"),
+        "{err}"
+    );
+}
+
+/// The records of real runs with a launcher that answers nothing: single, detached, panel, worker.
+#[test]
+fn the_records_of_a_run_carry_the_session_roster() {
+    let f = Fixture::new("records", SESSION, 9);
+    f.ok(&["roster", "session", "only", "#3", "#4"]);
+    let line = "only #3 spare, #4 third";
+    let run = |task: &str, more: &[&str]| {
+        let mut args = vec!["consult", "--task", task, "--prompt", "x"];
+        args.extend(["--purpose", "checkpoint", "--native-effort", "high"]);
+        args.extend(["--skip-preflight", "--timeout-sec", "60"]);
+        args.extend(more);
+        let (_, out, err) = f.c3(&args);
+        format!("{out}{err}")
+    };
+    let sessions = |task: &str| -> Vec<serde_json::Value> {
+        let text = std::fs::read_to_string(f.repo.join(".collab").join(task).join("sessions.json"))
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let consults = v["codex"]["consults"].as_array().unwrap();
+        consults
+            .iter()
+            .map(|c| c["roster"]["session"].clone())
+            .collect()
+    };
+    let out = run("one", &[]);
+    assert!(out.contains(&format!("Roster session: {line}")), "{out}");
+    let recorded = sessions("one");
+    assert_eq!(recorded.len(), 1, "{out}");
+    assert_eq!(recorded[0]["only"], serde_json::json!([3, 4]));
+    assert_eq!(recorded[0]["bound"], "project");
+    let out = run("many", &["--panel", "--panel-size", "2"]);
+    assert!(out.contains(&format!("Roster session: {line}")), "{out}");
+    let recorded = sessions("many");
+    assert_eq!(recorded.len(), 2, "{out}");
+    assert!(recorded
+        .iter()
+        .all(|r| r["only"] == serde_json::json!([3, 4])));
+    let handoffs = f.repo.join(".collab").join("many").join("handoffs");
+    let replies: Vec<String> = std::fs::read_dir(handoffs)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect();
+    assert!(
+        replies
+            .iter()
+            .any(|t| t.contains("Roster session: only #3")),
+        "{replies:?}"
+    );
+
+    std::fs::write(f.repo.join("brief.md"), "do it\n").unwrap();
+    for (task, provider, model, warned) in [
+        ("w-in", "spare", "", false),
+        ("w-other-model", "spare", "gpt-9", true),
+    ] {
+        let mut args = vec!["work", "--task", task, "--provider", provider];
+        args.extend(["--brief", "brief.md", "--timeout-sec", "60"]);
+        if !model.is_empty() {
+            args.extend(["--model", model]);
+        }
+        let (_, out, err) = f.c3(&args);
+        assert!(
+            out.contains(&format!("roster session: {line}")),
+            "{out}{err}"
+        );
+        assert_eq!(
+            err.contains("is outside this session's roster"),
+            warned,
+            "{err}"
+        );
+        let work = f.repo.join(".collab").join(task).join("work");
+        let rec = std::fs::read_dir(&work)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path().join("run.json"))
+            .find(|p| p.is_file())
+            .unwrap();
+        let rec: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(rec).unwrap()).unwrap();
+        assert!(
+            rec["roster_session"].as_str().unwrap().contains(line),
+            "{rec}"
+        );
+    }
+}

@@ -462,10 +462,13 @@ pub(super) fn render_handoff(args: RenderHandoff) -> (String, Option<String>) {
         } else {
             format!("Preflight: {}.", ctx.preflight)
         },
-        roster_line: if ctx.roster_line.is_empty() {
-            None
-        } else {
-            Some(format!("{}.", ctx.roster_line))
+        roster_line: {
+            let lines: Vec<String> = [&ctx.roster_line, &ctx.session_line]
+                .into_iter()
+                .filter(|l| !l.is_empty())
+                .map(|l| format!("{l}."))
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
         },
         parent_result_line: {
             let parent_line = if !ctx.parent_thread.is_empty() {

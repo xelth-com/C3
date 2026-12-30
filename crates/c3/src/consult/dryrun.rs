@@ -116,6 +116,9 @@ pub(crate) fn console_lines(ctx: &Context) -> Vec<String> {
     if !ctx.roster_line.is_empty() {
         out.push(ctx.roster_line.clone());
     }
+    if !ctx.session_line.is_empty() {
+        out.push(ctx.session_line.clone());
+    }
     for w in &ctx.run_warnings {
         out.push(format!("WARNING: {}", super::flags::flags(w)));
     }

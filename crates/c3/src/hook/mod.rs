@@ -405,6 +405,10 @@ fn collect_lines_with_pointer(
     if let Some(l) = crate::roster_tree::hook_line() {
         lines.extend(out.lines(&l));
     }
+    // the roster this session runs on: after a compaction the model no longer knows it set one
+    if let Some(l) = crate::roster_session::hook_line() {
+        lines.extend(out.lines(&l));
+    }
     lines.extend(out.lines(pointer));
     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
     // memory of who it is coordinating; restore it from the record it would itself write

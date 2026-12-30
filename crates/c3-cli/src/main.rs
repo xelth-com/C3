@@ -315,6 +315,7 @@ mod child_gate_tests {
         ),
         (&["roster"], Mcp("c3_roster")),
         (&["roster", "openai", "--json"], Mcp("c3_roster")),
+        (&["roster", "session", "show"], Mcp("c3_roster")),
         (&["consult", "--task", "t", "--status"], Mcp("c3_status")),
         (&["consult", "--scan-secrets"], Refused("codex-consult")),
         (
@@ -403,6 +404,22 @@ mod child_gate_tests {
         (
             &["roster", "on", "--label", "l"],
             Refused("c3 roster off/on"),
+        ),
+        (
+            &["roster", "session", "only", "#1"],
+            Refused("c3 roster session"),
+        ),
+        (
+            &["roster", "session", "also", "#1"],
+            Refused("c3 roster session"),
+        ),
+        (
+            &["roster", "session", "role", "worker", "#1"],
+            Refused("c3 roster session"),
+        ),
+        (
+            &["roster", "session", "clear"],
+            Refused("c3 roster session"),
         ),
         (&["panel"], Refused("c3 panel")),
         (

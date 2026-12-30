@@ -131,6 +131,9 @@ pub struct MemberSpec {
     /// The panel-wide roles note (`Select-RoleAssignment`), if any.
     #[serde(default)]
     pub roles_note: String,
+    /// This session's roster the panel's seats were chosen by: its line and its ledger record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<(String, Value)>,
     /// The panel-level warnings, surfaced in each member's console/handoff.
     #[serde(default)]
     pub panel_warnings: Vec<String>,
@@ -241,6 +244,10 @@ mod tests {
             routing: Some(json!({"mode": "routed", "order": "routed", "seed": "deadbeef"})),
             role: "adversary".into(),
             roles_note: "roles assigned by seat".into(),
+            session: Some((
+                "this session's roster: only #1".into(),
+                json!({"only": ["#1"]}),
+            )),
             panel_warnings: vec!["a framing panel seated below 2".into()],
             args: json!({
                 "collab_dir": ".collab",
@@ -284,6 +291,7 @@ mod tests {
         assert_eq!(back.routing, spec.routing);
         assert_eq!(back.role, "adversary");
         assert_eq!(back.roles_note, "roles assigned by seat");
+        assert_eq!(back.session, spec.session);
         assert_eq!(back.panel_warnings, spec.panel_warnings);
         assert_eq!(back.args, spec.args);
         assert!(back.names_member());

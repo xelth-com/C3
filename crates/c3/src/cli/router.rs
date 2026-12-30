@@ -345,7 +345,11 @@ fn seat_marks(
         false,
         c3_core::purpose::is_weighty(&args.purpose),
         purpose_label,
-        &|p| pctx.primary_outage(p, true),
+        &|p| {
+            let role = c3_core::roster::SessionRole::of_purpose(&args.purpose);
+            pctx.session_out_at(p, role)
+                .or_else(|| pctx.primary_outage(p, true))
+        },
     );
     not_checked.retain(|p| {
         selection
@@ -435,7 +439,7 @@ fn run_explain(args: ExplainArgs) -> i32 {
         eprintln!("c3 router explain: --panel-order must be roster or routed (got '{order}')");
         return 2;
     }
-    let roster = match crate::providers::read_reviewer_roster() {
+    let roster = match crate::roster_session::routing_roster(false).map(|(r, _)| r) {
         Ok(r) if r.exists && r.error.is_empty() => r,
         Ok(r) if !r.error.is_empty() => {
             eprintln!("c3 router explain: {}", r.error);
@@ -485,6 +489,9 @@ fn run_explain(args: ExplainArgs) -> i32 {
         budget_cells.insert(key, (m, crate::budget::explain_budget_cell(&windows, &gov)));
     }
 
+    if let Some(s) = &roster.session {
+        println!("roster session: {}", s.text);
+    }
     if ctx.neutral {
         println!("weight: the budget left of each plan; the usefulness marks seat nobody");
     } else {
@@ -553,6 +560,10 @@ fn run_explain(args: ExplainArgs) -> i32 {
         if e.on_request {
             tail.push_str("  [on request]");
         }
+        let role = c3_core::roster::SessionRole::of_purpose(&args.purpose);
+        if roster.session_out(e, role).is_some() {
+            tail.push_str("  [outside this session]");
+        }
         if !c3_core::purpose::is_standing(&args.purpose)
             && e.reserve_percent > 0
             && crate::budget::entry_reserve_hold(&roster, e, now, false).is_some()
@@ -596,8 +607,11 @@ fn acceptor_lines(
     models: &ResolvedModels,
     purpose: &str,
 ) -> Vec<String> {
-    let acceptors: Vec<&c3_core::roster::RosterEntry> =
-        roster.active_entries().filter(|e| e.acceptor).collect();
+    let acceptors: Vec<&c3_core::roster::RosterEntry> = roster
+        .active_entries()
+        .filter(|e| e.acceptor)
+        .filter(|e| !e.session_out[c3_core::roster::SessionRole::Reviewer as usize])
+        .collect();
     let rows: Vec<Option<&crate::router::arena::ArenaRow>> = acceptors
         .iter()
         .map(|e| {

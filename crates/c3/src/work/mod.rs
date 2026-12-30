@@ -208,6 +208,10 @@ pub struct Prepared {
     pub unrestricted: bool,
     /// (0.2.4, F89-4) A one-line description of the effective permission boundary for `run.json`.
     pub permission: String,
+    /// This session's roster in force at the start (`c3 roster session`): its line (`""` without
+    /// one), and what the run must say about it.
+    pub roster_session: String,
+    pub session_notes: Vec<String>,
     /// (0.2.4) `"tests"` or `""`; the run named by `--of` (its id) or `""`.
     pub role: String,
     pub of: String,
@@ -270,11 +274,56 @@ fn worker_entries(roster: &Roster) -> Vec<&RosterEntry> {
         .iter()
         .filter(|e| {
             // (ext.c3.inactive) an inactive entry is never a worker candidate.
-            !e.inactive
-                && WorkerEngine::parse(&e.engine).is_some()
-                && e.roles.iter().any(|r| r == "worker")
+            !e.inactive && is_worker_entry(e)
         })
         .collect()
+}
+
+/// Whether the roster entry may run `c3 work`: a worker engine and the role `worker`.
+pub(crate) fn is_worker_entry(e: &RosterEntry) -> bool {
+    WorkerEngine::parse(&e.engine).is_some() && e.roles.iter().any(|r| r == "worker")
+}
+
+/// The worker a new run starts with when this session's roster (`c3 roster session`) limits who
+/// works: of a bare label the entry it keeps. The command names the worker, so one it leaves out runs
+/// too, with the warning returned here.
+fn select_session_worker(
+    roster: &Roster,
+    label: &str,
+    model: &str,
+) -> Result<(RosterEntry, Option<String>), String> {
+    let plain = select_worker(roster, label, model, "")?;
+    let role = c3_core::roster::SessionRole::Worker;
+    if !roster
+        .session
+        .as_ref()
+        .is_some_and(|s| s.limits[role as usize])
+    {
+        return Ok((plain, None));
+    }
+    let keeps = |e: &RosterEntry| roster.session_out(e, role).is_none();
+    if keeps(&plain) && (model.is_empty() || model == plain.model) {
+        return Ok((plain, None));
+    }
+    if model.is_empty() {
+        let kept = worker_entries(roster)
+            .into_iter()
+            .find(|e| e.provider == label && keeps(e));
+        // the run looks its entry up again by label and model: only one found that way is taken
+        if let Some(e) = kept {
+            let again = select_worker(roster, label, &e.model, "")?;
+            if !e.model.is_empty() && again.position == e.position {
+                return Ok((e.clone(), None));
+            }
+        }
+    }
+    let shown = if model.is_empty() {
+        &plain.model
+    } else {
+        model
+    };
+    let warning = crate::roster_session::named_outside(roster, &format!("{label} :: {shown}"));
+    Ok((plain, Some(warning)))
 }
 
 fn worker_list(roster: &Roster) -> String {
@@ -522,8 +571,17 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
     }
 
     // The roster entry.
-    let roster = providers::read_reviewer_roster()?;
-    let entry = select_worker(&roster, o.provider.trim(), o.model.trim(), "")?;
+    // This session's roster is asked when the run starts (`may_move`); its record keeps the line.
+    let (roster, mut session_notes) = if may_move {
+        crate::roster_session::routing_roster(true)?
+    } else {
+        (providers::read_reviewer_roster()?, Vec::new())
+    };
+    let (entry, outside) = select_session_worker(&roster, o.provider.trim(), o.model.trim())?;
+    session_notes.extend(outside);
+    if roster.session.is_some() && o.model.trim().is_empty() {
+        o.model = entry.model.clone();
+    }
     let engine = WorkerEngine::parse(&entry.engine).ok_or_else(|| {
         format!(
             "the roster entry '{}' runs on the '{}' engine; workers run on the engines {}",
@@ -655,6 +713,8 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
         prompt,
         unrestricted,
         permission,
+        roster_session: roster.session.map(|s| s.text).unwrap_or_default(),
+        session_notes,
         role,
         of: of_id,
         scope,
@@ -3624,6 +3684,7 @@ pub fn run(mut o: Options) -> i32 {
         quota_window_sec: eff_window(&o, pre.entry.quota_window_sec),
         unrestricted: pre.unrestricted,
         permission: pre.permission.clone(),
+        roster_session: pre.roster_session.clone(),
         scope: pre.scope.clone(),
         isolated: o.isolate,
         check_cmd: o.check.clone(),
@@ -3640,6 +3701,12 @@ pub fn run(mut o: Options) -> i32 {
     }
     drop(lock);
     start.recorded();
+    if !pre.roster_session.is_empty() {
+        println!("{TOOL}: roster session: {}", pre.roster_session);
+    }
+    for n in &pre.session_notes {
+        eprintln!("{TOOL}: WARNING: {n}");
+    }
     if o.detach {
         return detach::start_detached(&o, &pre, &id, &rec_dir);
     }
@@ -5700,10 +5767,18 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
         return 0;
     }
 
-    let roster = match providers::read_reviewer_roster() {
+    let (roster, notes) = match crate::roster_session::routing_roster(true) {
         Ok(r) => r,
         Err(why) => return refuse(&why),
     };
+    if let Some(why) = roster.session_nobody(c3_core::roster::SessionRole::Worker, &is_worker_entry)
+    {
+        return refuse(&why);
+    }
+    for n in &notes {
+        eprintln!("{TOOL}: WARNING: {n}");
+    }
+    let session = roster.session.as_ref().map(|s| s.text.as_str());
     let out = arena::passive_out_providers(&collab_root, &roster);
     let now = Utc::now();
     let spare = |e: &RosterEntry| arena::recorded_spare(&roster, e, now);
@@ -5719,11 +5794,18 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
         Err(why) => return refuse(&why),
     };
     if o.json {
+        let mut v = serde_json::to_value(&rec).unwrap_or_default();
+        if let Some(s) = session {
+            v["roster_session"] = s.into();
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&rec).unwrap_or_else(|_| "{}".into())
+            serde_json::to_string_pretty(&v).unwrap_or_else(|_| "{}".into())
         );
         return 0;
+    }
+    if let Some(s) = session {
+        println!("{TOOL}: roster session: {s}");
     }
     println!("{TOOL}: recommend: {}", rec.reason);
     for c in &rec.candidates {

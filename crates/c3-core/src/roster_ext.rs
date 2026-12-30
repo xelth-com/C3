@@ -437,6 +437,7 @@ impl HttpReviewer {
             // resolved by `roster::resolve_stand_ins` once every entry is known
             stands_in_for: None,
             arena: self.arena.clone(),
+            session_out: [false; 3],
         }
     }
 }

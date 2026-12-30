@@ -1582,6 +1582,8 @@ const NOT_A_RUN: &[&str] = &[
     "dashboard/",
     "maintain/",
     "pack/",
+    // a session's choice of reviewers: a setting under the codex home, read before a run starts
+    "roster_session.rs",
     "router/",
     "setup/",
     "state_dir.rs",
