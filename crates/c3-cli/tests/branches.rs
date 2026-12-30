@@ -102,6 +102,9 @@ fn run_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, St
             "CLAUDE_CONFIG_DIR",
             std::env::temp_dir().join("c3-test-no-claude-config"),
         )
+        // nor the developer's home, whose plugin copies `c3 doctor --fix` mends
+        .env("HOME", std::env::temp_dir().join("c3-test-no-home"))
+        .env("USERPROFILE", std::env::temp_dir().join("c3-test-no-home"))
         .env_remove("C3_IDLE_COMPACT_MIN_TOKENS")
         .env_remove("C3_BRANCH_CHECK")
         .env_remove("C3_CHILD")

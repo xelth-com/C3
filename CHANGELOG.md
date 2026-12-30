@@ -50,6 +50,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   verdict names both; a new window ends the hold.
 - `c3 doctor` names the old `.agents/skills/eck-*` skill copies, and `--fix` removes those still as shipped.
 - `c3 doctor` warns when Muse's skill lock is stale and when a task's `state.md` waits on the operator's word without a question; it no longer looks at `opencode.json`.
+- `c3 doctor --fix` lets Muse install the C3 skills again whose files its lock does not hold (`muse skills install --force`).
+- `c3 doctor` warns when the Z Code marketplace copy (`~/C3-zcode-market`) names another version than the plugin copied beside
+  it, and `--fix` writes that version.
 - A consultation at effort `max` or `xhigh` is cut for silence after 1800 s instead of 900 s; a given limit wins.
 - **`c3 finish` no longer commits untracked files nobody named.** It commits the tracked changes and lists what it left out.
 - A `claude` reviewer always runs in a throwaway worktree of HEAD, not only for `diff-review` and `acceptance`: it does not see
